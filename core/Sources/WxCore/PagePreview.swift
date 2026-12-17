@@ -77,7 +77,7 @@ public enum PagePreview {
     }
 
     private static func numbered(_ text: String) -> String? {
-        guard let match = text.firstMatch(of: /^[0-9]+\. /) else { return nil }
+        guard let match = text.firstMatch(of: #/^[0-9]+\. /#) else { return nil }
         return String(text[match.range.upperBound...])
     }
 }
