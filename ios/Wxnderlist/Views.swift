@@ -1297,6 +1297,7 @@ struct TasksView: View {
                         Image(systemName: showCompleted ? "chevron.down" : "chevron.right")
                             .font(.footnote.weight(.bold))
                             .frame(width: 14)
+                            .accessibilityHidden(true)
                         Text("Completed")
                     }
                         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -1304,7 +1305,7 @@ struct TasksView: View {
                 }
                     .buttonStyle(.plain)
                     .font(.footnote.weight(.bold))
-                    .accessibilityElement(children: .ignore)
+                    // On the button itself (a wrapping element would hide it from VoiceOver and the touch tests as a button).
                     .accessibilityLabel("Completed")
                     .accessibilityValue(showCompleted ? "Shown" : "Hidden")
                     .accessibilityIdentifier("completed-toggle")
