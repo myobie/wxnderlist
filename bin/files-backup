@@ -1,0 +1,77 @@
+#!/bin/bash
+# The nightly copy of production's attached files to a bucket at another company, as a small
+# scheduled machine on Fly (docs/operations.md, "A copy of the files").
+#
+#   bin/files-backup keys        asks for the two keys and gives them to Fly (nothing is shown or saved here)
+#   bin/files-backup deploy      make or update the nightly machine from files-backup/
+#   bin/files-backup now         run it now and wait for it
+#   bin/files-backup verify      compare every file on both sides, byte for byte
+#   bin/files-backup allow       run once, letting any number of deletions through
+#   bin/files-backup status      the machine, and what the last runs said
+#
+# FILES_BACKUP_APP names another app. Its secrets are listed in docs/operations.md.
+set -euo pipefail
+app="${FILES_BACKUP_APP:-wx-files-backup}"
+cd "$(dirname "$0")/../files-backup"
+size=(--region ams --vm-size shared-cpu-1x --vm-memory 512)
+settings=(
+  -e RCLONE_CONFIG=/dev/null
+  -e RCLONE_CONFIG_FROM_TYPE=s3 -e RCLONE_CONFIG_FROM_PROVIDER=Other -e RCLONE_CONFIG_FROM_REGION=auto
+  -e RCLONE_CONFIG_FROM_ENDPOINT=https://fly.storage.tigris.dev
+  -e RCLONE_CONFIG_COPY_TYPE=s3 -e RCLONE_CONFIG_COPY_PROVIDER=Cloudflare -e RCLONE_CONFIG_COPY_REGION=auto
+  -e RCLONE_CONFIG_COPY_NO_CHECK_BUCKET=true
+  -e FROM="${FILES_BACKUP_FROM:-from:wx-production}" -e TO="${FILES_BACKUP_TO:-copy:wx-production-files-backup}"
+)
+
+nightly() { fly machine list -a "$app" --json | python3 -c 'import json, sys; print(next((m["id"] for m in json.load(sys.stdin) if m["name"] == "nightly"), ""))'; }
+existing() { id=$(nightly); [ -n "$id" ] || { echo "There's no nightly machine yet: bin/files-backup deploy" >&2; exit 1; }; }
+
+# Waits until the machine has stopped, then says how it went.
+finished() {
+  while :; do
+    result=$(fly machine list -a "$app" --json | python3 -c '
+import json, sys
+m = next((m for m in json.load(sys.stdin) if m["id"] == sys.argv[1]), None)
+if m and m["state"] == "stopped":
+    exits = [e for e in m["events"] if e["type"] == "exit" and e["timestamp"] >= int(sys.argv[2])]
+    if exits:
+        # Fly leaves exit_code out when it is 0.
+        e = exits[0].get("request", {}).get("exit_event")
+        killed = e is None or e.get("oom_killed") or e.get("signal", -1) != -1 or e.get("guest_signal", -1) != -1
+        print("killed" if killed else e.get("exit_code", 0))' "$1" "$2")
+    [ -z "$result" ] || break
+    sleep 5
+  done
+  fly logs -a "$app" --no-tail --machine "$1" | grep -E "OK:|FAILED|files are|files aren|differences|matching|ERROR" | tail -5 || true
+  [ "$result" = 0 ] || { echo "It failed (exit $result)." >&2; exit 1; }
+}
+
+once() {
+  local started id; started=$(($(date +%s) * 1000))
+  fly machine run . "$@" -a "$app" --name "once-$(date +%s)" --restart no "${size[@]}" "${settings[@]}" > /dev/null
+  id=$(fly machine list -a "$app" --json | python3 -c 'import json, sys; print(max((m for m in json.load(sys.stdin) if m["name"].startswith("once-")), key=lambda m: m["created_at"])["id"])')
+  (finished "$id" "$started"); local status=$?
+  fly machine destroy "$id" -a "$app" --force > /dev/null
+  return $status
+}
+
+case "${1:-}" in
+  keys)
+    ask() { local value; read -rsp "$2: " value; echo >&2; [ -n "$value" ] || { echo "Nothing was entered, so nothing changed." >&2; exit 1; }; keys+="$1=$value"$'\n'; }
+    keys=""
+    ask RCLONE_CONFIG_FROM_ACCESS_KEY_ID "Tigris access key ID"
+    ask RCLONE_CONFIG_FROM_SECRET_ACCESS_KEY "Tigris secret access key"
+    ask RCLONE_CONFIG_COPY_ACCESS_KEY_ID "Cloudflare R2 access key ID"
+    ask RCLONE_CONFIG_COPY_SECRET_ACCESS_KEY "Cloudflare R2 secret access key"
+    printf %s "$keys" | fly secrets import -a "$app" --stage > /dev/null
+    echo "Saved. Next: bin/files-backup deploy" ;;
+  deploy)
+    id=$(nightly)
+    if [ -n "$id" ]; then fly machine update "$id" -a "$app" --dockerfile Dockerfile --schedule daily --restart no --skip-start --yes "${settings[@]}"
+    else fly machine run . -a "$app" --name nightly --schedule daily --restart no "${size[@]}" "${settings[@]}"; fi ;;
+  now) existing; started=$(($(date +%s) * 1000)); fly machine start "$id" -a "$app" > /dev/null; finished "$id" "$started" ;;
+  verify) set +e; once verify ;;
+  allow) set +e; once -e ALLOW_DELETIONS=yes ;;
+  status) existing; fly machine status "$id" -a "$app" | sed -n 1,12p; fly logs -a "$app" --no-tail --machine "$id" | grep -E "OK:|FAILED|files are|files aren" | tail -10 || true ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

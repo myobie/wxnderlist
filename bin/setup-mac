@@ -62,6 +62,7 @@ need_formula() {   # need_formula <formula> <command that proves it's there>
 need_formula elixir mix          # brings Erlang/OTP
 need_formula node npm            # Automerge for the web app's notes
 need_formula xcodegen xcodegen   # generates the Xcode projects
+need_formula rclone rclone       # the nightly copy of attached files, for its tests (files-backup/)
 need_formula garage garage       # stores attached files (make server starts it: bin/storage)
 if command -v cargo >/dev/null 2>&1; then ok "Rust (cargo found)"; else run brew install rust; fi   # the server's Automerge NIF
 if command -v pg_isready >/dev/null 2>&1 && pg_isready -q 2>/dev/null; then

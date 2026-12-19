@@ -1,0 +1,74 @@
+#!/bin/sh
+# Copies attached files to a bucket at another company (docs/operations.md, "A copy of the files").
+#
+#   copy          what's in FROM now is in TO/current; what's gone from FROM moves to TO/deleted/<date>
+#   copy verify   reads every file on both sides and compares them, byte for byte
+#
+# FROM and TO are rclone paths (from:bucket, or a folder). The bucket's own rule empties deleted/ after 30 days.
+# When a lot is gone at once, nothing moves: new files are still copied, and it fails so that someone looks.
+# If it was meant: ALLOW_DELETIONS=yes, once.
+# HEARTBEAT_URL is asked for after each good run, and HEARTBEAT_URL/fail after a bad one.
+set -eu
+: "${FROM:?}" "${TO:?}"
+export LC_ALL=C
+work=$(mktemp -d)
+
+finish() {
+  status=$?
+  rm -rf "${work:?}"
+  [ "$status" = 0 ] || echo "FAILED: the copy of the files isn't up to date."
+  if [ -n "${HEARTBEAT_URL:-}" ]; then
+    [ "$status" = 0 ] && url=$HEARTBEAT_URL || url=$HEARTBEAT_URL/fail
+    curl -fsS -m 20 --retry 3 -o /dev/null "$url" || { echo "Couldn't reach the heartbeat."; [ "$status" != 0 ] || status=1; }
+  fi
+  exit "$status"
+}
+trap finish EXIT
+
+# "<size> <name>" of every file, sorted.
+list() { rclone lsf -R --files-only --fast-list --format sp --separator " " "$1" > "$work/raw" && sort "$work/raw"; }
+count() { wc -l < "$1" | tr -d " "; }
+
+if [ "${1:-}" = verify ]; then
+  trap 'rm -rf "${work:?}"' EXIT
+  rclone check "$FROM" "$TO/current" --one-way --download --fast-list
+  exit 0
+fi
+
+started=$(date +%s)
+list "$FROM" > "$work/before"
+# Before the first copy there's no current/ (3: not found). Anything else is a real problem.
+list "$TO/current" > "$work/had" 2> "$work/error" || { [ $? = 3 ] || { cat "$work/error"; exit 1; }; }
+
+# In the copy, and now gone from production or another size there.
+comm -13 "$work/before" "$work/had" > "$work/gone"
+gone=$(count "$work/gone"); had=$(count "$work/had"); now=$(count "$work/before")
+how=sync
+# The most that may go in one run: 50 files, or a tenth of them.
+most=$((had / 10)); [ "$most" -ge 50 ] || most=50
+if [ "${ALLOW_DELETIONS:-}" = yes ]; then
+  most=-1
+else
+  if [ "$gone" -gt "$most" ]; then how=copy; fi
+  if [ "$now" = 0 ] && [ "$had" != 0 ]; then how=copy; fi
+fi
+
+if [ "$how" = copy ]; then
+  # Only what the copy doesn't have: a changed file doesn't replace the one kept.
+  rclone copy "$FROM" "$TO/current" --ignore-existing --fast-list --transfers 4
+  echo "$gone of the copy's $had files are gone or changed in production. Nothing was moved; new files were copied."
+  exit 1
+fi
+
+# --max-delete: also if it's emptied while this runs.
+rclone sync "$FROM" "$TO/current" --backup-dir "$TO/deleted/$(date -u +%F)" --max-delete "$most" --checksum --fast-list --transfers 4
+
+# Everything that was there at the start is in the copy, unless it was deleted meanwhile.
+list "$TO/current" > "$work/has" 2> "$work/error" || { [ $? = 3 ] || { cat "$work/error"; exit 1; }; }
+comm -23 "$work/before" "$work/has" > "$work/missing"
+if [ -s "$work/missing" ]; then
+  list "$FROM" > "$work/after"
+  comm -12 "$work/missing" "$work/after" > "$work/lost"
+  if [ -s "$work/lost" ]; then echo "$(count "$work/lost") files aren't in the copy."; exit 1; fi
+fi
+echo "OK: $(count "$work/has") files, $(awk '{ b += $1 } END { printf "%.1f", b / 1000000 }' "$work/has") MB, $gone moved to deleted, in $(($(date +%s) - started)) s."

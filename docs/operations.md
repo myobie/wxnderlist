@@ -57,6 +57,29 @@ Too few connections shows up as database waits, the number to watch. A query tha
 
 For a database reached over the internet, set `DATABASE_CA_CERT` to its certificate authority's file in `server/priv/certs`, so the connection is encrypted and checked.
 
+## A copy of the files
+
+The database has its own backups. Attached files and profile pictures are only in storage, so ours are copied every night to a bucket at another company. `files-backup/` is a small image with rclone, and `bin/files-backup` runs it as a scheduled machine on Fly.
+
+In the copy's bucket:
+
+- `current/` has the files that are in storage now.
+- `deleted/<date>/` has files that have gone from storage since. A rule on the bucket deletes them 30 days after they moved there.
+
+Each run ends by checking that every file is in the copy. If more than 50 files and more than a tenth of them are gone or changed at once, or storage is empty, the run moves nothing. It copies new files, and fails so that someone looks. If the deletions were meant, `bin/files-backup allow` lets them through once.
+
+| Command | What it does |
+|---|---|
+| `bin/files-backup keys` | Asks for the two keys and gives them to Fly |
+| `bin/files-backup deploy` | Makes or updates the nightly machine |
+| `bin/files-backup now` | Runs it now |
+| `bin/files-backup verify` | Reads every file on both sides and compares them |
+| `bin/files-backup status` | The machine, and what the last runs said |
+
+It needs two keys: one that can only read the storage bucket, and one that can read and write the copy's bucket and no other. `RCLONE_CONFIG_COPY_ENDPOINT` (a Fly secret) is the copy's address. With `HEARTBEAT_URL`, each good run asks for that address and each failed one asks for it with `/fail` at the end, so a monitor can tell you when a night is missed.
+
+To put files back, copy `current/` to a bucket with rclone, with a key that can write there: `rclone copy copy:<bucket>/current to:<bucket>`. A single file is in `current/` or `deleted/<date>/` under its storage key (`files/<id>`).
+
 ## Running a command on it
 
 ```

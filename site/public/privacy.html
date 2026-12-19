@@ -203,7 +203,7 @@
         <tr><td>Fly.io</td><td>Runs our server</td><td>Everything our server handles</td></tr>
         <tr><td>DigitalOcean</td><td>Runs our database</td><td>Everything stored in our database</td></tr>
         <tr><td>Tigris (Fly.io's file storage)</td><td>Stores files and profile pictures</td><td>File bytes</td></tr>
-        <tr><td>Cloudflare</td><td>Sends our emails; hosts this website and the launch list</td><td>Your email address and the email's contents; launch list emails</td></tr>
+        <tr><td>Cloudflare</td><td>Sends our emails; keeps a nightly copy of files and profile pictures; hosts this website and the launch list</td><td>Your email address and the email's contents; file bytes; launch list emails</td></tr>
         <tr><td>Apple</td><td>Sign in with Apple; push notifications; payments in the iPhone and Mac apps</td><td>Apple handles the sign-in and the payment; we don't get your payment details. Push notifications pass through Apple on their way to your device (see below).</td></tr>
         <tr><td>Stripe</td><td>Payments on the web</td><td>You pay on Stripe's own page. Our server never sees card details and doesn't record tips.</td></tr>
       </tbody>
@@ -233,6 +233,7 @@
       <li><strong>Deleting something</strong> (a to-do, list, file…) removes it from your devices as soon as they're online. We keep the deleted copy for 30 days, then delete it permanently. Until then, a to-do can be brought back.</li>
       <li><strong>Deleting your account</strong>: what only you had is deleted permanently 7 days later. A deleted list that other people were in keeps its 30 days.</li>
       <li><strong>Backups</strong> of our database are kept for 7 days, then overwritten. Deleted data can live in a backup until then.</li>
+      <li><strong>A copy of files</strong> and profile pictures is made every night, in case our file storage fails. It's kept with Cloudflare, in the EU. When a file is permanently deleted, it leaves the copy about 30 days later.</li>
       <li><strong>Sign-in codes</strong> stop working after a short time. <strong>Devices</strong> unused for 90 days are signed out.</li>
     </ul>
 

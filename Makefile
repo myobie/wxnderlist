@@ -67,6 +67,7 @@ test-core:
 test-bin:
 	python3 bin/simctl_limits_test.py
 	python3 bin/self_host_test.py
+	python3 bin/files_backup_test.py
 
 build-core:
 	$(SWIFT) build > $(LOGS)/swift-build.log 2>&1; status=$$?; tail -40 $(LOGS)/swift-build.log; exit $$status
