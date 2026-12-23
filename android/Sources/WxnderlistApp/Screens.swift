@@ -504,12 +504,14 @@ struct ListScreen: View {
         let listID: String? = { if case .list(let id) = place { id } else { nil } }()
         let people = listID.map { session.people(of: $0) } ?? []
         List {
-            if !people.isEmpty {
-                // A shared list's people: a green ring for those looking at it now, yellow if idle.
-                Section { PeopleRow(session: session, people: people).themedRow(session) }
-            }
-            if let bar = session.filterBar(place) {
-                Section { FilterPills(session: session, place: place, bar: bar).themedRow(session) }
+            // A shared list's people (a green ring for those looking at it now, yellow if idle) and the
+            // filter pills, in one section: an empty section of its own still takes room in Skip's List.
+            let bar = session.filterBar(place)
+            if !people.isEmpty || bar != nil {
+                Section {
+                    if !people.isEmpty { PeopleRow(session: session, people: people).themedRow(session) }
+                    if let bar { FilterPills(session: session, place: place, bar: bar).themedRow(session) }
+                }
             }
             if !isCompleted {
                 Section {
@@ -645,7 +647,14 @@ struct PeopleRow: View {
     var body: some View {
         let shown = Array(people.prefix(8))
         HStack(spacing: 6) {
-            ForEach(shown, id: \.userID) { p in PersonDot(session: session, userID: p.userID, idle: p.idle) }
+            ForEach(shown, id: \.userID) { p in
+                // An agent: its colour, as on its rows.
+                if let agent = session.store.agentFace(for: p.userID) {
+                    AgentDot(session: session, color: agent.color, size: 30).accessibilityLabel(Text(agent.label))
+                } else {
+                    PersonDot(session: session, userID: p.userID, idle: p.idle)
+                }
+            }
             if people.count > shown.count { Text("+\(people.count - shown.count)").font(.caption).foregroundStyle(.secondary) }
             Spacer()
         }
@@ -743,6 +752,10 @@ struct TaskLine: View {
                             if row.repeats { Text("Repeats") }
                             if row.subtasksTotal > 0 { Text("\(row.subtasksDone)/\(row.subtasksTotal)") }
                             if row.comments > 0 { Text("\(row.comments) comment\(row.comments == 1 ? "" : "s")") }
+                            // An agent's work on it: Waiting, then Working (WxCore AgentWorkStatus), in its colour.
+                            if let agent = row.agent, let status = agent.status {
+                                Text(status.label).foregroundStyle(Color(css: agent.color.hex(dark: session.colors.dark)))
+                            }
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -756,6 +769,13 @@ struct TaskLine: View {
                 HStack(spacing: 2) {
                     ForEach(lookers.prefix(3), id: \.self) { PersonDot(session: session, userID: $0, idle: false, size: 22) }
                 }
+            }
+            // Who it's assigned to: an agent's colour, or a person's initials.
+            if let agent = row.agent {
+                AgentDot(session: session, color: agent.color, size: 22)
+                    .accessibilityLabel(Text(agent.label))
+            } else if let assignee = task.assigneeID {
+                PersonDot(session: session, userID: assignee, idle: nil, size: 22)
             }
             if task.starred { Image(systemName: "star.fill").foregroundStyle(Color(css: session.colors.ribbon)) }
         }
@@ -806,7 +826,7 @@ struct KindTile: View {
 /// Whether a row has a second line.
 struct RowSecondLine {
     let row: TaskRowContent
-    var isEmpty: Bool { row.listName == nil && row.detail == nil && row.due == nil && !row.repeats && row.subtasksTotal == 0 && row.comments == 0 }
+    var isEmpty: Bool { row.listName == nil && row.detail == nil && row.due == nil && !row.repeats && row.subtasksTotal == 0 && row.comments == 0 && row.agent?.status == nil }
 }
 
 func dueColor(_ tone: DueTone) -> Color {
