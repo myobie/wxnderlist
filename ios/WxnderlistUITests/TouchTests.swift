@@ -1843,19 +1843,24 @@ final class TouchTests: XCTestCase {
     // MARK: - The page's blocks
 
     /// Opens "stamps", whose page is "Before", a subtask "Buy milk", then "After".
-    @MainActor func openPage() -> XCUIApplication {
+    @MainActor func openPage(_ page: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = [
             "WX_SERVER_URL": Self.server,
             "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
             // Straight on the to-do: no list to find it in.
             "WX_ROUTE": "task:stamps",
-            "WX_ACTIONS": "new-list:Errands; add-to:Errands=stamps; page:stamps=Before\\n[ ] Buy milk\\nAfter; route:task:stamps",
+            "WX_ACTIONS": "new-list:Errands; add-to:Errands=stamps; page:stamps=\(page ?? "Before\\n[ ] Buy milk\\nAfter"); route:task:stamps",
             "WX_NO_ANIMATIONS": "1",
         ]
         app.launch()
         waitForAutomation(app)
-        XCTAssert(subtaskBlock(app).waitForExistence(timeout: 30), "no subtask on the page:\n\(app.debugDescription)")
+        if let page {
+            let first = String(page.prefix { $0 != "\\" })
+            XCTAssert(pageLine(app, first).waitForExistence(timeout: 30), "no \(first) on the page:\n\(app.debugDescription)")
+        } else {
+            XCTAssert(subtaskBlock(app).waitForExistence(timeout: 30), "no subtask on the page:\n\(app.debugDescription)")
+        }
         waitForQuiet(app)
         return app
     }
@@ -1988,6 +1993,60 @@ final class TouchTests: XCTestCase {
             try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("page-selection-up.png"))
         }
         expectSelection("0,21", "the start handle didn't carry the selection up over the subtask")
+    }
+
+    /// On a page longer than the screen, a selection handle held at the screen's edge scrolls the
+    /// page and keeps growing: up from the top edge as down from the bottom one. Lines are
+    /// "Line 01"…"Line 40", 8 characters each with their line break.
+    @MainActor func longPageSelection(up: Bool) -> (selection: (start: Int, end: Int), visible: (first: Int, last: Int)) {
+        let lines = (1...40).map { String(format: "Line %02d", $0) }
+        let app = openPage(lines.joined(separator: "\\n"))
+        func selection() -> (start: Int, end: Int) {
+            let parts = ((element(app, "page-end").value as? String) ?? "").split(separator: ",").compactMap { Int($0) }
+            return parts.count == 2 ? (parts[0], parts[0] + parts[1]) : (-1, -1)
+        }
+        let window = app.windows.firstMatch.frame
+        // To the middle of the page, then a word there.
+        let middle = pageLine(app, "Line 22")
+        var tries = 0
+        while (!middle.exists || middle.frame.midY > window.midY) && tries < 8 { app.swipeUp(velocity: .slow); tries += 1 }
+        tapEnd(of: middle)
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        sleep(1)
+        middle.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).doubleTap()
+        let deadline = Date().addingTimeInterval(5)
+        while selection().end - selection().start != 4, Date() < deadline { usleep(200_000) }
+        XCTAssertEqual(selection().start, 21 * 8, "a double tap didn't take Line 22's first word")
+        // The lines on the screen now, above the keyboard.
+        let keyboardTop = app.keyboards.firstMatch.frame.minY
+        let shown = lines.indices.filter { i in
+            let f = pageLine(app, lines[i]).frame
+            return f.minY >= window.minY + 90 && f.maxY <= keyboardTop
+        }
+        let visible = (first: shown.first ?? -1, last: shown.last ?? -1)
+        let from = up ? middle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 0, dy: -6))
+                      : middle.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 1)).withOffset(CGVector(dx: 14, dy: 6))
+        let edge = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: middle.frame.minX + 20, dy: up ? window.minY + 100 : keyboardTop - 8))
+        from.press(forDuration: 0.3, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 4)
+        if let dir = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("page-selection-\(up ? "up" : "down").png"))
+        }
+        return (selection(), visible)
+    }
+
+    @MainActor func testASelectionHandleAtTheTopScrollsUp() {
+        let (selection, visible) = longPageSelection(up: true)
+        XCTAssert(visible.first > 0, "the page didn't scroll to its middle (first line on screen: \(visible.first))")
+        XCTAssertLessThan(selection.start, visible.first * 8, "held at the top, the start handle didn't scroll up past the lines on the screen (selection \(selection), lines \(visible))")
+        XCTAssertEqual(selection.end, 21 * 8 + 4, "the selection's end moved")
+    }
+
+    @MainActor func testASelectionHandleAtTheBottomScrollsDown() {
+        let (selection, visible) = longPageSelection(up: false)
+        XCTAssert(visible.last < 39, "the page shows every line (last on screen: \(visible.last))")
+        XCTAssertGreaterThan(selection.end, (visible.last + 1) * 8, "held at the bottom, the end handle didn't scroll down past the lines on the screen (selection \(selection), lines \(visible))")
+        XCTAssertEqual(selection.start, 21 * 8, "the selection's start moved")
     }
 
     /// A subtask doesn't swipe (it got in the way of scrolling): a swipe across it either way shows

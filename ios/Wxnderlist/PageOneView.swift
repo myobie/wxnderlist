@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import UniformTypeIdentifiers
 import WxCore
 
@@ -139,6 +140,24 @@ nonisolated final class PageOneAttachment: NSTextAttachment {
 /// (`PageTextView`); copying, cutting and pasting go to the page.
 final class PageOneTextView: PageTextView {
     weak var editor: PageOneEditor?
+    /// A held selection handle (`watchEdges`): where the finger is, in the window, which of the
+    /// selection's ends it moves, and the scrolling while it's held.
+    var finger: CGPoint?
+    var moving: Moving?
+    var edgeLink: CADisplayLink?
+    let edgeWatch = PageTouchWatch()
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        moveEdgeWatch()
+    }
+
+    /// While a held handle scrolls the page, the selection isn't scrolled back into view (a text
+    /// view that doesn't scroll asks the to-do's scroll view to show it).
+    override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+        if edgeLink != nil { return }
+        super.scrollRectToVisible(rect, animated: animated)
+    }
 
     override func copy(_ sender: Any?) {
         if editor?.copySelection() == true { return }
@@ -214,6 +233,159 @@ final class PageOneTextView: PageTextView {
         }
         return (typingAttributes[.font] as? UIFont) ?? font ?? .preferredFont(forTextStyle: .body)
     }
+}
+
+/// Scrolling while a selection handle is held at the edge of what shows of the page. UIKit does
+/// that only in a text view that scrolls itself, and this one is inside the to-do's scroll view:
+/// a handle held at the top or the bottom stopped there, so a selection couldn't grow past what
+/// was on the screen (heard as a report: it could only be extended down).
+extension PageOneTextView {
+    enum Moving { case start, end }
+
+    /// The watch goes on the window: a handle isn't inside the text view, so a touch on it never
+    /// reaches the text view's own recognizers.
+    func watchEdges() {
+        _ = KeyboardUp.shared   // (it learns where the keyboard is from then on)
+        let watch = edgeWatch
+        watch.began = { [weak self] point in
+            guard let self, isFirstResponder else { return }
+            finger = point
+            moving = handle(near: convert(point, from: nil))
+        }
+        watch.moved = { [weak self] point in
+            guard let self, isFirstResponder else { return }
+            finger = point
+            checkEdges()
+        }
+        watch.ended = { [weak self] in
+            self?.finger = nil
+            self?.moving = nil
+            self?.stopEdgeScroll()
+        }
+    }
+
+    func moveEdgeWatch() {
+        edgeWatch.view?.removeGestureRecognizer(edgeWatch)
+        window?.addGestureRecognizer(edgeWatch)
+    }
+
+    /// The to-do's scroll view, the page's text view is in.
+    var enclosingScroll: UIScrollView? {
+        var view = superview
+        while let v = view, !(v is UIScrollView) { view = v.superview }
+        return view as? UIScrollView
+    }
+
+    /// The top and bottom of what shows of the page, in the window: under the to-do's pinned
+    /// title and pills, above the keyboard.
+    func shownEdges() -> (top: CGFloat, bottom: CGFloat)? {
+        guard let scroll = enclosingScroll, let window else { return nil }
+        let frame = scroll.convert(scroll.bounds, to: nil)
+        var top = frame.minY + scroll.adjustedContentInset.top
+        if (frame.minY..<frame.maxY).contains(PageEdges.pinnedBottom) { top = max(top, PageEdges.pinnedBottom) }
+        var bottom = frame.maxY - scroll.adjustedContentInset.bottom
+        let keyboard = KeyboardUp.shared.frame
+        if KeyboardUp.shared.now, keyboard.height > 0 {
+            bottom = min(bottom, window.screen.coordinateSpace.convert(keyboard, to: window).minY)
+        }
+        return bottom - top > PageEdges.band * 3 ? (top, bottom) : nil
+    }
+
+    /// How far into the band at the top (negative) or the bottom (positive) the finger is; 0 outside both.
+    func edgeDepth(_ point: CGPoint) -> CGFloat {
+        guard let (top, bottom) = shownEdges() else { return 0 }
+        let band = PageEdges.band
+        if point.y < top + band { return -min(band, top + band - point.y) }
+        if point.y > bottom - band { return min(band, point.y - (bottom - band)) }
+        return 0
+    }
+
+    /// Which of the selection's handles a touch here takes, if one: they're at its ends, the
+    /// start's knob above and the end's below. (While it's dragged UIKit shows the selection
+    /// growing, but changes `selectedRange` only when the finger lifts.)
+    func handle(near point: CGPoint) -> Moving? {
+        guard selectedRange.length > 0, let range = selectedTextRange else { return nil }
+        func distance(_ r: CGRect) -> CGFloat {
+            hypot(max(r.minX - point.x, 0, point.x - r.maxX), max(r.minY - point.y, 0, point.y - r.maxY))
+        }
+        let start = distance(caretRect(for: range.start)), end = distance(caretRect(for: range.end))
+        guard min(start, end) < 30 else { return nil }
+        return start <= end ? .start : .end
+    }
+
+    /// A held handle in a band: the page scrolls until it leaves.
+    func checkEdges() {
+        guard moving != nil, let finger, edgeDepth(finger) != 0 else { return stopEdgeScroll() }
+        if edgeLink == nil {
+            let link = CADisplayLink(target: self, selector: #selector(edgeTick))
+            link.add(to: .main, forMode: .common)
+            edgeLink = link
+        }
+    }
+
+    func stopEdgeScroll() {
+        edgeLink?.invalidate()
+        edgeLink = nil
+    }
+
+    /// A frame of it: the page scrolls, faster deeper in the band. The handle's own drag puts the
+    /// selection's end at what's under the finger.
+    @objc func edgeTick() {
+        guard let finger, moving != nil, let scroll = enclosingScroll else {
+            return stopEdgeScroll()
+        }
+        let depth = edgeDepth(finger)
+        guard depth != 0 else { return stopEdgeScroll() }
+        let lowest = -scroll.adjustedContentInset.top
+        let highest = max(lowest, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        let y = min(highest, max(lowest, scroll.contentOffset.y + depth / PageEdges.band * PageEdges.fastest))
+        if y != scroll.contentOffset.y { scroll.contentOffset.y = y }
+    }
+}
+
+/// Where the to-do's pinned title and pills end, in the window (TaskDetailView measures it), and
+/// how the page scrolls at its edges.
+@MainActor enum PageEdges {
+    static var pinnedBottom: CGFloat = 0
+    /// How near the top or the bottom a held handle scrolls the page, and its fastest step a frame.
+    static let band: CGFloat = 50
+    static let fastest: CGFloat = 14
+}
+
+/// Watches a touch on the page without taking part in it: where the finger is while a selection
+/// handle is dragged (the text view's own gestures do the dragging).
+final class PageTouchWatch: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    var began: ((CGPoint) -> Void)?
+    var moved: ((CGPoint) -> Void)?
+    var ended: (() -> Void)?
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first, numberOfTouches <= 1 { began?(touch.location(in: nil)) }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first { moved?(touch.location(in: nil)) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        ended?()
+        state = .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        ended?()
+        state = .failed
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }
 
 /// The page's room for text: never cut to the view's height. (A text view that doesn't scroll makes
@@ -351,6 +523,7 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
         textView.onBackspace = { [weak self] _ in self?.backspace() ?? false }
         textView.onPaste = { [weak self] pasteboard in self?.paste(pasteboard) ?? false }
         textView.onBlock = { [weak self] item, _ in self?.chooseBlock(item) }
+        textView.watchEdges()
         layout.heightsChanged = { [weak self] in self?.relayout() }
         #if DEBUG
         layout.caretProbe = { [weak self] in self?.caretProbe() ?? "none" }
