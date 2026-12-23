@@ -1,31 +1,53 @@
 import Foundation
 import Observation
 import SkipFuse
+import SkipKeychain
 import WxCore
 
-/// The signed-in account, in the app's own folder (Android keeps it private to the app, and
-/// backups are off in the manifest).
-struct Account: Codable {
+/// The signed-in account. The token is in Android's Keystore (SkipKeychain: encrypted shared
+/// preferences, with the key in the Keystore); the server, email and user id are a file in the
+/// app's own folder. Backups are off in the manifest.
+struct Account {
     var server: String
     var email: String
     var token: String
     var userID: String
 
+    /// What's in the file. `token` is only in files written before the Keystore held it.
+    struct File: Codable {
+        var server: String
+        var email: String
+        var userID: String
+        var token: String?
+    }
+
     static var directory: URL { URL.applicationSupportDirectory.appendingPathComponent("Wxnderlist") }
     static var storePath: String { directory.appendingPathComponent("store.sqlite").path }
     static var file: URL { directory.appendingPathComponent("account.json") }
+    static let tokenKey = "account-token"
 
     static func load() -> Account? {
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONDecoder().decode(Account.self, from: data)
+        guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(File.self, from: data) else { return nil }
+        if let token = (try? Keychain.shared.string(forKey: tokenKey)) ?? nil {
+            return Account(server: saved.server, email: saved.email, token: token, userID: saved.userID)
+        }
+        // A file from before: its token moves to the Keystore, and out of the file.
+        guard let token = saved.token else { return nil }
+        let account = Account(server: saved.server, email: saved.email, token: token, userID: saved.userID)
+        try? account.save()
+        return account
     }
 
     func save() throws {
+        try Keychain.shared.set(token, forKey: Account.tokenKey)
         try FileManager.default.createDirectory(at: Account.directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(self).write(to: Account.file, options: [.atomic])
+        try JSONEncoder().encode(File(server: server, email: email, userID: userID)).write(to: Account.file, options: [.atomic])
     }
 
-    static func forget() { try? FileManager.default.removeItem(at: directory) }
+    static func forget() {
+        try? Keychain.shared.removeValue(forKey: tokenKey)
+        try? FileManager.default.removeItem(at: directory)
+    }
 }
 
 /// A screen of to-dos: a list, or a smart list (by its raw name).
