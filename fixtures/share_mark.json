@@ -1,5 +1,5 @@
 {
-  "about": "The shared mark on a list's or shared folder's row in the sidebar: who is in it besides you ('me'). `mark` is people, agents, both or null (none). An invitation nobody answered doesn't count. WxCore ShareMark, Wx.ShareMark.",
+  "about": "The two people on a list's or shared folder's row in the sidebar: it shows when other people are in it. `label` is the tooltip, naming them in the order they joined ('members' is that order; you are 'me'); null: no mark. Agents, yours or anyone's, don't count, and neither does an invitation nobody answered. WxCore ShareMark, Wx.ShareMark.",
   "cases": [
     {
       "name": "only you",
@@ -7,101 +7,215 @@
       "members": [
         {
           "user": "me",
+          "name": "Me",
           "kind": "person"
         }
       ],
-      "mark": null
+      "label": null
     },
     {
-      "name": "a person",
+      "name": "one person",
       "folder": false,
       "members": [
         {
           "user": "me",
+          "name": "Me",
           "kind": "person"
         },
         {
-          "user": "bob",
-          "kind": "person"
+          "user": "bea",
+          "name": "Bea Birch",
+          "kind": "person",
+          "status": "accepted"
         }
       ],
-      "mark": "people"
+      "label": "Shared with Bea Birch"
     },
     {
-      "name": "your own agent",
+      "name": "two people",
       "folder": false,
       "members": [
         {
           "user": "me",
+          "name": "Me",
+          "kind": "person"
+        },
+        {
+          "user": "bea",
+          "name": "Bea Birch",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "ann",
+          "name": "Ann Avery",
+          "kind": "person",
+          "status": "accepted"
+        }
+      ],
+      "label": "Shared with Bea Birch and Ann Avery"
+    },
+    {
+      "name": "three people",
+      "folder": false,
+      "members": [
+        {
+          "user": "me",
+          "name": "Me",
+          "kind": "person"
+        },
+        {
+          "user": "ann",
+          "name": "Ann Avery",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "bea",
+          "name": "Bea Birch",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "cal",
+          "name": "Cal Cole",
+          "kind": "person",
+          "status": "accepted"
+        }
+      ],
+      "label": "Shared with Ann Avery, Bea Birch and Cal Cole"
+    },
+    {
+      "name": "four people",
+      "folder": false,
+      "members": [
+        {
+          "user": "me",
+          "name": "Me",
+          "kind": "person"
+        },
+        {
+          "user": "ann",
+          "name": "Ann Avery",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "bea",
+          "name": "Bea Birch",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "cal",
+          "name": "Cal Cole",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "dee",
+          "name": "Dee Dune",
+          "kind": "person",
+          "status": "accepted"
+        }
+      ],
+      "label": "Shared with Ann Avery, Bea Birch, Cal Cole and 1 other"
+    },
+    {
+      "name": "six people",
+      "folder": false,
+      "members": [
+        {
+          "user": "me",
+          "name": "Me",
+          "kind": "person"
+        },
+        {
+          "user": "ann",
+          "name": "Ann Avery",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "bea",
+          "name": "Bea Birch",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "cal",
+          "name": "Cal Cole",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "dee",
+          "name": "Dee Dune",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "eli",
+          "name": "Eli Elm",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "fay",
+          "name": "Fay Fern",
+          "kind": "person",
+          "status": "accepted"
+        }
+      ],
+      "label": "Shared with Ann Avery, Bea Birch, Cal Cole and 3 others"
+    },
+    {
+      "name": "your agent",
+      "folder": false,
+      "members": [
+        {
+          "user": "me",
+          "name": "Me",
           "kind": "person"
         },
         {
           "user": "claude",
-          "kind": "agent"
+          "name": "Claude",
+          "kind": "agent",
+          "status": "accepted"
         }
       ],
-      "mark": "agents"
+      "label": null
     },
     {
-      "name": "someone else's agent alone with you",
+      "name": "a person and agents",
       "folder": false,
       "members": [
         {
           "user": "me",
+          "name": "Me",
           "kind": "person"
+        },
+        {
+          "user": "claude",
+          "name": "Claude",
+          "kind": "agent",
+          "status": "accepted"
+        },
+        {
+          "user": "bea",
+          "name": "Bea Birch",
+          "kind": "person",
+          "status": "accepted"
         },
         {
           "user": "helper",
-          "kind": "agent"
+          "name": "Helper",
+          "kind": "agent",
+          "status": "accepted"
         }
       ],
-      "mark": "agents"
-    },
-    {
-      "name": "a person and an agent",
-      "folder": false,
-      "members": [
-        {
-          "user": "me",
-          "kind": "person"
-        },
-        {
-          "user": "bob",
-          "kind": "person"
-        },
-        {
-          "user": "claude",
-          "kind": "agent"
-        }
-      ],
-      "mark": "both"
-    },
-    {
-      "name": "several of each",
-      "folder": false,
-      "members": [
-        {
-          "user": "me",
-          "kind": "person"
-        },
-        {
-          "user": "bob",
-          "kind": "person"
-        },
-        {
-          "user": "cat",
-          "kind": "person"
-        },
-        {
-          "user": "claude",
-          "kind": "agent"
-        },
-        {
-          "user": "helper",
-          "kind": "agent"
-        }
-      ],
-      "mark": "both"
+      "label": "Shared with Bea Birch"
     },
     {
       "name": "a person who has not answered",
@@ -109,50 +223,17 @@
       "members": [
         {
           "user": "me",
+          "name": "Me",
           "kind": "person"
         },
         {
-          "user": "bob",
+          "user": "bea",
+          "name": "Bea Birch",
           "kind": "person",
           "status": "pending"
         }
       ],
-      "mark": null
-    },
-    {
-      "name": "an agent, and a person who has not answered",
-      "folder": false,
-      "members": [
-        {
-          "user": "me",
-          "kind": "person"
-        },
-        {
-          "user": "claude",
-          "kind": "agent"
-        },
-        {
-          "user": "bob",
-          "kind": "person",
-          "status": "pending"
-        }
-      ],
-      "mark": "agents"
-    },
-    {
-      "name": "someone whose name has not arrived yet",
-      "folder": false,
-      "members": [
-        {
-          "user": "me",
-          "kind": "person"
-        },
-        {
-          "user": "new",
-          "kind": null
-        }
-      ],
-      "mark": "people"
+      "label": null
     },
     {
       "name": "a shared folder with only you",
@@ -160,10 +241,11 @@
       "members": [
         {
           "user": "me",
+          "name": "Me",
           "kind": "person"
         }
       ],
-      "mark": "people"
+      "label": null
     },
     {
       "name": "a shared folder with your agent",
@@ -171,14 +253,17 @@
       "members": [
         {
           "user": "me",
+          "name": "Me",
           "kind": "person"
         },
         {
           "user": "claude",
-          "kind": "agent"
+          "name": "Claude",
+          "kind": "agent",
+          "status": "accepted"
         }
       ],
-      "mark": "agents"
+      "label": null
     },
     {
       "name": "a shared folder with a person and an agent",
@@ -186,18 +271,53 @@
       "members": [
         {
           "user": "me",
+          "name": "Me",
           "kind": "person"
         },
         {
-          "user": "bob",
-          "kind": "person"
+          "user": "bea",
+          "name": "Bea Birch",
+          "kind": "person",
+          "status": "accepted"
         },
         {
           "user": "claude",
-          "kind": "agent"
+          "name": "Claude",
+          "kind": "agent",
+          "status": "accepted"
         }
       ],
-      "mark": "both"
+      "label": "Shared with Bea Birch"
+    },
+    {
+      "name": "a shared folder with three people",
+      "folder": true,
+      "members": [
+        {
+          "user": "me",
+          "name": "Me",
+          "kind": "person"
+        },
+        {
+          "user": "ann",
+          "name": "Ann Avery",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "bea",
+          "name": "Bea Birch",
+          "kind": "person",
+          "status": "accepted"
+        },
+        {
+          "user": "cal",
+          "name": "Cal Cole",
+          "kind": "person",
+          "status": "accepted"
+        }
+      ],
+      "label": "Shared with Ann Avery, Bea Birch and Cal Cole"
     }
   ]
 }

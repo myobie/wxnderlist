@@ -6,7 +6,7 @@ defmodule Wx.SyncHelpers do
   alias Wx.{Accounts, ListMembership, Lists, Memberships, Repo, Tasks, UUIDv7}
 
   def user!(name) do
-    {:ok, user} = Accounts.create_user(%{name: name, email: "#{name}-#{System.unique_integer([:positive])}@example.com"})
+    {:ok, user} = Accounts.create_user(%{name: name, email: "#{String.replace(name, " ", ".")}-#{System.unique_integer([:positive])}@example.com"})
     user
   end
 

@@ -3353,15 +3353,15 @@ defmodule WxWeb.AppLive do
         <%= for item <- @sidebar.items do %>
           <%= case item do %>
             <% {:list, l, n} -> %>
-              <.nav_list list={l} count={n} title={sidebar_name(l)} emoji={sidebar_emoji(l)} view={@view} mark={@sidebar.marks[l.id]} group="top" />
+              <.nav_list list={l} count={n} title={sidebar_name(l)} emoji={sidebar_emoji(l)} view={@view} shared_with={@sidebar.marks[l.id]} group="top" />
             <% {kind, f, lists} -> %>
               <%!-- A folder: its name (drag to reorder; drop a list on a private folder to file it there), and a ⋯ menu with
                    what you can do to it: rename, add a list, share, delete or leave. Its lists always show under it. --%>
               <div class="wx-folder-row" id={"folder-#{f.id}"}>
-                <div class="wx-folder" draggable="true" data-sidebar-kind={Atom.to_string(kind)} data-sidebar-id={f.id} data-sidebar-group="top"><.icon name="icon-chevron-down" class="wx-nav-icon wx-folder-chevron" /><span class="wx-grow">{f.title}</span><.share_mark :if={kind == :shared_folder} mark={@sidebar.marks[f.id] || :people} class="wx-folder-shared" /></div>
+                <div class="wx-folder" draggable="true" data-sidebar-kind={Atom.to_string(kind)} data-sidebar-id={f.id} data-sidebar-group="top"><.icon name="icon-chevron-down" class="wx-nav-icon wx-folder-chevron" /><span class="wx-grow">{f.title}</span><.share_mark :if={@sidebar.marks[f.id]} names={@sidebar.marks[f.id]} class="wx-folder-shared" /></div>
                 <.folder_menu kind={kind} folder={f} owns={kind == :shared_folder and owns_folder?(@sidebar, f.id)} />
               </div>
-              <.nav_list :for={{l, n} <- lists} list={l} count={n} title={sidebar_name(l)} emoji={sidebar_emoji(l)} view={@view} indent mark={@sidebar.marks[l.id]}
+              <.nav_list :for={{l, n} <- lists} list={l} count={n} title={sidebar_name(l)} emoji={sidebar_emoji(l)} view={@view} indent shared_with={@sidebar.marks[l.id]}
                          group={if kind == :shared_folder, do: "shared:#{f.id}", else: "folder:#{f.id}"} />
           <% end %>
         <% end %>
@@ -4781,13 +4781,15 @@ defmodule WxWeb.AppLive do
   defp list_name(%{title: title}), do: title
   defp list_name(_), do: ""
 
-  attr :mark, :atom, required: true
+  attr :names, :list, required: true
   attr :class, :string, required: true
 
-  # Who a list or shared folder is shared with: a person, an agent, or both overlapping a little.
+  # Two people: others are in this list or shared folder.
   def share_mark(assigns) do
+    assigns = assign(assigns, label: Wx.ShareMark.label(assigns.names))
+
     ~H"""
-    <span class="wx-mark" role="img" title={Wx.ShareMark.label(@mark)} aria-label={Wx.ShareMark.label(@mark)}><.icon name={Wx.ShareMark.icon(@mark)} class={["wx-nav-icon", @class, @mark == :both && "wx-mark-both"]} /></span>
+    <span class="wx-mark" role="img" title={@label} aria-label={@label}><.icon name="icon-person-2-16" class={@class} /></span>
     """
   end
 
@@ -4798,7 +4800,7 @@ defmodule WxWeb.AppLive do
   attr :indent, :boolean, default: false
   attr :icon, :string, default: "icon-list-bullet"
   attr :emoji, :string, default: nil, doc: "a list titled with an emoji first: that emoji instead of the icon (Wx.ListTitle)"
-  attr :mark, :atom, default: nil, doc: "who it's shared with: :people, :agents or :both (Wx.ShareMark)"
+  attr :shared_with, :list, default: nil, doc: "the other people's names (Wx.ShareMark)"
   attr :group, :string, default: nil, doc: "where it can be dragged among (top, folder:<id>, shared:<id>); nil: it can't (the Inbox)"
 
   # To-dos dropped on a list move there, and lists drag around the sidebar (the Sidebar hook on the nav).
@@ -4807,7 +4809,7 @@ defmodule WxWeb.AppLive do
     <.link patch={"/app/lists/#{@list.id}"} id={"nav-#{@list.id}"} data-list-id={@list.id}
            draggable={@group && "true"} data-sidebar-kind={@group && "list"} data-sidebar-id={@group && @list.id} data-sidebar-group={@group}
            class={["wx-nav", @indent && "wx-indent", @view == {:list, @list.id} && "wx-active"]}>
-      <span :if={@emoji} class="wx-nav-icon wx-nav-emoji" aria-hidden="true">{@emoji}</span><.icon :if={!@emoji} name={@icon} class="wx-nav-icon" /><span class="wx-grow">{@title}</span><.share_mark :if={@mark} mark={@mark} class="wx-shared-mark" /><span class="wx-count">{count(@count)}</span>
+      <span :if={@emoji} class="wx-nav-icon wx-nav-emoji" aria-hidden="true">{@emoji}</span><.icon :if={!@emoji} name={@icon} class="wx-nav-icon" /><span class="wx-grow">{@title}</span><.share_mark :if={@shared_with} names={@shared_with} class="wx-shared-mark" /><span class="wx-count">{count(@count)}</span>
     </.link>
     """
   end

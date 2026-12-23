@@ -393,8 +393,8 @@ struct FolderRow: View {
                 Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 28)
                 Text(title).fontWeight(.semibold)
                 Spacer()
-                // A shared folder's people and agents (WxCore ShareMark; one with only you still has the person).
-                if case .sharedFolder(let f, _, _) = item { ShareMarkView(mark: session.shareMarks()[f.id] ?? .people) }
+                // With other people in a shared folder (WxCore ShareMark).
+                if case .sharedFolder(let f, _, _) = item, let mark = session.shareMarks()[f.id] { ShareMarkView(mark: mark) }
             }
         }
         .buttonStyle(.plain)
@@ -464,7 +464,7 @@ struct HomeRow: View {
     let title: String
     let count: Int
     var emoji: String? = nil
-    /// Who it's shared with besides you, before the count (WxCore ShareMark; nil: only you).
+    /// The other people in it: a mark before the count (WxCore ShareMark; nil: only you and agents).
     var shared: ShareMark? = nil
 
     var body: some View {
@@ -478,18 +478,15 @@ struct HomeRow: View {
     }
 }
 
-/// The shared mark: a person for people, the agents' picture for agents, both when both.
+/// The mark of a list or folder other people are in. One person: Skip has no picture of two.
 struct ShareMarkView: View {
     let mark: ShareMark
 
     var body: some View {
-        HStack(spacing: 0) {
-            if mark != .agents { Image(systemName: "person.fill") }
-            if mark != .people { Image(systemName: "person.crop.circle") }
-        }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .accessibilityLabel(Text(mark == .people ? "Shared with people" : mark == .agents ? "Shared with agents" : "Shared with people and agents"))
+        Image(systemName: "person.fill")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(Text(mark.label))
     }
 }
 

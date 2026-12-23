@@ -5,7 +5,6 @@
 @source "../css";
 @source "../js";
 @source "../../lib/wx_web";
-@source "../../lib/wx/share_mark.ex";
 
 /* A Tailwind plugin that makes "hero-#{ICON}" classes available.
    The heroicons installation itself is managed by your mix.exs */
@@ -697,10 +696,10 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-nav-icon { width: 19px; height: 19px; flex: none; color: var(--nav-icon); opacity: .85; }
 /* Our own icons are drawn at their own size, 20, never scaled; the words stay where they were. */
 .wx-app [class^="icon-"].wx-nav-icon { width: 20px; height: 20px; margin-left: -1px; opacity: 1; }
-.wx-app [class^="icon-"]:is(.wx-shared-mark, .wx-folder-shared) { margin-left: 0; color: var(--fg-secondary); -webkit-mask-size: 16px; mask-size: 16px; }
+.wx-app [class^="icon-"]:is(.wx-shared-mark, .wx-folder-shared) { width: 16px; height: 16px; margin: 0; opacity: 1; color: var(--fg-secondary); }
 .wx-app .wx-nav.wx-active .wx-nav-icon { color: var(--nav-text); } .wx-app .wx-nav.wx-active [class^="icon-"].wx-shared-mark { color: var(--nav-count); }
-.wx-app [class^="icon-"].wx-nav-icon.wx-mark-both { width: 31px; -webkit-mask-size: 27px 16px; mask-size: 27px 16px; }
-.wx-app .wx-mark { display: inline-flex; flex: none; }
+/* The drawing ends 1 before its edge: 12 to the count, as from the count to the row's edge. */
+.wx-app .wx-mark { display: inline-flex; flex: none; margin-right: -1px; }
 .wx-app .wx-nav-emoji { display: inline-flex; align-items: center; justify-content: center; font-size: 15px; line-height: 1; opacity: 1; }
 /* A list in a folder: its icon under the folder name's first letter (12 in, the 19 icon, the 12 gap). */
 .wx-app .wx-indent { padding-left: 43px; }
@@ -1389,8 +1388,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-nav:active { background: var(--fill-base); }
   .wx-app .wx-nav.wx-indent { padding-left: 47px; }
   .wx-app .wx-nav-icon { width: 21px; height: 21px; }
-  /* 24 beside the bigger words, as on the iPhone; it takes the room of 21. The small shared mark stays 16. */
-  .wx-app [class^="icon-"].wx-nav-icon:not(.wx-shared-mark, .wx-folder-shared) { width: 24px; height: 24px; margin: 0 -1.5px; }
+  /* 24 beside the bigger words, as on the iPhone; it takes the room of 21. */
+  .wx-app [class^="icon-"].wx-nav-icon { width: 24px; height: 24px; margin: 0 -1.5px; }
   .wx-app .wx-sidebar .wx-count { font-size: 15px; }
   .wx-app .wx-folder-row { background: var(--bg-raised); border-radius: 0; }
   .wx-app .wx-folder { min-height: 52px; padding: 0 52px 0 16px !important; border-radius: 0; font-size: 17px; font-weight: 500; color: var(--fg-primary); }

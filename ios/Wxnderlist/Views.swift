@@ -906,7 +906,7 @@ struct HomeView: View {
         case .sharedFolder(let f, let fm, let lists):
             // Adding a list to a shared folder takes write access to it (the server's rule).
             let canAdd = Roles.can(fm.role, accepted: fm.isAccepted, "write_tasks")
-            FolderRow(title: f.title, count: lists.count, open: openFolders.contains(item.id), shared: session.shareMark(f.id) ?? .people, toggle: { toggleFolder(item.id) },
+            FolderRow(title: f.title, count: lists.count, open: openFolders.contains(item.id), shared: session.shareMark(f.id), toggle: { toggleFolder(item.id) },
                       share: { session.sharing = .folder(f.id) },
                       add: canAdd ? { newListIn = ("shared", f.id, item.id) } : nil)
                     .modifier(HomeRowBack(pane: pane, open: false, first: first, last: last))
@@ -1004,7 +1004,7 @@ struct Row: View {
     let count: Int
     /// An invitation you haven't answered: a dot instead of a count.
     var isNew = false
-    /// Who it's shared with: people, agents or both, before the count, as on the Mac (nil: only you).
+    /// The other people in it: a mark before the count, as on the Mac (nil: only you and agents).
     var shared: ShareMark?
     /// A list titled with an emoji first: that emoji instead of the symbol (`ListRecord.emoji`).
     var emoji: String? = nil
@@ -2913,8 +2913,8 @@ struct AddLinkCard: View {
     }
 }
 
-/// A shared list's or folder's person, agent or both in the sidebar: tapping it opens the Share sheet
-/// (its own button, so the row around it still opens the list).
+/// The two people on a shared list's or folder's row (WxCore ShareMark): tapping them opens the
+/// Share sheet (their own button, so the row around it still opens the list).
 struct SharedMark: View {
     @CurrentSession var session
     @Environment(\.homeRowOpen) private var open
@@ -2922,23 +2922,17 @@ struct SharedMark: View {
     let share: (() -> Void)?
 
     var body: some View {
-        let icon = Image(WxIcon.asset(mark.symbol) ?? "").resizable().frame(width: mark.width, height: .iconMeta).foregroundStyle(open ? session.swatch.navCount : session.swatch.fgSecondary)
+        let icon = Image(WxIcon.asset(ShareMark.symbol) ?? "").resizable().frame(width: .iconMeta, height: .iconMeta).foregroundStyle(open ? session.swatch.navCount : session.swatch.fgSecondary)
         if let share {
-            Button(action: share) { icon.frame(width: mark.width + 16, height: 32).contentShape(Rectangle()) }
+            Button(action: share) { icon.frame(width: 32, height: 32).contentShape(Rectangle()) }
                 .buttonStyle(.borderless)
                 .padding(.vertical, -6)
+                // They end 12 before the count: 8 of the button's room and 1 of the drawing's, 8 between, 5 back.
+                .padding(.trailing, -5)
                 .accessibilityLabel("Share")
-                .accessibilityValue(label)
+                .accessibilityValue(mark.label)
         } else {
-            icon.accessibilityLabel(label)
-        }
-    }
-
-    private var label: Text {
-        switch mark {
-        case .people: Text("Shared with people")
-        case .agents: Text("Shared with agents")
-        case .both: Text("Shared with people and agents")
+            icon.accessibilityLabel(mark.label)
         }
     }
 }

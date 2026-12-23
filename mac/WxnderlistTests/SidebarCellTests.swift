@@ -73,19 +73,16 @@ struct SidebarCellTests {
         #expect(!added.sharedMark.frame.intersects(added.addButton.frame), "the + covers the people icon")
     }
 
-    /// An agent alone stands where a person alone does; with both, the agent keeps that place and the person is before it.
-    @Test func everyMarkEndsInOneColumn() throws {
-        func mark(_ shared: ShareMark?) throws -> NSButton {
+    @Test func theMarkSaysWhoIsInIt() throws {
+        func mark(_ names: [String]) throws -> NSButton {
             let node = try folder(count: 6)
-            node.shared = shared
+            node.shared = ShareMark(names: names)
             return cell(node, canAdd: false).sharedMark
         }
-        let people = try mark(.people), agents = try mark(.agents), both = try mark(.both)
-        #expect(people.frame == agents.frame)
-        #expect(both.frame.maxX == people.frame.maxX && both.frame.width == people.frame.width + 11)
-        #expect(both.image?.size == NSSize(width: 27, height: 16) && agents.image?.size == NSSize(width: 16, height: 16))
-        #expect(Set([people, agents, both].compactMap(\.toolTip)).count == 3)
-        #expect(try mark(nil).isHidden)
+        let shared = try mark(["Bea", "Cal"])
+        #expect(!shared.isHidden && shared.toolTip == "Shared with Bea and Cal")
+        #expect(shared.image?.size == NSSize(width: 16, height: 16))
+        #expect(try mark([]).isHidden)
     }
 
     /// A name too long for the row ends in an ellipsis inside its field, clear of the count.
