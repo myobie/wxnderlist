@@ -193,11 +193,13 @@ extension View {
 struct DetailControl: View {
     let symbol: String
     let swatch: Swatch
+    @Environment(\.inCard) private var inCard
 
     var body: some View {
+        let size = inCard ? PadPanes.cardControl : D.navControl
         WxImage(symbol)
             .foregroundStyle(swatch.buttons)
-            .frame(width: D.navControl, height: D.navControl)
+            .frame(width: size, height: size)
             .contentShape(Circle())
             .navGlass(Circle(), swatch: swatch)
     }
@@ -303,7 +305,7 @@ struct LatestCommentBubble: View {
                 }
                 .padding(.leading, 9)
                 .padding(.trailing, 7)
-                .frame(height: D.bubbleHeight)
+                .frame(height: inCard ? PadPanes.cardBubble : D.bubbleHeight)
                 .contentShape(Capsule())
                 .navGlass(Capsule(), swatch: swatch)
             }

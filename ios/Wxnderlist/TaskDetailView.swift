@@ -566,9 +566,9 @@ struct TaskDetailView: View {
                     .accessibilityIdentifier("comment-text")
                     .lineLimit(1...6)
                     // Return is a new line; the button sends.
-                    .padding(.vertical, D.navFieldVertical)
-                    // One line (17 type, about 22) is the capsule's 48, so the + and Send sit centred in it.
-                    .frame(maxWidth: .infinity, minHeight: D.navControl, alignment: .leading)
+                    .padding(.vertical, (navControl - 22) / 2)
+                    // One line (17 type, about 22) is less than the capsule, so the + and Send sit centred in it.
+                    .frame(maxWidth: .infinity, minHeight: navControl, alignment: .leading)
                     .contentShape(Rectangle())
                     // The capsule's padding is the field too (not the + beside it).
                     .onTapGesture { writingComment = true }
@@ -584,20 +584,20 @@ struct TaskDetailView: View {
                     .buttonStyle(PressScale())
                     .disabled(empty)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .padding(.bottom, (D.navControl - D.navSend) / 2)
+                    .padding(.bottom, (navControl - D.navSend) / 2)
                     .measured("control-send", global: true)
                     .accessibilityLabel("Send")
                     .accessibilityIdentifier("comment-send")
                 } else if !inCard {
                     plusMenu(task, swatch: swatch)
-                        .padding(.bottom, (D.navControl - D.navPlus) / 2)
+                        .padding(.bottom, (navControl - D.navPlus) / 2)
                 }
             }
             .padding(.leading, D.navFieldLeading)
             .padding(.trailing, D.navFieldTrailing)
-            .frame(minHeight: D.navControl)
+            .frame(minHeight: navControl)
             // A capsule while it's one line.
-            .navGlass(RoundedRectangle(cornerRadius: D.navControl / 2, style: .continuous), swatch: swatch)
+            .navGlass(RoundedRectangle(cornerRadius: navControl / 2, style: .continuous), swatch: swatch)
             .measured("comment-field", global: true)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("comment-field")
@@ -752,6 +752,9 @@ struct TaskDetailView: View {
             }
         })
     }
+
+    /// The comment field's height, and the buttons' beside it.
+    var navControl: CGFloat { inCard ? PadPanes.cardControl : D.navControl }
 
     /// The newest comments, above the comment field.
     func showThreadEnd(_ proxy: ScrollViewProxy) {

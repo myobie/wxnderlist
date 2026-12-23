@@ -86,11 +86,15 @@ public enum PadPanes {
     public static let cardTopRadius = 24.0
     /// From the card's sides and bottom to the comment field and ⋯: the same all round, so they nest in its round corners.
     public static let cardNavigation = 12.0
+    /// The card's comment field, + and ⋯: the size of the system's own buttons, less than an iPhone's.
+    public static let cardControl = 44.0
+    /// The newest comment's bubble over them.
+    public static let cardBubble = 48.0
     /// Under the newest comment, so that at the thread's end it's this much above the comment field.
-    public static let cardThreadEnd = cardNavigation * 3 + PhoneDetail.navControl
+    public static let cardThreadEnd = cardNavigation * 3 + cardControl
     /// The card's bottom corners follow the screen's, and are never less round than this: around the comment
     /// field's own round ends with the same gap everywhere.
-    public static let cardBottomRadius = cardNavigation + PhoneDetail.navControl / 2
+    public static let cardBottomRadius = cardNavigation + cardControl / 2
 
     /// How far under the status bar the panes' first line has its middle: the lists' buttons, the list's
     /// name and the open to-do's title (its first line) are level.
