@@ -489,7 +489,11 @@ struct ShareMarkView: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(mark.faces, id: \.id) { PersonDot(session: session, userID: $0.id, size: 20, letters: 1) }
-            if let more = mark.moreText { Text(more).font(.footnote).foregroundStyle(.secondary) }
+            if let more = mark.moreText {
+                Text(more).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(Color.gray))
+            }
         }
         .accessibilityLabel(Text(mark.label))
     }

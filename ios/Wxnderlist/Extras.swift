@@ -50,7 +50,11 @@ struct AvatarView: View {
                 // StableHash, not hashValue: the same colour on every launch.
                 let name = user?.name ?? fallbackName ?? "?"
                 Circle().fill(Color(hue: StableHash.hue(name), saturation: 0.45, brightness: 0.75))
-                Text(initials(name)).font(initialSize.map { .system(size: $0, weight: initialWeight) } ?? .system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
+                if letters == 1 {
+                    CenteredLettersView(text: initials(name), size: initialSize ?? size * 0.5, weight: .semibold).foregroundStyle(.white)
+                } else {
+                    Text(initials(name)).font(initialSize.map { .system(size: $0, weight: initialWeight) } ?? .system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
+                }
             }
         }
         .frame(width: size, height: size)

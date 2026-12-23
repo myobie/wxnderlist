@@ -29,10 +29,6 @@ defmodule Wx.ShareMarkTest do
     end
   end
 
-  test "a count too long for its circle is cut short" do
-    assert Enum.map([2, 9, 10], &ShareMark.more_text/1) == ["+2", "+9", "9+"]
-  end
-
   defp target!(me, false), do: list!(me, "Trip").id
 
   defp target!(me, true) do

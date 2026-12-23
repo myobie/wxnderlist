@@ -698,11 +698,14 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app [class^="icon-"].wx-nav-icon { width: 20px; height: 20px; margin-left: -1px; opacity: 1; }
 .wx-app .wx-nav.wx-active .wx-nav-icon { color: var(--nav-text); }
 /* The faces on a shared row: 16, the second 3 over the first, which is cut out by a gap of 1 (WxCore ShareMark.stack). */
-.wx-app .wx-mark { display: inline-flex; flex: none; padding: 0 2px; }
+.wx-app .wx-mark { display: inline-flex; flex: none; padding-left: 2px; }
 .wx-app .wx-mark > * + * { margin-left: -3px; }
 .wx-app .wx-mark > :not(:last-child) { -webkit-mask: radial-gradient(circle at 21px 8px, transparent 9px, #000 9.5px); mask: radial-gradient(circle at 21px 8px, transparent 9px, #000 9.5px); }
-.wx-app .wx-mark .wx-initials { font-size: 8px !important; line-height: 1; }
-.wx-app .wx-mark-more { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--fg-secondary); color: var(--bg-base); font-size: 8px; font-weight: 700; line-height: 1; }
+.wx-app .wx-mark-disc { display: block; flex: none; font-size: 8px; font-weight: 600; }
+.wx-app .wx-mark-disc text { fill: white; }
+.wx-app .wx-mark-more { font-weight: 700; }
+.wx-app .wx-mark-more circle { fill: var(--fg-secondary); }
+.wx-app .wx-mark-more text { fill: var(--bg-base); }
 .wx-app .wx-nav-emoji { display: inline-flex; align-items: center; justify-content: center; font-size: 15px; line-height: 1; opacity: 1; }
 /* A list in a folder: its icon under the folder name's first letter (12 in, the 19 icon, the 12 gap). */
 .wx-app .wx-indent { padding-left: 43px; }

@@ -4790,7 +4790,19 @@ defmodule WxWeb.AppLive do
     assigns = assign(assigns, faces: faces, more: more, label: Wx.ShareMark.label(assigns.people))
 
     ~H"""
-    <span class={["wx-mark", @class]} role="img" title={@label} aria-label={@label}><.avatar :for={p <- @faces} user={p} size={16} letters={1} /><span :if={@more > 0} class="wx-mark-more">{Wx.ShareMark.more_text(@more)}</span></span>
+    <span class={["wx-mark", @class]} role="img" title={@label} aria-label={@label}><%= for p <- @faces do %><.avatar :if={p.avatar_key} user={p} size={16} /><.mark_disc :if={!p.avatar_key} text={p |> initials() |> String.first()} style={"fill:#{avatar_color(p)}"} /><% end %><.mark_disc :if={@more > 0} text={@more} class="wx-mark-more" /></span>
+    """
+  end
+
+  attr :text, :any, required: true
+  attr :class, :string, default: nil
+  attr :style, :string, default: nil
+
+  # A letter or number in a circle. One drawing, so both land on the same part of a pixel: as text on
+  # a rounded box, the box moved to a whole pixel and the letter didn't, and it stood off the middle.
+  defp mark_disc(assigns) do
+    ~H"""
+    <svg class={["wx-mark-disc", @class]} width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" style={@style} /><text x="8" y="8" dy=".352em" text-anchor="middle">{@text}</text></svg>
     """
   end
 
@@ -4957,7 +4969,6 @@ defmodule WxWeb.AppLive do
 
   attr :user, :map, default: nil
   attr :size, :integer, default: 24
-  attr :letters, :integer, default: 2, doc: "How many of the initials show: one where the picture is too small for two."
   attr :users, :map, default: %{}, doc: "Everyone known, to name an agent's owner."
   attr :status, :string, default: nil, doc: "An agent's status (queued, working): its eyes' shape."
   attr :live_until, :any, default: nil, doc: "Until when the agent is at work now (Wx.AgentWork.state): its eyes move till then."
@@ -4987,9 +4998,11 @@ defmodule WxWeb.AppLive do
   def avatar(assigns) do
     ~H"""
     <img :if={@user && @user.avatar_key} src={"/avatars/#{@user.id}?k=#{@user.avatar_key |> String.split("/") |> List.last()}"} class="wx-avatar" style={"width:#{@size}px;height:#{@size}px"} alt="" />
-    <span :if={!(@user && @user.avatar_key)} class="wx-avatar wx-initials" style={"width:#{@size}px;height:#{@size}px;font-size:#{round(@size * 0.42)}px;background:hsl(#{:erlang.phash2((@user && @user.name) || "?", 360)},40%,60%)"}>{String.slice(initials(@user), 0, @letters)}</span>
+    <span :if={!(@user && @user.avatar_key)} class="wx-avatar wx-initials" style={"width:#{@size}px;height:#{@size}px;font-size:#{round(@size * 0.42)}px;background:#{avatar_color(@user)}"}>{initials(@user)}</span>
     """
   end
+
+  defp avatar_color(user), do: "hsl(#{:erlang.phash2((user && user.name) || "?", 360)},40%,60%)"
 
   defp initials(nil), do: "?"
   # The first letter of the first two words, skipping what isn't a letter ("Claude (Ann)" is CA), as WxCore's Initials.

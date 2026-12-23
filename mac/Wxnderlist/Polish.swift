@@ -181,6 +181,18 @@ final class AvatarView: NSView {
         drawEditBadge()
     }
 
+    /// Letters or a number in a small circle, what's drawn of them exactly in its middle (WxCore CenteredLetters).
+    static func drawCentered(_ text: String, font: NSFont, color: NSColor, in bounds: NSRect, flipped: Bool) {
+        guard let context = NSGraphicsContext.current?.cgContext, let path = CenteredLetters.path(text, font: font as CTFont) else { return }
+        context.saveGState()
+        context.translateBy(x: bounds.midX, y: bounds.midY)
+        context.scaleBy(x: 1, y: flipped ? -1 : 1)
+        context.addPath(path)
+        context.setFillColor(color.cgColor)
+        context.fillPath()
+        context.restoreGState()
+    }
+
     private func drawPicture() {
         if let user, user.isAgent {
             let t = link == nil ? 0 : CACurrentMediaTime() - clockStart
@@ -201,6 +213,10 @@ final class AvatarView: NSView {
         NSColor(hue: hue, saturation: 0.45, brightness: 0.75, alpha: 1).setFill()
         path.fill()
         let initials = String(Initials.of(name).prefix(letters))
+        if letters == 1 {
+            Self.drawCentered(initials, font: .systemFont(ofSize: initialsSize ?? bounds.height * 0.5, weight: .semibold), color: .white, in: bounds, flipped: isFlipped)
+            return
+        }
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: initialsSize ?? bounds.height * 0.42, weight: .semibold), .foregroundColor: NSColor.white]
         let size = initials.size(withAttributes: attrs)
         initials.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: attrs)

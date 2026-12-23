@@ -2926,6 +2926,8 @@ struct SharedMark: View {
             Button(action: share) { faces.frame(width: mark.width(Self.stack) + 12, height: 32).contentShape(Rectangle()) }
                 .buttonStyle(.borderless)
                 .padding(.vertical, -6)
+                // The faces end 12 before the count: 6 of the button's room, 8 between, 2 back.
+                .padding(.trailing, -2)
                 .accessibilityLabel("Share")
                 .accessibilityValue(mark.label)
         } else {
@@ -2944,12 +2946,31 @@ struct SharedMark: View {
                     .mask { AvatarCutout(size: size, inset: 0, overlap: overlap, gap: gap, cut: i == 0 && mark.people.count > 1) }
             }
             if let more = mark.moreText {
-                Text(more)
-                    .font(.system(size: CGFloat(Self.stack.initialsSize), weight: .bold))
+                CenteredLettersView(text: more, size: CGFloat(Self.stack.initialsSize), weight: .bold)
                     .foregroundStyle(session.swatch.bgBase)
                     .frame(width: size, height: size)
                     .background(Circle().fill(session.swatch.fgSecondary))
             }
+        }
+    }
+}
+
+/// Letters or a number in a small circle, what's drawn of them exactly in its middle (WxCore CenteredLetters).
+struct CenteredLettersView: View {
+    let text: String
+    let size: CGFloat
+    let weight: UIFont.Weight
+
+    var body: some View {
+        let font = UIFont.systemFont(ofSize: size, weight: weight)
+        Outline(letters: CenteredLetters.path(text, font: font as CTFont) ?? CGMutablePath())
+    }
+
+    struct Outline: Shape {
+        let letters: CGPath
+
+        func path(in rect: CGRect) -> Path {
+            Path(letters).applying(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: rect.midX, ty: rect.midY))
         }
     }
 }

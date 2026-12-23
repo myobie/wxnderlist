@@ -30,8 +30,8 @@ public struct ShareMark: Sendable, Equatable {
     /// How many people the count stands for (0: no count).
     public var more: Int { people.count - faces.count }
 
-    /// The count's words, short enough for its circle.
-    public var moreText: String? { more == 0 ? nil : more > 9 ? "9+" : "+\(more)" }
+    /// The count's words: only the number (at most two digits: a list has at most 100 members).
+    public var moreText: String? { more == 0 ? nil : "\(more)" }
 
     /// Up to three names, then how many others.
     public var label: String {

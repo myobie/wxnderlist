@@ -32,10 +32,6 @@ defmodule Wx.ShareMark do
   def faces(people) when length(people) <= 2, do: {people, 0}
   def faces([first | rest]), do: {[first], length(rest)}
 
-  @doc "The count's words, short enough for its circle."
-  def more_text(more) when more > 9, do: "9+"
-  def more_text(more), do: "+#{more}"
-
   @doc "The tooltip: up to three names, then how many others."
   def label(people) do
     {named, rest} = Enum.split(people, 3)

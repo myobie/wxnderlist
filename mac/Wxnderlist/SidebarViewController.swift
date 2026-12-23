@@ -784,7 +784,7 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
     /// How far below the middle a line's baseline goes for its capitals to be centred there, to the half point.
     static func baseline(_ font: NSFont) -> CGFloat { font.capHeight.rounded() / 2 }
 
-    lazy var countAfterMark = count.leadingAnchor.constraint(equalTo: sharedMark.trailingAnchor, constant: 10)
+    lazy var countAfterMark = count.leadingAnchor.constraint(equalTo: sharedMark.trailingAnchor, constant: 8)
     /// The folder's + centred on the counts' last digit, so it stands in the numbers' column.
     lazy var addOnDigits = addButton.centerXAnchor.constraint(equalTo: trailingAnchor, constant: -20 - 4)
 
@@ -983,7 +983,7 @@ final class ShareFacesButton: NSButton {
         }
     }
 
-    /// "+2" in a circle, where the second face would be.
+    /// How many more, in a circle where the second face would be.
     final class MoreCircle: NSView {
         var text = "" { didSet { if text != oldValue { needsDisplay = true } } }
         var fill = NSColor.clear { didSet { needsDisplay = true } }
@@ -992,9 +992,7 @@ final class ShareFacesButton: NSButton {
         override func draw(_ dirtyRect: NSRect) {
             fill.setFill()
             NSBezierPath(ovalIn: bounds).fill()
-            let words = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: CGFloat(ShareMark.stack.initialsSize), weight: .bold), .foregroundColor: ink])
-            let size = words.size()
-            words.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+            AvatarView.drawCentered(text, font: .systemFont(ofSize: CGFloat(ShareMark.stack.initialsSize), weight: .bold), color: ink, in: bounds, flipped: isFlipped)
         }
     }
 }
