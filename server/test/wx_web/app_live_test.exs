@@ -154,7 +154,7 @@ defmodule WxWeb.AppLiveTest do
     assert to_string(link.due_date) == today and to_string(todo.due_date) == today
   end
 
-  test "the sidebar says LISTS over your lists, as the apps do; with none, it doesn't", %{conn: conn} do
+  test "the sidebar says Lists over your lists, as the apps do; with none, it doesn't", %{conn: conn} do
     ann = user!("ann")
     {:ok, view, _} = live(sign_in(conn, ann), "/app")
     refute has_element?(view, "#lists-heading")

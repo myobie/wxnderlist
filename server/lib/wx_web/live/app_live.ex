@@ -3335,7 +3335,7 @@ defmodule WxWeb.AppLive do
           <.icon name={smart_icon(kind)} class="wx-nav-icon" /><span class="wx-grow">{Wx.Web.smart_title(kind)}</span><span class="wx-count">{count(if kind == "completed", do: 0, else: n)}</span>
         </.link>
         <div class="wx-divider"></div>
-        <%!-- LISTS over your lists and folders, as on the Mac and iPhone. --%>
+        <%!-- "Lists" over your lists and folders, as on the Mac and iPhone. --%>
         <div :if={@sidebar.items != [] or @sidebar.invitations != []} class="wx-side-heading" id="lists-heading">Lists</div>
         <%!-- Invitations you haven't answered: lists with a dot; opening one asks Accept or Decline. --%>
         <%= for {kind, m, title} <- @sidebar.invitations do %>

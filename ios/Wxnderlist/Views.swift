@@ -198,7 +198,7 @@ struct SignInView: View {
                                 .accessibilityIdentifier("last-server")
                         }
                     } header: {
-                        Heading("Your server's address")
+                        Text("Your server's address")
                     } footer: {
                         if let serverProblem { Text(serverProblem).foregroundStyle(.red).accessibilityIdentifier("server-problem") }
                     }
@@ -288,7 +288,7 @@ struct SignInView: View {
                 #if DEBUG
                 // Only in development builds: a quick way to this Mac and staging.
                 if !server.showsField {
-                    Section(heading: "Development build") {
+                    Section("Development build") {
                         Picker("Server", selection: Binding(get: { app.signInServer.home }, set: { app.signInServer.home = $0 })) {
                             ForEach(ServerChoice.quick(development: true, thisMac: Self.thisMacReachable), id: \.self) { Text($0.title).tag($0) }
                         }
@@ -1315,7 +1315,7 @@ struct TasksView: View {
                         .contentShape(Rectangle())
                 }
                     .buttonStyle(.plain)
-                    .font(.footnote.weight(.semibold))
+                    .headingStyle(swatch)
                     // On the button itself (a wrapping element would hide it from VoiceOver and the touch tests as a button).
                     .accessibilityLabel("Completed")
                     .accessibilityValue(showCompleted ? "Shown" : "Hidden")
@@ -1323,7 +1323,6 @@ struct TasksView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16))
                     .listRowSeparator(.hidden)
-                    .foregroundStyle(swatch.buttons)
             }
             if showCompleted || selection == .smart(.completed) {
                 ForEach(done, id: \.id) { TaskRow(content: session.rowContent($0, showList: !isList)) }
@@ -1743,10 +1742,9 @@ struct TasksView: View {
     var grouping: Grouping { session.grouping(selection.groupedView) }
 
     func header(_ text: String, owner: String? = nil) -> some View {
-        // Like every heading: all caps, letters spaced a little. An agent's: whose it is after its name, dimmer.
-        Text("\(Text(text))\(owner.map { Text(" " + $0).foregroundStyle(session.swatch.fgSecondary.opacity(0.7)).fontWeight(.regular) } ?? Text(""))")
-            .font(.caption.weight(.semibold)).textCase(.uppercase).kerning(1)
-            .foregroundStyle(session.swatch.fgSecondary)
+        // An agent's: whose it is after its name, dimmer.
+        Text("\(Text(text))\(owner.map { Text(" " + $0).foregroundStyle(session.swatch.buttons.opacity(0.7)).fontWeight(.regular) } ?? Text(""))")
+            .headingStyle(session.swatch)
             .accessibilityLabel(owner.map { "\(text), \($0)'s agent" } ?? text)
     }
 

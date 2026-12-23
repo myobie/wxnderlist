@@ -84,7 +84,7 @@ struct ShareForm: View {
                     EmptyView()
                 }
             } header: {
-                Text(sheet.heading)
+                Heading(sheet.heading)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     if let emailed { Text(emailed).accessibilityIdentifier("emailedNote") }
@@ -92,7 +92,7 @@ struct ShareForm: View {
                 }
             }
             if !waiting.isEmpty {
-                Section("Waiting to Join") {
+                Section(heading: "Waiting to join") {
                     ForEach(waiting) { invitation in
                         LabeledContent(invitation.email) {
                             if invitation.canCancel {
@@ -172,7 +172,7 @@ struct ShareForm: View {
             }
         } header: {
             HStack(spacing: 6) {
-                Text("Link")
+                Heading("Link")
                 if link == nil || linkBusy { ProgressView().controlSize(.mini) }
             }
         } footer: {
@@ -531,7 +531,7 @@ struct InvitePeopleForm: View {
                 }
             }
             if !offered.isEmpty {
-                Section("Suggested") {
+                Section(heading: "Suggested") {
                     ForEach(offered) { s in
                         let token = InviteTokens.token(for: s)
                         Button {

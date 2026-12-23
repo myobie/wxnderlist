@@ -1366,12 +1366,13 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         case .header(let title, let owner):
             let palette = model.palette
             let label = NSTextField(labelWithString: title)
-            label.textColor = palette.fgSecondary
-            label.font = palette.font(13, .bold)
+            // As "Completed" looks.
+            label.textColor = palette.buttons
+            label.font = palette.font(13, .semibold)
             // An agent's section: whose it is after its name, dimmer.
             if let owner {
-                let text = NSMutableAttributedString(string: title, attributes: [.font: palette.font(13, .bold), .foregroundColor: palette.fgSecondary])
-                text.append(NSAttributedString(string: " " + owner, attributes: [.font: palette.font(13), .foregroundColor: palette.fgSecondary.withAlphaComponent(0.7)]))
+                let text = NSMutableAttributedString(string: title, attributes: [.font: palette.font(13, .semibold), .foregroundColor: palette.buttons])
+                text.append(NSAttributedString(string: " " + owner, attributes: [.font: palette.font(13), .foregroundColor: palette.buttons.withAlphaComponent(0.7)]))
                 label.attributedStringValue = text
                 label.setAccessibilityLabel("\(title), \(owner)'s agent")
             }

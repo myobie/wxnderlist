@@ -476,18 +476,24 @@ struct ScreenTitle: View {
     }
 }
 
-/// A section heading: small, all caps, letters spaced a little ("LISTS",
-/// "MEMBERS"). Every grouped list on the iPhone uses it.
+/// A section heading, as the "Completed" one looks ("Lists", a list's name over its to-dos).
+/// Settings and signing in keep the system's.
 struct Heading: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+    @CurrentSession private var session
+    let text: Text
+    init(_ text: String) { self.text = Text(LocalizedStringKey(text)) }
+    /// Words people wrote (a list's name), shown as they are.
+    init(verbatim text: String) { self.text = Text(verbatim: text) }
     var body: some View {
-        Text(LocalizedStringKey(text))
-            .font(.caption.weight(.semibold))
-            .textCase(.uppercase)
-            .kerning(1)
-            .foregroundStyle(.secondary)
+        text.headingStyle(session.swatch)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// What every section heading looks like: 13 semibold in the buttons' colour, in the case it's written in.
+    func headingStyle(_ swatch: Swatch) -> some View {
+        font(.footnote.weight(.semibold)).textCase(nil).foregroundStyle(swatch.buttons)
     }
 }
 
