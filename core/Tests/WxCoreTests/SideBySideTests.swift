@@ -63,6 +63,13 @@ struct PadPanesTests {
         #expect(PadPanes.titleRow == PhoneDetail.navControl)
     }
 
+    /// With a to-do open, all three are side by side where they fit; on a smaller iPad in portrait the lists go over the rest.
+    @Test func listsGoOverTheRestWhereAllThreeDontFit() {
+        func fits(_ window: Double, todoOpen: Bool) -> Bool { window - PadPanes.lists.usual >= PadPanes.rest(window: window, todoOpen: todoOpen) }
+        for window in [1032.0, 1133, 1180, 1376] { #expect(fits(window, todoOpen: true), "\(window)") }
+        for window in [744.0, 820, 834] { #expect(!fits(window, todoOpen: true) && fits(window, todoOpen: false), "\(window)") }
+    }
+
     @Test func yourPictureAndNameAreInTheRowsColumns() {
         #expect(PadPanes.avatarInset + PadPanes.avatar / 2 == PadPanes.rowInset + PadPanes.rowIcon / 2)
         #expect(PadPanes.avatarInset + PadPanes.avatar + PadPanes.avatarGap == PadPanes.rowInset + PadPanes.rowIcon + PadPanes.rowIconGap)

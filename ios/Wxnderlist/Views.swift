@@ -479,32 +479,34 @@ struct HomeView: View {
                     } detail: {
                         // The lists are beside this one when they take room at its left; else its header has a button for them.
                         GeometryReader { list in
-                        HStack(spacing: 0) {
-                        SwiftUI.Group {
-                            switch session.path.first {
-                            case .list(let id)?: TasksView(selection: .list(id)).id(id).environment(\.splitNavigation, true)
-                            case .smart(let kind)?: TasksView(selection: .smart(kind)).id(kind.rawValue).environment(\.splitNavigation, true)
-                            case .folderInvitation(let id)?: FolderInvitationView(membershipID: id).id(id)
-                            default: ContentUnavailableView("Choose a list", icon: "list.bullet")
+                            HStack(spacing: 0) {
+                                SwiftUI.Group {
+                                    switch session.path.first {
+                                    case .list(let id)?: TasksView(selection: .list(id)).id(id).environment(\.splitNavigation, true)
+                                    case .smart(let kind)?: TasksView(selection: .smart(kind)).id(kind.rawValue).environment(\.splitNavigation, true)
+                                    case .folderInvitation(let id)?: FolderInvitationView(membershipID: id).id(id)
+                                    default: ContentUnavailableView("Choose a list", icon: "list.bullet")
+                                    }
+                                }
+                                .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { withAnimation { listsShown = .all } })
+                                // The open to-do; none, and the list has its room (as on the Mac). In the split view's
+                                // own pane, so where the lists only fit over the rest, all of the rest is dimmed.
+                                if case .task(let id)? = todos.last {
+                                    // A card on the list's ground, as on the Mac: no border, no shadow.
+                                    NavigationStack { TaskDetailView(taskID: id) }.id(id)
+                                        .clipShape(RoundedRectangle(cornerRadius: DetailDesign.cardRadius, style: .continuous))
+                                        .padding(.top, PadPanes.cardMargin.top)
+                                        .padding([.trailing, .bottom], PadPanes.cardMargin.side)
+                                        .ignoresSafeArea(.container, edges: .bottom)
+                                        .frame(width: PadPanes.todo(window: window.size.width))
+                                        .background(session.swatch.bgBase.ignoresSafeArea())
+                                        // Back only to the to-do it was opened from; its row in the list, tapped again, closes it.
+                                        .environment(\.closeDetail, CloseDetail(goesBack: todos.count > 1) { session.path.removeLast() })
+                                }
                             }
                         }
-                        .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { withAnimation { listsShown = .all } })
-                    // The open to-do; none, and the list has its room (as on the Mac). In the split view's own
-                    // pane, so when there's only room for the lists over the rest, all of the rest is dimmed.
-                    if case .task(let id)? = todos.last {
-                        // A card on the list's ground, as on the Mac: no border, no shadow.
-                        NavigationStack { TaskDetailView(taskID: id) }.id(id)
-                            .clipShape(RoundedRectangle(cornerRadius: DetailDesign.cardRadius, style: .continuous))
-                            .padding(.top, PadPanes.cardMargin.top)
-                            .padding([.trailing, .bottom], PadPanes.cardMargin.side)
-                            .ignoresSafeArea(.container, edges: .bottom)
-                            .frame(width: PadPanes.todo(window: window.size.width))
-                            .background(session.swatch.bgBase.ignoresSafeArea())
-                            // Back only to the to-do it was opened from; its row in the list, tapped again, closes it.
-                            .environment(\.closeDetail, CloseDetail(goesBack: todos.count > 1) { session.path.removeLast() })
-                    }
-                        }
-                        }
+                        // Less than this beside the lists, and they go over it instead.
+                        .navigationSplitViewColumnWidth(min: PadPanes.rest(window: window.size.width, todoOpen: !todos.isEmpty), ideal: window.size.width)
                     }
             }
             // Never nothing: the list last open, or the Inbox.

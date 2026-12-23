@@ -55,6 +55,12 @@ public enum PadPanes {
     /// The open to-do's width in a window this wide.
     public static func todo(window: Double) -> Double { min(max((window * 0.28).rounded(), 352), 440) }
 
+    /// The least a list is left with beside the lists and the open to-do.
+    public static let list = 320.0
+
+    /// The least room for the list and the open to-do together: with less, the lists go over them.
+    public static func rest(window: Double, todoOpen: Bool) -> Double { list + (todoOpen ? todo(window: window) : 0) }
+
     /// The open to-do is a card, as on the Mac: this much ground to its right and below it (none to its
     /// left: it follows the list), and a little under the status bar.
     public static let cardMargin = (top: 4.0, side: 12.0)
