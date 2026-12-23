@@ -594,7 +594,8 @@ struct TaskDetailView: View {
                 }
             }
             .padding(.leading, D.navFieldLeading)
-            .padding(.trailing, D.navFieldTrailing)
+            // In a card, Send has the same room at its right as above and below it.
+            .padding(.trailing, inCard ? (navControl - D.navSend) / 2 : D.navFieldTrailing)
             .frame(minHeight: navControl)
             // A capsule while it's one line.
             .navGlass(RoundedRectangle(cornerRadius: navControl / 2, style: .continuous), swatch: swatch)
