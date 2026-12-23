@@ -1517,6 +1517,7 @@ struct TasksView: View {
             }
             .font(.largeTitle.bold())
                 .foregroundStyle(ink)
+                .offset(y: splitNavigation ? -PadPanes.titleLift : 0)
             // The list's options are in the bottom bar, at its right (on an iPad here, as on the Mac).
             HStack(spacing: 10) {
             if let people {

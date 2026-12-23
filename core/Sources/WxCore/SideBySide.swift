@@ -77,6 +77,8 @@ public enum PadPanes {
     /// name and the open to-do's title (its first line) are level.
     public static let titleCentre = cardMargin.top + PhoneDetail.sheetBelowStatusBar + PhoneDetail.topSpacer
         + PhoneDetail.titlePadding + PhoneDetail.titleLine / 2
+    /// A list's name is drawn this much higher: with its capitals in the middle, its small letters and emoji look low.
+    public static let titleLift = 1.0
     /// The buttons' height, and a list's name row's.
     public static let titleRow = 48.0
     public static let titleTop = titleCentre - titleRow / 2
