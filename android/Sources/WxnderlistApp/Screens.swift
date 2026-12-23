@@ -6,10 +6,41 @@ struct AppRoot: View {
     @State var model = AppModel()
 
     var body: some View {
-        if let session = model.session {
-            ListsScreen(session: session, signOut: { model.signOut() })
-        } else {
-            SignInScreen(model: model)
+        // Read here, not inside Group's closure, so Skip redraws when it changes.
+        let session = model.session
+        let _ = (model.pendingLink, model.linkProblem, model.askName)
+        Group {
+            // Each its own identity: Compose keeps a navigation stack by its place, so without
+            // these the sign-in screen would keep the screens pushed before signing out.
+            if let session {
+                ListsScreen(session: session, signOut: { model.signOut() }).id("account:" + session.account.userID)
+            } else {
+                SignInScreen(model: model).id("signed-out")
+            }
+        }
+        .onOpenURL { model.open($0) }
+        // A sign-in link: what WxCore's SignInLinkQuestion asks, always before signing in.
+        .alert(model.pendingLink?.question.title ?? "", isPresented: Binding(get: { model.pendingLink != nil }, set: { if !$0 { model.pendingLink = nil } })) {
+            if let pending = model.pendingLink {
+                if let button = pending.question.button {
+                    Button(button, role: pending.question.destructive ? .destructive : nil) { model.useLink(pending) }
+                    Button("Cancel", role: .cancel) { model.pendingLink = nil }
+                } else {
+                    Button("OK", role: .cancel) { model.pendingLink = nil }
+                }
+            }
+        } message: {
+            Text(model.pendingLink?.question.message ?? "")
+        }
+        .alert("Couldn't Sign In", isPresented: Binding(get: { model.linkProblem != nil }, set: { if !$0 { model.linkProblem = nil } })) {
+            Button("OK", role: .cancel) { model.linkProblem = nil }
+        } message: {
+            Text(model.linkProblem ?? "")
+        }
+        // A new account: its name, once.
+        .sheet(isPresented: Binding(get: { model.askName != nil }, set: { if !$0 { model.askName = nil } })) {
+            let guess = model.askName
+            NameSheet(title: "What's Your Name?", initial: guess ?? "") { model.saveName(typed: $0, guess: guess) }
         }
     }
 }
@@ -23,6 +54,7 @@ struct SignInScreen: View {
     @State var codeSent = false
     @State var working = false
     @State var problem: String?
+    @State var options: SignInOptions?
 
     var body: some View {
         NavigationStack {
@@ -42,6 +74,23 @@ struct SignInScreen: View {
                 Section {
                     Button(codeSent ? "Sign In" : "Email Me a Code") { go() }
                         .disabled(working || email.isEmpty || (codeSent && code.isEmpty))
+                } footer: {
+                    if codeSent { Text("A code from Add a Device on another phone or computer works too.") }
+                }
+                if options?.tryIt == true {
+                    Section {
+                        Button("Try It Without an Account") {
+                            working = true
+                            problem = nil
+                            Task {
+                                do { try await model.tryWithoutAccount(server: server) } catch { problem = UserFacingError.words(for: error) }
+                                working = false
+                            }
+                        }
+                        .disabled(working)
+                    } footer: {
+                        Text("Keep your lists later by adding your email in Settings.")
+                    }
                 }
                 Section("Server") {
                     TextField("Server", text: $server)
@@ -51,6 +100,7 @@ struct SignInScreen: View {
                 }
             }
             .navigationTitle("Wxnderlist")
+            .task(id: server) { options = await model.options(server: server) }
         }
     }
 
@@ -149,6 +199,9 @@ struct ListsScreen: View {
                 }
             }
             .navigationTitle("Lists")
+            .navigationDestination(isPresented: Binding(get: { session.opening != nil }, set: { if !$0 { session.opening = nil } })) {
+                if let id = session.opening { TaskScreen(session: session, taskID: id) }
+            }
             .sheet(item: Binding(get: { session.reporting }, set: { session.reporting = $0 })) { item in
                 ReportSheet(session: session, prompt: item.prompt)
             }
@@ -503,6 +556,8 @@ struct TaskScreen: View {
     let session: Session
     let taskID: String
     @State var title = ""
+    /// The title when editing began: only a change from it is written.
+    @State var titleBefore = ""
     @State var newSubtask = ""
     @State var newWriting = ""
     @State var newComment = ""
@@ -520,7 +575,7 @@ struct TaskScreen: View {
                             .buttonStyle(.plain)
                         TextField("Title", text: $title, axis: .vertical)
                             .font(.title3)
-                            .onSubmit { session.rename(task.id, title) }
+                            .onSubmit { saveTitle() }
                         Button { session.setStarred(task.id, !task.starred) } label: {
                             Image(systemName: "star.fill").foregroundStyle(task.starred ? Color.red : Color.secondary.opacity(0.4))
                         }
@@ -614,11 +669,21 @@ struct TaskScreen: View {
                 }
             }
             .navigationTitle(session.list(task.listID)?.sidebarName ?? "")
-            .onAppear { title = task.title }
-            .onDisappear { session.rename(task.id, title) }
+            .onAppear { title = task.title; titleBefore = task.title }
+            .onDisappear { saveTitle() }
+            // Someone else's new title shows, unless you've changed the field.
+            .onChange(of: task.title) { _, new in
+                if title == titleBefore { title = new; titleBefore = new }
+            }
         } else {
             Text("This to-do was deleted.").foregroundStyle(.secondary)
         }
+    }
+
+    func saveTitle() {
+        guard title != titleBefore else { return }
+        session.rename(taskID, title)
+        titleBefore = title
     }
 }
 
@@ -880,14 +945,22 @@ struct SettingsScreen: View {
     @State var feed: String?
     @State var problem: String?
     @State var deleting = false
+    @State var keeping = false
+    /// The name when editing began: only a change from it is written.
+    @State var nameBefore = ""
 
     var body: some View {
         let _ = session.version
         Form {
             Section("Profile") {
                 TextField("Name", text: $name)
-                    .onSubmit { session.renameMe(name) }
-                LabeledContent("Email", value: session.account.email)
+                    .onSubmit { saveName() }
+                if session.isGuest {
+                    Button("Keep Your Lists…") { keeping = true }
+                } else {
+                    LabeledContent("Email", value: session.account.email)
+                }
+                NavigationLink("Devices") { DevicesScreen(session: session) }
             }
             Section("Smart Lists") {
                 ForEach(Store.SmartList.allCases, id: \.rawValue) { kind in
@@ -951,15 +1024,28 @@ struct SettingsScreen: View {
             }
         }
         .navigationTitle("Settings")
-        .onAppear { name = session.myName }
-        .onDisappear { session.renameMe(name) }
+        .onAppear { name = session.myName; nameBefore = name }
+        .onDisappear { saveName() }
+        // A new name from elsewhere shows, unless you've changed the field.
+        .onChange(of: session.myName) { _, new in
+            if name == nameBefore { name = new; nameBefore = new }
+        }
         .sheet(isPresented: $deleting) {
             DeleteAccountSheet(session: session, signOut: signOut)
+        }
+        .sheet(isPresented: $keeping) {
+            KeepAccountSheet(session: session)
         }
     }
 
     func binding(_ key: String) -> Binding<String> {
         Binding(get: { session.setting(key) }, set: { session.setSetting(key, $0) })
+    }
+
+    func saveName() {
+        guard name != nameBefore else { return }
+        session.renameMe(name)
+        nameBefore = name
     }
 
     func toggle(_ key: String) -> Binding<Bool> {
@@ -1285,6 +1371,102 @@ struct ReportSheet: View {
             doneTitle = outcome.title
             doneText = outcome.text
             busy = false
+        }
+    }
+}
+
+/// Settings ▸ Devices: where this account is signed in (this one first), signing one out,
+/// and Add a Device (a code and a link, for 15 minutes).
+struct DevicesScreen: View {
+    let session: Session
+    @State var devices: [Device]?
+    @State var adding: NewDevice?
+    @State var problem: String?
+
+    var body: some View {
+        List {
+            Section {
+                Button("Add a Device") {
+                    problem = nil
+                    Task {
+                        do { adding = try await session.addDevice() } catch { problem = UserFacingError.words(for: error) }
+                    }
+                }
+                if let adding {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("On the other device, sign in with your email, then this code:")
+                        Text(adding.code).font(.largeTitle).monospaced()
+                        Text("It and the link work once, for 15 minutes.").font(.footnote).foregroundStyle(.secondary)
+                        if let link = adding.link { ShareLink(item: link) { Text("Share the Link…") } }
+                    }
+                }
+            } footer: {
+                if let problem { Text(problem).foregroundStyle(.red) }
+            }
+            Section("Signed In") {
+                if devices == nil { Text("Loading…").foregroundStyle(.secondary) }
+                ForEach(devices ?? [], id: \.id) { d in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(d.current ? d.name + " (this one)" : d.name)
+                        Text(d.lastUsed()).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .contextMenu {
+                        if !d.current {
+                            Button("Sign Out", role: .destructive) { Task { await session.revokeDevice(d.id); devices = await session.devices() } }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Devices")
+        .task { devices = await session.devices() }
+    }
+}
+
+/// An account made without an email: add one (a code by email), and everything in it stays.
+struct KeepAccountSheet: View {
+    let session: Session
+    @Environment(\.dismiss) var dismiss
+    @State var email = ""
+    @State var code = ""
+    @State var codeSent = false
+    @State var working = false
+    @State var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Email", text: $email)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if codeSent { TextField("Code from the email", text: $code).keyboardType(.numberPad) }
+                } footer: {
+                    if let problem { Text(problem).foregroundStyle(.red) } else { Text("Your lists and everything in them stay.") }
+                }
+                Button(codeSent ? "Keep My Lists" : "Email Me a Code") {
+                    working = true
+                    problem = nil
+                    Task {
+                        do {
+                            if codeSent {
+                                try await session.addEmail(email, code: code)
+                                dismiss()
+                            } else {
+                                if let dev = try await session.requestEmailCode(email) { code = dev }
+                                codeSent = true
+                            }
+                        } catch {
+                            problem = UserFacingError.words(for: error)
+                        }
+                        working = false
+                    }
+                }
+                .disabled(working || email.isEmpty || (codeSent && code.isEmpty))
+            }
+            .navigationTitle("Keep Your Lists")
+            .toolbar { Button("Cancel") { dismiss() } }
         }
     }
 }

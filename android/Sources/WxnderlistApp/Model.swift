@@ -59,6 +59,21 @@ enum Place: Hashable {
 /// Signed in or not.
 @MainActor @Observable final class AppModel {
     var session: Session?
+    /// A sign-in link waiting for a yes (SignInLinkQuestion says what to ask).
+    var pendingLink: PendingLink?
+    /// What went wrong with a link, in plain words.
+    var linkProblem: String?
+    /// A new account: asked its name once (SignInName).
+    var askName: String?
+
+    struct PendingLink: Identifiable {
+        let link: SignInLink
+        let email: String
+        let question: SignInLinkQuestion
+        var id: String { link.server + email }
+    }
+
+    static let device = "Android"
 
     init() {
         if let account = Account.load() { session = try? Session(account: account) }
@@ -70,13 +85,79 @@ enum Place: Hashable {
         return try await EmailAuth.start(baseURL: url, email: email).devCode
     }
 
-    /// Step two: the code from the email signs in.
+    /// Step two: the code from the email (or one from Add a Device) signs in.
     func signIn(server: String, email: String, code: String) async throws {
         guard let url = URL(string: server) else { throw URLError(.badURL) }
-        let signedIn = try await EmailAuth.verifyCode(baseURL: url, email: email, code: code, device: "Android")
-        let account = Account(server: server, email: email, token: signedIn.session.token, userID: signedIn.session.userID)
+        let signedIn = try await EmailAuth.verifyCode(baseURL: url, email: email, code: code, device: AppModel.device)
+        try use(signedIn, server: server, email: email)
+    }
+
+    /// What the server offers on the sign-in screen (trying it without an account, say).
+    func options(server: String) async -> SignInOptions? {
+        guard let url = URL(string: server) else { return nil }
+        return await EmailAuth.signInOptions(baseURL: url)
+    }
+
+    /// An account with no email (docs/guests.md); Settings offers to keep it with one.
+    func tryWithoutAccount(server: String) async throws {
+        guard let url = URL(string: server) else { throw URLError(.badURL) }
+        let made = try await EmailAuth.tryWithoutAccount(baseURL: url, device: AppModel.device)
+        try use(SignedIn(session: made.session, email: made.email), server: server, email: made.email)
+    }
+
+    private func use(_ signedIn: SignedIn, server: String, email: String) throws {
+        let account = Account(server: server, email: signedIn.email ?? email, token: signedIn.session.token, userID: signedIn.session.userID)
         try account.save()
         session = try Session(account: account)
+        if signedIn.newAccount, !(signedIn.email ?? email).hasSuffix(".invalid") { askName = SignInName.guess(signedIn.name ?? email) ?? "" }
+    }
+
+    /// What Continue on the name question saves (nothing for a blank field or the guess as it was).
+    func saveName(typed: String, guess: String?) {
+        askName = nil
+        guard let name = SignInName.toSave(typed: typed, guess: guess), let engine = session?.engine else { return }
+        Task { try? await engine.renameNewAccount(to: name) }
+    }
+
+    /// A link opened: a sign-in link asks first; a to-do's link opens it.
+    func open(_ url: URL) {
+        if SignInLink.isSignIn(url) {
+            guard let link = SignInLink(url.absoluteString) else { linkProblem = SignInLink.unreadable; return }
+            Task {
+                do {
+                    let email = try await EmailAuth.email(of: link)
+                    let current = session.map { SignInLinkAccount(server: $0.account.server, emails: [$0.account.email], isGuest: $0.account.email.hasSuffix(".invalid")) }
+                    pendingLink = PendingLink(link: link, email: email, question: SignInLinkQuestion(link, email: email, current: current))
+                } catch {
+                    linkProblem = link.describe(error)
+                }
+            }
+        } else if let id = TaskLink.id(from: url.absoluteString) {
+            session?.opening = id
+        }
+    }
+
+    /// The yes: uses the link, after sending this account's changes; leaves it only once the link worked.
+    func useLink(_ pending: PendingLink) {
+        pendingLink = nil
+        let old = session
+        Task {
+            do {
+                if let old, !(await old.coordinator.sendEverything()) {
+                    throw SignInLink.Problem.unsentChanges(server: URL(string: old.account.server)?.host() ?? old.account.server)
+                }
+                let signedIn = try await EmailAuth.signIn(with: pending.link, device: AppModel.device)
+                if let old {
+                    session = nil
+                    await old.coordinator.stop()
+                    try? await EmailAuth.signOut(baseURL: URL(string: old.account.server)!, token: old.account.token)
+                    Account.forget()
+                }
+                try use(signedIn, server: pending.link.server, email: pending.email)
+            } catch {
+                linkProblem = pending.link.describe(error)
+            }
+        }
     }
 
     func signOut() {
@@ -93,7 +174,7 @@ enum Place: Hashable {
 /// One signed-in account: WxCore's store, sync engine and coordinator. `version` ticks on every
 /// change to the store, so views read again what they show.
 @MainActor @Observable final class Session {
-    let account: Account
+    private(set) var account: Account
     let store: Store
     let engine: SyncEngine
     let coordinator: SyncCoordinator
@@ -101,6 +182,8 @@ enum Place: Hashable {
     var status: SyncCoordinator.Status?
     /// The Report or Block sheet, open over every screen (home presents it).
     var reporting: Reporting?
+    /// A to-do a link opened (home shows it).
+    var opening: String?
     @ObservationIgnored private var observer: StoreObserver?
 
     init(account: Account) throws {
@@ -596,6 +679,25 @@ enum Place: Hashable {
 
     func assign(_ taskID: String, to userID: String?) {
         perform { try await $0.updateTask(taskID) { $0.assigneeID = userID } }
+    }
+
+    // MARK: Devices, and keeping an account made without an email
+
+    var isGuest: Bool { account.email.hasSuffix(".invalid") }
+
+    func devices() async -> [Device]? { (try? await engine.devices()).map(Device.listed) }
+
+    func revokeDevice(_ id: String) async { try? await engine.revokeDevice(id) }
+
+    func addDevice() async throws -> NewDevice { try await engine.addDevice() }
+
+    func requestEmailCode(_ email: String) async throws -> String? { try await engine.requestEmailCode(email).devCode }
+
+    /// Keeps the account with this email: everything in it stays.
+    func addEmail(_ email: String, code: String) async throws {
+        try await engine.addEmail(email, code: code)
+        account.email = email
+        try? account.save()
     }
 
     func setStarred(_ id: String, _ starred: Bool) {
