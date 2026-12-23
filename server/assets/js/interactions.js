@@ -17,13 +17,33 @@ const noDragging = e => {
 
 const isTyping = el => el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)
 
+// A row's menu stays in the window: drawn where the click was, it moves in from an edge it would cross.
+export const RowMenu = {
+  mounted() { this.fit() },
+  updated() { this.fit() },
+  fit() {
+    const room = (at, size, window) => Math.max(8, Math.min(at, window - size - 8))
+    this.el.style.left = room(parseInt(this.el.style.left), this.el.offsetWidth, window.innerWidth) + "px"
+    this.el.style.top = room(parseInt(this.el.style.top), this.el.offsetHeight, window.innerHeight) + "px"
+    this.el.querySelector("button")?.focus({preventScroll: true})
+  },
+}
+
 export const Rows = {
   mounted() {
     // A right-click (or a Mac's control-click, which some browsers follow with a click)
     // opens the browser's menu, never the to-do.
     let menuClick = false
     this.el.addEventListener("pointerdown", () => { menuClick = false })
-    this.el.addEventListener("contextmenu", () => { menuClick = true })
+    // A right-click on a row opens its menu (the server's: AppLive row_menu_items); in a field
+    // or on a link, the browser's (to copy, paste, open in a new tab).
+    this.el.addEventListener("contextmenu", e => {
+      menuClick = true
+      const row = e.target.closest("li[data-id]")
+      if (!row || e.target.closest("input, textarea, select, a")) return
+      e.preventDefault()
+      this.pushEvent("row_menu", {id: row.dataset.id, x: e.clientX, y: e.clientY})
+    })
     this.el.addEventListener("click", e => {
       if (menuClick || e.button !== 0) return
       if (e.target.closest("input, button, a, select, textarea")) return

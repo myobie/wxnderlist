@@ -38,7 +38,7 @@ defmodule WxWeb.AppLive do
      |> assign(reporting: nil)
      # The add field's date to tap ({label, quick}) and the one tapped (it's what the add uses).
      |> assign(add_suggestion: nil, add_accepted: nil, add_declined: nil, add_dates: [], add_typed: false, add_starred: false, add_assignee: nil)
-     |> assign(selected: MapSet.new(), last_clicked: nil, undo_ids: [], undo_completed: [], confirm_delete: nil, activity_open: false, activity_expanded: MapSet.new(), help_open: false, history: nil)
+     |> assign(selected: MapSet.new(), last_clicked: nil, undo_ids: [], undo_completed: [], confirm_delete: nil, row_menu: nil, activity_open: false, activity_expanded: MapSet.new(), help_open: false, history: nil)
      # Settings: what its address shows (SettingsPage.at/2; nil when it's closed), its sections,
      # and how often this page has read everything again, which is when Settings does too.
      |> assign(settings: nil, settings_nav: [], loads: 0)
@@ -1689,6 +1689,36 @@ defmodule WxWeb.AppLive do
 
   def handle_event("delete_task", _, socket), do: delete_tasks(socket, [socket.assigns.task_id])
 
+  # A row's menu (right-click on it, from the Rows hook), as the Mac's: what it offers is row_menu_items/2.
+  def handle_event("row_menu", %{"id" => id, "x" => x, "y" => y}, socket) when is_number(x) and is_number(y) do
+    case Enum.find(socket.assigns.open ++ socket.assigns.done, &(&1.id == id)) do
+      nil -> {:noreply, assign(socket, row_menu: nil)}
+      task -> {:noreply, assign(socket, row_menu: %{task: task, x: round(x), y: round(y)})}
+    end
+  end
+
+  def handle_event("close_row_menu", _, socket), do: {:noreply, assign(socket, row_menu: nil)}
+
+  def handle_event("row_menu_do", %{"do" => action}, %{assigns: %{row_menu: %{task: task}}} = socket) do
+    socket = assign(socket, row_menu: nil)
+    user = socket.assigns.current_user
+    due = fn date -> write(socket, Web.update(user, Wx.Task, "tasks", task.id, %{"due_date" => Date.to_iso8601(date)})) end
+
+    case action do
+      "complete" -> handle_event("toggle_complete", %{"id" => task.id}, socket)
+      "star" -> handle_event("toggle_star", %{"id" => task.id}, socket)
+      "page" -> handle_event("turn_into_page", %{"id" => task.id}, socket)
+      "todo" -> handle_event("turn_into_todo", %{"id" => task.id}, socket)
+      "today" -> due.(socket.assigns.today)
+      "tomorrow" -> due.(Date.add(socket.assigns.today, 1))
+      "no-date" -> write(socket, Web.update(user, Wx.Task, "tasks", task.id, %{"due_date" => nil, "recurrence_type" => nil, "recurrence_interval" => nil, "recurrence_days" => nil}))
+      "delete" -> delete_tasks(socket, [task.id])
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("row_menu_do", _, socket), do: {:noreply, assign(socket, row_menu: nil)}
+
   def handle_event("move_task", %{"list_id" => list_id}, socket) do
     write(socket, Web.update(socket.assigns.current_user, Wx.Task, "tasks", socket.assigns.task_id, %{"list_id" => list_id}))
   end
@@ -1944,6 +1974,16 @@ defmodule WxWeb.AppLive do
   def handle_event("dismiss_error", _, socket), do: {:noreply, assign(socket, error: nil)}
 
   # Deletes, then offers Undo (the server restores deleted to-dos with their notes and comments).
+  @doc false
+  # A row's menu, in the Mac's order (TaskActions.prepareRowMenu): {action, title}, :separator between groups.
+  def row_menu_items(task) do
+    turn = if task.kind != "todo", do: [{"todo", "Turn Into To-Do"}, :separator], else: []
+    marks = if(task.kind == "todo", do: [{"complete", if(task.completed, do: "Uncomplete", else: "Complete")}], else: []) ++ [{"star", if(task.starred, do: "Unstar", else: "Star")}]
+    page = if task.kind == "todo" and not task.completed, do: [{"page", "Turn Into Page"}], else: []
+    dates = [{"today", "Due Today"}, {"tomorrow", "Due Tomorrow"}] ++ if(task.due_date, do: [{"no-date", "Remove Due Date"}], else: [])
+    turn ++ marks ++ page ++ [:separator] ++ dates ++ [:separator, {"copy-link", "Copy Link"}, :separator, {"delete", "Delete"}]
+  end
+
   defp delete_tasks(socket, ids) do
     user = socket.assigns.current_user
     deleted = for id <- ids, match?({:ok, _}, Web.delete(user, Wx.Task, "tasks", id)), do: id
@@ -3579,6 +3619,18 @@ defmodule WxWeb.AppLive do
               <.task_row task={t} lists={@lists} view={@view} meta={@row_meta[t.id]} today={@today} epoch={@epoch} file_type={@file_types[t.id]} mark={@link_marks[t.id]} here={@here.capsules[t.id]} here_now={@here_now} names={names(@users)} users={@users} />
             </li>
           </ul>
+        </div>
+
+        <%!-- A row's menu (right-click), where it was clicked: row_menu_items/1. --%>
+        <div :if={@row_menu} id={"row-menu-#{@row_menu.task.id}"} class="wx-menu wx-row-menu" role="menu" phx-hook="RowMenu" style={"left: #{@row_menu.x}px; top: #{@row_menu.y}px"}
+             phx-click-away="close_row_menu" phx-window-keydown="close_row_menu" phx-key="Escape">
+          <%= for item <- row_menu_items(@row_menu.task) do %>
+            <hr :if={item == :separator} />
+            <button :if={match?({"copy-link", _}, item)} type="button" role="menuitem" data-copy={@origin <> Wx.TaskLink.web_path(@row_menu.task.id)} data-copied="Link copied"
+                    phx-click={JS.dispatch("wx:copy") |> JS.push("close_row_menu")}>Copy Link</button>
+            <button :if={is_tuple(item) and elem(item, 0) != "copy-link"} type="button" role="menuitem" phx-click="row_menu_do" phx-value-do={elem(item, 0)}
+                    class={elem(item, 0) == "delete" && "wx-menu-danger"}>{elem(item, 1)}</button>
+          <% end %>
         </div>
 
         <%!-- ⌘⌫ asks here, in place (no browser dialog): Delete has the focus, so Return deletes and Esc doesn't. --%>

@@ -446,6 +446,11 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-menu { position: absolute; right: 0; top: 42px; z-index: 5; min-width: 200px; padding: 6px; border-radius: 14px; background: var(--bg-raised); border: .5px solid var(--border-subtle); box-shadow: 0 16px 40px rgba(0,0,0,.22); display: flex; flex-direction: column; }
 .wx-app .wx-header-actions .wx-menu button, .wx-app .wx-menu select { text-align: left; height: 36px; padding: 0 10px; border-radius: 8px; color: var(--fg-primary); font-size: 14px; font-weight: 500; background: none; }
 .wx-app .wx-header-actions .wx-menu button:hover { background: var(--fill-base); }
+/* A row's menu (right-click): where the click was (RowMenu keeps it in the window). */
+.wx-app .wx-row-menu { position: fixed; right: auto; z-index: 30; }
+.wx-app .wx-row-menu button { text-align: left; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--fg-primary); font-size: 14px; font-weight: 500; background: none; }
+.wx-app .wx-row-menu button:hover, .wx-app .wx-row-menu button:focus-visible { background: var(--fill-base); outline: none; }
+.wx-app .wx-row-menu hr { margin: 4px 6px; border: 0; border-top: .5px solid var(--border-subtle); }
 .wx-app .wx-header-actions button.wx-share { color: var(--fg-primary); background: var(--glass); }
 .wx-app .wx-add input { height: 44px; margin: 14px 0 8px; padding: 0 14px; border-radius: 10px; background: var(--bg-sunken); color: var(--fg-primary); font-size: 15px; }
 .wx-app .wx-add input::placeholder { color: var(--fg-secondary); }

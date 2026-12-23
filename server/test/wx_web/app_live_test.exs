@@ -447,6 +447,75 @@ defmodule WxWeb.AppLiveTest do
     _ = a
   end
 
+  describe "a row's right-click menu" do
+    defp menu_titles(view) do
+      html = view |> element(".wx-row-menu") |> render()
+      for [_, title] <- Regex.scan(~r{<button[^>]*>([^<]*)</button>}, html), do: String.trim(title)
+    end
+
+    test "offers the Mac's items for the row, and each acts on that row", %{conn: conn} do
+      ann = user!("ann")
+      list = list!(ann, "Trip")
+      socks = task!(ann, list, "Pack socks")
+      {:ok, view, _} = live(sign_in(conn, ann), "/app/lists/#{list.id}")
+      refute has_element?(view, ".wx-row-menu")
+
+      render_hook(view, "row_menu", %{"id" => socks.id, "x" => 120, "y" => 80})
+      assert menu_titles(view) == ["Complete", "Star", "Turn Into Page", "Due Today", "Due Tomorrow", "Copy Link", "Delete"]
+      assert has_element?(view, ~s(.wx-row-menu[style="left: 120px; top: 80px"]))
+      assert has_element?(view, ~s(.wx-row-menu button[data-copy$="/app/tasks/#{socks.id}"]))
+      # The row isn't opened: a right-click isn't a click.
+      refute has_element?(view, "#copy-task-link")
+
+      view |> element(".wx-row-menu button", "Star") |> render_click()
+      assert Repo.get!(Wx.Task, socks.id).starred
+      refute has_element?(view, ".wx-row-menu")
+
+      render_hook(view, "row_menu", %{"id" => socks.id, "x" => 0, "y" => 0})
+      assert "Unstar" in menu_titles(view)
+      view |> element(".wx-row-menu button", "Due Tomorrow") |> render_click()
+      task = Repo.get!(Wx.Task, socks.id)
+      assert task.due_date != nil
+
+      render_hook(view, "row_menu", %{"id" => socks.id, "x" => 0, "y" => 0})
+      assert "Remove Due Date" in menu_titles(view)
+      view |> element(".wx-row-menu button", "Remove Due Date") |> render_click()
+      assert Repo.get!(Wx.Task, socks.id).due_date == nil
+
+      render_hook(view, "row_menu", %{"id" => socks.id, "x" => 0, "y" => 0})
+      view |> element(".wx-row-menu button", "Complete") |> render_click()
+      assert Repo.get!(Wx.Task, socks.id).completed
+
+      render_hook(view, "row_menu", %{"id" => socks.id, "x" => 0, "y" => 0})
+      view |> element(".wx-row-menu button", "Delete") |> render_click()
+      assert Repo.get!(Wx.Task, socks.id).deleted_at
+    end
+
+    test "a page's menu turns it into a to-do and has no Complete; Escape closes it", %{conn: conn} do
+      ann = user!("ann")
+      list = list!(ann, "Trip")
+      ideas = task!(ann, list, "Ideas", %{"kind" => "page"})
+      {:ok, view, _} = live(sign_in(conn, ann), "/app/lists/#{list.id}")
+
+      render_hook(view, "row_menu", %{"id" => ideas.id, "x" => 10, "y" => 10})
+      assert menu_titles(view) == ["Turn Into To-Do", "Star", "Due Today", "Due Tomorrow", "Copy Link", "Delete"]
+      view |> element(".wx-row-menu") |> render_keydown(%{"key" => "Escape"})
+      refute has_element?(view, ".wx-row-menu")
+
+      render_hook(view, "row_menu", %{"id" => ideas.id, "x" => 10, "y" => 10})
+      view |> element(".wx-row-menu button", "Turn Into To-Do") |> render_click()
+      assert Repo.get!(Wx.Task, ideas.id).kind == "todo"
+    end
+
+    test "a row that isn't on the page opens no menu", %{conn: conn} do
+      ann = user!("ann")
+      list = list!(ann, "Trip")
+      {:ok, view, _} = live(sign_in(conn, ann), "/app/lists/#{list.id}")
+      render_hook(view, "row_menu", %{"id" => Wx.UUIDv7.generate(), "x" => 10, "y" => 10})
+      refute has_element?(view, ".wx-row-menu")
+    end
+  end
+
   test "sharing a list and accepting an invitation", %{conn: conn} do
     ann = user!("ann")
     bob = user!("bob")
