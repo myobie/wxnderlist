@@ -7,6 +7,10 @@
 	<!-- Push (docs/push.md). -->
 	<key>com.apple.developer.aps-environment</key>
 	<string>production</string>
+	<!-- Capture asks Mail and the browsers with AppleScript (Capture.swift). Under the hardened
+	     runtime (release builds) macOS refuses that without this, quietly, never asking. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>$(WX_APP_GROUP)</string>
