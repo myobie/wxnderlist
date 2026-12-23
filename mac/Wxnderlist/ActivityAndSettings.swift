@@ -932,9 +932,9 @@ final class SettingsWindowController: NSWindowController {
                 if control.currentEditor() == nil { control.stringValue = ((try? model.store.fetch(UserRecord.self, id: model.me)) ?? nil)?.name ?? "" }
                 continue
             }
-            let value = (try? model.store.setting(key)) ?? ""
-            if let box = control as? NSButton { box.state = value == "true" ? .on : .off }
-            if let p = control as? NSPopUpButton, let i = p.itemArray.firstIndex(where: { $0.representedObject as? String == value }) { p.selectItem(at: i) }
+            // A pop-up is an NSButton too, so it's looked for first.
+            if let popup = control as? SettingPopUp { popup.redraw() }
+            else if let box = control as? NSButton { box.state = (try? model.store.setting(key)) == "true" ? .on : .off }
         }
         refreshPush()
         themeGrid.draw(selected: model.palette.appearance.theme.name, dark: model.palette.dark, fontChoice: model.palette.appearance.fontChoice)

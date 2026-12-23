@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import WxCore
 @testable import Wxnderlist
 
 /// Settings' forms (SettingsForm), as in Notifications: a group's checkboxes are evenly spaced,
@@ -64,6 +65,49 @@ import Testing
             func baseline(_ v: NSView) -> CGFloat { v.convert(NSPoint(x: 0, y: v.isFlipped ? v.firstBaselineOffsetFromTop : v.bounds.height - v.firstBaselineOffsetFromTop), to: nil).y }
             #expect(abs(baseline(label) - baseline(popup)) <= 1)
         }
+    }
+}
+
+/// A setting's pop-up has one checkmark, on the stored value, whatever was checked before.
+@MainActor @Suite struct SettingPopUpTests {
+    private final class Setting { var value = "grotesk" }
+
+    private func fontMenu(_ setting: Setting) -> SettingPopUp {
+        let popup = SettingsWindowController.popup(SettingOptions.font.map { (title: $0.label, value: $0.value) }, as: SettingPopUp())
+        popup.menu?.insertItem(.separator(), at: 1)
+        popup.follow { setting.value }
+        popup.redraw()
+        return popup
+    }
+
+    private func checked(_ popup: NSPopUpButton) -> [String] { popup.itemArray.filter { $0.state == .on }.map(\.title) }
+
+    @Test func aLeftoverCheckmarkIsClearedOnRedraw() {
+        let setting = Setting(), popup = fontMenu(setting)
+        #expect(checked(popup) == ["Grotesk"])
+        setting.value = "mono"
+        popup.redraw()
+        popup.item(withTitle: "Grotesk")?.state = .on
+        popup.redraw()
+        #expect(checked(popup) == ["Mono"])
+        #expect(popup.titleOfSelectedItem == "Mono")
+    }
+
+    @Test func aLeftoverCheckmarkIsClearedAsTheMenuOpens() {
+        let setting = Setting(), popup = fontMenu(setting)
+        setting.value = "mono"
+        popup.redraw()
+        popup.item(withTitle: "Grotesk")?.state = .on
+        // What AppKit posts just before the menu shows.
+        NotificationCenter.default.post(name: NSPopUpButton.willPopUpNotification, object: popup)
+        #expect(checked(popup) == ["Mono"])
+    }
+
+    @Test func anUnknownValueLeavesTheChoice() {
+        let setting = Setting(), popup = fontMenu(setting)
+        setting.value = "no such font"
+        popup.redraw()
+        #expect(checked(popup) == ["Grotesk"])
     }
 }
 
