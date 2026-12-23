@@ -1963,6 +1963,33 @@ final class TouchTests: XCTestCase {
         expectLines(app, ["text:New"] + left.suffix(1), "typing didn't go over the selection")
     }
 
+    /// A selection grows up as well as down: a word's start handle dragged up over the subtask,
+    /// into the writing before it (heard as a report: it could only be extended down).
+    @MainActor func testASelectionGrowsUp() {
+        let app = openPage()
+        func selection() -> String { (element(app, "page-end").value as? String) ?? "" }
+        func expectSelection(_ want: String, _ what: String, _ line: UInt = #line) {
+            let deadline = Date().addingTimeInterval(5)
+            while selection() != want, Date() < deadline { usleep(200_000) }
+            XCTAssertEqual(selection(), want, what, line: line)
+        }
+        expectLines(app, ["text:Before", "subtask:[ ] Buy milk", "text:After"], "the page to start with")
+        let before = pageLine(app, "Before"), after = pageLine(app, "After")
+        tapEnd(of: after)
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        sleep(1)
+        after.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        expectSelection("16,5", "a double tap didn't take the word")
+        // The start handle's knob sits above the word's first letter.
+        after.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 0, dy: -6))
+            .press(forDuration: 0.3, thenDragTo: before.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: -2, dy: -6)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        if let dir = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("page-selection-up.png"))
+        }
+        expectSelection("0,21", "the start handle didn't carry the selection up over the subtask")
+    }
+
     /// A subtask doesn't swipe (it got in the way of scrolling): a swipe across it either way shows
     /// no action and leaves the page as it was. Its menu is on its box (testLongPressMenuDeletesABlock).
     @MainActor func testASubtaskDoesntSwipe() {
