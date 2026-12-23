@@ -39,7 +39,18 @@ public enum SideBySide {
 /// The iPad's three panes, shaped as the Mac's: the lists narrow on the left, the open to-do narrow on
 /// the right (gone when none is open), and the list with all the room between them.
 public enum PadPanes {
-    public static let lists = (least: 230.0, usual: 264.0, most: 320.0)
+    public static let lists = (least: 260.0, usual: 300.0, most: 360.0)
+
+    /// The lists' rows, as the Mac's: the open one's tint 10 in from the pane's edges, the icon (20) and
+    /// the count 12 inside that, the words 10 after the icon.
+    public static let rowTint = 10.0
+    public static let rowInset = 22.0
+    public static let rowIcon = 20.0
+    public static let rowIconGap = 10.0
+    /// Your picture beside your name, its middle on the icons' and the name where the rows' words start.
+    public static let avatar = 24.0
+    public static let avatarInset = rowInset + (rowIcon - avatar) / 2
+    public static let avatarGap = rowInset + rowIcon + rowIconGap - avatarInset - avatar
 
     /// The open to-do's width in a window this wide.
     public static func todo(window: Double) -> Double { min(max((window * 0.28).rounded(), 352), 440) }
@@ -47,4 +58,42 @@ public enum PadPanes {
     /// The open to-do is a card, as on the Mac: this much ground to its right and below it (none to its
     /// left: it follows the list), and a little under the status bar.
     public static let cardMargin = (top: 4.0, side: 12.0)
+
+    /// How far under the status bar the panes' first line has its middle: the lists' buttons, the list's
+    /// name and the open to-do's title (its first line) are level.
+    public static let titleCentre = cardMargin.top + PhoneDetail.sheetBelowStatusBar + PhoneDetail.topSpacer
+        + PhoneDetail.titlePadding + PhoneDetail.titleLine / 2
+    /// The buttons' height, and a list's name row's.
+    public static let titleRow = 48.0
+    public static let titleTop = titleCentre - titleRow / 2
+}
+
+/// What an iPad opens on, as the Mac does: the list you last had open, or the Inbox (the first time, or
+/// when that list is gone). An iPhone opens on the lists.
+public enum LastPlace: Equatable, Sendable {
+    case list(String)
+    case smart(Store.SmartList)
+
+    /// How it's kept ("list:…", "smart:today").
+    public var saved: String {
+        switch self {
+        case .list(let id): "list:" + id
+        case .smart(let kind): "smart:" + kind.rawValue
+        }
+    }
+
+    public init?(saved: String) {
+        if saved.hasPrefix("list:") { self = .list(String(saved.dropFirst(5))) }
+        else if saved.hasPrefix("smart:"), let kind = Store.SmartList(rawValue: String(saved.dropFirst(6))) { self = .smart(kind) }
+        else { return nil }
+    }
+
+    /// Nil while there's nothing to open yet (a first sign-in, before its lists are here).
+    public static func opening(saved: String?, inbox: String?, exists: (String) -> Bool) -> LastPlace? {
+        switch saved.flatMap(LastPlace.init(saved:)) {
+        case .smart(let kind)?: .smart(kind)
+        case .list(let id)? where exists(id): .list(id)
+        default: inbox.map { .list($0) }
+        }
+    }
 }

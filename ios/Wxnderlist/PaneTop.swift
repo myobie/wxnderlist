@@ -1,0 +1,131 @@
+import SwiftUI
+import WxCore
+
+/// The Home screen's top: on an iPhone the system's search field and bar, on an iPad its own (PaneTop).
+struct HomeTop: ViewModifier {
+    @CurrentSession var session
+    let pane: Bool
+    let title: String
+    let hide: () -> Void
+
+    func body(content: Content) -> some View {
+        @Bindable var session = session
+        if pane {
+            content
+                .safeAreaInset(edge: .top, spacing: 0) { PaneTop(title: title, hide: hide) }
+                .toolbar(.hidden, for: .navigationBar)
+        } else {
+            content
+                .searchable(text: $session.searchQuery, prompt: "Search or type a command")
+                .background(SearchFieldFont(design: session.swatch.appearance.font.design))
+                .barTitleWhenScrolled(title)
+        }
+    }
+}
+
+/// Over an iPad's lists, as the Mac's: the buttons, level with the list's name beside them; your picture
+/// and name; and the search field. They stay put over the rows.
+struct PaneTop: View {
+    @CurrentSession var session
+    let title: String
+    let hide: () -> Void
+
+    var body: some View {
+        let _ = session.version
+        @Bindable var session = session
+        let swatch = session.swatch
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                Spacer()
+                ActivityButton().modifier(PaneButton())
+                FolderActions().accessibilityLabel("New").modifier(PaneButton())
+                Button(action: hide) { Image(icon: "sidebar.left") }
+                    .accessibilityLabel("Hide Lists")
+                    .modifier(PaneButton())
+            }
+            .foregroundStyle(swatch.buttons)
+            .buttonStyle(.plain)
+            .frame(height: PadPanes.titleRow)
+            .padding(.trailing, PadPanes.rowTint)
+            .padding(.top, PadPanes.titleTop)
+            HStack(spacing: PadPanes.avatarGap) {
+                Button { session.showSettings = true } label: {
+                    HStack(spacing: PadPanes.avatarGap) {
+                        AvatarView(userID: session.me, size: PadPanes.avatar)
+                        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(swatch.fgPrimary).lineLimit(1)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
+                .accessibilityValue(title)
+                // Syncing, Offline, or the server limiting: beside your name, as the Mac's.
+                if let sync = session.syncIndicator { SyncIndicatorView(indicator: sync, color: swatch.fgSecondary) }
+            }
+            .padding(.leading, PadPanes.avatarInset)
+            .padding(.trailing, PadPanes.rowInset)
+            HStack(spacing: PadPanes.rowIconGap) {
+                WxImage("magnifyingglass", size: PadPanes.rowIcon).foregroundStyle(swatch.fgSecondary)
+                TextField("Search or type a command", text: $session.searchQuery)
+                    .font(.subheadline)
+                    .foregroundStyle(swatch.fgPrimary)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("pane-search")
+                if !session.searchQuery.isEmpty {
+                    Button { session.searchQuery = "" } label: { WxImage("xmark", size: .iconMeta).foregroundStyle(swatch.fgSecondary) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear")
+                }
+            }
+            .padding(.horizontal, PadPanes.rowInset - PadPanes.rowTint)
+            .frame(minHeight: 40)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(swatch.bgSunken))
+            .padding(.horizontal, PadPanes.rowTint)
+            .padding(.top, 4)
+            .padding(.bottom, 12)
+        }
+        .background(swatch.bgBase)
+    }
+}
+
+/// A 40 point place to tap around a button's icon.
+private struct PaneButton: ViewModifier {
+    func body(content: Content) -> some View { content.frame(width: 40, height: 40).contentShape(Rectangle()) }
+}
+
+/// The bell, filled while there's activity you haven't seen.
+struct ActivityButton: View {
+    @CurrentSession var session
+
+    var body: some View {
+        let _ = session.version
+        let unread = (try? session.store.unreadActivityCount()) ?? 0
+        Button { session.showActivity = true } label: {
+            Image(icon: unread > 0 ? "bell.badge.fill" : "bell")
+                .foregroundStyle(unread > 0 ? session.swatch.solidBase : session.swatch.buttons)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(unread > 0 ? "Activity, \(unread) new" : "Activity")
+    }
+}
+
+/// A row's icon and words in an iPad's pane: every icon (or emoji) in one column.
+struct PaneRowLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: PadPanes.rowIconGap) {
+            configuration.icon.frame(width: PadPanes.rowIcon)
+            configuration.title
+        }
+    }
+}
+
+/// A group's heading in an iPad's pane starts where the rows' icons do.
+struct PaneHeading: ViewModifier {
+    let pane: Bool
+    func body(content: Content) -> some View {
+        // A sidebar's header keeps the system's 16 whatever insets it's given.
+        content.padding(.leading, pane ? PadPanes.rowInset - 16 : 0)
+    }
+}

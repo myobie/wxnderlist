@@ -53,3 +53,45 @@ struct SideBySideTests {
         for window in [744.0, 820, 834, 1024, 1032] { #expect(window - PadPanes.todo(window: window) > PadPanes.todo(window: window), "\(window)") }
     }
 }
+
+struct PadPanesTests {
+    @Test func titlesAreLevel() {
+        // The open to-do's title: the card's 4, 12, 4 and half a 30 line under the status bar.
+        #expect(PadPanes.titleCentre == 35)
+        #expect(PadPanes.titleTop + PadPanes.titleRow / 2 == PadPanes.titleCentre)
+        // A list's … is as tall as the row, so it doesn't push the name down.
+        #expect(PadPanes.titleRow == PhoneDetail.navControl)
+    }
+
+    @Test func yourPictureAndNameAreInTheRowsColumns() {
+        #expect(PadPanes.avatarInset + PadPanes.avatar / 2 == PadPanes.rowInset + PadPanes.rowIcon / 2)
+        #expect(PadPanes.avatarInset + PadPanes.avatar + PadPanes.avatarGap == PadPanes.rowInset + PadPanes.rowIcon + PadPanes.rowIconGap)
+    }
+}
+
+struct LastPlaceTests {
+    func opening(_ saved: String?, inbox: String? = "inbox", lists: Set<String> = ["inbox", "trip"]) -> LastPlace? {
+        LastPlace.opening(saved: saved, inbox: inbox, exists: lists.contains)
+    }
+
+    @Test func theInboxTheFirstTimeThenTheLastOne() {
+        #expect(opening(nil) == .list("inbox"))
+        #expect(opening("list:trip") == .list("trip"))
+        #expect(opening("smart:today") == .smart(.today))
+    }
+
+    @Test func theInboxWhenItsGoneOrUnreadable() {
+        #expect(opening("list:deleted") == .list("inbox"))
+        #expect(opening("smart:unheard-of") == .list("inbox"))
+        #expect(opening("nonsense") == .list("inbox"))
+    }
+
+    @Test func nothingBeforeTheListsAreHere() {
+        #expect(opening("list:trip", inbox: nil, lists: []) == nil)
+        #expect(opening(nil, inbox: nil, lists: []) == nil)
+    }
+
+    @Test(arguments: [LastPlace.list("trip"), .smart(.starred)]) func savedAndRead(place: LastPlace) {
+        #expect(LastPlace(saved: place.saved) == place)
+    }
+}

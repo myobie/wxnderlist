@@ -1,6 +1,6 @@
 import XCTest
 
-/// The iPad's three panes. Run on an iPad: WX_SIMULATOR="Wx Test iPad" bin/ios-touch PadTests/testThreePanes
+/// The iPad's three panes. Run on an iPad: WX_SIMULATOR="Wx Test iPad" bin/ios-touch PadTests
 /// (bin/full-run does); on an iPhone they're skipped.
 final class PadTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
@@ -44,6 +44,18 @@ final class PadTests: XCTestCase {
         XCTAssertGreaterThan(beside, window.width * 0.4, "the list hasn't the most room")
         XCTAssertGreaterThan(alone, beside + 300, "with none open the list doesn't take the room")
         XCTAssertGreaterThan(comment.frame.minX, window.width * 0.7, "the to-do isn't at the right")
+        // The lists' buttons, the list's name and … and the to-do's title are level.
+        let boxes = app.buttons.matching(NSPredicate(format: "label == 'Complete'")).allElementsBoundByIndex
+        let titleBox = try XCTUnwrap(boxes.max { $0.frame.midX < $1.frame.midX }).frame
+        for (name, frame) in [("the list's name", any("listTitleField").frame), ("the list's …", any("list-menu").frame), ("Hide Lists", app.buttons["Hide Lists"].frame)] {
+            XCTAssertEqual(frame.midY, titleBox.midY, accuracy: 1.5, "\(name) isn't level with the to-do's title")
+        }
+        // Hidden, the lists come back from the button beside the list's name.
+        app.buttons["Hide Lists"].tap()
+        let show = app.buttons["Show Lists"]
+        XCTAssert(show.waitForExistence(timeout: 5), "nothing shows the lists again")
+        show.tap()
+        XCTAssert(app.buttons["Hide Lists"].waitForExistence(timeout: 5) && show.waitForNonExistence(timeout: 5), "the lists didn't come back")
         if demo != nil {
             // Its comments start below what shows; the newest is in the bubble over the field.
             XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS \"Coffee's on me\"")).firstMatch.isHittable, "the newest comment's bubble isn't there")
@@ -83,5 +95,37 @@ final class PadTests: XCTestCase {
         sleep(1)
         picture("pad-portrait-todo")
         XCTAssertGreaterThan(any("addCapsule").frame.width, comment.frame.width, "in portrait the list hasn't the most room")
+    }
+
+    /// Never only the lists: a new account opens on its Inbox, the next launch on the list last open,
+    /// and the Inbox again once that list is gone.
+    @MainActor func testOpensOnAList() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's panes")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        let account = ["WX_SERVER_URL": TouchTests.server, "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com"]
+        func title(_ name: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-title' AND label == %@", name)).firstMatch
+        }
+        app.launchEnvironment = account
+        app.launch()
+        XCTAssert(title("Inbox").waitForExistence(timeout: 60), "not on the Inbox:\n\(app.debugDescription)")
+
+        app.terminate()
+        app.launchEnvironment = account.merging(["WX_ACTIONS": "new-list:Trip; wait:800; route:list:Trip; wait:800"]) { $1 }
+        app.launch()
+        let trip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'listTitleField' AND value == 'Trip'")).firstMatch
+        XCTAssert(trip.waitForExistence(timeout: 60), "Trip didn't open:\n\(app.debugDescription)")
+
+        app.terminate()
+        app.launchEnvironment = account
+        app.launch()
+        XCTAssert(trip.waitForExistence(timeout: 30), "didn't open on the last list:\n\(app.debugDescription)")
+
+        app.descendants(matching: .any).matching(identifier: "list-menu").firstMatch.tap()
+        app.buttons["Delete List…"].firstMatch.tap()
+        app.alerts.buttons["Delete"].firstMatch.tap()
+        XCTAssert(title("Inbox").waitForExistence(timeout: 10), "not on the Inbox once the list is gone:\n\(app.debugDescription)")
     }
 }

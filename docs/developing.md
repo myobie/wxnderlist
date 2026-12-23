@@ -193,7 +193,7 @@ Then build as usual: `make mac`, `make ios`, or `make ios-device DEVICE="<name>"
 - **Browser:** `extension/` is a Manifest V3 extension (load unpacked); see its README.
 - **From other apps:** `wx import todoist *.csv`, `wx import ticktick backup.csv`, `wx import things export.json`, `wx import-wunderlist backup.json`, the upload in web Settings, or File ▸ Import on the Mac. File ▸ Import from Reminders brings in Apple Reminders.
 - **Sign in with Apple** in the iPhone and Mac apps.
-- **iPad:** lists, to-dos and the open to-do side by side (`PadPanes` in WxCore has the widths). `WX_SIMULATOR="Wx Test iPad" bin/ios-touch PadTests/testThreePanes` checks them.
+- **iPad:** lists, to-dos and the open to-do side by side (`PadPanes` in WxCore has the widths). `WX_SIMULATOR="Wx Test iPad" bin/ios-touch PadTests` checks them.
 - **Duplicate a list** from any list menu or `wx list duplicate`.
 
 ## Tests

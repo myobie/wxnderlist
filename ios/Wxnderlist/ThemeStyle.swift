@@ -553,8 +553,9 @@ struct RuledLinesBehind: ViewModifier {
                 if RuledLines.tapIsBelowRows(tap.location.y, rowsEnd: rowsEnd) { onTapBelowRows?() }
             }, including: onTapBelowRows == nil ? .subviews : .all)
             .background {
-                // Full screen, like the scroll view the rows are measured in.
-                if shown, let rowsEnd { RuledLines(from: rowsEnd, swatch: swatch).ignoresSafeArea() }
+                // The screen's height, like the scroll view the rows are measured in, but only the rows'
+                // width: an iPad's list runs on behind the lists' pane, and its rows don't.
+                if shown, let rowsEnd { RuledLines(from: rowsEnd, swatch: swatch).ignoresSafeArea(edges: .vertical) }
             }
     }
 }

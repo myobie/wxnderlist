@@ -439,6 +439,8 @@ struct HomeView: View {
         let action: () -> Void
     }
     @State private var newName = ""
+    /// Whether an iPad shows its lists beside the list.
+    @State private var listsShown = NavigationSplitViewVisibility.automatic
     /// Open folders: the session's (saved for the next launch). Not @AppStorage: a stored
     /// value's change reaches the view outside the toggle's animation, so the folder's lists
     /// would pop in instead of sliding.
@@ -466,7 +468,7 @@ struct HomeView: View {
             GeometryReader { window in
                 let todos = SideBySide.split(session.path, isTodo: \.isTodo).right
                 HStack(spacing: 0) {
-                    NavigationSplitView {
+                    NavigationSplitView(columnVisibility: $listsShown) {
                         sidebar(selection: Binding(
                             get: { session.path.first },
                             set: { new in
@@ -476,6 +478,8 @@ struct HomeView: View {
                             }))
                             .navigationSplitViewColumnWidth(min: PadPanes.lists.least, ideal: PadPanes.lists.usual, max: PadPanes.lists.most)
                     } detail: {
+                        // The lists are beside this one when they take room at its left; else its header has a button for them.
+                        GeometryReader { list in
                         SwiftUI.Group {
                             switch session.path.first {
                             case .list(let id)?: TasksView(selection: .list(id)).id(id).environment(\.splitNavigation, true)
@@ -483,6 +487,8 @@ struct HomeView: View {
                             case .folderInvitation(let id)?: FolderInvitationView(membershipID: id).id(id)
                             default: ContentUnavailableView("Choose a list", icon: "list.bullet")
                             }
+                        }
+                        .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { withAnimation { listsShown = .all } })
                         }
                     }
                     // The open to-do; none, and the list has its room (as on the Mac).
@@ -500,6 +506,11 @@ struct HomeView: View {
                     }
                 }
             }
+            // Never nothing: the list last open, or the Inbox.
+            .onAppear { session.openSomething(last: true) }
+            // Its lists are here (a first sign-in).
+            .onChange(of: session.inbox?.id) { _, _ in session.openSomething(last: true) }
+            .onChange(of: session.path.isEmpty) { _, none in if none { session.openSomething(last: false) } }
             .background {
                 // Hardware keyboard, whatever is open: ⌘K commands.
                 Button("Commands") { session.showCommandBar = true }.keyboardShortcut("k").opacity(0).accessibilityHidden(true)
@@ -586,9 +597,7 @@ struct HomeView: View {
             // Every row as tall as a folder row with its +, 52 (a pane's 40). Nothing in a row is taller.
             .environment(\.defaultMinListRowHeight, pane ? 40 : 52)
             .background(session.swatch.bgBase)
-            .searchable(text: $session.searchQuery, prompt: "Search or type a command")
-            .background(SearchFieldFont(design: session.swatch.appearance.font.design))
-            .barTitleWhenScrolled(homeTitle)
+            .modifier(HomeTop(pane: pane, title: homeTitle) { withAnimation { listsShown = .detailOnly } })
             .toolbar {
                 // Icons in the theme's colour (the bar draws them plain white or black otherwise).
                 // Your picture (or initials) opens Settings, in place of a gear: the app's AvatarView,
@@ -601,19 +610,8 @@ struct HomeView: View {
                 .sharedBackgroundVisibility(.hidden)
                 // Syncing (the first sign-in too), Offline, or the server limiting: beside Settings, as the Mac's is beside your name.
                 SyncToolbarItem(session: session)
-                ToolbarItem {
-                    let unread = (try? session.store.unreadActivityCount()) ?? 0
-                    Button { session.showActivity = true } label: {
-                        Image(icon: unread > 0 ? "bell.badge.fill" : "bell")
-                            .foregroundStyle(unread > 0 ? session.swatch.solidBase : session.swatch.buttons)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(unread > 0 ? "Activity, \(unread) new" : "Activity")
-                }
-                // Plain in the iPad's pane, as the Mac's.
-                .sharedBackgroundVisibility(pane ? .hidden : .automatic)
+                ToolbarItem { ActivityButton() }
                 ToolbarItem { FolderActions().foregroundStyle(session.swatch.buttons).buttonStyle(.plain) }
-                    .sharedBackgroundVisibility(pane ? .hidden : .automatic)
             }
             .refreshable { await session.syncNow() }
             // Settings and every page pushed in it (an agent's page too) share what Settings ▸ Agents showed once.
@@ -663,7 +661,7 @@ struct HomeView: View {
             .environment(\.openURL, OpenURLAction { url in
                 // #tag links in titles search for the tag.
                 if url.scheme == "wxnderlist", url.host == "tag" {
-                    session.path = []
+                    if !pane { session.path = [] }
                     session.searchQuery = "#" + url.lastPathComponent
                     return .handled
                 }
@@ -690,12 +688,14 @@ struct HomeView: View {
                 // Your name, as this group's header: a header isn't clipped to a row's rounded
                 // corners, which would cut into the letters. Close under the bar's controls, its letters on
                 // the avatar's left edge, 12 above the group.
-                ScreenTitle(text: homeTitle, color: session.swatch.fgPrimary)
+                // (An iPad's is in its header, PaneTop.)
+                if !pane { ScreenTitle(text: homeTitle, color: session.swatch.fgPrimary)
                     .textCase(nil)
                     .padding(.top, 12)
                     .padding(.bottom, 12)
                     // 4 in from the avatar's edge.
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 16))
+                }
             }
             Section {
                 // Invitations you haven't answered: lists with a dot. Opening one asks Accept or Decline.
@@ -736,7 +736,7 @@ struct HomeView: View {
                         switch row {
                         case .item(let item): sidebarItem(item, first: first, last: last)
                         case .child(let l, let folder, _):
-                            NavigationLink(value: Destination.list(l.id)) { Row(symbol: l.symbol, title: l.sidebarName, count: session.openCount(l.id), shared: session.shareMark(l.id), emoji: l.emoji, share: { session.sharing = .list(l.id) }).padding(.leading, FolderRow.childIndent) }
+                            NavigationLink(value: Destination.list(l.id)) { Row(symbol: l.symbol, title: l.sidebarName, count: session.openCount(l.id), shared: session.shareMark(l.id), emoji: l.emoji, share: { session.sharing = .list(l.id) }).padding(.leading, pane ? PadPanes.rowIcon + PadPanes.rowIconGap : FolderRow.childIndent) }
                                 .modifier(HomeRowBack(pane: pane, open: session.path.first == .list(l.id), first: first, last: last))
                                 .contextMenu { LazyMenu { listMenu(l, inFolder: folder) } }
                         }
@@ -747,6 +747,8 @@ struct HomeView: View {
                 .onMove { from, to in moveInSidebar(items, rows: rows, from: from, to: to) }
             } header: {
                 Heading("Lists")
+                    // Over the icons, in an iPad's pane.
+                    .modifier(PaneHeading(pane: pane))
             }
         }
     }
@@ -988,12 +990,12 @@ struct HomeView: View {
 }
 
 /// One of our own sidebar icons (apple/Icons.xcassets), in the text colour around it. They're drawn
-/// 20 by 20 for the Mac's 14 point rows; beside the iPhone's 17 point words they're 24.
+/// 20 by 20 for the Mac's 14 point rows and the iPad's 15; beside the iPhone's 17 point words they're 24.
 /// The shared mark has a small drawing of its own, 16.
 struct HomeIcon: View {
+    @Environment(\.homePane) private var pane
     let symbol: String
-    var size: CGFloat = .icon
-    var body: some View { WxImage(symbol, size: size, smartList: true) }
+    var body: some View { WxImage(symbol, size: pane ? CGFloat(PadPanes.rowIcon) : CGFloat.icon, smartList: true) }
 }
 
 struct Row: View {
@@ -1076,6 +1078,7 @@ extension View {
 /// icons' colour, and turns down while the folder is open. No folder icon.
 struct FolderRow: View {
     @CurrentSession var session
+    @Environment(\.homePane) private var pane
     let title: String
     /// How many lists it holds: shown while it's closed, as on the Mac (none while open).
     var count = 0
@@ -1113,6 +1116,8 @@ struct FolderRow: View {
                             .frame(width: 32, height: 32).contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
+                    // An iPad's, over the counts' last digit.
+                    .padding(.trailing, pane ? -12 : 0)
                     .accessibilityLabel("New List in \(title)")
                 } else if !open, count > 0 {
                     // Closed: its count in the list counts' column, which ends where a list row's
@@ -1122,7 +1127,8 @@ struct FolderRow: View {
                     Text("\(count)")
                         .foregroundStyle(swatch.fgSecondary)
                         .monospacedDigit()
-                        .padding(.trailing, Self.chevronRoom)
+                        // (An iPad's rows have no chevron.)
+                        .padding(.trailing, pane ? 0 : Self.chevronRoom)
                         .frame(minWidth: add != nil ? 32 : nil, alignment: .trailing)
                         .accessibilityLabel(count == 1 ? Text("1 list") : Text("\(count) lists"))
                 } else if add != nil {
@@ -1169,6 +1175,7 @@ struct TasksView: View {
     /// from the sidebar (Back at the bottom goes there). Not `isPresented`: an edge swipe begun
     /// and cancelled turns that false and it never comes back.
     @Environment(\.splitNavigation) private var splitNavigation
+    @Environment(\.showLists) private var showLists
     @Environment(\.opensBeside) private var opensBeside
     private var pushed: Bool { !splitNavigation }
     @Environment(\.dismiss) private var dismiss
@@ -1440,8 +1447,8 @@ struct TasksView: View {
             .opacity(0)
             .accessibilityHidden(true)
         }
-        // On the iPhone no bar at the top: the title row has the list's controls, Back is at the bottom.
-        .toolbar(splitNavigation ? .automatic : .hidden, for: .navigationBar)
+        // No bar at the top: the title row has the list's controls, Back is at the bottom (on an iPhone).
+        .toolbar(.hidden, for: .navigationBar)
         // ⋯ ▸ Show History: the list's history, in a sheet of its own.
         .sheet(isPresented: Binding(get: { if case .list(let id) = selection { session.showListHistory == id } else { false } },
                                     set: { if !$0 { session.showListHistory = nil } })) {
@@ -1481,7 +1488,7 @@ struct TasksView: View {
                         .accessibilityIdentifier("listTitleField")
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { titleFrame.frame = $0 }
                 } else {
-                    Text(title)
+                    Text(title).accessibilityIdentifier("list-title")
                 }
             }
             .font(.largeTitle.bold())
@@ -1504,7 +1511,17 @@ struct TasksView: View {
     /// The iPad's, as the Mac's: the title and under it the add field, staying put over the rows.
     var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            titleRow.padding(.leading, 4)
+            HStack(spacing: 12) {
+                if let showLists {
+                    Button { showLists.run() } label: { DetailControl(symbol: "sidebar.left", swatch: session.swatch) }
+                        .buttonStyle(PressScale())
+                        .accessibilityLabel("Show Lists")
+                }
+                titleRow.padding(.leading, 4)
+            }
+            .frame(minHeight: PadPanes.titleRow)
+            // Level with the open to-do's title and the lists' buttons.
+            .padding(.top, PadPanes.titleTop)
             if invitation == nil { addBar }
         }
         .padding(.horizontal, 16)
@@ -2213,10 +2230,17 @@ struct TitleRowLayout: Layout {
 extension EnvironmentValues {
     /// True in the iPad split view: rows open the to-do in the detail column.
     @Entry var splitNavigation = false
+    /// Shows an iPad's lists; nil while they're beside the list.
+    @Entry var showLists: ShowLists?
     /// True in a folding iPhone's left half: rows open the to-do in the right one.
     @Entry var opensBeside = false
     /// What Back does on a to-do with nothing under it (a folding iPhone's right half); nil: it goes back.
     @Entry var closeDetail: CloseDetail?
+}
+
+struct ShowLists {
+    let run: @MainActor () -> Void
+    init(_ run: @escaping @MainActor () -> Void) { self.run = run }
 }
 
 struct CloseDetail {
@@ -2624,13 +2648,15 @@ struct HomeListStyle: ViewModifier {
     let pane: Bool
     func body(content: Content) -> some View {
         // With a keyboard, the open row's tint says where you are, not a box around it.
-        if pane { content.listStyle(.sidebar).focusEffectDisabled() } else { content.listStyle(.insetGrouped) }
+        if pane { content.listStyle(.sidebar).contentMargins(.horizontal, 0, for: .scrollContent).focusEffectDisabled() } else { content.listStyle(.insetGrouped) }
     }
 }
 
 extension EnvironmentValues {
     /// Whether this Home screen row is the open one in an iPad's pane (its words and icon are on a tint).
     @Entry var homeRowOpen = false
+    /// Whether this Home screen row is in an iPad's pane (smaller, as the to-dos beside it).
+    @Entry var homePane = false
 }
 
 /// What's behind a Home screen row: its group's card, or in an iPad's pane nothing, and a rounded tint
@@ -2646,8 +2672,13 @@ struct HomeRowBack: ViewModifier {
         if pane {
             content
                 .listRowBackground(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(open ? session.swatch.navFill : .clear).padding(.horizontal, 10).padding(.vertical, 1))
+                    .fill(open ? session.swatch.navFill : .clear).padding(.horizontal, PadPanes.rowTint).padding(.vertical, 1))
+                .listRowInsets(EdgeInsets(top: 0, leading: PadPanes.rowInset, bottom: 0, trailing: PadPanes.rowInset))
                 .listRowSeparator(.hidden)
+                // The to-dos' size.
+                .font(.subheadline)
+                .labelStyle(PaneRowLabel())
+                .environment(\.homePane, true)
                 // One line each, as the Mac's.
                 .lineLimit(1)
                 .environment(\.homeRowOpen, open)
