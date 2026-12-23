@@ -495,10 +495,10 @@ struct HomeView: View {
                                 if case .task(let id)? = todos.last {
                                     // A card on the list's ground, as on the Mac: no border, no shadow.
                                     NavigationStack { TaskDetailView(taskID: id) }.id(id)
-                                        // At the top the Mac's corners; at the bottom they follow the screen's (or its window's), less the
+                                        // At the bottom its corners follow the screen's (or its window's), less the
                                         // ground between them, both alike.
-                                        .clipShape(ConcentricRectangle(uniformTopCorners: .fixed(DetailDesign.cardRadius),
-                                                                       uniformBottomCorners: .concentric(minimum: .fixed(DetailDesign.cardRadius))))
+                                        .clipShape(ConcentricRectangle(uniformTopCorners: .fixed(PadPanes.cardTopRadius),
+                                                                       uniformBottomCorners: .concentric(minimum: .fixed(PadPanes.cardTopRadius))))
                                         .padding(.top, PadPanes.cardMargin.top)
                                         .padding([.trailing, .bottom], PadPanes.cardMargin.side)
                                         .ignoresSafeArea(.container, edges: .bottom)
