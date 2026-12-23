@@ -28,6 +28,12 @@ struct Account: Codable {
     static func forget() { try? FileManager.default.removeItem(at: directory) }
 }
 
+/// A screen of to-dos: a list, or a smart list (by its raw name).
+enum Place: Hashable {
+    case list(String)
+    case smart(String)
+}
+
 /// Signed in or not.
 @MainActor @Observable final class AppModel {
     var session: Session?
@@ -97,19 +103,173 @@ struct Account: Codable {
         return (try? store.lists()) ?? []
     }
 
-    func tasks(inList listID: String) -> [TaskRecord] {
+    func list(_ id: String) -> ListRecord? { lists().first { $0.id == id } }
+
+    var inbox: ListRecord? { lists().first { $0.isInbox } }
+
+    /// The smart lists the settings show, each with its count (WxCore's rule, as on the iPhone).
+    func smartLists() -> [(Store.SmartList, Int)] {
         _ = version
-        return (try? store.tasks(inList: listID)) ?? []
+        return (try? store.visibleSmartLists()) ?? []
+    }
+
+    /// The lists and folders under "Lists", in the sidebar's order (the Inbox has its own row).
+    func sidebar() -> [Store.SidebarItem] {
+        _ = version
+        return ((try? store.sidebar()) ?? []).filter { if case .list(let l, _) = $0 { !l.isInbox } else { true } }
+    }
+
+    func openCounts() -> [String: Int] {
+        _ = version
+        return (try? store.openCounts()) ?? [:]
+    }
+
+    /// What a screen of to-dos shows: open ones, then completed ones.
+    func tasks(_ place: Place) -> (open: [TaskRecord], done: [TaskRecord]) {
+        _ = version
+        switch place {
+        case .list(let id):
+            let all = (try? store.sortedTasks(inList: id)) ?? []
+            return (all.filter { !$0.completed }, all.filter { $0.completed })
+        case .smart(let raw):
+            guard let kind = Store.SmartList(rawValue: raw) else { return ([], []) }
+            if kind == .completed { return ([], (try? store.smartList(.completed)) ?? []) }
+            return ((try? store.smartList(kind)) ?? [], [])
+        }
+    }
+
+    func title(_ place: Place) -> String {
+        switch place {
+        case .list(let id): list(id)?.sidebarName ?? ""
+        case .smart(let raw): Store.SmartList(rawValue: raw)?.title ?? ""
+        }
     }
 
     func setCompleted(_ id: String, _ completed: Bool) {
         perform { try await $0.completeTask(id, completed) }
     }
 
-    func add(_ title: String, to listID: String) {
+    /// A new item, as the iPhone adds one (WxCore's addItem): dates and #tags read from the
+    /// words (unless smart dates are off), a bare address becomes a link; in a smart list it
+    /// goes to the Inbox with what puts it there (today in Today, a star in Starred).
+    func add(_ text: String, to place: Place) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let inbox = inbox?.id else { return }
+        let dates: QuickAdd.Dates = (try? store.setting("smart_dates")) == "false" ? .tapped(nil) : .read
+        var listID = inbox
+        var smart: Store.SmartList? = nil
+        switch place {
+        case .list(let id): listID = id
+        case .smart(let raw): smart = Store.SmartList(rawValue: raw)
+        }
+        let (kind, target) = (smart, listID)
+        perform { engine in
+            let item = try await engine.addItem(text, toList: target, dates: dates, smart: kind)
+            Task { await engine.titleLinkItemFromPage(item.id) }
+        }
+    }
+
+    /// What a row shows (WxCore's TaskRowContent, as on the iPhone).
+    func row(_ task: TaskRecord, showList: Bool) -> TaskRowContent {
+        _ = version
+        return TaskRowContent.make(task, store: store, pending: PendingCompletions(), showList: showList)
+    }
+
+    // MARK: A to-do
+
+    func task(_ id: String) -> TaskRecord? {
+        _ = version
+        return (try? store.fetch(TaskRecord.self, id: id)) ?? nil
+    }
+
+    func page(_ taskID: String) -> [PageDrawn] {
+        _ = version
+        return (try? store.drawPage(taskID: taskID)) ?? []
+    }
+
+    func comments(_ taskID: String) -> [CommentRecord] {
+        _ = version
+        return (try? store.comments(forTask: taskID)) ?? []
+    }
+
+    func name(_ userID: String) -> String {
+        if userID == me { return "You" }
+        return ((try? store.fetch(UserRecord.self, id: userID)) ?? nil)?.name ?? "Someone"
+    }
+
+    var me: String { account.userID }
+
+    func rename(_ id: String, _ title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, task(id)?.title != title else { return }
+        perform { try await $0.updateTask(id) { $0.title = title } }
+    }
+
+    func setDue(_ id: String, _ day: String?) {
+        perform { try await $0.setDueDate(task: id, day) }
+    }
+
+    func setRepeat(_ id: String, _ choice: When.RepeatChoice) {
+        perform { try await $0.setRepeat(task: id, choice.type, choice.interval) }
+    }
+
+    func move(_ id: String, to listID: String) {
+        perform { try await $0.moveTask(id, toList: listID) }
+    }
+
+    func setText(_ taskID: String, block: String, _ text: String) {
+        perform { _ = try await $0.editPage(taskID: taskID, [.setText(block: block, text: text)]) }
+    }
+
+    func write(_ taskID: String, _ text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        perform { _ = try await $0.writeAtEndOfPage(taskID: taskID, text: text) }
+    }
+
+    func addSubtask(_ taskID: String, _ title: String) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
-        perform { _ = try await $0.createTask(listID: listID, title: title) }
+        perform { _ = try await $0.addSubtaskOnPage(to: taskID, title: title) }
+    }
+
+    func setSubtask(_ id: String, _ completed: Bool) {
+        perform { try await $0.setSubtask(id, completed: completed) }
+    }
+
+    func deleteSubtask(_ id: String) {
+        perform { try await $0.deleteSubtask(id) }
+    }
+
+    func comment(_ taskID: String, _ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        perform { _ = try await $0.addComment(to: taskID, text: text) }
+    }
+
+    /// Deleted to-dos can come back (the last 20, WxCore's undo log).
+    var canUndo = false
+
+    func delete(_ id: String) {
+        canUndo = true
+        perform { try await $0.deleteTask(id) }
+    }
+
+    func undoDelete() {
+        perform { try await $0.undoDelete() }
+        canUndo = false
+    }
+
+    /// What the sync line says: nothing while all is well.
+    var syncWords: String? {
+        switch status {
+        case .syncing: "Syncing…"
+        case .offline(let why), .failed(let why), .limited(let why): why
+        case .idle, nil: nil
+        }
+    }
+
+    func setStarred(_ id: String, _ starred: Bool) {
+        perform { try await $0.updateTask(id) { $0.starred = starred } }
     }
 
     /// A change: written to the store, then synced.
