@@ -181,13 +181,10 @@ struct ListsScreen: View {
                         }
                     }
                 } else {
+                // Invitations lead the first section: an empty section of their own still takes room in Skip's List.
                 let invitations = session.invitations()
-                if !invitations.isEmpty {
-                    Section("Invitations") {
-                        ForEach(invitations) { InvitationRow(session: session, invitation: $0).themedRow(session) }
-                    }
-                }
                 Section {
+                    ForEach(invitations) { InvitationRow(session: session, invitation: $0).themedRow(session) }
                     if let inbox = session.inbox {
                         NavigationLink(value: Place.list(inbox.id)) {
                             HomeRow(symbol: "envelope", title: "Inbox", count: counts[inbox.id] ?? 0)
