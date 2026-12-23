@@ -78,6 +78,9 @@ struct SignInScreen: View {
 struct ListsScreen: View {
     let session: Session
     let signOut: () -> Void
+    @State var naming: Naming?
+    /// Folders closed on this screen (open unless closed).
+    @State var closed: Set<String> = []
 
     var body: some View {
         let counts = session.openCounts()
@@ -96,14 +99,14 @@ struct ListsScreen: View {
                     }
                 }
                 Section("Lists") {
-                    ForEach(session.sidebar(), id: \.id) { item in
-                        switch item {
-                        case .list(let l, _):
+                    ForEach(homeRows(session.sidebar()), id: \.id) { row in
+                        switch row {
+                        case .list(let l):
                             ListLink(list: l, count: counts[l.id] ?? 0)
-                        case .privateFolder(let f, let lists):
-                            FolderRows(title: f.title, lists: lists, counts: counts)
-                        case .sharedFolder(let f, _, let lists):
-                            FolderRows(title: f.title, lists: lists, counts: counts)
+                        case .child(let l):
+                            ListLink(list: l, count: counts[l.id] ?? 0).padding(.leading, 20)
+                        case .folder(let item, let title):
+                            FolderRow(session: session, item: item, title: title, closed: $closed)
                         }
                     }
                 }
@@ -118,25 +121,141 @@ struct ListsScreen: View {
             .navigationDestination(for: TaskRoute.self) { route in
                 TaskScreen(session: session, taskID: route.id)
             }
+            .navigationDestination(for: SettingsRoute.self) { _ in
+                SettingsScreen(session: session, signOut: signOut)
+            }
             .toolbar {
-                Button("Sign Out") { signOut() }
+                NavigationLink(value: SettingsRoute()) { Image(systemName: "gearshape") }
+                Menu {
+                    Button("New List") { naming = .newList }
+                    Button("New Folder") { naming = .newFolder }
+                } label: {
+                    Image(systemName: "plus")
+                }
+            }
+            .sheet(item: $naming) { what in
+                NameSheet(title: what.title, initial: "") { name in
+                    switch what {
+                    case .newList: session.newList(name)
+                    case .newFolder: session.newFolder(name)
+                    }
+                }
             }
         }
     }
 }
 
-/// A folder and, while it's open, its lists.
-struct FolderRows: View {
+/// One row under "Lists": a list, a folder, or a list in an open folder. One flat
+/// array, drawn by one ForEach (Skip doesn't draw a ForEach inside another in a List).
+enum SidebarRow: Identifiable {
+    case list(ListRecord)
+    case folder(Store.SidebarItem, String)
+    case child(ListRecord)
+
+    var id: String {
+        switch self {
+        case .list(let l): "list:" + l.id
+        case .folder(let item, _): item.id
+        case .child(let l): "child:" + l.id
+        }
+    }
+}
+
+extension ListsScreen {
+    func homeRows(_ items: [Store.SidebarItem]) -> [SidebarRow] {
+        var rows: [SidebarRow] = []
+        for item in items {
+            switch item {
+            case .list(let l, _):
+                rows.append(.list(l))
+            case .privateFolder(let f, let lists):
+                rows.append(.folder(item, f.title))
+                if !closed.contains(item.id) { rows += lists.map { .child($0) } }
+            case .sharedFolder(let f, _, let lists):
+                rows.append(.folder(item, f.title))
+                if !closed.contains(item.id) { rows += lists.map { .child($0) } }
+            }
+        }
+        return rows
+    }
+}
+
+/// What the name sheet makes.
+enum Naming: String, Identifiable {
+    case newList, newFolder
+    var id: String { rawValue }
+    var title: String { self == .newList ? "New List" : "New Folder" }
+}
+
+/// Asks for a name: a list's or folder's, new or renamed.
+struct NameSheet: View {
     let title: String
-    let lists: [ListRecord]
-    let counts: [String: Int]
-    @State var open = true
+    let initial: String
+    let done: (String) -> Void
+    @State var name = ""
+    @FocusState var focused: Bool
+    @Environment(\.dismiss) var dismiss
 
     var body: some View {
-        DisclosureGroup(isExpanded: $open) {
-            ForEach(lists, id: \.id) { l in ListLink(list: l, count: counts[l.id] ?? 0) }
+        NavigationStack {
+            Form {
+                TextField("Name", text: $name)
+                    .focused($focused)
+                    .onSubmit { finish() }
+            }
+            .navigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { finish() }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear { name = initial; focused = true }
+        }
+    }
+
+    func finish() {
+        done(name)
+        dismiss()
+    }
+}
+
+/// A folder's row: a chevron that opens or closes it, and its menu.
+struct FolderRow: View {
+    let session: Session
+    let item: Store.SidebarItem
+    let title: String
+    @Binding var closed: Set<String>
+    @State var renaming = false
+    @State var addingList = false
+
+    var body: some View {
+        let open = !closed.contains(item.id)
+        Button {
+            if open { closed.insert(item.id) } else { closed.remove(item.id) }
         } label: {
-            Text(title).fontWeight(.semibold)
+            HStack {
+                Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 28)
+                Text(title).fontWeight(.semibold)
+                Spacer()
+            }
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Rename…") { renaming = true }
+            if case .privateFolder(let f, _) = item {
+                Button("New List in Folder") { addingList = true }
+                Button("Share Folder") { session.shareFolder(f.id) }
+                Button("Delete Folder", role: .destructive) { session.deleteFolder(f.id) }
+            }
+        }
+        .sheet(isPresented: $renaming) {
+            NameSheet(title: "Rename Folder", initial: title) { session.renameFolder(item, $0) }
+        }
+        .sheet(isPresented: $addingList) {
+            NameSheet(title: "New List", initial: "") { name in
+                if case .privateFolder(let f, _) = item { session.newList(name, inFolder: f.id) }
+            }
         }
     }
 }
@@ -186,6 +305,7 @@ struct ListScreen: View {
     let session: Session
     let place: Place
     @State var newTitle = ""
+    @FocusState var adding: Bool
 
     var body: some View {
         let (open, done) = session.tasks(place)
@@ -195,15 +315,33 @@ struct ListScreen: View {
             if !isCompleted {
                 Section {
                     TextField("Add a to-do", text: $newTitle)
+                        .focused($adding)
                         .onSubmit {
                             session.add(newTitle, to: place)
                             newTitle = ""
+                            // Android drops focus on Return: take it back, to keep adding.
+                            Task {
+                                try? await Task.sleep(nanoseconds: 150_000_000)
+                                adding = true
+                            }
                         }
                 }
             }
-            Section {
-                ForEach(open, id: \.id) { task in
-                    TaskLine(session: session, task: task, showList: !isList)
+            let view: GroupedView = { switch place { case .list(let id): .list(id); case .smart(let raw): .smart(Store.SmartList(rawValue: raw) ?? .all) } }()
+            let grouping = session.grouping(view)
+            if let sections = session.sections(open, by: grouping) {
+                ForEach(sections, id: \.id) { section in
+                    Section(section.title) {
+                        ForEach(section.tasks, id: \.id) { task in
+                            TaskLine(session: session, task: task, showList: grouping != .list && !isList)
+                        }
+                    }
+                }
+            } else {
+                Section {
+                    ForEach(open, id: \.id) { task in
+                        TaskLine(session: session, task: task, showList: !isList)
+                    }
                 }
             }
             if !done.isEmpty {
@@ -217,8 +355,9 @@ struct ListScreen: View {
         .navigationTitle(session.title(place))
         .toolbar {
             if session.canUndo {
-                Button("Undo Delete") { session.undoDelete() }
+                Button("Undo") { session.undoDelete() }
             }
+            ListMenuButton(session: session, place: place)
         }
     }
 }
@@ -477,5 +616,327 @@ struct PageTextField: View {
         guard let began, text != began else { return }
         session.setText(taskID, block: block.id, text)
         self.began = text
+    }
+}
+
+/// The list's ⋯ menu, from WxCore's ListMenu sections (as on the iPhone), plus Rename,
+/// Duplicate and Move to Folder for lists.
+struct ListMenuButton: View {
+    let session: Session
+    let place: Place
+    @State var renaming = false
+    @State var sharing = false
+    @State var confirming: ListLeaving?
+
+    var body: some View {
+        let list: ListRecord? = { if case .list(let id) = place { session.list(id) } else { nil } }()
+        let view: GroupedView = { switch place { case .list(let id): .list(id); case .smart(let raw): .smart(Store.SmartList(rawValue: raw) ?? .all) } }()
+        let subject: ListMenu.Subject = list.map { .list(inbox: $0.isInbox, leaving: session.leaving($0)) } ?? .smart(view.smart ?? .all)
+        let sections = ListMenu.sections(subject)
+        if !sections.isEmpty {
+            Menu {
+                ForEach(Array(sections.enumerated()), id: \.offset) { _, items in
+                    Section {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            entry(item, list: list, view: view)
+                        }
+                        if items.contains(.share), let list, !list.isInbox {
+                            Button("Rename…") { renaming = true }
+                            Button("Duplicate") { session.duplicate(list.id) }
+                            Menu("Move to Folder") {
+                                Button("No Folder") { session.moveList(list.id, toFolder: nil) }
+                                ForEach(session.privateFolders(), id: \.id) { f in
+                                    Button(f.title) { session.moveList(list.id, toFolder: f.id) }
+                                }
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .sheet(isPresented: $renaming) {
+                if let list { NameSheet(title: "Rename List", initial: list.title) { session.renameList(list.id, $0) } }
+            }
+            .sheet(isPresented: $sharing) {
+                if let list { ShareSheet(session: session, list: list) }
+            }
+            .confirmationDialog(confirming.map { ListMenu.Item.leave($0).title } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } })) {
+                if let confirming, let list {
+                    Button(ListMenu.Item.leave(confirming).title.replacingOccurrences(of: "…", with: ""), role: .destructive) {
+                        session.leave(confirming, list: list.id)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder func entry(_ item: ListMenu.Item, list: ListRecord?, view: GroupedView) -> some View {
+        switch item {
+        case .groupBy:
+            let current = session.grouping(view)
+            Menu(item.title) {
+                ForEach(Grouping.choices(smart: view.smart), id: \.rawValue) { g in
+                    Button(g == current ? "✓ " + g.label : g.label) { session.setGrouping(view, g) }
+                }
+            }
+        case .sortBy:
+            if let list {
+                let current = session.sort(list.id)
+                Menu(item.title) {
+                    ForEach(ListSort.values, id: \.self) { v in
+                        Button(v == current ? "✓ " + sortLabel(v) : sortLabel(v)) { session.setSort(list.id, v) }
+                    }
+                }
+            }
+        case .share:
+            Button(item.title) { sharing = true }
+        case .shareAsText, .copyAsText:
+            if let list, item == .shareAsText {
+                ShareLink(item: session.listText(list.id)) { Text(item.title) }
+            }
+        case .leave(let leaving):
+            Button(item.title, role: .destructive) { confirming = leaving }
+        default:
+            EmptyView()
+        }
+    }
+
+    func sortLabel(_ v: String) -> String {
+        switch v {
+        case "shared": "Shared Order"
+        case "alpha": "Title"
+        case "recent": "Recently Added"
+        case "due": "Due Date"
+        case "manual": "My Own Order"
+        default: v
+        }
+    }
+}
+
+/// Sharing a list: who's on it, inviting by email, and the invite link.
+struct ShareSheet: View {
+    let session: Session
+    let list: ListRecord
+    @State var email = ""
+    @State var problem: String?
+    @State var link: String?
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("People") {
+                    ForEach(session.members(list.id), id: \.id) { m in
+                        HStack {
+                            Text(session.name(m.userID))
+                            Spacer()
+                            Text(m.isAccepted ? m.role.capitalized : "Invited").foregroundStyle(.secondary)
+                        }
+                        .contextMenu {
+                            if m.userID != session.me { Button("Remove", role: .destructive) { session.removeMember(m.id) } }
+                        }
+                    }
+                }
+                Section {
+                    TextField("Email", text: $email)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Invite") { invite() }.disabled(!email.contains("@"))
+                } header: {
+                    Text("Invite by Email")
+                } footer: {
+                    if let problem { Text(problem).foregroundStyle(.red) }
+                }
+                Section("Invite Link") {
+                    if let link {
+                        Text(link).font(.footnote)
+                        ShareLink(item: link) { Text("Share Link…") }
+                    } else {
+                        Button("Make a Link") { makeLink() }
+                    }
+                }
+            }
+            .navigationTitle("Share")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    func invite() {
+        problem = nil
+        Task {
+            do {
+                try await session.invite(email, toList: list.id)
+                email = ""
+            } catch {
+                problem = UserFacingError.words(for: error)
+            }
+        }
+    }
+
+    func makeLink() {
+        Task {
+            do { link = try await session.inviteLink(list.id)?.url } catch { problem = UserFacingError.words(for: error) }
+        }
+    }
+}
+
+struct SettingsRoute: Hashable {}
+
+/// Settings: your name, which smart lists show, how adding works, notifications by email,
+/// your data, and signing out or deleting the account. Each one is a WxCore setting, shared
+/// with your other devices.
+struct SettingsScreen: View {
+    let session: Session
+    let signOut: () -> Void
+    @State var name = ""
+    @State var exported: String?
+    @State var feed: String?
+    @State var problem: String?
+    @State var deleting = false
+
+    var body: some View {
+        Form {
+            Section("Profile") {
+                TextField("Name", text: $name)
+                    .onSubmit { session.renameMe(name) }
+                LabeledContent("Email", value: session.account.email)
+            }
+            Section("Smart Lists") {
+                ForEach(Store.SmartList.allCases, id: \.rawValue) { kind in
+                    Picker(kind.title, selection: binding("smart_list." + kind.rawValue)) {
+                        Text("Show").tag("show")
+                        Text("Hide").tag("hide")
+                        Text("When Not Empty").tag("auto")
+                    }
+                }
+            }
+            Section("Adding") {
+                Picker("New To-Dos Go", selection: binding("new_todo_position")) {
+                    Text("At the Top").tag("top")
+                    Text("At the Bottom").tag("bottom")
+                }
+                Toggle("Read Dates in What You Type", isOn: toggle("smart_dates"))
+                Picker("Start Week On", selection: binding("start_week")) {
+                    Text("Monday").tag("monday")
+                    Text("Sunday").tag("sunday")
+                    Text("Saturday").tag("saturday")
+                }
+            }
+            Section("Look") {
+                Picker("Theme", selection: binding("theme")) {
+                    ForEach(Theme.all, id: \.name) { t in Text(t.name).tag(t.name) }
+                }
+                Picker("Appearance", selection: binding("appearance")) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                Toggle("Sounds", isOn: toggle("sounds"))
+            }
+            Section("Email") {
+                Toggle("Email Me", isOn: toggle("email_notifications"))
+                Toggle("Reminders", isOn: toggle("notify_reminders"))
+                Toggle("Comments", isOn: toggle("notify_comments"))
+                Toggle("Activity on Shared Lists", isOn: toggle("notify_activity"))
+            }
+            Section {
+                if let exported {
+                    ShareLink(item: exported) { Text("Share Export…") }
+                } else {
+                    Button("Export Everything") { run { exported = try await session.exportText() } }
+                }
+                if let feed {
+                    Text(feed).font(.footnote)
+                    ShareLink(item: feed) { Text("Share Calendar Feed…") }
+                } else {
+                    Button("Calendar Feed") { run { feed = try await session.calendarFeed() } }
+                }
+            } header: {
+                Text("Your Data")
+            } footer: {
+                if let problem { Text(problem).foregroundStyle(.red) }
+            }
+            Section {
+                LabeledContent("Server", value: session.account.server)
+                Button("Sign Out") { signOut() }
+                Button("Delete Account…", role: .destructive) { deleting = true }
+            }
+        }
+        .navigationTitle("Settings")
+        .onAppear { name = session.myName }
+        .onDisappear { session.renameMe(name) }
+        .sheet(isPresented: $deleting) {
+            DeleteAccountSheet(session: session, signOut: signOut)
+        }
+    }
+
+    func binding(_ key: String) -> Binding<String> {
+        Binding(get: { session.setting(key) }, set: { session.setSetting(key, $0) })
+    }
+
+    func toggle(_ key: String) -> Binding<Bool> {
+        Binding(get: { session.setting(key) != "false" }, set: { session.setSetting(key, $0 ? "true" : "false") })
+    }
+
+    func run(_ work: @escaping () async throws -> Void) {
+        problem = nil
+        Task {
+            do { try await work() } catch { problem = UserFacingError.words(for: error) }
+        }
+    }
+}
+
+/// Deleting the account: the server emails a code, and the code deletes it.
+struct DeleteAccountSheet: View {
+    let session: Session
+    let signOut: () -> Void
+    @State var sentTo: String?
+    @State var code = ""
+    @State var problem: String?
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Deleting your account deletes your lists that nobody else is on. Shared lists go to the person who has been on them longest.")
+                }
+                if let sentTo {
+                    Section {
+                        TextField("Code", text: $code).keyboardType(.numberPad)
+                        Button("Delete My Account", role: .destructive) { delete() }.disabled(code.isEmpty)
+                    } footer: {
+                        Text("We emailed a code to \(sentTo).")
+                    }
+                } else {
+                    Button("Email Me a Code") { request() }
+                }
+                if let problem { Text(problem).foregroundStyle(.red) }
+            }
+            .navigationTitle("Delete Account")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    func request() {
+        Task {
+            do {
+                let reply = try await session.requestDeletion()
+                sentTo = reply.email
+                if let dev = reply.devCode { code = dev }
+            } catch { problem = UserFacingError.words(for: error) }
+        }
+    }
+
+    func delete() {
+        Task {
+            do {
+                try await session.deleteAccount(code: code)
+                dismiss()
+                signOut()
+            } catch { problem = UserFacingError.words(for: error) }
+        }
     }
 }

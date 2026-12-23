@@ -246,6 +246,165 @@ enum Place: Hashable {
         perform { _ = try await $0.addComment(to: taskID, text: text) }
     }
 
+    // MARK: Lists and folders
+
+    func newList(_ title: String, inFolder folder: String? = nil) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        perform { _ = try await $0.createList(title: title, inPrivateFolder: folder) }
+    }
+
+    func newFolder(_ title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        perform { _ = try await $0.createPrivateFolder(title: title) }
+    }
+
+    func renameList(_ id: String, _ title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        perform { try await $0.renameList(id, title: title) }
+    }
+
+    func renameFolder(_ item: Store.SidebarItem, _ title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        switch item {
+        case .privateFolder(let f, _): perform { try await $0.renamePrivateFolder(f.id, title: title) }
+        case .sharedFolder(let f, _, _): perform { try await $0.renameSharedFolder(f.id, title: title) }
+        case .list: break
+        }
+    }
+
+    func deleteFolder(_ id: String) {
+        perform { try await $0.deletePrivateFolder(id) }
+    }
+
+    func shareFolder(_ id: String) {
+        perform { _ = try await $0.sharePrivateFolder(id) }
+    }
+
+    func duplicate(_ id: String) {
+        perform { _ = try await $0.duplicateList(id) }
+    }
+
+    /// The private folders a list can move into.
+    func privateFolders() -> [PrivateFolderRecord] {
+        sidebar().compactMap { if case .privateFolder(let f, _) = $0 { f } else { nil } }
+    }
+
+    func moveList(_ id: String, toFolder folder: String?) {
+        perform { try await $0.placeList(id, inPrivateFolder: folder) }
+    }
+
+    /// What Delete or Leave does for me on this list (WxCore's rule), nil for the Inbox.
+    func leaving(_ list: ListRecord) -> ListLeaving? {
+        guard !list.isInbox else { return nil }
+        return ListLeaving.choice(me: me, list: list, listMemberships: (try? store.memberships(ofList: list.id)) ?? [],
+                                  folderMemberships: list.sharedFolderID.flatMap { try? store.memberships(ofFolder: $0) } ?? [])
+    }
+
+    func leave(_ leaving: ListLeaving, list: String) {
+        switch leaving {
+        case .delete: perform { try await $0.deleteList(list) }
+        case .leaveList(let m): perform { try await $0.removeMembership(m) }
+        case .leaveFolder(let m, _): perform { try await $0.removeFolderMembership(m) }
+        }
+    }
+
+    func sort(_ listID: String) -> String {
+        _ = version
+        return ((try? store.preference(forList: listID)) ?? nil)?.sort ?? "shared"
+    }
+
+    func setSort(_ listID: String, _ sort: String) {
+        perform { try await $0.setSort(listID: listID, sort) }
+    }
+
+    /// What a view is grouped by (the one chosen, else the view's standard), as on the iPhone.
+    func grouping(_ view: GroupedView) -> Grouping {
+        _ = version
+        let overdue = view.smart == .today && Grouping.overdue((try? store.smartList(.today)) ?? [])
+        return Grouping.applied((try? store.chosenGrouping(view)) ?? nil, smart: view.smart, overdue: overdue)
+    }
+
+    func setGrouping(_ view: GroupedView, _ grouping: Grouping) {
+        perform { try await $0.setGrouping(view, grouping) }
+    }
+
+    /// Open to-dos in sections, when grouped.
+    func sections(_ open: [TaskRecord], by grouping: Grouping) -> [(id: String, title: String, tasks: [TaskRecord])]? {
+        (try? store.sections(open, by: grouping)) ?? nil
+    }
+
+    func listText(_ id: String) -> String {
+        (try? store.listAsText(id)) ?? ""
+    }
+
+    // MARK: Sharing
+
+    func members(_ listID: String) -> [MembershipRecord] {
+        _ = version
+        return (try? store.memberships(ofList: listID)) ?? []
+    }
+
+    func invite(_ email: String, toList listID: String) async throws {
+        _ = try await engine.invite(email: email.trimmingCharacters(in: .whitespaces), toList: listID)
+        await coordinator.nudge()
+    }
+
+    func inviteLink(_ listID: String) async throws -> InviteLink? {
+        if let link = try await engine.inviteLink(.list(listID)) { return link }
+        return try await engine.makeInviteLink(.list(listID))
+    }
+
+    func removeMember(_ id: String) {
+        perform { try await $0.removeMembership(id) }
+    }
+
+    // MARK: Settings
+
+    func setting(_ key: String) -> String {
+        _ = version
+        return (try? store.setting(key)) ?? ""
+    }
+
+    func setSetting(_ key: String, _ value: String) {
+        perform { try await $0.setSetting(key, value) }
+    }
+
+    var myName: String {
+        _ = version
+        return ((try? store.fetch(UserRecord.self, id: me)) ?? nil)?.name ?? ""
+    }
+
+    func renameMe(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != myName else { return }
+        perform { try await $0.rename(to: name) }
+    }
+
+    /// Everything you can see, from the server, as JSON text (Export).
+    func exportText() async throws -> String {
+        let json = try await engine.export()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(json)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    func calendarFeed() async throws -> String {
+        try await engine.calendarFeedURL().absoluteString
+    }
+
+    func requestDeletion() async throws -> (email: String, devCode: String?) {
+        try await engine.requestAccountDeletion()
+    }
+
+    func deleteAccount(code: String) async throws {
+        try await engine.deleteAccount(code: code)
+    }
+
     /// Deleted to-dos can come back (the last 20, WxCore's undo log).
     var canUndo = false
 
