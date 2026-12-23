@@ -1,3 +1,4 @@
+import SkipKit
 import SwiftUI
 import WxCore
 
@@ -5,6 +6,7 @@ import WxCore
 struct AppRoot: View {
     @State var model = AppModel()
     @Environment(\.colorScheme) var deviceScheme
+    @Environment(\.openURL) var openURL
 
     var body: some View {
         // Read here, not inside Group's closure, so Skip redraws when it changes.
@@ -24,9 +26,9 @@ struct AppRoot: View {
         }
         .tint(Color(css: colors.buttons))
         // The device's light or dark, for the views that draw from the session's colours.
-        .onAppear { session?.systemDark = deviceScheme == .dark }
+        .onAppear { connect(session) }
         .onChange(of: deviceScheme) { _, new in session?.systemDark = new == .dark }
-        .onChange(of: session?.account.userID) { _, _ in session?.systemDark = deviceScheme == .dark }
+        .onChange(of: session?.account.userID) { _, _ in connect(session) }
         .preferredColorScheme(look.mode == .system ? nil : (colors.dark ? .dark : .light))
         .onOpenURL { model.open($0) }
         // A sign-in link: what WxCore's SignInLinkQuestion asks, always before signing in.
@@ -52,6 +54,16 @@ struct AppRoot: View {
             let guess = model.askName
             NameSheet(title: "What's Your Name?", initial: guess ?? "") { model.saveName(typed: $0, guess: guess) }
         }
+    }
+}
+
+extension AppRoot {
+    /// What the session needs from the screen: whether the device is dark, and how to open an address.
+    func connect(_ session: Session?) {
+        guard let session else { return }
+        session.systemDark = deviceScheme == .dark
+        let open = openURL
+        session.opener = { open($0) }
     }
 }
 
@@ -663,6 +675,10 @@ struct TaskScreen: View {
     @State var newWriting = ""
     @State var newComment = ""
     @State var pickingDate = false
+    @State var attaching = false
+    @State var picked: URL?
+    @State var pickedName: String?
+    @State var pickedType: String?
     @State var day = Date()
     @Environment(\.dismiss) var dismiss
 
@@ -741,8 +757,17 @@ struct TaskScreen: View {
                         Button("Add") { session.write(task.id, newWriting); newWriting = "" }
                             .disabled(newWriting.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                    Button("Attach a File…") { attaching = true }
                 }
                 .themedRow(session)
+                // Skip's document picker: Android's own, which hands back a copy with its name and type.
+                .withDocumentPicker(isPresented: $attaching, allowedContentTypes: [.item], selectedDocumentURL: $picked,
+                                    selectedFilename: $pickedName, selectedFileMimeType: $pickedType)
+                .onChange(of: picked) { _, url in
+                    guard let url else { return }
+                    session.attach(url, name: pickedName, type: pickedType, to: task.id)
+                    picked = nil
+                }
                 Section("Comments") {
                     ForEach(session.comments(task.id), id: \.id) { c in
                         VStack(alignment: .leading, spacing: 2) {
@@ -827,7 +852,10 @@ struct PagePart: View {
                 }
             }
         case .child(.file(let file), _):
-            LabeledContent(file.name, value: ByteCountFormatter.string(fromByteCount: Int64(file.byteSize), countStyle: .file))
+            // Opens in the browser from a short-lived signed address (the server's, as the web does).
+            Button { session.openFile(file) } label: {
+                LabeledContent(file.name, value: file.state == "pending" ? "Uploading…" : ByteCountFormatter.string(fromByteCount: Int64(file.byteSize), countStyle: .file))
+            }
         case .end:
             EmptyView()
         }

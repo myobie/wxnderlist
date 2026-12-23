@@ -198,8 +198,10 @@ enum Place: Hashable {
         observer = store.observeChanges { [weak self] _ in
             Task { @MainActor in self?.version += 1 }
         }
-        let coordinator = coordinator
+        let coordinator = coordinator, engine = engine
         Task {
+            // The engine's notes (a file that didn't upload, a refused change) go to logcat.
+            await engine.setLogger { line in logger.info("\(line)") }
             await coordinator.onStatus { [weak self] status in
                 Task { @MainActor in self?.status = status }
             }
@@ -319,6 +321,37 @@ enum Place: Hashable {
     /// The colours to draw with: the theme's light or dark set.
     var systemDark = false
     var colors: ColorSet.Colors { appearance.colors(systemDark: systemDark) }
+
+    /// Attach a picked file to a to-do. The picker's copy has a made-up name: it's copied again
+    /// under the file's own, and WxCore keeps its own copy beside the store and uploads it on the next push.
+    func attach(_ url: URL, name: String?, type: String?, to taskID: String) {
+        let type = (type?.isEmpty == false ? type : nil) ?? "application/octet-stream"
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let copy = folder.appendingPathComponent(name?.isEmpty == false ? name! : url.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: copy)
+            try? FileManager.default.removeItem(at: url)
+        } catch {
+            logger.error("couldn't read the picked file: \(error)")
+            return
+        }
+        perform { engine in
+            defer { try? FileManager.default.removeItem(at: folder) }
+            _ = try await engine.attachFile(to: taskID, path: copy.path, contentType: type)
+        }
+    }
+
+    /// A file opened from its signed address.
+    func openFile(_ file: FileRecord) {
+        let engine = self.engine
+        Task { @MainActor in
+            if let url = try? await engine.downloadURL(file: file.id) { opener?(url) }
+        }
+    }
+
+    /// Opens an address (set by the root view from its openURL).
+    var opener: ((URL) -> Void)?
 
     /// A web link item: read its page again (title, picture, description).
     func refreshLink(_ id: String) {

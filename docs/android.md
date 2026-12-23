@@ -18,7 +18,7 @@ The app is `android/`: `Sources/WxnderlistApp` (the screens and the signed-in se
 
 The emulator reaches the Mac at 10.0.2.2. The tests run as Android's shell user, which `adb reverse` doesn't reach, so they use that address; the server signs file addresses for it with `S3_PUBLIC_HOST=10.0.2.2 bin/test-server start`.
 
-To try it against a test server on the same Mac: `bin/test-server start`, then `adb reverse tcp:<port> tcp:<port>` and `http://localhost:<port>` as the server on the sign-in screen. A development server fills in the code.
+To try it against a test server on the same Mac: `bin/test-server start`, then `adb reverse tcp:<port> tcp:<port>` and `http://localhost:<port>` as the server on the sign-in screen; for files, start that server without `S3_PUBLIC_HOST` and `adb reverse tcp:3900 tcp:3900` too, so the app reaches storage at the address the server signs. A development server fills in the code.
 
 It needs:
 
@@ -44,4 +44,5 @@ To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator 
 - **Lists of rows.** In a `List`, Skip doesn't draw the rows of a `ForEach` inside another `ForEach`, or a `DisclosureGroup`'s. Rows that nest (folders and their lists, the activity feed's days, events and lines) are one flat array drawn by one `ForEach`.
 - **The account.** The sign-in token is in Android's Keystore (SkipKeychain: encrypted shared preferences whose key the Keystore holds); the server, email and user id are a file in the app's own folder. A token in that file from an older build moves to the Keystore on launch. Backups are off in the manifest.
 - **The theme.** WxCore's `Appearance` gives the colours (the theme's light or dark set); `.themed` puts a screen on `bgBase` and `.themedRow` a row on `bgRaised`. Skip doesn't carry a list's `listRowBackground` down to its rows, so each row sets its own.
+- **Files.** Fuse doesn't have SwiftUI's `fileImporter`, so Attach a File… uses skip-kit's `withDocumentPicker` (Android's own picker). It gives a copy of the file with its name and type; the app copies it under its real name and WxCore's `attachFile` uploads it. Tapping a file opens its download address. Some packages in skip-kit's graph look for the NDK themselves, so `bin/android` sets `ANDROID_NDK_HOME` to the Swift SDK's.
 - **Redrawing the root.** `AppRoot` reads the session and the questions it shows at the top of its body, and gives the signed-in and signed-out screens their own `.id`: without it Compose keeps the old screen's navigation after signing out or switching accounts.
