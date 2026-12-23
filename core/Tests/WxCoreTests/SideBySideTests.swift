@@ -114,3 +114,13 @@ struct SwipeCloseTests {
         #expect(!PadPanes.swipeCloses(dragged: 0, speed: 0, width: 400))
     }
 }
+
+struct WritingCardTests {
+    /// Every iPad's widths, and a window's: in the middle, the card is clear of the lists beside it.
+    @Test(arguments: [744.0, 834, 972, 1024, 1133, 1210, 1376]) func clearOfTheLists(window: Double) {
+        let lists = PadPanes.listsGoOver(window: window) ? 0 : PadPanes.lists.usual
+        let wide = PadPanes.writing(window: window, lists: lists)
+        #expect(wide >= PadPanes.todo(window: window))
+        #expect((window - wide) / 2 >= lists)
+    }
+}

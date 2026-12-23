@@ -2,7 +2,7 @@ import SwiftUI
 import WxCore
 
 /// What's being written in an iPad's to-do card. While something is, the card is wider, in the middle of
-/// its pane, with everything around it a little darker.
+/// the window, with everything around it a little darker.
 enum CardWriting {
     case no
     /// Its title or a comment: the card ends above the keyboard.

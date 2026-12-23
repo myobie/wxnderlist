@@ -55,8 +55,11 @@ public enum PadPanes {
     /// The open to-do's width in a window this wide.
     public static func todo(window: Double) -> Double { min(max((window * 0.28).rounded(), 352), 440) }
 
-    /// The card's width while you write in it, in the middle of a pane this wide.
-    public static func writing(pane: Double) -> Double { min(pane - 2 * cardMargin.side, 680) }
+    /// The card's width while you write in it, in the middle of the window: as wide as fits there clear of the
+    /// lists beside it (`lists` wide; 0 when they aren't), and never narrower than it was.
+    public static func writing(window: Double, lists: Double) -> Double {
+        max(todo(window: window), min(window - 2 * (lists + cardMargin.side), 680))
+    }
 
     /// The least a list is left with beside the lists and the open to-do.
     public static let list = 320.0
