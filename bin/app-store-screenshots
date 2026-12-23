@@ -6,7 +6,7 @@ lists) on this checkout's test server through the `wx` CLI, then launches the ap
 on a simulator of each size with launch-time automation (ios/Wxnderlist/Automation.swift)
 and saves a screenshot of each screen once it has stopped changing.
 
-    bin/app-store-screenshots              seed, then every size
+    bin/app-store-screenshots              seed, then the sizes App Store Connect asks for (APP_STORE)
     bin/app-store-screenshots seed         only seed (to look around in the app)
     bin/app-store-screenshots shots 6.9    only take one size's shots (already seeded)
 
@@ -23,12 +23,18 @@ WX = os.path.join(ROOT, "core/.build/debug/wx")
 SHOTS = os.path.join(ROOT, ".build/app-store-screenshots")
 RUNTIME_PLATFORM = "iOS"
 
-# Size name → (simulator name, device type, pixels it must produce).
+# Size name → (simulator name, device type, pixels it must produce). The Duo's are its screen
+# open (display 1; the simulator starts open), in portrait: one column, as the iPhone's.
 SIZES = {
     "6.9": ("Wx Screens iPhone 6.9", "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max", (1320, 2868)),
     "6.3": ("Wx Screens iPhone 6.3", "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro", (1206, 2622)),
+    "duo": ("Wx Screens iPhone Duo", "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo", (1398, 2034)),
     "ipad-13": ("Wx Screens iPad 13", "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB", (2064, 2752)),
 }
+# The sizes App Store Connect asks for (6.9 is optional there; bin/site-screenshots uses it).
+APP_STORE = ["6.3", "duo", "ipad-13"]
+# Which display to take: the Duo has two.
+DISPLAY = {"duo": "1"}
 
 ROBIN = ("robin@example.com", "Robin Hale")
 SAM = ("sam@example.com", "Sam Okafor")
@@ -284,13 +290,14 @@ def watch_for(path, timeout):
         os.close(fd)
 
 
-def screenshot_when_still(sim, path, most=15):
+def screenshot_when_still(sim, path, most=15, display=None):
     """The screen once two screenshots in a row are the same (the app's drawn; the system's glass has settled)."""
     previous = path + ".previous.png"
-    simctl("io", sim, "screenshot", previous)
+    which = [f"--display={display}"] if display else []
+    simctl("io", sim, "screenshot", *which, previous)
     for _ in range(most):
         time.sleep(0.4)
-        simctl("io", sim, "screenshot", path)
+        simctl("io", sim, "screenshot", *which, path)
         if open(path, "rb").read() == open(previous, "rb").read():
             os.remove(previous)
             return
@@ -381,7 +388,7 @@ def shots(size, screens=None, out=None, appearance="light"):
             else:
                 raise SystemExit(f"{size} {name}: the app never said it had drawn {route}")
             path = os.path.join(out, f"{name}.png")
-            screenshot_when_still(sim, path)
+            screenshot_when_still(sim, path, display=DISPLAY.get(size))
             fill_black_corners(path)
             no_alpha(path)
             w, h = (int(x) for x in run("sips", "-g", "pixelWidth", "-g", "pixelHeight", path).split()[-3::2])
@@ -409,7 +416,7 @@ def main():
         seed()
         if args:
             return
-    sizes = args[1:] if args and args[0] == "shots" and len(args) > 1 else list(SIZES)
+    sizes = args[1:] if args and args[0] == "shots" and len(args) > 1 else APP_STORE
     for size in sizes:
         print(f"{size}:")
         shots(size)
