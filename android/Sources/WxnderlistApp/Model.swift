@@ -609,6 +609,19 @@ enum Place: Hashable {
         perform { try await $0.moveTask(id, toList: listID) }
     }
 
+    /// Move Up and Move Down on the page (WxCore PageText.step): one step past the next block
+    /// that shows; nil at the top or the bottom.
+    func pageStep(_ taskID: String, block: String, up: Bool) -> PageEdit? {
+        _ = version
+        let blocks = ((try? store.page(forTask: taskID)) ?? nil)?.blocks ?? []
+        return PageText.step(block, up: up, in: blocks)
+    }
+
+    func movePageBlock(_ taskID: String, block: String, up: Bool) {
+        guard let move = pageStep(taskID, block: block, up: up) else { return }
+        perform { _ = try await $0.editPage(taskID: taskID, [move]) }
+    }
+
     func setText(_ taskID: String, block: String, _ text: String) {
         perform { _ = try await $0.editPage(taskID: taskID, [.setText(block: block, text: text)]) }
     }

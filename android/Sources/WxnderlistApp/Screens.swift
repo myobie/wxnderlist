@@ -1151,7 +1151,7 @@ struct PagePart: View {
             PageTextField(session: session, taskID: taskID, block: block)
         case .divider:
             Divider()
-        case .child(.subtask(let sub), _):
+        case .child(.subtask(let sub), let block):
             HStack(spacing: 12) {
                 Button { session.setSubtask(sub.id, !sub.completed) } label: { CompleteCircle(done: sub.completed, size: 20) }
                     .buttonStyle(.plain)
@@ -1159,8 +1159,11 @@ struct PagePart: View {
                     .strikethrough(sub.completed)
                     .foregroundStyle(sub.completed ? .secondary : .primary)
             }
-            .contextMenu { Button("Delete Subtask", role: .destructive) { session.deleteSubtask(sub.id) } }
-        case .child(.link(let link), _):
+            .contextMenu {
+                moveButtons(block)
+                Button("Delete Subtask", role: .destructive) { session.deleteSubtask(sub.id) }
+            }
+        case .child(.link(let link), let block):
             if let url = URL(string: link.url) {
                 Link(destination: url) {
                     VStack(alignment: .leading) {
@@ -1170,6 +1173,7 @@ struct PagePart: View {
                 }
                 // As on the iPhone: Open, Copy Address, Edit Address…, Rename… (WxCore editLinkAddress, renameLink).
                 .contextMenu {
+                    moveButtons(block)
                     Button("Open") { openURL(url) }
                     Button("Copy Address") { UIPasteboard.general.string = link.url }
                     Button("Edit Address…") { editing = Editing(id: link.id, title: "Edit Address", text: link.url, what: .linkAddress) }
@@ -1181,10 +1185,25 @@ struct PagePart: View {
                     }
                 }
             }
-        case .child(.file(let file), _):
-            FileTile(session: session, file: file)
+        case .child(.file(let file), let block):
+            FileTile(session: session, file: file, moves: block.map { b in
+                (up: session.pageStep(taskID, block: b, up: true) != nil, down: session.pageStep(taskID, block: b, up: false) != nil,
+                 move: { up in session.movePageBlock(taskID, block: b, up: up) })
+            })
         case .end:
             EmptyView()
+        }
+    }
+
+    /// Move Up and Move Down, where a step is possible (as the iPhone's menu).
+    @ViewBuilder func moveButtons(_ block: String?) -> some View {
+        if let block {
+            if session.pageStep(taskID, block: block, up: true) != nil {
+                Button("Move Up") { session.movePageBlock(taskID, block: block, up: true) }
+            }
+            if session.pageStep(taskID, block: block, up: false) != nil {
+                Button("Move Down") { session.movePageBlock(taskID, block: block, up: false) }
+            }
         }
     }
 }
@@ -1275,6 +1294,8 @@ struct LinkItemSheet: View {
 struct FileTile: View {
     let session: Session
     let file: FileRecord
+    /// Move Up and Move Down on its page, where a step is possible.
+    var moves: (up: Bool, down: Bool, move: (Bool) -> Void)? = nil
     /// The local copy of the photo, once downloaded.
     @State var photo: URL?
     /// Save to…: a copy under the file's own name, while Android's Save dialog shows.
@@ -1309,6 +1330,10 @@ struct FileTile: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            if let moves {
+                if moves.up { Button("Move Up") { moves.move(true) } }
+                if moves.down { Button("Move Down") { moves.move(false) } }
+            }
             Button("Open") { session.openFile(file) }
             if file.state == "ready" { Button("Save to…") { Task { await save() } } }
         }
