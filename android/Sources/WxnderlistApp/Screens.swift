@@ -995,16 +995,18 @@ struct TaskScreen: View {
                             .disabled(newWriting.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     Button("Attach a File…") { attaching = true }
+                        // Skip's document picker: Android's own, which hands back a copy with its name and
+                        // type. On the button itself: on the section it stopped opening once the page's rows
+                        // had sheets of their own.
+                        .withDocumentPicker(isPresented: $attaching, allowedContentTypes: [.item], selectedDocumentURL: $picked,
+                                            selectedFilename: $pickedName, selectedFileMimeType: $pickedType)
+                        .onChange(of: picked) { _, url in
+                            guard let url else { return }
+                            session.attach(url, name: pickedName, type: pickedType, to: task.id)
+                            picked = nil
+                        }
                 }
                 .themedRow(session)
-                // Skip's document picker: Android's own, which hands back a copy with its name and type.
-                .withDocumentPicker(isPresented: $attaching, allowedContentTypes: [.item], selectedDocumentURL: $picked,
-                                    selectedFilename: $pickedName, selectedFileMimeType: $pickedType)
-                .onChange(of: picked) { _, url in
-                    guard let url else { return }
-                    session.attach(url, name: pickedName, type: pickedType, to: task.id)
-                    picked = nil
-                }
                 Section("Comments") {
                     ForEach(session.comments(task.id), id: \.id) { c in
                         VStack(alignment: .leading, spacing: 2) {
@@ -1136,12 +1138,53 @@ struct PagePart: View {
                 }
             }
         case .child(.file(let file), _):
-            // Opens in the browser from a short-lived signed address (the server's, as the web does).
-            Button { session.openFile(file) } label: {
-                LabeledContent(file.name, value: file.state == "pending" ? "Uploading…" : ByteCountFormatter.string(fromByteCount: Int64(file.byteSize), countStyle: .file))
-            }
+            FileTile(session: session, file: file)
         case .end:
             EmptyView()
+        }
+    }
+}
+
+/// A file on a page: a photo fills a rounded tile (downloaded once, WxCore FileCache), its name
+/// and size under it, as the iPhone's FileTile; another file is its name and size. A tap opens it
+/// in the browser from a short-lived signed address (the server's, as the web does).
+struct FileTile: View {
+    let session: Session
+    let file: FileRecord
+    /// The local copy of the photo, once downloaded.
+    @State var photo: URL?
+
+    var body: some View {
+        let _ = session.version
+        let size = file.state == "pending" ? "Uploading…" : ByteCountFormatter.string(fromByteCount: Int64(file.byteSize), countStyle: .file)
+        let isPhoto = file.contentType.hasPrefix("image/")
+        Button { session.openFile(file) } label: {
+            if isPhoto {
+                VStack(alignment: .leading, spacing: 6) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12).fill(Color(css: session.colors.fillBase))
+                        if let photo {
+                            AsyncImage(url: photo) { image in
+                                image.resizable().scaledToFill()
+                            } placeholder: {
+                                EmptyView()
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 200)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    Text("\(file.name) · \(size)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            } else {
+                LabeledContent(file.name, value: size)
+            }
+        }
+        .buttonStyle(.plain)
+        // Until it's downloaded, try again at each change (a fresh launch would retry too).
+        .task(id: "\(file.id)|\(file.state)|\(photo == nil ? session.version : -1)") {
+            guard isPhoto, file.state == "ready", photo == nil else { return }
+            photo = try? await FileCache.shared.file(file, engine: session.engine)
         }
     }
 }
