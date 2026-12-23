@@ -119,4 +119,22 @@ struct AppearanceTests {
             #expect(Double(s.count) / ThemeSoundSynth.sampleRate < 1, "\(sound) is short")
         }
     }
+
+    @Test func soundsAsWAVHoldTheSamePCM() {
+        let spec = Theme.Sound.allCases[0].spec
+        let samples = ThemeSoundSynth.samples(spec)
+        let wav = [UInt8](ThemeSoundSynth.wav(spec))
+        func u32(_ at: Int) -> Int { Int(wav[at]) | Int(wav[at + 1]) << 8 | Int(wav[at + 2]) << 16 | Int(wav[at + 3]) << 24 }
+        func i16(_ at: Int) -> Int16 { Int16(bitPattern: UInt16(wav[at]) | UInt16(wav[at + 1]) << 8) }
+        #expect(String(decoding: wav[0..<4], as: UTF8.self) == "RIFF")
+        #expect(String(decoding: wav[8..<16], as: UTF8.self) == "WAVEfmt ")
+        #expect(u32(4) == wav.count - 8)
+        #expect(u32(24) == 44_100)                  // sample rate
+        #expect(Int(i16(22)) == 1 && Int(i16(34)) == 16) // mono, 16-bit
+        #expect(String(decoding: wav[36..<40], as: UTF8.self) == "data")
+        #expect(u32(40) == samples.count * 2)
+        #expect(wav.count == 44 + samples.count * 2)
+        let loudest = samples.indices.max { abs(samples[$0]) < abs(samples[$1]) }!
+        #expect(abs(Int(i16(44 + loudest * 2)) - Int((samples[loudest] * 32767).rounded())) <= 1)
+    }
 }

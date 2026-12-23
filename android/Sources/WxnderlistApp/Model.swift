@@ -297,7 +297,14 @@ enum Place: Hashable {
     }
 
     func setCompleted(_ id: String, _ completed: Bool) {
+        if completed { playCompletionSound() }
         perform { try await $0.completeTask(id, completed) }
+    }
+
+    /// The theme's sound, when Sounds is on (as the iPhone plays it).
+    func playCompletionSound() {
+        let look = store.appearance()
+        if look.soundOn { CompletionSound.shared.play(look.sound) }
     }
 
     /// A new item, as the iPhone adds one (WxCore's addItem): dates and #tags read from the
@@ -563,6 +570,7 @@ enum Place: Hashable {
     }
 
     func setSubtask(_ id: String, _ completed: Bool) {
+        if completed { playCompletionSound() }
         perform { try await $0.setSubtask(id, completed: completed) }
     }
 

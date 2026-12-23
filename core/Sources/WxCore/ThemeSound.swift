@@ -22,6 +22,23 @@ public enum ThemeSoundSynth {
         return out
     }
 
+    /// The sound as a WAV file (16-bit mono PCM): for players that take a file, as Android's does.
+    public static func wav(_ spec: Theme.Sound.Spec, sampleRate: Double = sampleRate) -> Data {
+        let samples = samples(spec, sampleRate: sampleRate)
+        let rate = UInt32(sampleRate), dataSize = UInt32(samples.count * 2)
+        var out = Data()
+        func put32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { out.append(contentsOf: $0) } }
+        func put16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { out.append(contentsOf: $0) } }
+        out.append(contentsOf: Array("RIFF".utf8)); put32(36 + dataSize); out.append(contentsOf: Array("WAVE".utf8))
+        out.append(contentsOf: Array("fmt ".utf8)); put32(16); put16(1); put16(1); put32(rate); put32(rate * 2); put16(2); put16(16)
+        out.append(contentsOf: Array("data".utf8)); put32(dataSize)
+        for sample in samples {
+            let clipped = max(-1, min(1, sample))
+            put16(UInt16(bitPattern: Int16((clipped * 32767).rounded())))
+        }
+        return out
+    }
+
     /// 0.0001 → volume over 12 ms (exponential), then exponential decay to 0.0001 at `length`.
     static func envelope(_ t: Double, _ spec: Theme.Sound.Spec) -> Double {
         let floor = 0.0001, attack = 0.012
