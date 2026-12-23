@@ -1365,7 +1365,8 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
 
     /// The same choices on an iPad, in the row its keyboard already has (beside undo and the suggested
     /// words), so they take no room from the writing. The system gives this end of it about three buttons'
-    /// width: a subtask, a menu of the rest, and Done, which puts the keyboard away.
+    /// width: as in Notes, a subtask, how the line looks, and what to attach. They are the system's symbols
+    /// in the grey of the keyboard's own beside them, not the app's icons. (The keyboard has its own key to go away.)
     private var shortcuts: [UIBarButtonItemGroup] {
         func action(_ item: PageSlash.Item) -> UIAction {
             UIAction(title: item.title, image: UIImage.icon(item.symbol)) { [weak self] _ in
@@ -1373,18 +1374,26 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
                 self.onBlock?(item, self.selectedRange.location)
             }
         }
-        var buttons: [UIBarButtonItem] = []
-        if let first = PageSlash.barItems.first {
-            buttons.append(UIBarButtonItem(primaryAction: action(first)))
-            buttons[0].accessibilityIdentifier = "bar:" + first.title
+        func symbol(_ name: String) -> UIImage? {
+            UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .regular))?
+                .withTintColor(.label.withAlphaComponent(0.6), renderingMode: .alwaysOriginal)
         }
-        let more = UIBarButtonItem(title: nil, image: UIImage(systemName: "textformat"), primaryAction: nil,
-                                   menu: UIMenu(children: PageSlash.barItems.dropFirst().map(action)))
-        more.accessibilityLabel = String(localized: "Format and add")
-        more.accessibilityIdentifier = "page-format"
-        let done = UIBarButtonItem(primaryAction: UIAction(title: String(localized: "Done")) { [weak self] _ in _ = self?.resignFirstResponder() })
-        done.accessibilityIdentifier = "page-stop-writing"
-        return [UIBarButtonItemGroup(barButtonItems: buttons + [more, done], representativeItem: nil)]
+        func menu(_ name: String, _ label: String, _ id: String, _ items: [PageSlash.Item]) -> UIBarButtonItem {
+            let button = UIBarButtonItem(title: nil, image: symbol(name), primaryAction: nil, menu: UIMenu(children: items.map(action)))
+            button.accessibilityLabel = label
+            button.accessibilityIdentifier = id
+            return button
+        }
+        let attached: [PageSlash.Item] = [.link, .photo, .file]
+        let subtask = action(.subtask)
+        subtask.image = symbol("checklist")
+        let check = UIBarButtonItem(primaryAction: subtask)
+        check.accessibilityIdentifier = "bar:" + PageSlash.Item.subtask.title
+        return [UIBarButtonItemGroup(barButtonItems: [
+            check,
+            menu("textformat", String(localized: "Format"), "page-format", PageSlash.barItems.filter { $0 != .subtask && !attached.contains($0) }),
+            menu("paperclip", String(localized: "Attach"), "page-attach", attached),
+        ], representativeItem: nil)]
     }
 
     /// The bar's buttons, tinted with the text view.
