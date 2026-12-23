@@ -356,6 +356,30 @@ enum Place: Hashable {
         return DiagnosticReport.text(from: facts)
     }
 
+    func user(_ id: String) -> UserRecord? {
+        _ = version
+        return (try? store.fetch(UserRecord.self, id: id)) ?? nil
+    }
+
+    /// Change Picture: uploads the picked image as the profile picture (WxCore setAvatar).
+    func setPicture(_ url: URL, type: String?) {
+        let type = type?.hasPrefix("image/") == true ? type! : "image/jpeg"
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let copy = folder.appendingPathComponent("picture")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: copy)
+            try? FileManager.default.removeItem(at: url)
+        } catch {
+            logger.error("couldn't read the picked picture: \(error)")
+            return
+        }
+        perform { engine in
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try await engine.setAvatar(imageAt: copy.path, contentType: type)
+        }
+    }
+
     func attach(_ url: URL, name: String?, type: String?, to taskID: String) {
         let type = (type?.isEmpty == false ? type : nil) ?? "application/octet-stream"
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

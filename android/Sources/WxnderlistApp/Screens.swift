@@ -620,20 +620,51 @@ struct ReorderLine: View {
     }
 }
 
-/// A person's initials in a circle, with a ring when they're here (green) or idle (yellow).
+/// A person's picture, or their initials in a circle, with a ring when they're here (green) or
+/// idle (yellow). The picture is downloaded once (WxCore FileCache, keyed by the picture).
 struct PersonDot: View {
     let session: Session
     let userID: String
     var idle: Bool?
     var size: CGFloat = 30
+    /// The local copy of the picture now shown, and which picture it is.
+    @State var picture: URL?
+    @State var pictureKey: String?
 
     var body: some View {
+        let _ = session.version
         let colors = session.colors
-        Text(session.initials(userID))
-            .font(.system(size: size * 0.38, weight: .semibold))
-            .foregroundStyle(Color(css: colors.fgPrimary))
+        let key = session.user(userID)?.avatarKey
+        ZStack {
+            if let picture, pictureKey == key {
+                AsyncImage(url: picture) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Circle().fill(Color(css: colors.fillBase))
+                }
+            } else {
+                Text(session.initials(userID))
+                    .font(.system(size: size * 0.38, weight: .semibold))
+                    .foregroundStyle(Color(css: colors.fgPrimary))
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(Color(css: colors.fillBase)))
+            }
+        }
             .frame(width: size, height: size)
-            .background(Circle().fill(Color(css: colors.fillBase)))
+            .clipShape(Circle())
+            // While a picture isn't shown yet, each change tries again (one set here reaches the
+            // server a moment later, as on the iPhone); once shown, only a new picture loads.
+            .task(id: "\(userID)|\(key ?? "")|\(key != nil && pictureKey != key ? session.version : 0)") {
+                guard let key, key != pictureKey, let user = session.user(userID) else { return }
+                do {
+                    if let url = try await FileCache.shared.avatar(user, engine: session.engine) {
+                        picture = url
+                        pictureKey = key
+                    }
+                } catch {
+                    logger.error("couldn't load a picture: \(error)")
+                }
+            }
             .overlay(Circle().stroke(idle == nil ? Color.clear : (idle! ? Color.yellow : Color.green), lineWidth: 2.5))
             .accessibilityLabel(Text(session.name(userID) + (idle == nil ? "" : (idle! ? ", idle" : ", here"))))
     }
@@ -1416,6 +1447,10 @@ struct SettingsScreen: View {
     @State var problem: String?
     @State var deleting = false
     @State var keeping = false
+    @State var choosingPicture = false
+    @State var pickedPicture: URL?
+    @State var pickedPictureName: String?
+    @State var pickedPictureType: String?
     /// The name when editing began: only a change from it is written.
     @State var nameBefore = ""
 
@@ -1423,6 +1458,24 @@ struct SettingsScreen: View {
         let _ = session.version
         Form {
             Section("Profile") {
+                if !session.isGuest {
+                    // Your picture: Android's picker, then WxCore uploads it.
+                    Button {
+                        choosingPicture = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            PersonDot(session: session, userID: session.me, idle: nil, size: 56)
+                            Text("Change Picture")
+                        }
+                    }
+                    .withDocumentPicker(isPresented: $choosingPicture, allowedContentTypes: [.image], selectedDocumentURL: $pickedPicture,
+                                        selectedFilename: $pickedPictureName, selectedFileMimeType: $pickedPictureType)
+                    .onChange(of: pickedPicture) { _, url in
+                        guard let url else { return }
+                        session.setPicture(url, type: pickedPictureType)
+                        pickedPicture = nil
+                    }
+                }
                 TextField("Name", text: $name)
                     .onSubmit { saveName() }
                 if session.isGuest {
