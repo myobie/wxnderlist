@@ -503,12 +503,12 @@ struct HomeView: View {
                                     // A card on the list's ground, as on the Mac: no border, no shadow.
                                     NavigationStack { TaskDetailView(taskID: id) }.id(id)
                                         // At the bottom its corners follow the screen's (or its window's), less the
-                                        // ground between them, both alike.
+                                        // ground between them, both alike. While you write it goes down to the keyboard, square there.
                                         .clipShape(ConcentricRectangle(uniformTopCorners: .fixed(PadPanes.cardTopRadius),
-                                                                       uniformBottomCorners: .concentric(minimum: .fixed(PadPanes.cardBottomRadius))))
+                                                                       uniformBottomCorners: writing ? .fixed(0) : .concentric(minimum: .fixed(PadPanes.cardBottomRadius))))
                                         .padding(.top, PadPanes.cardMargin.top)
                                         .padding(.trailing, writing ? 0 : PadPanes.cardMargin.side)
-                                        .padding(.bottom, PadPanes.cardMargin.side)
+                                        .padding(.bottom, writing ? 0 : PadPanes.cardMargin.side)
                                         .ignoresSafeArea(.container, edges: .bottom)
                                         .frame(width: writing ? wide : beside)
                                         .offset(x: writing ? -(window.size.width - wide) / 2 : 0)

@@ -84,7 +84,7 @@ public enum PadPanes {
     /// From the card's sides and bottom to the comment field and ⋯: the same all round, so they nest in its round corners.
     public static let cardNavigation = 12.0
     /// The card's bottom corners follow the screen's, and are never less round than this: around the comment
-    /// field's own round ends with the same gap everywhere (away from the screen's corners, over the keyboard, this is what they are).
+    /// field's own round ends with the same gap everywhere.
     public static let cardBottomRadius = cardNavigation + PhoneDetail.navControl / 2
 
     /// How far under the status bar the panes' first line has its middle: the lists' buttons, the list's
