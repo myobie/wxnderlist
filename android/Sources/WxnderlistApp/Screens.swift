@@ -830,6 +830,9 @@ struct TaskScreen: View {
     @State var pickedName: String?
     @State var pickedType: String?
     @State var day = Date()
+    @State var pickingReminder = false
+    @State var reminderAt = Date()
+    @State var reminderProblem: String?
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
@@ -868,6 +871,7 @@ struct TaskScreen: View {
                             pickingDate = false
                         }
                     }
+                    RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
                     Menu {
                         ForEach(When.repeatChoices, id: \.label) { choice in
                             Button(choice.label) { session.setRepeat(task.id, choice) }
@@ -1897,5 +1901,81 @@ extension View {
             .toolbarBackground(.visible, for: .navigationBar)
             // Skip reads the bar's colour once per screen: a new theme makes the screen anew.
             .id(colors.bgBase)
+    }
+}
+
+/// Remind Me, as on the iPhone (WxCore When, fixtures/when.json): off or on (switching it on picks
+/// the time `When.switchOn` says), days before a due date, a quick time, or a day and time picked.
+struct RemindMe: View {
+    let session: Session
+    let task: TaskRecord
+    @Binding var picking: Bool
+    @Binding var at: Date
+    @Binding var problem: String?
+
+    var body: some View {
+        let today = Store.localDate()
+        let current = session.reminder(task.id)
+        let time: String? = {
+            switch current {
+            case .off: return nil
+            case let .relative(_, t): return t
+            case let .fixed(_, t): return t
+            }
+        }()
+        Menu {
+            if current == .off {
+                Button("Remind Me") { set(When.switchOn(due: task.dueDate, today: today, now: Self.clock(Date()))) }
+            } else {
+                Button("Off") { set(.off) }
+                if let due = task.dueDate, let time {
+                    ForEach(When.offsetChoices, id: \.dayOffset) { choice in
+                        Button(choice.label + ", " + When.shortDate(When.shift(due, choice.dayOffset), today: today)) {
+                            set(.relative(dayOffset: choice.dayOffset, time: time))
+                        }
+                        // Past ones can't be picked, as on the iPhone.
+                        .disabled(ReminderRule.resolve(due: due, dayOffset: choice.dayOffset, time: time, zone: .current) <= Date())
+                    }
+                }
+                ForEach(When.quickTimes, id: \.self) { t in
+                    Button("At " + t) { set(Self.moved(current, to: t)) }
+                }
+            }
+            Button("Pick a Day and Time…") { at = Date().addingTimeInterval(3600); picking = true }
+        } label: {
+            LabeledContent("Remind Me", value: When.summary(current, due: task.dueDate, recurrenceType: task.recurrenceType,
+                                                             recurrenceInterval: task.recurrenceInterval, today: today))
+        }
+        if picking {
+            DatePicker("Remind me at", selection: $at, displayedComponents: [.date, .hourAndMinute])
+            Button("Set Reminder") {
+                if set(.fixed(day: Store.localDate(at), time: Self.clock(at))) { picking = false }
+            }
+        }
+        if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+    }
+
+    @discardableResult
+    func set(_ summary: When.Summary) -> Bool {
+        let ok = session.remind(task.id, summary, due: task.dueDate)
+        problem = ok ? nil : "That time has already passed. Pick a later one."
+        return ok
+    }
+
+    /// A new time: a relative reminder keeps its offset, a fixed one its day.
+    static func moved(_ s: When.Summary, to time: String) -> When.Summary {
+        switch s {
+        case .off: return .off
+        case let .relative(offset, _): return .relative(dayOffset: offset, time: time)
+        case let .fixed(day, _): return .fixed(day: day, time: time)
+        }
+    }
+
+    /// "HH:mm" here.
+    static func clock(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm"
+        return f.string(from: date)
     }
 }

@@ -485,6 +485,29 @@ enum Place: Hashable {
         perform { try await $0.setDueDate(task: id, day) }
     }
 
+    /// My reminder on a to-do, as Remind Me shows it.
+    func reminder(_ taskID: String) -> When.Summary {
+        When.summary(of: (try? store.reminder(forTask: taskID)) ?? nil)
+    }
+
+    /// Remind Me, set to `summary` (WxCore When, as on the iPhone). False, and nothing written, when it's in the past.
+    @discardableResult
+    func remind(_ taskID: String, _ summary: When.Summary, due: String?) -> Bool {
+        switch summary {
+        case .off:
+            perform { try await $0.clearReminder(task: taskID) }
+        case let .relative(offset, time):
+            guard let due, ReminderRule.resolve(due: due, dayOffset: offset, time: time, zone: .current) > Date() else { return false }
+            perform { try await $0.setRelativeReminder(task: taskID, dayOffset: offset, time: time) }
+        case let .fixed(day, time):
+            let at = ReminderRule.at(day: day, time: time, zone: .current)
+            guard at > Date() else { return false }
+            let iso = ReminderRule.iso(at)
+            perform { try await $0.setReminder(task: taskID, at: iso) }
+        }
+        return true
+    }
+
     func setRepeat(_ id: String, _ choice: When.RepeatChoice) {
         perform { try await $0.setRepeat(task: id, choice.type, choice.interval) }
     }
