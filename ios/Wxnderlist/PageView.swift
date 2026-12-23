@@ -1259,10 +1259,15 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
     /// a heading, a list…) and a link, photo or file, one tap each (without typing "/"),
     /// scrolling inside the capsule; beside it the × that puts the keyboard away. Both are the
     /// bottom bars' 48 and sit where the list's add field does (D.navSideAboveKeyboard in, D.navAboveKeyboard up).
-    private lazy var blockBar: UIView = {
+    private lazy var blockBar: BlockBarView = {
         let side = D.navSideAboveKeyboard, gap = D.navGap, control = D.navControl, below = D.navAboveKeyboard
-        let bar = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: control + 2 * below))
+        let bar = BlockBarView(frame: CGRect(x: 0, y: 0, width: 320, height: control + 2 * below))
         bar.backgroundColor = .clear
+        // In an iPad's card: its bottom, behind the controls.
+        let ground = UIView()
+        ground.isUserInteractionEnabled = false
+        ground.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(ground)
         let capsule = UIVisualEffectView(effect: UIGlassEffect())
         capsule.translatesAutoresizingMaskIntoConstraints = false
         capsule.cornerConfiguration = .capsule()
@@ -1311,12 +1316,32 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
         stop.translatesAutoresizingMaskIntoConstraints = false
         close.contentView.addSubview(stop)
         bar.addSubview(close)
+        let left = capsule.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: side)
+        let right = bar.trailingAnchor.constraint(equalTo: close.trailingAnchor, constant: side)
+        let groundLeft = ground.leadingAnchor.constraint(equalTo: bar.leadingAnchor)
+        let groundRight = bar.trailingAnchor.constraint(equalTo: ground.trailingAnchor)
+        place = { [weak capsule, weak close, weak scroll, weak ground] card in
+            let inside = card == nil ? side : PadPanes.cardNavigation
+            left.constant = (card?.left ?? 0) + inside
+            right.constant = (card?.right ?? 0) + inside
+            groundLeft.constant = card?.left ?? 0
+            groundRight.constant = card?.right ?? 0
+            ground?.backgroundColor = card.map { UIColor($0.ground) } ?? .clear
+            // Flat in a card, as its other controls (NavGlass).
+            guard let card else { return }
+            capsule?.effect = nil
+            scroll?.backgroundColor = UIColor(card.area)
+            close?.effect = nil
+            close?.contentView.backgroundColor = UIColor(card.area)
+            close?.contentView.layer.cornerRadius = control / 2
+        }
         NSLayoutConstraint.activate([
-            capsule.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: side),
+            left, right, groundLeft, groundRight,
+            ground.topAnchor.constraint(equalTo: bar.topAnchor),
+            ground.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
             capsule.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -gap),
             capsule.bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: -below),
             capsule.heightAnchor.constraint(equalToConstant: control),
-            close.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -side),
             close.bottomAnchor.constraint(equalTo: capsule.bottomAnchor),
             close.widthAnchor.constraint(equalToConstant: control),
             close.heightAnchor.constraint(equalToConstant: control),
@@ -1337,6 +1362,33 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
         blockButtons = stack.arrangedSubviews + [stop]
         return bar
     }()
+
+    /// The field being written in, if any.
+    private(set) static weak var writing: PageTextView?
+
+    override func becomeFirstResponder() -> Bool {
+        // Before the keyboard says it's coming, which asks whose it is.
+        let before = Self.writing
+        Self.writing = self
+        placeBar()
+        if super.becomeFirstResponder() { return true }
+        Self.writing = before
+        return false
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let done = super.resignFirstResponder()
+        if done, Self.writing === self { Self.writing = nil }
+        return done
+    }
+
+    /// Puts the bar where an iPad's card is (WritingCard), or across the keyboard.
+    func placeBar() {
+        let bar = blockBar
+        place?(WritingCard.place)
+        bar.layoutIfNeeded()
+    }
+    private var place: ((WritingCard.Place?) -> Void)?
 
     /// The bar's buttons, tinted with the text view.
     private var blockButtons: [UIView] = []

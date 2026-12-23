@@ -5,6 +5,7 @@ import WxCore
 /// fast enough (PadPanes.swipeCloses) it closes, else it slides back.
 struct SwipeToClose: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let on: Bool
     let close: () -> Void
     @State private var dragged: CGFloat = 0
     @State private var width: CGFloat = 0
@@ -12,7 +13,7 @@ struct SwipeToClose: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .gesture(SwipeRight { dragged = max(0, $0) } ended: { distance, speed in
+            .gesture(SwipeRight(on: on) { dragged = max(0, $0) } ended: { distance, speed in
                 if PadPanes.swipeCloses(dragged: distance, speed: speed, width: width) {
                     close()
                 } else {
@@ -27,6 +28,7 @@ struct SwipeToClose: ViewModifier {
 /// A one-finger pan that starts to the right. Any other (scrolling the to-do, a strip of its own that can
 /// still scroll back) is left to what's under it.
 private struct SwipeRight: UIGestureRecognizerRepresentable {
+    let on: Bool
     let moved: (CGFloat) -> Void
     let ended: (CGFloat, CGFloat) -> Void
 
@@ -38,6 +40,8 @@ private struct SwipeRight: UIGestureRecognizerRepresentable {
         pan.delegate = context.coordinator
         return pan
     }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { pan.isEnabled = on }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
         // In the window: the card itself moves under the finger.

@@ -22,6 +22,7 @@ struct TaskDetailView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.closeDetail) var closeDetail
     @Environment(\.inCard) var inCard
+    @Environment(\.cardWriting) private var cardWriting
     func goBack() { if let closeDetail { closeDetail.run() } else { dismiss() } }
     let taskID: String
     /// The title being edited, and the stored title it started from: only a
@@ -107,7 +108,7 @@ struct TaskDetailView: View {
                     .padding(.horizontal, inCard ? PadPanes.cardNavigation : D.navSide(writing: writingComment || writingPage))
                     // Where the system's bottom search field sits (28 above the screen's bottom, into the
                     // home indicator's room); on the keyboard while writing.
-                    .padding(.bottom, writingComment || writingPage ? D.navAboveKeyboard : inCard ? PadPanes.cardNavigation : D.navBottom(homeIndicator: HomeIndicator.height))
+                    .padding(.bottom, inCard ? PadPanes.cardNavigation : writingComment || writingPage ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
                     // Flat controls don't blur what's under them, so the writing ends above them.
                     .padding(.top, inCard ? PadPanes.cardNavigation : 0)
                     .background { if inCard, !writingPage { swatch.bgRaised } }
@@ -117,7 +118,15 @@ struct TaskDetailView: View {
                     .toolbar(.hidden, for: .navigationBar)
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                         keyboardUp = true
-                        if showing, !writingComment { writingPage = true }
+                        // (Beside its list, the keyboard may be the list's.)
+                        if showing, !writingComment, !inCard || PageTextView.writing != nil { writingPage = true }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                        if inCard { writingPage = false }
+                    }
+                    .onChange(of: writingTitle) { _, now in if inCard, now { writingPage = true } }
+                    .onChange(of: writingComment || writingTitle ? CardWriting.field : writingPage ? .page : .no) { _, now in
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { cardWriting?.wrappedValue = now }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                         writingPage = false
@@ -151,6 +160,7 @@ struct TaskDetailView: View {
                     }
                     .onDisappear {
                         showing = false
+                        cardWriting?.wrappedValue = .no
                         saveTitle()
                     }
                     .task {
