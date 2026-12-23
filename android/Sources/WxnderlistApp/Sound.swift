@@ -76,6 +76,34 @@ enum TodayWidget {
     /// (after an update Android shows the widget's bare layout until it's drawn).
     private static var drawn = false
 
+    /// The account's theme for the widget, light and dark (the phone's dark mode picks; an
+    /// appearance of light or dark gives the same both times), as the iPhone's widget takes it:
+    /// JSON of Android colours (0xAARRGGBB).
+    static func colors(_ snapshot: WidgetSnapshot) -> String {
+        let look = snapshot.look
+        func palette(_ dark: Bool) -> [String: Int] {
+            let c = look.colors(systemDark: dark)
+            return ["background": argb(c.bgBase), "text": argb(c.fgPrimary), "secondary": argb(c.fgSecondary), "overdue": argb(c.fgDanger)]
+        }
+        let all = ["light": palette(false), "dark": palette(true)]
+        guard let data = try? JSONSerialization.data(withJSONObject: all, options: [.sortedKeys]) else { return "{}" }
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+
+    /// A role's colour, "#rrggbb" or "rgba(r, g, b, a)", as an Android colour.
+    static func argb(_ css: String) -> Int {
+        var parts: [Double]
+        if css.hasPrefix("#") {
+            parts = ColorSystem.M.rgb(css) + [1]
+        } else {
+            parts = css.drop { $0 != "(" }.dropFirst().prefix { $0 != ")" }.split(separator: ",")
+                .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        }
+        guard parts.count == 4 else { return 0xFF000000 }
+        let (r, g, b, a) = (Int(parts[0].rounded()), Int(parts[1].rounded()), Int(parts[2].rounded()), Int((parts[3] * 255).rounded()))
+        return (a << 24) | (r << 16) | (g << 8) | b
+    }
+
     /// Writes the snapshot (signing out writes an empty one) and redraws the widget when it changed.
     static func publish(_ snapshot: WidgetSnapshot) {
         let changed = snapshot.save(base: base)
@@ -84,7 +112,7 @@ enum TodayWidget {
         #if os(Android)
         do {
             let widget = try AnyDynamicObject(forStaticsOfClassName: "wxnderlist.app.TodayWidget")
-            try widget.refresh(file.path) as Void
+            try widget.refresh(file.path, colors(snapshot)) as Void
         } catch {
             print("widget: \(error)")
         }

@@ -4,6 +4,5 @@
     <color name="widget_background">#1E1E1D</color>
     <color name="widget_text">#ECECEC</color>
     <color name="widget_secondary">#9A9A9A</color>
-    <color name="widget_accent">#F0513F</color>
     <color name="widget_overdue">#FF6B5E</color>
 </resources>
