@@ -32,6 +32,9 @@ struct WxIconTests {
         #expect(WxIcon.asset("applelogo") == nil)
         // At 16, the drawing made for 16; without one, the usual one.
         #expect(WxIcon.asset("checkmark.square", side: 16) == "Icons/xmark.square.16")
+        // Subtasks: open boxes, not the ticked one of a finished to-do.
+        #expect(WxIcon.asset("checklist") == "Icons/checklist")
+        #expect(WxIcon.asset("checklist", side: 16) == "Icons/checklist.16")
         #expect(WxIcon.asset("command", side: 16) == "Icons/command.16")
         #expect(WxIcon.asset("repeat", side: 16) == "Icons/arrow.clockwise.16")
         #expect(WxIcon.asset("repeat") == "Icons/arrow.trianglehead.2.clockwise")

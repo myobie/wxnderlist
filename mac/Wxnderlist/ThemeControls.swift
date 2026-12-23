@@ -509,12 +509,12 @@ final class ChipLabel: NSTextField {
     }
 }
 
-/// The row's subtask chip ("☑ 1/4"): an icon and a count in a capsule, drawn
+/// The row's subtask chip ("1/4"): an icon and a count in a capsule, drawn
 /// so both sit optically centred. The text is centred on its cap height (the
 /// capitals' top to the baseline; descenders don't count), the icon on the
 /// same line, with equal padding either side.
 final class CountChip: NSView {
-    var symbol = "checkmark.square" { didSet { needsDisplay = true; invalidateIntrinsicContentSize() } }
+    var symbol = "checklist" { didSet { needsDisplay = true; invalidateIntrinsicContentSize() } }
     var text = "" { didSet { needsDisplay = true; invalidateIntrinsicContentSize() } }
     var font = NSFont.systemFont(ofSize: 12, weight: .semibold) { didSet { needsDisplay = true; invalidateIntrinsicContentSize() } }
     var ink: NSColor = .secondaryLabelColor { didSet { needsDisplay = true } }
