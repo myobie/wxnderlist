@@ -1215,10 +1215,11 @@ final class TouchTests: XCTestCase {
         XCTAssert(tile.exists, "the tile went after a sideways swipe:\n\(app.debugDescription)")
     }
 
-    /// A video from the photo library goes on the to-do's page as a file, named for what it
-    /// is (TestFlight feedback, Dec 22: the picker offered photos only). bin/ios-touch puts a
-    /// short video in the simulator's library.
-    @MainActor func testAVideoFromThePhotoLibraryAttaches() {
+    /// Photos and videos from the photo library go on the to-do's page as files, several at once,
+    /// in the order they were picked, named for what they are (TestFlight feedback, Dec 22: the
+    /// picker offered photos only; Dec 23: one at a time). bin/ios-touch puts a short video in the
+    /// simulator's library.
+    @MainActor func testPhotosAndAVideoFromTheLibraryAttach() {
         let app = openPage()
         let plus = app.buttons["Add to this to-do"].firstMatch
         XCTAssert(plus.waitForExistence(timeout: 10), "no + by the comment field:\n\(app.debugDescription)")
@@ -1226,15 +1227,22 @@ final class TouchTests: XCTestCase {
         let photo = app.buttons["Photo"].firstMatch
         XCTAssert(photo.waitForExistence(timeout: 5), "no Photo in the + menu:\n\(app.debugDescription)")
         photo.tap()
-        // The picker's grid: the video is the newest item, and the only video.
+        // The picker's grid: the video is the newest item, and the only video; then a photo.
         let video = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Video,'")).firstMatch
         XCTAssert(video.waitForExistence(timeout: 20), "no video in the photo picker:\n\(app.debugDescription)")
         video.tap()
+        let picture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
+        XCTAssert(picture.waitForExistence(timeout: 5), "no photo in the photo picker:\n\(app.debugDescription)")
+        picture.tap()
         let lines = element(app, "page-lines")
-        let added = NSPredicate(format: "value CONTAINS 'block:Video '")
-        expectation(for: added, evaluatedWith: lines)
+        XCTAssertFalse((lines.value as? String ?? "").contains("block:"), "a pick was added before the ✓: \(lines.value ?? "")")
+        let add = app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Done'}")).firstMatch
+        XCTAssert(add.waitForExistence(timeout: 5), "no ✓ in the photo picker:\n\(app.debugDescription)")
+        add.tap()
+        let both = NSPredicate(format: "value MATCHES '.*block:Video .*block:Photo .*'")
+        expectation(for: both, evaluatedWith: lines)
         waitForExpectations(timeout: 30) { _ in }
-        XCTAssert(added.evaluate(with: lines), "no video on the page: \(lines.value ?? "")\n\(app.debugDescription)")
+        XCTAssert(both.evaluate(with: lines), "not the video, then the photo, on the page: \(lines.value ?? "")\n\(app.debugDescription)")
     }
 
     /// Writing on a to-do's empty page: the keyboard stays up from the first letter on

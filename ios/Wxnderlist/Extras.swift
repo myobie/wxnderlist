@@ -676,13 +676,14 @@ nonisolated struct Elbow: Shape {
 struct AttachButtons: View {
     @CurrentSession var session
     let taskID: String
-    @State private var photo: PhotosPickerItem?
+    @State private var photos: [PhotosPickerItem] = []
     @State private var importing = false
     @State private var camera = false
 
     var body: some View {
         HStack {
-            PhotosPicker(selection: $photo, matching: PickedMedia.kinds) { Label("Photo", icon: "photo") }
+            PhotosPicker(selection: $photos, maxSelectionCount: PickedMedia.most, selectionBehavior: .ordered,
+                         matching: PickedMedia.kinds) { Label("Photo", icon: "photo") }
             Spacer()
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { camera = true } label: { Label("Camera", icon: "camera") }
@@ -691,11 +692,11 @@ struct AttachButtons: View {
             Button { importing = true } label: { Label("File", icon: "doc") }
         }
         .buttonStyle(.borderless)
-        .onChange(of: photo) { _, item in
-            guard let item else { return }
+        .onChange(of: photos) { _, items in
+            guard !items.isEmpty else { return }
             Task {
-                await Self.attach(session, taskID: taskID, picked: item)
-                photo = nil
+                await Self.attach(session, taskID: taskID, picked: items)
+                photos = []
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -714,6 +715,11 @@ struct AttachButtons: View {
     }
 
     func attach(data: Data, name: String, type: String) { Self.attach(session, taskID: taskID, data: data, name: name, type: type) }
+
+    /// Photos and videos picked together, attached one after another in the order they were picked.
+    static func attach(_ session: Session, taskID: String, picked items: [PhotosPickerItem]) async {
+        for item in items { await attach(session, taskID: taskID, picked: item) }
+    }
 
     /// A photo or video from the photo library, as the file it is (a video isn't read into memory).
     static func attach(_ session: Session, taskID: String, picked item: PhotosPickerItem) async {
@@ -763,6 +769,8 @@ struct AttachButtons: View {
 nonisolated struct PickedMedia: Transferable {
     /// What the pickers offer: photos and videos (Live Photos come as their photo).
     static let kinds: PHPickerFilter = .any(of: [.images, .videos])
+    /// How many can be picked at once (a to-do holds up to 200 files: docs/limits.md).
+    static let most = 50
 
     let url: URL
     let type: String

@@ -47,7 +47,7 @@ struct TaskDetailView: View {
     @State private var writeRequest = 0
     /// The + menu's pickers (showing while picking).
     @State private var pickingPhoto = false
-    @State private var photo: PhotosPickerItem?
+    @State private var photos: [PhotosPickerItem] = []
     @State private var takingPhoto = false
     @State private var importing = false
     /// + ▸ Add Link: the address being typed.
@@ -177,12 +177,13 @@ struct TaskDetailView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
-            .photosPicker(isPresented: $pickingPhoto, selection: $photo, matching: PickedMedia.kinds)
-            .onChange(of: photo) { _, item in
-                guard let item else { return }
+            .photosPicker(isPresented: $pickingPhoto, selection: $photos, maxSelectionCount: PickedMedia.most,
+                          selectionBehavior: .ordered, matching: PickedMedia.kinds)
+            .onChange(of: photos) { _, items in
+                guard !items.isEmpty else { return }
                 Task {
-                    await AttachButtons.attach(session, taskID: task.id, picked: item)
-                    photo = nil
+                    await AttachButtons.attach(session, taskID: task.id, picked: items)
+                    photos = []
                 }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in

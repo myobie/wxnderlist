@@ -1157,7 +1157,7 @@ struct TasksView: View {
     // The add field's + menu (and "/" as the first thing typed): what it opened.
     @State private var importingFiles = false
     @State private var pickingPhoto = false
-    @State private var photoItem: PhotosPickerItem?
+    @State private var photoItems: [PhotosPickerItem] = []
     @State private var takingPhoto = false
     @State private var scanning = false
     /// What's been tapped in the add field's chips (typing "tomorrow" alone sets nothing).
@@ -1388,15 +1388,19 @@ struct TasksView: View {
             guard case .success(let urls) = result, let list = mixedList else { return }
             for url in urls { addFileItem(url, to: list.id) }
         }
-        .photosPicker(isPresented: $pickingPhoto, selection: $photoItem, matching: PickedMedia.kinds)
-        .onChange(of: photoItem) { _, item in
-            guard let item, let list = mixedList else { return }
+        .photosPicker(isPresented: $pickingPhoto, selection: $photoItems, maxSelectionCount: PickedMedia.most,
+                      selectionBehavior: .ordered, matching: PickedMedia.kinds)
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty, let list = mixedList else { return }
             Task {
-                if let picked = try? await item.loadTransferable(type: PickedMedia.self) {
-                    let id = list.id, path = picked.url.path
-                    session.perform { _ = try await $0.addFileItem(toList: id, path: path, contentType: picked.type) }
+                // In the order they were picked, each an item of its own.
+                for item in items {
+                    if let picked = try? await item.loadTransferable(type: PickedMedia.self) {
+                        let id = list.id, path = picked.url.path
+                        session.perform { _ = try await $0.addFileItem(toList: id, path: path, contentType: picked.type) }
+                    }
                 }
-                photoItem = nil
+                photoItems = []
             }
         }
         .fullScreenCover(isPresented: $takingPhoto) {
