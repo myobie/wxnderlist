@@ -34,10 +34,9 @@ android {
     defaultConfig {
         minSdk = libs.versions.android.sdk.min.get().toInt()
         targetSdk = libs.versions.android.sdk.compile.get().toInt()
-        // skip.tools.skip-build-plugin will automatically use Skip.env properties for:
-        // applicationId = ANDROID_APPLICATION_ID ?? PRODUCT_BUNDLE_IDENTIFIER
-        // versionCode = CURRENT_PROJECT_VERSION
-        // versionName = MARKETING_VERSION
+        // Skip's plugin takes the id and versions from Skip.env; the id there is a placeholder.
+        // bin/android passes the real one (WX_BUNDLE_ID in Signing.local.xcconfig, as on the iPhone).
+        System.getenv("WX_BUNDLE_ID")?.takeIf { it.isNotEmpty() }?.let { applicationId = it }
     }
 
     buildFeatures {

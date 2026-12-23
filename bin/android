@@ -95,6 +95,10 @@ case "${1:-}" in
     deps
     cd "$root/android"
     log="$out/gradle.log"
+    # The app's id: the iPhone's (WX_BUNDLE_ID in the gitignored Signing.local.xcconfig), else Skip.env's placeholder.
+    id=$(sed -n 's/^ *WX_BUNDLE_ID *= *//p' "$root/Signing.local.xcconfig" 2>/dev/null | tr -d ' ')
+    [ -n "$id" ] || id=$(sed -n 's/^PRODUCT_BUNDLE_IDENTIFIER *= *//p' Skip.env)
+    export WX_BUNDLE_ID="$id"
     # Not WX_ANDROID: Skip's first pass builds for the Mac, with the Mac's Automerge.
     skip gradle -p Android assembleDebug > "$log" 2>&1 && status=0 || status=$?
     # Skip's first pass can fail while Gradle carries on with what it made last time.
@@ -108,7 +112,6 @@ case "${1:-}" in
     if [ "$1" = run ]; then
       adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
       "$adb" install -r "$apk" | tail -1
-      id=$(sed -n 's/^PRODUCT_BUNDLE_IDENTIFIER *= *//p' Skip.env)
       pkg=$(sed -n 's/^ANDROID_PACKAGE_NAME *= *//p' Skip.env)
       "$adb" shell am start -W -n "$id/$pkg.MainActivity" | grep -E "Status|Error"
     fi ;;
