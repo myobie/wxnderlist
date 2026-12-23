@@ -503,6 +503,8 @@ struct HomeView: View {
                                                                 above: window.safeAreaInsets.top + PadPanes.cardMargin.top)
                                     // A card on the list's ground, as on the Mac: no border, no shadow.
                                     NavigationStack { TaskDetailView(taskID: id) }.id(id)
+                                        // What shows up in it while it slides in (the newest comment) moves with it.
+                                        .geometryGroup()
                                         // At the bottom its corners follow the screen's (or its window's), less the
                                         // ground between them, both alike. While you write it goes down to the keyboard, square there.
                                         .clipShape(ConcentricRectangle(uniformTopCorners: .fixed(PadPanes.cardTopRadius),
