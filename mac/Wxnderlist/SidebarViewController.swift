@@ -992,7 +992,7 @@ final class ShareFacesButton: NSButton {
         override func draw(_ dirtyRect: NSRect) {
             fill.setFill()
             NSBezierPath(ovalIn: bounds).fill()
-            AvatarView.drawCentered(text, font: .systemFont(ofSize: CGFloat(ShareMark.stack.initialsSize), weight: .bold), color: ink, in: bounds, flipped: isFlipped)
+            AvatarView.drawCentered(text, font: .systemFont(ofSize: CGFloat(ShareMark.stack.initialsSize), weight: .heavy), color: ink, in: bounds, flipped: isFlipped)
         }
     }
 }

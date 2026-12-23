@@ -2963,14 +2963,14 @@ struct CenteredLettersView: View {
 
     var body: some View {
         let font = UIFont.systemFont(ofSize: size, weight: weight)
-        Outline(letters: CenteredLetters.path(text, font: font as CTFont) ?? CGMutablePath())
+        Outline(letters: CenteredLetters.path(text, font: font as CTFont).map { Path($0) } ?? Path())
     }
 
-    struct Outline: Shape {
-        let letters: CGPath
+    nonisolated struct Outline: Shape {
+        let letters: Path
 
         func path(in rect: CGRect) -> Path {
-            Path(letters).applying(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: rect.midX, ty: rect.midY))
+            letters.applying(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: rect.midX, ty: rect.midY))
         }
     }
 }

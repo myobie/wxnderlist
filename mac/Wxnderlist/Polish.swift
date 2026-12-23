@@ -214,7 +214,8 @@ final class AvatarView: NSView {
         path.fill()
         let initials = String(Initials.of(name).prefix(letters))
         if letters == 1 {
-            Self.drawCentered(initials, font: .systemFont(ofSize: initialsSize ?? bounds.height * 0.5, weight: .semibold), color: .white, in: bounds, flipped: isFlipped)
+            // A step bolder than the text beside it: an outline is drawn thinner than text is.
+            Self.drawCentered(initials, font: .systemFont(ofSize: initialsSize ?? bounds.height * 0.5, weight: .bold), color: .white, in: bounds, flipped: isFlipped)
             return
         }
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: initialsSize ?? bounds.height * 0.42, weight: .semibold), .foregroundColor: NSColor.white]
