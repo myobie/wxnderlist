@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A to-do's circle in the Today widget: tap it to complete the to-do. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <stroke android:width="1.5dp" android:color="@color/widget_secondary" />
+    <size android:width="20dp" android:height="20dp" />
+</shape>

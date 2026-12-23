@@ -34,9 +34,24 @@
         android:text="@string/widget_nothing"
         android:textColor="@color/widget_secondary"
         android:textSize="14sp" />
-    <TextView android:id="@+id/widget_row0" style="@style/WidgetRow" />
-    <TextView android:id="@+id/widget_row1" style="@style/WidgetRow" />
-    <TextView android:id="@+id/widget_row2" style="@style/WidgetRow" />
-    <TextView android:id="@+id/widget_row3" style="@style/WidgetRow" />
-    <TextView android:id="@+id/widget_row4" style="@style/WidgetRow" />
+    <LinearLayout android:id="@+id/widget_line0" style="@style/WidgetLine">
+        <ImageView android:id="@+id/widget_tick0" style="@style/WidgetTick" android:contentDescription="@string/widget_complete" />
+        <TextView android:id="@+id/widget_row0" style="@style/WidgetRow" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_line1" style="@style/WidgetLine">
+        <ImageView android:id="@+id/widget_tick1" style="@style/WidgetTick" android:contentDescription="@string/widget_complete" />
+        <TextView android:id="@+id/widget_row1" style="@style/WidgetRow" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_line2" style="@style/WidgetLine">
+        <ImageView android:id="@+id/widget_tick2" style="@style/WidgetTick" android:contentDescription="@string/widget_complete" />
+        <TextView android:id="@+id/widget_row2" style="@style/WidgetRow" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_line3" style="@style/WidgetLine">
+        <ImageView android:id="@+id/widget_tick3" style="@style/WidgetTick" android:contentDescription="@string/widget_complete" />
+        <TextView android:id="@+id/widget_row3" style="@style/WidgetRow" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_line4" style="@style/WidgetLine">
+        <ImageView android:id="@+id/widget_tick4" style="@style/WidgetTick" android:contentDescription="@string/widget_complete" />
+        <TextView android:id="@+id/widget_row4" style="@style/WidgetRow" />
+    </LinearLayout>
 </LinearLayout>

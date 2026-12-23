@@ -56,6 +56,22 @@ enum TodayWidget {
         }
     }
 
+    /// A to-do ticked in the widget. With the app open, as a tick in the app (its sync sends it).
+    /// Otherwise as the iPhone's widget does (WxCore WidgetActions): queued, out of the snapshot,
+    /// and sent to the server; the app applies the queue when it next opens.
+    static func complete(_ taskID: String) async {
+        if let session = Session.current {
+            session.setCompleted(taskID, true)
+            return
+        }
+        guard let account = Account.load(), let url = URL(string: account.server) else { return }
+        _ = await WidgetActions.complete(taskID, base: base, transport: HTTPTransport(baseURL: url, token: account.token))
+        if let snapshot = WidgetSnapshot.load(base: base) {
+            drawn = false
+            publish(snapshot)
+        }
+    }
+
     /// Whether this launch has drawn the widget: the first snapshot redraws it even when unchanged
     /// (after an update Android shows the widget's bare layout until it's drawn).
     private static var drawn = false

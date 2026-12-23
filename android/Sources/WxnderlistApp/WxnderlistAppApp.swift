@@ -46,6 +46,11 @@ let logger: Logger = Logger(subsystem: "wxnderlist.app", category: "WxnderlistAp
         logger.debug("onDestroy")
     }
 
+    /// The Today widget's circle was tapped (TodayWidget.kt): complete the to-do.
+    /* SKIP @bridge */public func completeFromWidget(_ taskID: String) {
+        Task { @MainActor in await TodayWidget.complete(taskID) }
+    }
+
     /* SKIP @bridge */public func onLowMemory() {
         logger.debug("onLowMemory")
     }

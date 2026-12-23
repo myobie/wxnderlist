@@ -193,6 +193,8 @@ enum Place: Hashable {
     /// What's open above the lists (home's NavigationStack). A link to a to-do (the widget's, a
     /// wx:// link) goes on top of whatever is showing.
     var path = NavigationPath()
+    /// The signed-in session, for the widget's tick (WxnderlistAppAppDelegate.completeFromWidget).
+    static weak var current: Session?
     /// The filter pill picked in each list (session state, as on the iPhone).
     var itemFilters: [Place: ItemFilter] = [:]
     /// Who else has the open list open, and which item (WxCore ListPresence; never stored).
@@ -218,6 +220,9 @@ enum Place: Hashable {
             }
         }
         TodayWidget.publishSoon(store)
+        Session.current = self
+        // To-dos ticked in the widget while the app was closed.
+        perform { _ = try await $0.applyWidgetActions(base: TodayWidget.base) }
         presence = ListPresence(transport: transport, me: account.userID) { [weak self] people in
             Task { @MainActor in self?.present = people }
         }
