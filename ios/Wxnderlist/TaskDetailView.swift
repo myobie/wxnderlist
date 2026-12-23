@@ -259,13 +259,17 @@ struct TaskDetailView: View {
                         .padding(.horizontal, D.bodyInset)
                         // The header's height is where the body starts: measured on the (pinned) header itself,
                         // it kept the height of a narrower first layout (an iPad's pane opening).
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { (headerHeight, aboveHeight) = ($0.minY, $0.height) }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: {
+                            // Only a real move: a third of a point measured again differs in its last digit, and keeping that redrew for ever.
+                            if CommentsFold.moved(headerHeight, $0.minY) { headerHeight = $0.minY }
+                            if CommentsFold.moved(aboveHeight, $0.height) { aboveHeight = $0.height }
+                        }
                         if !comments.isEmpty {
                             // Comments start below the fold (the screen's bottom: nothing of them shows behind the navigation).
                             writeHere(height: CommentsFold.spacer(visible: visibleHeight, above: headerHeight + aboveHeight))
                             Color.clear.frame(height: 0).id("comments")
                             commentList(comments, swatch: swatch)
-                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.contentSpace)).minY } action: { commentsTop = $0 }
+                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.contentSpace)).minY } action: { if CommentsFold.moved(commentsTop, $0) { commentsTop = $0 } }
                                 .padding(.bottom, D.scrollBottom)
                             // The thread's end, below the room kept for the navigation: scrolled to the
                             // bottom, the newest comment shows whole above the comment box.
@@ -298,7 +302,7 @@ struct TaskDetailView: View {
             // (After the keyboard's own adjustment, which would undo it.)
             DispatchQueue.main.async { scrollPosition.scrollTo(y: y) }
         }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.height } action: { _, height in visibleHeight = height }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.height } action: { _, height in if CommentsFold.moved(visibleHeight, height) { visibleHeight = height } }
         .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.maxY } action: { _, bottom in
             visibleBottom.y = bottom
             let shows = CommentsFold.bubbleShows(count: comments.count, commentsTop: commentsTop, visibleBottom: bottom)

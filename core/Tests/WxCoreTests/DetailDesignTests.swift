@@ -5,6 +5,17 @@ import Testing
 /// The detail's rules that aren't just numbers: how attachments on a
 /// page tile, where comments start, the When pill's colour, the comment line.
 struct DetailDesignTests {
+    /// The measured lengths the detail keeps: a change in the last digit isn't one (it redrew for ever).
+    @Test func aMeasuredLengthMovesByHalfAPointOrMore() {
+        #expect(!CommentsFold.moved(133.66666666666663, 133.66666666666669))
+        #expect(!CommentsFold.moved(120, 120.4))
+        #expect(CommentsFold.moved(120, 120.5))
+        #expect(CommentsFold.moved(133.66666666666663, 253.66666666666663))
+        #expect(CommentsFold.moved(.infinity, 357))
+        #expect(!CommentsFold.moved(.infinity, .infinity))
+        #expect(CommentsFold.moved(0, 42))
+    }
+
     @Test func oneAttachmentIsFullWidthAndTall() {
         #expect(AttachmentGrid.rows(0) == [])
         #expect(AttachmentGrid.rows(1) == [.init(items: [0], height: 170)])

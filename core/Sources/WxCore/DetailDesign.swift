@@ -278,6 +278,14 @@ public enum AttachmentGrid {
 /// and until they're scrolled into view only the newest one shows, in a bubble
 /// above the controls.
 public enum CommentsFold {
+    /// Whether a measured length moved enough to keep: half a point or more. On a screen of 3 pixels
+    /// a point, a third isn't exact, so a length measured again can differ in its last digit
+    /// (133.66666666666663, then …669); keeping that redraws, which measures it again, for ever
+    /// (the detail on an iPhone Duo, Dec 23).
+    public static func moved(_ old: Double, _ new: Double) -> Bool {
+        old.isInfinite || new.isInfinite ? old != new : abs(new - old) >= 0.5
+    }
+
     /// The space before the comments, so they start where the visible part ends.
     public static func spacer(visible: Double, above: Double) -> Double {
         max(0, visible - above)
