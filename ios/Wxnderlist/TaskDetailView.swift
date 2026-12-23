@@ -21,7 +21,7 @@ struct TaskDetailView: View {
     @CurrentSession var session
     @Environment(\.dismiss) var dismiss
     @Environment(\.closeDetail) var closeDetail
-    @Environment(\.starInset) var starInset
+    @Environment(\.inCard) var inCard
     func goBack() { if let closeDetail { closeDetail.run() } else { dismiss() } }
     let taskID: String
     /// The title being edited, and the stored title it started from: only a
@@ -104,10 +104,10 @@ struct TaskDetailView: View {
                         }
                         navigation(task, swatch: swatch, proxy: proxy)
                     }
-                    .padding(.horizontal, D.navSide(writing: writingComment || writingPage))
+                    .padding(.horizontal, inCard ? PadPanes.cardNavigation : D.navSide(writing: writingComment || writingPage))
                     // Where the system's bottom search field sits (28 above the screen's bottom, into the
                     // home indicator's room); on the keyboard while writing.
-                    .padding(.bottom, writingComment || writingPage ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
+                    .padding(.bottom, writingComment || writingPage ? D.navAboveKeyboard : inCard ? PadPanes.cardNavigation : D.navBottom(homeIndicator: HomeIndicator.height))
                 }
                     // Edge to edge: the page's colour behind the status bar too (no card on the list's colour).
                     .background(swatch.bgRaised.ignoresSafeArea())
@@ -328,7 +328,7 @@ struct TaskDetailView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.trailing, D.ribbonRight + starInset - (D.starTarget.width - D.ribbonWidth) / 2)
+            .padding(.trailing, D.ribbonRight - (D.starTarget.width - D.ribbonWidth) / 2)
             .accessibilityLabel(task.starred ? "Unstar" : "Star")
         }
         .measured("card", global: true)
@@ -365,7 +365,7 @@ struct TaskDetailView: View {
                 .measured("title")
                 .padding(.vertical, D.titlePadding)
                 .padding(.leading, D.titleInset(for: task.kind))
-                .padding(.trailing, D.titleTrailing + starInset)
+                .padding(.trailing, D.titleTrailing)
             if task.kind == .todo {
                 // The same state and tap as the row's checkbox.
                 let state = TaskRowState(task: task, pending: session.pendingCompletions)

@@ -1,7 +1,8 @@
 import SwiftUI
 import WxCore
 
-/// The Home screen's top: on an iPhone the system's search field and bar, on an iPad its own (PaneTop).
+/// The Home screen's top: on an iPhone the system's search field and bar, on an iPad its own (PaneTop),
+/// with search in the command bar, as on the Mac.
 struct HomeTop: ViewModifier {
     @CurrentSession var session
     let pane: Bool
@@ -14,13 +15,18 @@ struct HomeTop: ViewModifier {
             content
                 .safeAreaInset(edge: .top, spacing: 0) { PaneTop(title: title, hide: hide) }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    FolderActions(footer: true)
+                    HStack(spacing: 0) {
+                        FolderActions(footer: true).environment(\.homePane, true)
+                        Spacer(minLength: 0)
+                        // Where the Mac's ⌘K is.
+                        Button { session.showCommandBar = true } label: { Image(icon: "magnifyingglass").modifier(PaneButton()) }
+                            .accessibilityLabel("Search and commands")
+                    }
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(session.swatch.fgSecondary)
                         .buttonStyle(.plain)
-                        .environment(\.homePane, true)
-                        .padding(.horizontal, PadPanes.rowInset)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, PadPanes.rowInset)
+                        .padding(.trailing, PadPanes.rowTint)
                         .padding(.vertical, 4)
                         .background(session.swatch.bgBase)
                 }
@@ -35,7 +41,7 @@ struct HomeTop: ViewModifier {
 }
 
 /// Over an iPad's lists, as the Mac's: your picture and name and the buttons, level with the list's name
-/// beside them, and under them the search field. They stay put over the rows.
+/// beside them, and under them a search you're in. They stay put over the rows.
 struct PaneTop: View {
     @CurrentSession var session
     let title: String
@@ -43,7 +49,6 @@ struct PaneTop: View {
 
     var body: some View {
         let _ = session.version
-        @Bindable var session = session
         let swatch = session.swatch
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
@@ -75,33 +80,30 @@ struct PaneTop: View {
             // In a window of its own, beside its close and resize buttons.
             .containerCornerOffset(.leading, sizeToFit: true)
             .padding(.top, PadPanes.titleTop)
-            HStack(spacing: PadPanes.rowIconGap) {
-                WxImage("magnifyingglass", size: PadPanes.rowIcon).foregroundStyle(swatch.fgSecondary)
-                TextField("Search or type a command", text: $session.searchQuery)
-                    .font(.subheadline)
-                    .foregroundStyle(swatch.fgPrimary)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("pane-search")
-                if !session.searchQuery.isEmpty {
-                    Button { session.searchQuery = "" } label: { WxImage("xmark", size: .iconMeta).foregroundStyle(swatch.fgSecondary) }
+            // A search (a tapped #tag, or everything the command bar found) is a place you're in, as in the Mac's.
+            if !session.searchQuery.isEmpty {
+                HStack(spacing: PadPanes.rowIconGap) {
+                    WxImage("magnifyingglass", size: PadPanes.rowIcon)
+                    Text("“\(session.searchQuery)”").font(.subheadline).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button { session.searchQuery = "" } label: { WxImage("xmark", size: .iconMeta).modifier(PaneButton()) }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Clear")
+                        .accessibilityLabel("Stop searching")
                 }
+                .foregroundStyle(swatch.buttons)
+                .padding(.leading, PadPanes.rowInset - PadPanes.rowTint)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(swatch.bgSelected))
+                .padding(.horizontal, PadPanes.rowTint)
+                .padding(.top, 8)
             }
-            .padding(.horizontal, PadPanes.rowInset - PadPanes.rowTint)
-            .frame(minHeight: 40)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(swatch.bgSunken))
-            .padding(.horizontal, PadPanes.rowTint)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
+            Color.clear.frame(height: 8)
         }
         .background(swatch.bgBase)
     }
 }
 
 /// A 40 point place to tap around a button's icon.
-private struct PaneButton: ViewModifier {
+struct PaneButton: ViewModifier {
     func body(content: Content) -> some View { content.frame(width: 40, height: 40).contentShape(Rectangle()) }
 }
 

@@ -68,8 +68,8 @@ public enum PadPanes {
     /// The open to-do is a card, as on the Mac: this much ground to its right and below it (none to its
     /// left: it follows the list), and a little under the status bar.
     public static let cardMargin = (top: 4.0, side: 12.0)
-    /// How much further from the card's right edge its star is than on an iPhone: clear of the round corner.
-    public static let starInset = 12.0
+    /// From the card's sides and bottom to the comment field and ⋯: the same all round, so they nest in its round corners.
+    public static let cardNavigation = 12.0
 
     /// How far under the status bar the panes' first line has its middle: the lists' buttons, the list's
     /// name and the open to-do's title (its first line) are level.

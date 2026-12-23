@@ -495,9 +495,10 @@ struct HomeView: View {
                                 if case .task(let id)? = todos.last {
                                     // A card on the list's ground, as on the Mac: no border, no shadow.
                                     NavigationStack { TaskDetailView(taskID: id) }.id(id)
-                                        // Its corners follow the screen's (or its window's): rounder there, less the ground between them,
-                                        // all four alike, and never less than the Mac's card.
-                                        .clipShape(ConcentricRectangle(corners: .concentric(minimum: .fixed(DetailDesign.cardRadius)), isUniform: true))
+                                        // At the top the Mac's corners; at the bottom they follow the screen's (or its window's), less the
+                                        // ground between them, both alike.
+                                        .clipShape(ConcentricRectangle(uniformTopCorners: .fixed(DetailDesign.cardRadius),
+                                                                       uniformBottomCorners: .concentric(minimum: .fixed(DetailDesign.cardRadius))))
                                         .padding(.top, PadPanes.cardMargin.top)
                                         .padding([.trailing, .bottom], PadPanes.cardMargin.side)
                                         .ignoresSafeArea(.container, edges: .bottom)
@@ -505,7 +506,7 @@ struct HomeView: View {
                                         .background(session.swatch.bgBase.ignoresSafeArea())
                                         // Back only to the to-do it was opened from; its row in the list, tapped again, closes it.
                                         .environment(\.closeDetail, CloseDetail(goesBack: todos.count > 1) { session.path.removeLast() })
-                                        .environment(\.starInset, PadPanes.starInset)
+                                        .environment(\.inCard, true)
                                         .transition(.move(edge: .trailing))
                                 }
                             }
@@ -1536,8 +1537,9 @@ struct TasksView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 if let showLists {
-                    Button { showLists.run() } label: { DetailControl(symbol: "sidebar.left", swatch: session.swatch) }
-                        .buttonStyle(PressScale())
+                    Button { showLists.run() } label: { Image(icon: "sidebar.left").modifier(PaneButton()) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(session.swatch.buttons)
                         .accessibilityLabel("Show Lists")
                 }
                 titleRow.padding(.leading, 4)
@@ -2261,8 +2263,8 @@ extension EnvironmentValues {
     @Entry var opensBeside = false
     /// What Back does on a to-do with nothing under it (a folding iPhone's right half); nil: it goes back.
     @Entry var closeDetail: CloseDetail?
-    /// How much further in the to-do's star hangs (an iPad's round-cornered card).
-    @Entry var starInset: CGFloat = 0
+    /// The to-do is a card beside its list (an iPad).
+    @Entry var inCard = false
 }
 
 struct ShowLists {
