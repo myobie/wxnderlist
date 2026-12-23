@@ -125,6 +125,7 @@ case "${1:-}" in
     cp "$root/ios/Wxnderlist/Views.swift" "$copy/ios/Wxnderlist/"
     cp -R "$root/server/assets/icons" "$copy/server/assets/"
     remote=/data/local/tmp/wx-core-tests
-    skip android test --remote-folder "$remote" --copy "$copy" --env "WX_REPO=$remote/repo" ;;
+    # WX_SERVER_URL (with adb reverse to a test server) runs the integration tests too.
+    skip android test --remote-folder "$remote" --copy "$copy" --env "WX_REPO=$remote/repo" ${WX_SERVER_URL:+--env "WX_SERVER_URL=$WX_SERVER_URL"} ;;
   *) sed -n '2,6p' "$0"; exit 2 ;;
 esac

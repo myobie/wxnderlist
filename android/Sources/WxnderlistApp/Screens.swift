@@ -79,13 +79,32 @@ struct ListsScreen: View {
     let session: Session
     let signOut: () -> Void
     @State var naming: Naming?
+    @State var query = ""
     /// Folders closed on this screen (open unless closed).
     @State var closed: Set<String> = []
 
     var body: some View {
+        // Every view that draws from the session reads `version` in its body, so Skip
+        // redraws it on every store change: a read inside a method of the session isn't seen.
+        let _ = session.version
         let counts = session.openCounts()
         NavigationStack {
             List {
+                Section {
+                    TextField("Search", text: $query)
+                }
+                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Section("Results") {
+                        ForEach(session.search(query), id: \.task.id) { hit in
+                            NavigationLink(value: TaskRoute(id: hit.task.id)) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(hit.task.title).strikethrough(hit.task.completed)
+                                    if hit.kind != "task" { Text(hit.snippet.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                                }
+                            }
+                        }
+                    }
+                } else {
                 Section {
                     if let inbox = session.inbox {
                         NavigationLink(value: Place.list(inbox.id)) {
@@ -110,6 +129,15 @@ struct ListsScreen: View {
                         }
                     }
                 }
+                let tags = session.tags()
+                if !tags.isEmpty {
+                    Section("Tags") {
+                        ForEach(tags, id: \.self) { tag in
+                            NavigationLink(value: TagRoute(tag: tag)) { HomeRow(symbol: "list.bullet", title: "#" + tag, count: 0) }
+                        }
+                    }
+                }
+                }
                 if let words = session.syncWords {
                     Section { Text(words).font(.footnote).foregroundStyle(.secondary) }
                 }
@@ -121,10 +149,19 @@ struct ListsScreen: View {
             .navigationDestination(for: TaskRoute.self) { route in
                 TaskScreen(session: session, taskID: route.id)
             }
+            .navigationDestination(for: TagRoute.self) { route in
+                TagScreen(session: session, tag: route.tag)
+            }
+            .navigationDestination(for: ActivityRoute.self) { _ in
+                ActivityScreen(session: session)
+            }
             .navigationDestination(for: SettingsRoute.self) { _ in
                 SettingsScreen(session: session, signOut: signOut)
             }
             .toolbar {
+                NavigationLink(value: ActivityRoute()) {
+                    Image(systemName: session.unreadActivity > 0 ? "bell.fill" : "bell")
+                }
                 NavigationLink(value: SettingsRoute()) { Image(systemName: "gearshape") }
                 Menu {
                     Button("New List") { naming = .newList }
@@ -230,6 +267,7 @@ struct FolderRow: View {
     @State var addingList = false
 
     var body: some View {
+        let _ = session.version
         let open = !closed.contains(item.id)
         Button {
             if open { closed.insert(item.id) } else { closed.remove(item.id) }
@@ -308,6 +346,7 @@ struct ListScreen: View {
     @FocusState var adding: Bool
 
     var body: some View {
+        let _ = session.version
         let (open, done) = session.tasks(place)
         let isCompleted: Bool = { if case .smart("completed") = place { true } else { false } }()
         let isList: Bool = { if case .list = place { true } else { false } }()
@@ -376,6 +415,7 @@ struct TaskLine: View {
     var showList = false
 
     var body: some View {
+        let _ = session.version
         let row = session.row(task, showList: showList)
         HStack(spacing: 12) {
             Button {
@@ -389,7 +429,7 @@ struct TaskLine: View {
                     Text(row.title)
                         .strikethrough(row.completed)
                         .foregroundStyle(row.completed ? .secondary : .primary)
-                    let meta = RowMeta(row: row)
+                    let meta = RowSecondLine(row: row)
                     if !meta.isEmpty {
                         HStack(spacing: 8) {
                             if let list = row.listName { Text(list) }
@@ -418,7 +458,7 @@ struct TaskLine: View {
 }
 
 /// Whether a row has a second line.
-struct RowMeta {
+struct RowSecondLine {
     let row: TaskRowContent
     var isEmpty: Bool { row.listName == nil && row.due == nil && !row.repeats && row.subtasksTotal == 0 && row.comments == 0 }
 }
@@ -459,6 +499,7 @@ struct TaskScreen: View {
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
+        let _ = session.version
         if let task = session.task(taskID) {
             List {
                 Section {
@@ -556,6 +597,7 @@ struct PagePart: View {
     let drawn: PageDrawn
 
     var body: some View {
+        let _ = session.version
         switch drawn {
         case .text(let block):
             PageTextField(session: session, taskID: taskID, block: block)
@@ -597,6 +639,7 @@ struct PageTextField: View {
     @State var began: String?
 
     var body: some View {
+        let _ = session.version
         TextField("", text: $text, axis: .vertical)
             .font(font)
             .onAppear { if began == nil { text = block.text ?? ""; began = text } }
@@ -629,6 +672,7 @@ struct ListMenuButton: View {
     @State var confirming: ListLeaving?
 
     var body: some View {
+        let _ = session.version
         let list: ListRecord? = { if case .list(let id) = place { session.list(id) } else { nil } }()
         let view: GroupedView = { switch place { case .list(let id): .list(id); case .smart(let raw): .smart(Store.SmartList(rawValue: raw) ?? .all) } }()
         let subject: ListMenu.Subject = list.map { .list(inbox: $0.isInbox, leaving: session.leaving($0)) } ?? .smart(view.smart ?? .all)
@@ -724,6 +768,7 @@ struct ShareSheet: View {
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
+        let _ = session.version
         NavigationStack {
             Form {
                 Section("People") {
@@ -797,6 +842,7 @@ struct SettingsScreen: View {
     @State var deleting = false
 
     var body: some View {
+        let _ = session.version
         Form {
             Section("Profile") {
                 TextField("Name", text: $name)
@@ -898,6 +944,7 @@ struct DeleteAccountSheet: View {
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
+        let _ = session.version
         NavigationStack {
             Form {
                 Section {
@@ -938,5 +985,103 @@ struct DeleteAccountSheet: View {
                 signOut()
             } catch { problem = UserFacingError.words(for: error) }
         }
+    }
+}
+
+struct TagRoute: Hashable { let tag: String }
+struct ActivityRoute: Hashable {}
+
+/// Every to-do with a tag, across lists.
+struct TagScreen: View {
+    let session: Session
+    let tag: String
+
+    var body: some View {
+        let _ = session.version
+        let tasks = session.tagged(tag)
+        List {
+            ForEach(tasks.filter { !$0.completed }, id: \.id) { TaskLine(session: session, task: $0, showList: true) }
+            let done = tasks.filter { $0.completed }
+            if !done.isEmpty {
+                Section("Completed") {
+                    ForEach(done, id: \.id) { TaskLine(session: session, task: $0, showList: true) }
+                }
+            }
+        }
+        .navigationTitle("#" + tag)
+    }
+}
+
+/// What others did on your lists, newest first, from WxCore's ActivityFeed (as on the
+/// iPhone): days, each with its events ("Bob Bell added 3 in Groceries") and their lines.
+/// Opening it marks it read.
+struct ActivityScreen: View {
+    let session: Session
+
+    var body: some View {
+        let _ = session.version
+        let rows = ActivityRow.rows(ActivityFeed.build(session.activity()))
+        List {
+            if rows.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary) }
+            ForEach(rows, id: \.id) { row in
+                switch row {
+                case .day(_, let title):
+                    Text(title).font(.headline).padding(.top, 8)
+                case .event(let e):
+                    HStack(alignment: .firstTextBaseline) {
+                        if e.unread { Circle().fill(Color.blue).frame(width: 8, height: 8) }
+                        Text("\(session.name(e.actorID ?? "")) \(e.verb) \(e.place)").fontWeight(.semibold)
+                        Spacer()
+                        if case .relative(let t) = e.time { Text(t).font(.caption).foregroundStyle(.secondary) }
+                    }
+                case .line(let line):
+                    if let taskID = line.taskID {
+                        NavigationLink(value: TaskRoute(id: taskID)) { lineText(line) }
+                    } else {
+                        lineText(line)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Activity")
+        .onDisappear { session.markActivityRead() }
+    }
+
+    func lineText(_ line: ActivityFeed.Line) -> some View {
+        Text(line.text).strikethrough(line.done).foregroundStyle(line.done ? .secondary : .primary).padding(.leading, 16)
+    }
+}
+
+/// The activity feed as one flat list of rows (Skip doesn't draw nested ForEach rows).
+enum ActivityRow: Identifiable {
+    case day(Date, String)
+    case event(ActivityFeed.Event)
+    case line(ActivityFeed.Line)
+
+    var id: String {
+        switch self {
+        case .day(let d, _): "day:\(d.timeIntervalSince1970)"
+        case .event(let e): "event:" + e.id
+        case .line(let l): "line:" + l.id
+        }
+    }
+
+    static func rows(_ feed: ActivityFeed.Feed) -> [ActivityRow] {
+        var rows: [ActivityRow] = []
+        for day in feed.days {
+            let title: String
+            switch day.label {
+            case .today: title = "Today"
+            case .yesterday: title = "Yesterday"
+            case .date: title = day.start.formatted(date: .complete, time: .omitted)
+            }
+            rows.append(.day(day.start, title))
+            for event in day.events {
+                rows.append(.event(event))
+                rows += event.lines.map { .line($0) }
+                if event.more > 0 { rows += event.allLines.dropFirst(event.lines.count).map { .line($0) } }
+            }
+        }
+        return rows
     }
 }

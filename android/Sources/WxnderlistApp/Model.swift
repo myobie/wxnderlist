@@ -405,6 +405,39 @@ enum Place: Hashable {
         try await engine.deleteAccount(code: code)
     }
 
+    // MARK: Search, tags, activity
+
+    func search(_ query: String) -> [Store.SearchHit] {
+        _ = version
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        return (try? store.search(q)) ?? []
+    }
+
+    func tags() -> [String] {
+        _ = version
+        return (try? store.tags()) ?? []
+    }
+
+    func tagged(_ tag: String) -> [TaskRecord] {
+        _ = version
+        return (try? store.tagged(tag)) ?? []
+    }
+
+    func activity() -> [Store.ActivityItem] {
+        _ = version
+        return (try? store.activity()) ?? []
+    }
+
+    var unreadActivity: Int {
+        _ = version
+        return (try? store.unreadActivityCount()) ?? 0
+    }
+
+    func markActivityRead() {
+        setSetting("activity_read_at", ISO8601DateFormatter().string(from: Date()))
+    }
+
     /// Deleted to-dos can come back (the last 20, WxCore's undo log).
     var canUndo = false
 

@@ -1,6 +1,6 @@
 # Android
 
-The Android app is SwiftUI that [Skip](https://skip.dev) draws with Compose, on WxCore compiled for Android (Skip's native mode): the same Swift as the Mac and iPhone. WxCore's tests pass on an Android emulator. The app signs in with an email code, shows your lists and their to-dos, completes and adds to-dos, and syncs. It isn't offered anywhere yet.
+The Android app is SwiftUI that [Skip](https://skip.dev) draws with Compose, on WxCore compiled for Android (Skip's native mode): the same Swift as the Mac and iPhone. WxCore's tests pass on an Android emulator. The app signs in with an email code; shows the Inbox, smart lists, lists and folders; a list's to-dos, grouped and sorted; a to-do's details, page, subtasks and comments; sharing, search, tags, activity and Settings; and syncs, with live updates. It isn't offered anywhere yet.
 
 ## Building
 
@@ -34,5 +34,7 @@ To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator 
   - `uname` comes from the `Android` module;
   - an `NSError` in `NSURLErrorDomain` isn't bridged to `URLError`, so `withoutAddress` turns it into one itself.
 - **The tests** find the repository through `Fixtures.repo`: `WX_REPO` when it's set, otherwise beside the test files. `bin/android test` copies what they read (`fixtures/`, `apple/`, one iPhone source file, the web's icons) to the device and sets `WX_REPO`.
-- **The app's screens.** `@State` can't be private (Skip's check), and some SF Symbols have no Android picture (the to-do's circle is drawn with shapes).
+- **The app's screens.** `@State` can't be private (Skip's check), and some SF Symbols have no Android picture (the to-do's circle is drawn with shapes; `androidSymbol` picks a near one for the rest).
+- **Redrawing.** Skip redraws a view when an observable value it read in its `body` changes, but doesn't see reads made inside a method the body calls. So every view that draws from the session reads `session.version` (it ticks on every store change, live updates included) at the top of its body.
+- **Lists of rows.** In a `List`, Skip doesn't draw the rows of a `ForEach` inside another `ForEach`, or a `DisclosureGroup`'s. Rows that nest (folders and their lists, the activity feed's days, events and lines) are one flat array drawn by one `ForEach`.
 - **The account** is a file in the app's own folder; Android backups are off in the manifest.
