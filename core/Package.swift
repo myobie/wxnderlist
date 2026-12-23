@@ -17,13 +17,14 @@ let linuxLinker: [LinkerSetting] = [
 #else
 // Android (docs/android.md): bin/android sets WX_ANDROID, and Skip sets SKIP_BRIDGE in its own pass.
 // The vendored Automerge too, with the Rust core and SQLite that bin/android builds for Android
-// (clang finds them through LIBRARY_PATH and CPATH).
+// (clang finds them through LIBRARY_PATH and CPATH), and SwiftNIO's WebSocket, as on Linux: Android's
+// URLSession is Linux's.
 let android = Context.environment["WX_ANDROID"] != nil || (Context.environment["SKIP_BRIDGE"] ?? "0") != "0"
 let automerge: Package.Dependency = android
     ? .package(path: "Vendor/automerge-swift")
     : .package(url: "https://github.com/automerge/automerge-swift", from: "0.7.2")
-let linuxDependencies: [Package.Dependency] = []
-let linuxProducts: [Target.Dependency] = []
+let linuxDependencies: [Package.Dependency] = android ? [.package(url: "https://github.com/vapor/websocket-kit", from: "2.15.0")] : []
+let linuxProducts: [Target.Dependency] = android ? [.product(name: "WebSocketKit", package: "websocket-kit", condition: .when(platforms: [.android]))] : []
 let linuxLinker: [LinkerSetting] = android ? [.linkedLibrary("uniffi_automerge", .when(platforms: [.android]))] : []
 #endif
 

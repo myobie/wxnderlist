@@ -118,6 +118,13 @@ config :ex_aws, :s3,
   port: String.to_integer(System.get_env("S3_PORT", "3900")),
   region: "garage"
 
+# S3_PUBLIC_HOST: sign file URLs for this host while the server reaches storage at S3_HOST
+# (an Android emulator reaches this Mac's storage at 10.0.2.2: docs/android.md).
+if public_host = System.get_env("S3_PUBLIC_HOST") do
+  config :wxnderlist, Wx.Storage.S3,
+    public_endpoint: [scheme: "http://", host: public_host, port: String.to_integer(System.get_env("S3_PORT", "3900"))]
+end
+
 # Email. Dev keeps sent mail in memory, viewable at /dev/mailbox.
 config :wxnderlist, Wx.Mailer, adapter: Swoosh.Adapters.Local
 config :wxnderlist, :mail_from, {"Wxnderlist", "hello@wxnderlist.local"}

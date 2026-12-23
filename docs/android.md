@@ -8,11 +8,15 @@ The Android app is SwiftUI that [Skip](https://skip.dev) draws with Compose, on 
 bin/android deps   # SQLite and Automerge's Rust core for Android, into core/.build-android
 bin/android core   # WxCore, wx and converge for Android
 bin/android test   # WxCore's tests on the running emulator or phone
+WX_SERVER_URL=http://10.0.2.2:<port> bin/android test   # and the integration tests, against a test server
+                                                         # started with S3_PUBLIC_HOST=10.0.2.2
 bin/android build  # the app's debug APK
 bin/android run    # build, install on the running emulator or phone, open
 ```
 
 The app is `android/`: `Sources/WxnderlistApp` (the screens and the signed-in session), `Android/` (Skip's Gradle project), `Skip.env` (its id is a placeholder, as in `Signing.xcconfig`).
+
+The emulator reaches the Mac at 10.0.2.2. The tests run as Android's shell user, which `adb reverse` doesn't reach, so they use that address; the server signs file addresses for it with `S3_PUBLIC_HOST=10.0.2.2 bin/test-server start`.
 
 To try it against a test server on the same Mac: `bin/test-server start`, then `adb reverse tcp:<port> tcp:<port>` and `http://localhost:<port>` as the server on the sign-in screen. A development server fills in the code.
 
@@ -33,6 +37,7 @@ To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator 
   - no `POSIXErrorCode`: use `POSIXError.Code`;
   - `uname` comes from the `Android` module;
   - an `NSError` in `NSURLErrorDomain` isn't bridged to `URLError`, so `withoutAddress` turns it into one itself.
+- **The WebSocket** is SwiftNIO's (websocket-kit), as on Linux: Android's URLSession is Linux's, and with several sockets open it loses replies and then stops answering. swift-nio-ssl reads Android's certificate folders itself.
 - **The tests** find the repository through `Fixtures.repo`: `WX_REPO` when it's set, otherwise beside the test files. `bin/android test` copies what they read (`fixtures/`, `apple/`, one iPhone source file, the web's icons) to the device and sets `WX_REPO`.
 - **The app's screens.** `@State` can't be private (Skip's check), and some SF Symbols have no Android picture (the to-do's circle is drawn with shapes; `androidSymbol` picks a near one for the rest).
 - **Redrawing.** Skip redraws a view when an observable value it read in its `body` changes, but doesn't see reads made inside a method the body calls. So every view that draws from the session reads `session.version` (it ticks on every store change, live updates included) at the top of its body.
