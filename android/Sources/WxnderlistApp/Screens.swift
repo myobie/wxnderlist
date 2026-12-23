@@ -786,7 +786,11 @@ struct TaskLine: View {
                 .buttonStyle(.plain)
             } else {
                 // A page, link or file has no box: a small tile says what it is (the iPhone's KindTileView).
-                KindTile(kind: task.kind, fileType: ItemFilter.fileType(task, store: session.store))
+                if task.kind == .link, let address = task.url {
+                    LinkThumb(address: address)
+                } else {
+                    KindTile(kind: task.kind, fileType: ItemFilter.fileType(task, store: session.store))
+                }
             }
             NavigationLink(value: TaskRoute(id: task.id)) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1166,10 +1170,7 @@ struct PagePart: View {
         case .child(.link(let link), let block):
             if let url = URL(string: link.url) {
                 Link(destination: url) {
-                    VStack(alignment: .leading) {
-                        Text(link.title ?? link.url)
-                        Text(url.host ?? link.url).font(.caption).foregroundStyle(.secondary)
-                    }
+                    LinkTile(session: session, address: link.url, name: link.title)
                 }
                 // As on the iPhone: Open, Copy Address, Edit Address…, Rename… (WxCore editLinkAddress, renameLink).
                 .contextMenu {
@@ -1285,6 +1286,67 @@ struct LinkItemSheet: View {
     func link(_ otherID: String) {
         session.linkItems(taskID, otherID)
         dismiss()
+    }
+}
+
+/// A link on a page: its page's picture filling a tile when it has one (WxCore LinkPreviews: read
+/// on this phone, kept by address, never synced), then its title and site, as the iPhone's LinkTile.
+struct LinkTile: View {
+    let session: Session
+    let address: String
+    let name: String?
+    @State var loaded: (address: String, preview: LinkPreview, image: URL?)?
+
+    var body: some View {
+        let found = loaded?.address == address ? loaded : nil
+        let host = URL(string: address)?.host ?? address
+        VStack(alignment: .leading, spacing: 4) {
+            if let image = found?.image {
+                AsyncImage(url: image) { picture in
+                    picture.resizable().scaledToFill()
+                } placeholder: {
+                    RoundedRectangle(cornerRadius: 12).fill(Color(css: session.colors.fillBase))
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 160)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            Text(name ?? found?.preview.title ?? address).lineLimit(2)
+            Text(host).font(.caption).foregroundStyle(.secondary)
+        }
+        .task(id: address) {
+            if let kept = await LinkPreviews.shared.cached(address) { loaded = (address, kept.preview, kept.image) }
+            let read = await LinkPreviews.shared.preview(address)
+            loaded = (address, read.preview, read.image)
+        }
+    }
+}
+
+/// A link item's row: its page's picture, small, else ↗ (the iPhone's row).
+struct LinkThumb: View {
+    let address: String
+    @State var loaded: (address: String, image: URL?)?
+
+    var body: some View {
+        let image = loaded?.address == address ? loaded?.image : nil
+        ZStack {
+            if let image {
+                AsyncImage(url: image) { picture in
+                    picture.resizable().scaledToFill()
+                } placeholder: {
+                    EmptyView()
+                }
+                .frame(width: 24, height: 24)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+            } else {
+                KindTile(kind: .link, fileType: nil)
+            }
+        }
+        .task(id: address) {
+            if let kept = await LinkPreviews.shared.cached(address) { loaded = (address, kept.image) }
+            let read = await LinkPreviews.shared.preview(address)
+            loaded = (address, read.image)
+        }
     }
 }
 
