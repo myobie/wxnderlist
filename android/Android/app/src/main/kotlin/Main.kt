@@ -90,6 +90,7 @@ open class MainActivity: AppCompatActivity {
 
     override fun onResume() {
         super.onResume()
+        ReminderAlarms.activity = java.lang.ref.WeakReference(this)
         AppDelegate.shared.onResume()
     }
 

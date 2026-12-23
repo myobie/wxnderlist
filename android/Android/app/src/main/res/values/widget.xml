@@ -10,6 +10,7 @@
     <string name="widget_description">To-dos due today, or a list you pick</string>
     <string name="widget_setup">Show in the widget</string>
     <string name="widget_complete">Complete</string>
+    <string name="reminders_channel">Reminders</string>
     <color name="widget_background">#FFFFFF</color>
     <color name="widget_text">#1F1F1F</color>
     <color name="widget_secondary">#7A7A7A</color>

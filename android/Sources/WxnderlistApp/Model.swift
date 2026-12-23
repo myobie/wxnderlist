@@ -174,8 +174,9 @@ enum Place: Hashable {
             try? await EmailAuth.signOut(baseURL: URL(string: old.account.server)!, token: old.account.token)
         }
         Account.forget()
-        // Nobody's to-dos on the Home Screen once signed out.
+        // Nobody's to-dos on the Home Screen once signed out, and no reminders.
         TodayWidget.publish(.empty)
+        Reminders.reconcile(nil)
     }
 }
 
@@ -217,10 +218,12 @@ enum Place: Hashable {
             Task { @MainActor in
                 self?.version += 1
                 TodayWidget.publishSoon(widgetStore)
+                if let self { Reminders.reconcileSoon(self) }
             }
         }
         TodayWidget.publishSoon(store)
         Session.current = self
+        Reminders.reconcileSoon(self)
         // To-dos ticked in the widget while the app was closed.
         perform { _ = try await $0.applyWidgetActions(base: TodayWidget.base) }
         presence = ListPresence(transport: transport, me: account.userID) { [weak self] people in
@@ -573,6 +576,7 @@ enum Place: Hashable {
     /// Remind Me, set to `summary` (WxCore When, as on the iPhone). False, and nothing written, when it's in the past.
     @discardableResult
     func remind(_ taskID: String, _ summary: When.Summary, due: String?) -> Bool {
+        if summary != .off { Reminders.askToNotify() }
         switch summary {
         case .off:
             perform { try await $0.clearReminder(task: taskID) }
