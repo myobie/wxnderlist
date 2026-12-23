@@ -1389,10 +1389,16 @@ struct SettingsScreen: View {
                 } else {
                     Button("Calendar Feed") { run { feed = try await session.calendarFeed() } }
                 }
+                NavigationLink("Import") { ImportScreen(session: session) }
+                BackupRow(session: session)
             } header: {
                 Text("Your Data")
             } footer: {
                 if let problem { Text(problem).foregroundStyle(.red) }
+            }
+            .themedRow(session)
+            Section("Help") {
+                NavigationLink(DiagnosticReport.title) { DiagnosticScreen(session: session) }
             }
             .themedRow(session)
             Section {

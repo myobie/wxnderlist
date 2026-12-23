@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SkipFuse
 import SkipKeychain
+import SkipKit
 import WxCore
 
 /// The signed-in account. The token is in Android's Keystore (SkipKeychain: encrypted shared
@@ -333,6 +334,21 @@ enum Place: Hashable {
 
     /// Attach a picked file to a to-do. The picker's copy has a made-up name: it's copied again
     /// under the file's own, and WxCore keeps its own copy beside the store and uploads it on the next push.
+    /// Settings ▸ Send Diagnostic Report: made now, from the store and sync, shown before anything is sent.
+    func diagnosticReport() async -> String {
+        let device = DeviceInfo.current
+        let screen = DiagnosticReport.Size(device.screenWidth, device.screenHeight)
+        var facts = await DiagnosticReport.gather(platform: "Android", server: account.server, store: store, coordinator: coordinator,
+                                                  status: status, window: nil, screen: screen)
+        // Android has no Info.plist, and its kernel's version isn't Android's: the app and the phone say.
+        let app = AppInfo.current
+        facts.version = app.version
+        facts.build = app.buildNumber
+        facts.osVersion = app.osVersion
+        facts.deviceModel = "\(device.manufacturer) \(device.modelName)"
+        return DiagnosticReport.text(from: facts)
+    }
+
     func attach(_ url: URL, name: String?, type: String?, to taskID: String) {
         let type = (type?.isEmpty == false ? type : nil) ?? "application/octet-stream"
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
