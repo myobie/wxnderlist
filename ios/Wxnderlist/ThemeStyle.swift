@@ -537,7 +537,7 @@ struct BarTitleWhenScrolled: ViewModifier {
 struct RuledLinesBehind: ViewModifier {
     let shown: Bool
     let swatch: Swatch
-    /// A tap on the lines or the empty space below the rows (adds a to-do); nil: nothing.
+    /// A tap on the lines or the empty space below the rows; nil: nothing.
     var onTapBelowRows: (() -> Void)? = nil
     @State private var rowsEnd: CGFloat?
 

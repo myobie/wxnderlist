@@ -58,8 +58,12 @@ public enum PadPanes {
     /// The least a list is left with beside the lists and the open to-do.
     public static let list = 320.0
 
-    /// The least room for the list and the open to-do together: with less, the lists go over them.
-    public static func rest(window: Double, todoOpen: Bool) -> Double { list + (todoOpen ? todo(window: window) : 0) }
+    /// The least room for the list and an open to-do together: with less, the lists go over them. The same with
+    /// no to-do open, so opening one never moves the lists.
+    public static func rest(window: Double) -> Double { list + todo(window: window) }
+
+    /// Whether the lists go over the rest instead of beside it.
+    public static func listsGoOver(window: Double) -> Bool { window - lists.usual < rest(window: window) }
 
     /// The open to-do is a card, as on the Mac: this much ground to its right and below it (none to its
     /// left: it follows the list), and a little under the status bar.

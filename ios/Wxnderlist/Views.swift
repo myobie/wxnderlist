@@ -450,6 +450,7 @@ struct HomeView: View {
 
     @Environment(\.horizontalSizeClass) var sizeClass
     @Environment(\.verticalSizeClass) var heightClass
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     /// The iPad's lists are a pane beside the list, drawn as the Mac's sidebar: no cards, the open one tinted.
     var pane: Bool { sizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad }
@@ -502,11 +503,18 @@ struct HomeView: View {
                                         .background(session.swatch.bgBase.ignoresSafeArea())
                                         // Back only to the to-do it was opened from; its row in the list, tapped again, closes it.
                                         .environment(\.closeDetail, CloseDetail(goesBack: todos.count > 1) { session.path.removeLast() })
+                                        .transition(.move(edge: .trailing))
                                 }
                             }
                         }
                         // Less than this beside the lists, and they go over it instead.
-                        .navigationSplitViewColumnWidth(min: PadPanes.rest(window: window.size.width, todoOpen: !todos.isEmpty), ideal: window.size.width)
+                        .navigationSplitViewColumnWidth(min: PadPanes.rest(window: window.size.width), ideal: window.size.width)
+                    }
+                    // Opening or closing a to-do moves the list and the card together.
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: todos.isEmpty)
+                    // Picked from the lists over it: they make way for the list.
+                    .onChange(of: session.path.first) {
+                        if PadPanes.listsGoOver(window: window.size.width) { withAnimation { listsShown = .detailOnly } }
                     }
             }
             // Never nothing: the list last open, or the Inbox.
@@ -1193,6 +1201,15 @@ struct TasksView: View {
     /// The keyboard is up (adding, or renaming): a tap in the list only closes it.
     var typing: Bool { adding || editingTitle }
 
+    /// What a tap below the rows does.
+    var belowRows: (() -> Void)? {
+        if typing || invitation != nil { return nil }
+        return {
+            let sides = SideBySide.split(session.path, isTodo: \.isTodo)
+            if sides.right.isEmpty { adding = true } else { session.path = sides.left }
+        }
+    }
+
     /// A list you can rename from its big title (smart lists and the Inbox have fixed names).
     var renamable: ListRecord? {
         guard let l = mixedList, !l.isInbox, invitation == nil else { return nil }
@@ -1346,9 +1363,9 @@ struct TasksView: View {
         // A screen full of rows shows none. (The Mac draws them the same way.)
         // They follow the scroll in a modifier of their own, so scrolling
         // redraws only them, never this view (and every row in it).
-        // A tap on them, or the space below the rows, adds a to-do (as the add field
-        // does); while typing, a tap there only closes the keyboard (below).
-        .modifier(RuledLinesBehind(shown: true, swatch: swatch, onTapBelowRows: typing || invitation != nil ? nil : { adding = true }))
+        // A tap on them, or the space below the rows, closes the to-do open beside the list,
+        // or with none open adds one (as the add field does); while typing, a tap there only closes the keyboard (below).
+        .modifier(RuledLinesBehind(shown: true, swatch: swatch, onTapBelowRows: belowRows))
         // Plain: an inset-grouped list clips each spaced row to the system's round
         // shape; the rows draw the design's 8-point cards themselves.
         .listStyle(.plain)

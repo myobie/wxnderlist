@@ -66,6 +66,13 @@ final class PadTests: XCTestCase {
         XCTAssert(comment.waitForExistence(timeout: 5))
         row(second).tap()
         XCTAssert(comment.waitForNonExistence(timeout: 5), "tapping its row again didn't close it")
+        // The empty space below the rows: closed too, and nothing being added.
+        row(second).tap()
+        XCTAssert(comment.waitForExistence(timeout: 5))
+        let field = any("addCapsule").frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: field.midX, dy: app.frame.maxY - 60)).tap()
+        XCTAssert(comment.waitForNonExistence(timeout: 5), "a tap below the rows didn't close it")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "a tap below the rows started adding a to-do too")
         app.typeKey("k", modifierFlags: .command)
         let commands = app.navigationBars["Commands"].firstMatch
         XCTAssert(commands.waitForExistence(timeout: 5), "no commands on ⌘K:\n\(app.debugDescription)")
@@ -95,6 +102,15 @@ final class PadTests: XCTestCase {
         sleep(1)
         picture("pad-portrait-todo")
         XCTAssertGreaterThan(any("addCapsule").frame.width, comment.frame.width, "in portrait the list hasn't the most room")
+
+        // The lists go over the rest on a small iPad, and make way for the list picked from them.
+        guard demo == nil, app.frame.width < 1000 else { return }
+        app.buttons["Show Lists"].firstMatch.tap()
+        let hide = app.buttons["Hide Lists"].firstMatch
+        XCTAssert(hide.waitForExistence(timeout: 5), "the lists didn't show:\n\(app.debugDescription)")
+        app.staticTexts["Inbox"].firstMatch.tap()
+        XCTAssert(hide.waitForNonExistence(timeout: 5), "the lists stayed over the picked list")
+        XCTAssert(comment.waitForNonExistence(timeout: 5), "the other list's to-do stayed open")
     }
 
     /// Never only the lists: a new account opens on its Inbox, the next launch on the list last open,
