@@ -480,6 +480,8 @@ struct HomeView: View {
                             }))
                             // Nothing here is typed in: the keyboard goes over it.
                             .ignoresSafeArea(.keyboard)
+                            // To the screen's bottom: hidden and shown again, the system's own colour showed under Add List.
+                            .background(session.swatch.bgBase.ignoresSafeArea())
                             .overlay { if cardWriting { WritingScrim() } }
                             .navigationSplitViewColumnWidth(min: PadPanes.lists.least, ideal: PadPanes.lists.usual, max: PadPanes.lists.most)
                     } detail: {
