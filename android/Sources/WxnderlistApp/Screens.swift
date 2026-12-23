@@ -204,9 +204,9 @@ struct ListsScreen: View {
                     ForEach(homeRows(session.sidebar()), id: \.id) { row in
                         switch row {
                         case .list(let l):
-                            ListLink(session: session, list: l, count: counts[l.id] ?? 0, shared: marks[l.id]).themedRow(session)
+                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id]).themedRow(session)
                         case .child(let l):
-                            ListLink(session: session, list: l, count: counts[l.id] ?? 0, shared: marks[l.id]).padding(.leading, 20).themedRow(session)
+                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id]).padding(.leading, 20).themedRow(session)
                         case .folder(let item, let title):
                             FolderRow(session: session, item: item, title: title, closed: $closed).themedRow(session)
                         }
@@ -393,8 +393,8 @@ struct FolderRow: View {
                 Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 28)
                 Text(title).fontWeight(.semibold)
                 Spacer()
-                // The other people in a shared folder (WxCore ShareMark).
-                if case .sharedFolder(let f, _, _) = item, let mark = session.shareMarks()[f.id] { ShareMarkView(session: session, mark: mark) }
+                // With other people in a shared folder (WxCore ShareMark).
+                if case .sharedFolder(let f, _, _) = item, let mark = session.shareMarks()[f.id] { ShareMarkView(mark: mark) }
             }
         }
         .buttonStyle(.plain)
@@ -448,14 +448,13 @@ struct FolderRow: View {
 }
 
 struct ListLink: View {
-    let session: Session
     let list: ListRecord
     let count: Int
     var shared: ShareMark? = nil
 
     var body: some View {
         NavigationLink(value: Place.list(list.id)) {
-            HomeRow(symbol: "list.bullet", title: list.sidebarName, count: count, emoji: list.emoji, session: session, shared: shared)
+            HomeRow(symbol: "list.bullet", title: list.sidebarName, count: count, emoji: list.emoji, shared: shared)
         }
     }
 }
@@ -465,9 +464,7 @@ struct HomeRow: View {
     let title: String
     let count: Int
     var emoji: String? = nil
-    /// For the pictures in `shared`.
-    var session: Session? = nil
-    /// The other people in it, their faces before the count (WxCore ShareMark; nil: only you and agents).
+    /// The other people in it: a mark before the count (WxCore ShareMark; nil: only you and agents).
     var shared: ShareMark? = nil
 
     var body: some View {
@@ -475,27 +472,21 @@ struct HomeRow: View {
             if let emoji { Text(emoji).frame(width: 28) } else { Image(systemName: symbol).frame(width: 28) }
             Text(title)
             Spacer()
-            if let session, let shared { ShareMarkView(session: session, mark: shared) }
+            if let shared { ShareMarkView(mark: shared) }
             if count > 0 { Text("\(count)").foregroundStyle(.secondary) }
         }
     }
 }
 
-/// The faces of the people in a shared list or folder: one or two, or the first and how many more.
+/// The mark of a list or folder other people are in. One person: Skip has no picture of two.
 struct ShareMarkView: View {
-    let session: Session
     let mark: ShareMark
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(mark.faces, id: \.id) { PersonDot(session: session, userID: $0.id, size: 20, letters: 1) }
-            if let more = mark.moreText {
-                Text(more).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 20, height: 20)
-                    .background(Circle().fill(Color.gray))
-            }
-        }
-        .accessibilityLabel(Text(mark.label))
+        Image(systemName: "person.fill")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(Text(mark.label))
     }
 }
 
@@ -649,8 +640,6 @@ struct PersonDot: View {
     let userID: String
     var idle: Bool?
     var size: CGFloat = 30
-    /// How many of the initials show: one where the picture is too small for two.
-    var letters = 2
     /// The local copy of the picture now shown, and which picture it is.
     @State var picture: URL?
     @State var pictureKey: String?
@@ -667,8 +656,8 @@ struct PersonDot: View {
                     Circle().fill(Color(css: colors.fillBase))
                 }
             } else {
-                Text(String(session.initials(userID).prefix(letters)))
-                    .font(.system(size: size * (letters == 1 ? 0.5 : 0.38), weight: .semibold))
+                Text(session.initials(userID))
+                    .font(.system(size: size * 0.38, weight: .semibold))
                     .foregroundStyle(Color(css: colors.fgPrimary))
                     .frame(width: size, height: size)
                     .background(Circle().fill(Color(css: colors.fillBase)))

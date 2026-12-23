@@ -73,17 +73,15 @@ struct SidebarCellTests {
         #expect(!added.sharedMark.frame.intersects(added.addButton.frame), "the + covers the people icon")
     }
 
-    /// A lone face stands where the last of two does, and more people make it no wider.
-    @Test func theFacesEndInOneColumn() throws {
+    @Test func theMarkSaysWhoIsInIt() throws {
         func mark(_ names: [String]) throws -> NSButton {
             let node = try folder(count: 6)
-            node.shared = ShareMark(people: names.map { .init(id: $0, name: $0) })
+            node.shared = ShareMark(names: names)
             return cell(node, canAdd: false).sharedMark
         }
-        let one = try mark(["Bea"]), two = try mark(["Bea", "Cal"]), many = try mark(["Bea", "Cal", "Dee", "Eli"])
-        #expect(two.frame.maxX == one.frame.maxX && two.frame.width == one.frame.width + 13)
-        #expect(many.frame == two.frame)
-        #expect(one.toolTip == "Shared with Bea" && two.toolTip == "Shared with Bea and Cal")
+        let shared = try mark(["Bea", "Cal"])
+        #expect(!shared.isHidden && shared.toolTip == "Shared with Bea and Cal")
+        #expect(shared.image?.size == NSSize(width: 16, height: 16))
         #expect(try mark([]).isHidden)
     }
 

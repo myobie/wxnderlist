@@ -1,5 +1,5 @@
 defmodule Wx.ShareMarkTest do
-  @moduledoc "The faces on a shared row in the sidebar: the cases in fixtures/share_mark.json (WxCore passes the same ones)."
+  @moduledoc "The mark on a shared row in the sidebar: the cases in fixtures/share_mark.json (WxCore passes the same ones)."
   use Wx.DataCase, async: true
 
   import Wx.SyncHelpers
@@ -20,12 +20,8 @@ defmodule Wx.ShareMarkTest do
           else: Repo.insert!(struct!(ListMembership, Map.put(row, :list_id, id)))
       end
 
-      people = ShareMark.marks(me, [id], [id])[id]
-      {faces, more} = ShareMark.faces(people || [])
-      names = Map.new(@case["members"], &{&1["user"], &1["name"]})
-      assert Enum.map(faces, & &1.name) == Enum.map(@case["faces"], &names[&1])
-      assert more == @case["more"]
-      assert (people && ShareMark.label(people)) == @case["label"]
+      names = ShareMark.marks(me, [id], [id])[id]
+      assert (names && ShareMark.label(names)) == @case["label"]
     end
   end
 

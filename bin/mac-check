@@ -2173,10 +2173,10 @@ def check_folder_invitation_in_the_window():
     # Its + (the folder is open) doesn't cover the shared mark: the mark sits before it.
     r = run_app("folder-invited-hover", "show:Groceries; wait:600", home, email)
     expect(r["sidebar_hover"].get("Family") == {"shared": True, "clear": True}, f"the folder's + covers its shared mark: {r['sidebar_hover']}")
-    # A shared folder's row shows the faces of the people in it (as on the iPhone).
+    # A shared folder's row shows the shared mark (as on the iPhone).
     lines = [l.strip() for l in open(dump).read().splitlines()]
     at = lines.index('text "Family"') if 'text "Family"' in lines else -1
-    expect(at >= 0 and lines[at + 1].startswith('button') and 'tip="Shared with ' in lines[at + 1], f"the shared folder shows no one's face: {lines[at:at + 3]}")
+    expect(at >= 0 and lines[at + 1].startswith('button') and 'image="Share…"' in lines[at + 1], f"the shared folder has no shared mark: {lines[at:at + 3]}")
 
 
 def check_leave_a_list_in_a_shared_folder():

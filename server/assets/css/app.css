@@ -696,16 +696,10 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-nav-icon { width: 19px; height: 19px; flex: none; color: var(--nav-icon); opacity: .85; }
 /* Our own icons are drawn at their own size, 20, never scaled; the words stay where they were. */
 .wx-app [class^="icon-"].wx-nav-icon { width: 20px; height: 20px; margin-left: -1px; opacity: 1; }
-.wx-app .wx-nav.wx-active .wx-nav-icon { color: var(--nav-text); }
-/* The faces on a shared row: 16, the second 3 over the first, which is cut out by a gap of 1 (WxCore ShareMark.stack). */
-.wx-app .wx-mark { display: inline-flex; flex: none; padding-left: 2px; }
-.wx-app .wx-mark > * + * { margin-left: -3px; }
-.wx-app .wx-mark > :not(:last-child) { -webkit-mask: radial-gradient(circle at 21px 8px, transparent 9px, #000 9.5px); mask: radial-gradient(circle at 21px 8px, transparent 9px, #000 9.5px); }
-.wx-app .wx-mark-disc { display: block; flex: none; font-size: 8px; font-weight: 600; }
-.wx-app .wx-mark-disc text { fill: white; }
-.wx-app .wx-mark-more { font-weight: 700; }
-.wx-app .wx-mark-more circle { fill: var(--fg-secondary); }
-.wx-app .wx-mark-more text { fill: var(--bg-base); }
+.wx-app [class^="icon-"]:is(.wx-shared-mark, .wx-folder-shared) { width: 16px; height: 16px; margin: 0; opacity: 1; color: var(--fg-secondary); }
+.wx-app .wx-nav.wx-active .wx-nav-icon { color: var(--nav-text); } .wx-app .wx-nav.wx-active [class^="icon-"].wx-shared-mark { color: var(--nav-count); }
+/* The drawing ends 1 before its edge: 12 to the count, as from the count to the row's edge. */
+.wx-app .wx-mark { display: inline-flex; flex: none; margin-right: -1px; }
 .wx-app .wx-nav-emoji { display: inline-flex; align-items: center; justify-content: center; font-size: 15px; line-height: 1; opacity: 1; }
 /* A list in a folder: its icon under the folder name's first letter (12 in, the 19 icon, the 12 gap). */
 .wx-app .wx-indent { padding-left: 43px; }
@@ -720,7 +714,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-folder-more { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); opacity: 0; }
 .wx-app .wx-folder-row:hover .wx-folder-more, .wx-app .wx-folder-more:focus-within, .wx-app .wx-folder-more[open] { opacity: 1; }
 @media (hover: none) { .wx-app .wx-folder-more { opacity: 1; } }
-/* A shared folder's faces sit where the ⋯ shows: while the ⋯ shows, they give way (they overlapped). */
+/* A shared folder's people icon sits where the ⋯ shows: while the ⋯ shows, it gives way (they overlapped). */
 .wx-app .wx-folder-row:hover .wx-folder-shared, .wx-app .wx-folder-row:focus-within .wx-folder-shared, .wx-app .wx-folder-row:has(.wx-folder-more[open]) .wx-folder-shared { visibility: hidden; }
 @media (hover: none) { .wx-app .wx-folder-shared { visibility: hidden; } .wx-app .wx-folder-row > .wx-folder { padding-right: 34px; } }
 .wx-app .wx-folder-more > summary { height: 26px; min-width: 26px; padding: 0; font-size: 15px; box-shadow: none; background: none; border: none; color: var(--fg-secondary); }

@@ -1004,11 +1004,11 @@ struct Row: View {
     let count: Int
     /// An invitation you haven't answered: a dot instead of a count.
     var isNew = false
-    /// The other people in it, their faces before the count, as on the Mac (nil: only you and agents).
+    /// The other people in it: a mark before the count, as on the Mac (nil: only you and agents).
     var shared: ShareMark?
     /// A list titled with an emoji first: that emoji instead of the symbol (`ListRecord.emoji`).
     var emoji: String? = nil
-    /// Tapping the faces opens the Share sheet (nil: it's only a mark).
+    /// Tapping the people icon opens the Share sheet (nil: it's only a mark).
     var share: (() -> Void)? = nil
 
     var body: some View {
@@ -1082,7 +1082,7 @@ struct FolderRow: View {
     let open: Bool
     var shared: ShareMark?
     let toggle: () -> Void
-    /// Tapping the faces opens the folder's Share sheet.
+    /// Tapping the people icon opens the folder's Share sheet.
     var share: (() -> Void)? = nil
     /// The + for a new list in the folder, shown while it is open (nil: you can't add one).
     var add: (() -> Void)?
@@ -2913,64 +2913,26 @@ struct AddLinkCard: View {
     }
 }
 
-/// The faces of the people in a shared list or folder (WxCore ShareMark): one or two, or the first
-/// and how many more. Tapping them opens the Share sheet (their own button, so the row around
-/// it still opens the list).
+/// The two people on a shared list's or folder's row (WxCore ShareMark): tapping them opens the
+/// Share sheet (their own button, so the row around it still opens the list).
 struct SharedMark: View {
     @CurrentSession var session
+    @Environment(\.homeRowOpen) private var open
     let mark: ShareMark
     let share: (() -> Void)?
 
     var body: some View {
+        let icon = Image(WxIcon.asset(ShareMark.symbol) ?? "").resizable().frame(width: .iconMeta, height: .iconMeta).foregroundStyle(open ? session.swatch.navCount : session.swatch.fgSecondary)
         if let share {
-            Button(action: share) { faces.frame(width: mark.width(Self.stack) + 12, height: 32).contentShape(Rectangle()) }
+            Button(action: share) { icon.frame(width: 32, height: 32).contentShape(Rectangle()) }
                 .buttonStyle(.borderless)
                 .padding(.vertical, -6)
-                // The faces end 12 before the count: 6 of the button's room, 8 between, 2 back.
-                .padding(.trailing, -2)
+                // They end 12 before the count: 8 of the button's room and 1 of the drawing's, 8 between, 5 back.
+                .padding(.trailing, -5)
                 .accessibilityLabel("Share")
                 .accessibilityValue(mark.label)
         } else {
-            faces.accessibilityElement().accessibilityLabel(mark.label)
-        }
-    }
-
-    static let stack = ShareMark.phoneStack
-
-    private var faces: some View {
-        let size = CGFloat(Self.stack.size), overlap = CGFloat(Self.stack.overlap), gap = CGFloat(Self.stack.gap)
-        return HStack(spacing: -overlap) {
-            ForEach(Array(mark.faces.enumerated()), id: \.element.id) { i, person in
-                AvatarView(userID: person.id, size: size, initialSize: CGFloat(Self.stack.initialsSize), initialWeight: .semibold, letters: 1)
-                    // Cut out by a gap where the next circle is over it.
-                    .mask { AvatarCutout(size: size, inset: 0, overlap: overlap, gap: gap, cut: i == 0 && mark.people.count > 1) }
-            }
-            if let more = mark.moreText {
-                CenteredLettersView(text: more, size: CGFloat(Self.stack.initialsSize), weight: .bold)
-                    .foregroundStyle(session.swatch.bgBase)
-                    .frame(width: size, height: size)
-                    .background(Circle().fill(session.swatch.fgSecondary))
-            }
-        }
-    }
-}
-
-/// Letters or a number in a small circle, what's drawn of them exactly in its middle (WxCore CenteredLetters).
-struct CenteredLettersView: View {
-    let text: String
-    let size: CGFloat
-    let weight: UIFont.Weight
-
-    var body: some View {
-        let font = UIFont.systemFont(ofSize: size, weight: weight)
-        Outline(letters: CenteredLetters.path(text, font: font as CTFont).map { Path($0) } ?? Path())
-    }
-
-    nonisolated struct Outline: Shape {
-        let letters: Path
-
-        func path(in rect: CGRect) -> Path {
-            letters.applying(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: rect.midX, ty: rect.midY))
+            icon.accessibilityLabel(mark.label)
         }
     }
 }

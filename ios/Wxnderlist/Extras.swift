@@ -24,8 +24,6 @@ struct AvatarView: View {
     var agentTask: String? = nil
     /// Until when the agent is at work on that to-do now (AgentWorkState): its eyes move till then.
     var agentLiveUntil: Date? = nil
-    /// How many of the initials show: one where the picture is too small for two.
-    var letters = 2
     @State private var image: UIImage?
     @State private var loadedKey: String?
 
@@ -50,11 +48,7 @@ struct AvatarView: View {
                 // StableHash, not hashValue: the same colour on every launch.
                 let name = user?.name ?? fallbackName ?? "?"
                 Circle().fill(Color(hue: StableHash.hue(name), saturation: 0.45, brightness: 0.75))
-                if letters == 1 {
-                    CenteredLettersView(text: initials(name), size: initialSize ?? size * 0.5, weight: .semibold).foregroundStyle(.white)
-                } else {
-                    Text(initials(name)).font(initialSize.map { .system(size: $0, weight: initialWeight) } ?? .system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
-                }
+                Text(initials(name)).font(initialSize.map { .system(size: $0, weight: initialWeight) } ?? .system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
             }
         }
         .frame(width: size, height: size)
@@ -77,7 +71,7 @@ struct AvatarView: View {
         return "\(at.timeIntervalSinceReferenceDate)"
     }
 
-    func initials(_ name: String) -> String { String(Initials.of(name).prefix(letters)) }
+    func initials(_ name: String) -> String { Initials.of(name) }
 }
 
 /// An agent's face (WxCore's AgentAvatar): a rounded hexagon in its colour and two

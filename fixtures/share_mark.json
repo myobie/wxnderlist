@@ -1,5 +1,5 @@
 {
-  "about": "The faces on a list's or shared folder's row in the sidebar: the other people in it, in the order they joined ('members' is that order; you are 'me'). Up to two faces; from three people on, the first face and how many more (`more`). Agents, yours or anyone's, show no face, and neither does an invitation nobody answered. `label` is the tooltip; null: no mark. WxCore ShareMark, Wx.ShareMark.",
+  "about": "The two people on a list's or shared folder's row in the sidebar: it shows when other people are in it. `label` is the tooltip, naming them in the order they joined ('members' is that order; you are 'me'); null: no mark. Agents, yours or anyone's, don't count, and neither does an invitation nobody answered. WxCore ShareMark, Wx.ShareMark.",
   "cases": [
     {
       "name": "only you",
@@ -11,8 +11,6 @@
           "kind": "person"
         }
       ],
-      "faces": [],
-      "more": 0,
       "label": null
     },
     {
@@ -31,10 +29,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [
-        "bea"
-      ],
-      "more": 0,
       "label": "Shared with Bea Birch"
     },
     {
@@ -59,11 +53,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [
-        "bea",
-        "ann"
-      ],
-      "more": 0,
       "label": "Shared with Bea Birch and Ann Avery"
     },
     {
@@ -94,10 +83,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [
-        "ann"
-      ],
-      "more": 2,
       "label": "Shared with Ann Avery, Bea Birch and Cal Cole"
     },
     {
@@ -134,10 +119,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [
-        "ann"
-      ],
-      "more": 3,
       "label": "Shared with Ann Avery, Bea Birch, Cal Cole and 1 other"
     },
     {
@@ -186,10 +167,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [
-        "ann"
-      ],
-      "more": 5,
       "label": "Shared with Ann Avery, Bea Birch, Cal Cole and 3 others"
     },
     {
@@ -208,8 +185,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [],
-      "more": 0,
       "label": null
     },
     {
@@ -240,10 +215,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [
-        "bea"
-      ],
-      "more": 0,
       "label": "Shared with Bea Birch"
     },
     {
@@ -262,8 +233,6 @@
           "status": "pending"
         }
       ],
-      "faces": [],
-      "more": 0,
       "label": null
     },
     {
@@ -276,8 +245,6 @@
           "kind": "person"
         }
       ],
-      "faces": [],
-      "more": 0,
       "label": null
     },
     {
@@ -296,8 +263,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [],
-      "more": 0,
       "label": null
     },
     {
@@ -322,10 +287,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [
-        "bea"
-      ],
-      "more": 0,
       "label": "Shared with Bea Birch"
     },
     {
@@ -356,10 +317,6 @@
           "status": "accepted"
         }
       ],
-      "faces": [
-        "ann"
-      ],
-      "more": 2,
       "label": "Shared with Ann Avery, Bea Birch and Cal Cole"
     }
   ]

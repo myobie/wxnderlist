@@ -327,7 +327,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
                 result.append(SidebarNode(.privateFolder(f), title: f.title, count: children.count, children: children))
             case .sharedFolder(let f, _, let lists):
                 let children = lists.map(listNode)
-                // A shared folder always shows the shared mark (as on the iPhone).
+                // With other people in it, as on the iPhone.
                 let node = SidebarNode(.sharedFolder(f), title: f.title, count: children.count, children: children)
                 node.shared = marks[f.id]
                 result.append(node)
@@ -419,7 +419,6 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         // Aimed at this controller, not the responder chain: that starts at the key window's
         // first responder, which may be the to-do list or another window, never reaching here.
         cell.sharedMark.target = self
-        cell.sharedMark.model = model
         cell.addButton.target = self
         // A folder counts its lists while closed, and shows no count when open (the design).
         cell.configure(node, palette: model.palette, current: node.selection != nil && node.selection == model.selection,
@@ -768,10 +767,8 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
 final class SidebarCell: NSTableCellView, ThemeDrawn {
     var drawnTheme: String?
     let count = NSTextField(labelWithString: "")
-    /// The faces of the people in a shared list or folder: clicking them opens the Share sheet.
-    let sharedMark = ShareFacesButton()
-    /// 2 clear on each side of the faces.
-    lazy var markWidth = sharedMark.widthAnchor.constraint(equalToConstant: 20)
+    /// The two people of a shared list or folder: clicking them opens the Share sheet.
+    let sharedMark = NSButton()
     /// A folder's +: a new list in it. Shows while the folder is open, if you can add lists to it.
     let addButton = NSButton()
     var node: SidebarNode?
@@ -807,6 +804,10 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
         text.cell?.usesSingleLineMode = true
         text.cell?.wraps = false
         count.alignment = .right
+        sharedMark.isBordered = false
+        sharedMark.imagePosition = .imageOnly
+        // Named for what a click does; its tooltip says who.
+        sharedMark.image = Self.icon(ShareMark.symbol, String(localized: "Share…"))
         sharedMark.action = #selector(SidebarViewController.shareFromMark(_:))
         addButton.image = Self.icon("plus", String(localized: "New List in Folder"))
         addButton.imagePosition = .imageOnly
@@ -831,7 +832,7 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
             textBaseline,
             sharedMark.leadingAnchor.constraint(greaterThanOrEqualTo: text.trailingAnchor, constant: 4),
             sharedMark.centerYAnchor.constraint(equalTo: centerYAnchor),
-            markWidth,
+            sharedMark.widthAnchor.constraint(equalToConstant: 20),
             sharedMark.heightAnchor.constraint(equalToConstant: 20),
             countAfterMark,
             count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
@@ -850,9 +851,9 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
         return style
     }()
 
-    /// One of our own icons at its own size, 20 by 20; Today and the other smart lists have their own.
+    /// One of our own icons at its own size, 20 by 20 (16 for the shared mark); Today and the other smart lists have their own.
     static func icon(_ name: String, _ description: String? = nil) -> NSImage? {
-        NSImage.icon(name, description, smartList: true)
+        NSImage.icon(name, description, side: name.hasSuffix(".16") ? 16 : nil, smartList: true)
     }
 
     /// An emoji as an icon, the size of the symbols beside it.
@@ -916,84 +917,8 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
             count.setAccessibilityLabel(nil)
         }
         sharedMark.isHidden = node.shared == nil
-        if let shared = node.shared {
-            sharedMark.show(shared, palette: palette)
-            markWidth.constant = shared.width(ShareMark.stack) + 4
-        }
-    }
-}
-
-/// The faces on a shared row (WxCore ShareMark): one or two people, or the first and how many more.
-/// One button: the faces in it take no clicks of their own.
-final class ShareFacesButton: NSButton {
-    /// Where the pictures come from.
-    weak var model: AppModel?
-    private var faces: [AvatarView] = []
-    private let more = MoreCircle()
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        title = ""
-        isBordered = false
-        setAccessibilityLabel(String(localized: "Share…"))
-        more.isHidden = true
-        addSubview(more)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
-
-    func show(_ mark: ShareMark, palette: Palette) {
-        toolTip = mark.label
-        let stack = ShareMark.stack, size = CGFloat(stack.size), step = size - CGFloat(stack.overlap)
-        func place(_ view: NSView, _ i: Int) {
-            addSubview(view)
-            view.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                view.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2 + CGFloat(i) * step),
-                view.centerYAnchor.constraint(equalTo: centerYAnchor),
-            ])
-        }
-        if let model {
-            while faces.count < 2 {
-                let face = AvatarView(model: model, size: size)
-                face.initialsSize = CGFloat(stack.initialsSize)
-                face.letters = 1
-                face.setAccessibilityElement(false)
-                place(face, faces.count)
-                faces.append(face)
-            }
-        }
-        for (i, face) in faces.enumerated() {
-            face.isHidden = i >= mark.faces.count
-            face.userID = i < mark.faces.count ? mark.faces[i].id : nil
-        }
-        // The first is cut out by a gap where the next circle is over it.
-        faces.first?.wantsLayer = true
-        faces.first?.layer?.mask = mark.people.count > 1 ? TaskListViewController.cutout(stack) : nil
-        more.isHidden = mark.moreText == nil
-        more.text = mark.moreText ?? ""
-        more.fill = palette.fgSecondary
-        more.ink = palette.bgBase
-        if more.constraints.isEmpty {
-            place(more, 1)
-            more.widthAnchor.constraint(equalToConstant: size).isActive = true
-            more.heightAnchor.constraint(equalToConstant: size).isActive = true
-        }
-    }
-
-    /// How many more, in a circle where the second face would be.
-    final class MoreCircle: NSView {
-        var text = "" { didSet { if text != oldValue { needsDisplay = true } } }
-        var fill = NSColor.clear { didSet { needsDisplay = true } }
-        var ink = NSColor.clear { didSet { needsDisplay = true } }
-
-        override func draw(_ dirtyRect: NSRect) {
-            fill.setFill()
-            NSBezierPath(ovalIn: bounds).fill()
-            AvatarView.drawCentered(text, font: .systemFont(ofSize: CGFloat(ShareMark.stack.initialsSize), weight: .heavy), color: ink, in: bounds, flipped: isFlipped)
-        }
+        sharedMark.toolTip = node.shared?.label
+        sharedMark.contentTintColor = current ? palette.navCount : palette.fgSecondary
     }
 }
 

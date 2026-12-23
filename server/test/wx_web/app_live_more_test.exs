@@ -38,7 +38,7 @@ defmodule WxWeb.AppLiveMoreTest do
     refute has_element?(view, "#list-title.wx-renamable")
   end
 
-  test "a list's row shows the faces of the people in it, one and a count from three on; agents have none", %{conn: conn, ann: ann, list: list} do
+  test "a list's row says who else is in it; agents don't count", %{conn: conn, ann: ann, list: list} do
     [helped, crowd] = for title <- ["Helped", "Crowd"], do: list!(ann, title)
     {:ok, agent} = Wx.Agents.create_identity(ann, "Helper", nil)
     bob = user!("bob")
@@ -46,9 +46,8 @@ defmodule WxWeb.AppLiveMoreTest do
     for name <- ["cat", "dan"], do: share!(ann, crowd, user!(name))
     for l <- [helped, crowd], do: {:ok, _} = Wx.Memberships.invite(ann, %{"id" => Wx.UUIDv7.generate(), "list_id" => l.id, "agent_id" => agent.id, "role" => "editor"})
     {:ok, view, _} = live(conn, "/app/lists/#{list.id}")
-    assert has_element?(view, "#nav-#{list.id} .wx-shared-mark[title='Shared with bob'] .wx-mark-disc", "B")
-    refute has_element?(view, "#nav-#{list.id} .wx-mark-more")
-    assert has_element?(view, "#nav-#{crowd.id} .wx-shared-mark[title='Shared with bob, cat and dan'] .wx-mark-more", "2")
+    assert has_element?(view, "#nav-#{list.id} .wx-mark[title='Shared with bob']")
+    assert has_element?(view, "#nav-#{crowd.id} .wx-mark[title='Shared with bob, cat and dan']")
     refute has_element?(view, "#nav-#{helped.id} .wx-shared-mark")
   end
 

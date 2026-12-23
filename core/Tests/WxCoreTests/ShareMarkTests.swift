@@ -5,7 +5,7 @@ import Testing
 /// The sidebar's shared mark, read from the store: fixtures/share_mark.json, shared with the server.
 struct ShareMarkTests {
     struct File: Decodable { var cases: [Case] }
-    struct Case: Decodable { var name: String; var folder: Bool; var members: [Member]; var faces: [String]; var more: Int; var label: String? }
+    struct Case: Decodable { var name: String; var folder: Bool; var members: [Member]; var label: String? }
     struct Member: Decodable { var user: String; var name: String; var kind: String; var status: String? }
 
     @Test func marksMatchTheFixture() throws {
@@ -23,19 +23,7 @@ struct ShareMarkTests {
                     }
                 }
             }
-            let mark = try store.shareMarks()["x"]
-            #expect(mark?.faces.map(\.id) ?? [] == c.faces, "\(c.name)")
-            #expect(mark?.more ?? 0 == c.more, "\(c.name)")
-            #expect(mark?.label == c.label, "\(c.name)")
+            #expect(try store.shareMarks()["x"]?.label == c.label, "\(c.name)")
         }
-    }
-
-    @Test func itIsNeverWiderThanTwoCircles() throws {
-        func mark(_ n: Int) throws -> ShareMark { try #require(ShareMark(people: (1...n).map { .init(id: "\($0)", name: "Person \($0)") })) }
-        #expect(try mark(1).width(ShareMark.stack) == 16)
-        for n in [2, 3, 12, 99] { #expect(try mark(n).width(ShareMark.stack) == 29) }
-        #expect(try mark(3).moreText == "2")
-        #expect(try mark(13).moreText == "12")
-        #expect(try mark(2).moreText == nil)
     }
 }
