@@ -1256,6 +1256,9 @@ struct FileTile: View {
     let file: FileRecord
     /// The local copy of the photo, once downloaded.
     @State var photo: URL?
+    /// Save to…: a copy under the file's own name, while Android's Save dialog shows.
+    @State var saving: URL?
+    @State var showingSave = false
 
     var body: some View {
         let _ = session.version
@@ -1284,10 +1287,33 @@ struct FileTile: View {
             }
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("Open") { session.openFile(file) }
+            if file.state == "ready" { Button("Save to…") { Task { await save() } } }
+        }
+        // Download, as the iPhone's: Android's own Save dialog, for this one file.
+        .withDocumentExporter(isPresented: $showingSave, contentType: .data, documentURL: saving) { _ in
+            if let saving { try? FileManager.default.removeItem(at: saving.deletingLastPathComponent()) }
+            saving = nil
+        }
         // Until it's downloaded, try again at each change (a fresh launch would retry too).
         .task(id: "\(file.id)|\(file.state)|\(photo == nil ? session.version : -1)") {
             guard isPhoto, file.state == "ready", photo == nil else { return }
             photo = try? await FileCache.shared.file(file, engine: session.engine)
+        }
+    }
+
+    func save() async {
+        guard let local = try? await FileCache.shared.file(file, engine: session.engine) else { return }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let copy = folder.appendingPathComponent(file.name)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: local, to: copy)
+            saving = copy
+            showingSave = true
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
         }
     }
 }
