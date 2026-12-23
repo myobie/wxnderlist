@@ -523,17 +523,23 @@ struct TaskLine: View {
     let session: Session
     let task: TaskRecord
     var showList = false
+    @Environment(\.openURL) var openURL
 
     var body: some View {
         let _ = session.version
         let row = session.row(task, showList: showList)
         HStack(spacing: 12) {
-            Button {
-                session.setCompleted(task.id, !task.completed)
-            } label: {
-                CompleteCircle(done: task.completed)
+            if task.kind == .todo {
+                Button {
+                    session.setCompleted(task.id, !task.completed)
+                } label: {
+                    CompleteCircle(done: task.completed)
+                }
+                .buttonStyle(.plain)
+            } else {
+                // A page, link or file has no box: a small tile says what it is (the iPhone's KindTileView).
+                KindTile(kind: task.kind, fileType: ItemFilter.fileType(task, store: session.store))
             }
-            .buttonStyle(.plain)
             NavigationLink(value: TaskRoute(id: task.id)) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.title)
@@ -543,6 +549,7 @@ struct TaskLine: View {
                     if !meta.isEmpty {
                         HStack(spacing: 8) {
                             if let list = row.listName { Text(list) }
+                            if let detail = row.detail { Text(detail).lineLimit(1) }
                             if let due = row.due { Text(due.label).foregroundStyle(dueColor(due.tone)) }
                             if row.repeats { Text("Repeats") }
                             if row.subtasksTotal > 0 { Text("\(row.subtasksDone)/\(row.subtasksTotal)") }
@@ -557,8 +564,14 @@ struct TaskLine: View {
             if task.starred { Image(systemName: "star.fill").foregroundStyle(.red) }
         }
         .contextMenu {
+            if task.isWebLink, let url = task.url.flatMap({ URL(string: $0) }) {
+                Button("Open Link") { openURL(url) }
+                Button("Refresh Link Details") { session.refreshLink(task.id) }
+            }
             Button(task.starred ? "Unstar" : "Star") { session.setStarred(task.id, !task.starred) }
-            Button(task.completed ? "Mark as Not Done" : "Complete") { session.setCompleted(task.id, !task.completed) }
+            if task.kind == .todo {
+                Button(task.completed ? "Mark as Not Done" : "Complete") { session.setCompleted(task.id, !task.completed) }
+            }
             Button("Due Today") { session.setDue(task.id, Store.localDate()) }
             Button("Due Tomorrow") { session.setDue(task.id, When.shortcuts(today: Store.localDate()).tomorrow) }
             if task.dueDate != nil { Button("Remove Due Date") { session.setDue(task.id, nil) } }
@@ -567,10 +580,32 @@ struct TaskLine: View {
     }
 }
 
+/// What an item that isn't a to-do is: ↗ for a link, lines for a page, a file's type.
+struct KindTile: View {
+    let kind: TaskRecord.Kind
+    let fileType: String?
+
+    var body: some View {
+        let mark: String = {
+            switch kind {
+            case .link: "↗"
+            case .page: "≡"
+            default: String((fileType ?? "FILE").prefix(4)).uppercased()
+            }
+        }()
+        Text(mark)
+            .font(kind == .file ? .system(size: 8, weight: .heavy) : .system(size: 15, weight: .semibold))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: 24, height: 24)
+            .background(Color.accentColor.opacity(0.15))
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+    }
+}
+
 /// Whether a row has a second line.
 struct RowSecondLine {
     let row: TaskRowContent
-    var isEmpty: Bool { row.listName == nil && row.due == nil && !row.repeats && row.subtasksTotal == 0 && row.comments == 0 }
+    var isEmpty: Bool { row.listName == nil && row.detail == nil && row.due == nil && !row.repeats && row.subtasksTotal == 0 && row.comments == 0 }
 }
 
 func dueColor(_ tone: DueTone) -> Color {

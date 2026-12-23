@@ -310,6 +310,12 @@ enum Place: Hashable {
         }
     }
 
+    /// A web link item: read its page again (title, picture, description).
+    func refreshLink(_ id: String) {
+        let engine = self.engine
+        Task { _ = await engine.refreshLinkItem(id) }
+    }
+
     /// What a row shows (WxCore's TaskRowContent, as on the iPhone).
     func row(_ task: TaskRecord, showList: Bool) -> TaskRowContent {
         _ = version
