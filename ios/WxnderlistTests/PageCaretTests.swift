@@ -48,6 +48,22 @@ import WxCore
         XCTAssert(failures.isEmpty, "\n" + failures.joined(separator: "\n"))
     }
 
+    /// A page made narrower while nothing lays its view out (scrolled away as an iPad's to-do got
+    /// narrower again after a comment): its boxes are still beside their lines.
+    func testTheBoxesFollowANewWidth() async {
+        let page = Page([.text("Two coats on the long wall and one on the ceiling, white", block: "words"), .subtask("Pack", ref: "ref", block: "it")])
+        page.editor.textView.removeFromSuperview()
+        var tops: [CGFloat] = []
+        for width in [800, 200, 800] as [CGFloat] {
+            _ = page.editor.height(for: width)
+            await withCheckedContinuation { done in DispatchQueue.main.async { DispatchQueue.main.async { done.resume() } } }
+            let line = page.editor.firstLineRect(at: PageFlat.starts(page.editor.lines)[1])
+            XCTAssertEqual(page.box("it").minY, line.minY, accuracy: 0.5, "at \(width) wide")
+            tops.append(line.minY)
+        }
+        XCTAssertGreaterThan(tops[1], tops[0] + 20, "the words didn't wrap, so this checks nothing")
+    }
+
     /// A page editor laid out at an iPhone's width, in a window.
     @MainActor final class Page {
         let editor: PageOneEditor

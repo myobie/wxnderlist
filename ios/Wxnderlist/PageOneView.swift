@@ -303,6 +303,8 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
     /// Tiles two to a row: each tile block's slot.
     private var slots: [String: AttachmentGrid.Slot] = [:]
     private var titleSave: Task<Void, Never>?
+    /// `publishLayout` is on its way (`publishSoon`).
+    private var publishing = false
 
     #if DEBUG
     /// "drawnX,belongsX,drawnTop,drawnBottom,lettersTop,lettersBottom": the caret UIKit draws and
@@ -548,7 +550,10 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
     // MARK: Size and what's drawn over the text
 
     func height(for width: CGFloat) -> CGFloat {
-        if abs(textView.bounds.width - width) > 0.5 { textView.frame.size.width = width }
+        if abs(textView.bounds.width - width) > 0.5 {
+            textView.frame.size.width = width
+            publishSoon()
+        }
         layoutManager.ensureLayout(for: textView.textContainer)
         var used = layoutManager.usedRect(for: textView.textContainer)
         let extra = layoutManager.extraLineFragmentRect
@@ -560,6 +565,17 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
         layoutManager.invalidateLayout(forCharacterRange: NSRange(location: 0, length: storage.length), actualCharacterRange: nil)
         textView.invalidateIntrinsicContentSize()
         textView.setNeedsLayout()
+    }
+
+    /// The view isn't always laid out for a new width (scrolled out of sight as it changed): the
+    /// boxes stayed where the old width had them. Later, as SwiftUI is measuring now.
+    private func publishSoon() {
+        guard !publishing else { return }
+        publishing = true
+        DispatchQueue.main.async { [weak self] in
+            self?.publishing = false
+            self?.publishLayout()
+        }
     }
 
     /// Where the tiles, dividers and subtask boxes go.
