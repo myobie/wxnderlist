@@ -538,6 +538,11 @@ enum Place: Hashable {
         perform { try await $0.setRepeat(task: id, choice.type, choice.interval) }
     }
 
+    /// Repeat ▸ Custom…'s repeat (WxCore When.Repeat); an undated to-do becomes due today.
+    func setRepeat(_ id: String, _ r: When.Repeat) {
+        perform { try await $0.setRepeat(task: id, r.type, r.interval, days: r.days) }
+    }
+
     func move(_ id: String, to listID: String) {
         perform { try await $0.moveTask(id, toList: listID) }
     }

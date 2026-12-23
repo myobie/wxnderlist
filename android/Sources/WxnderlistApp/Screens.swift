@@ -832,6 +832,8 @@ struct TaskScreen: View {
     @State var day = Date()
     /// A comment being edited.
     @State var editing: Editing?
+    /// Repeat ▸ Custom… picked: its editor shows (it shows anyway for a repeat the menu can't).
+    @State var customRepeat = false
     @State var pickingReminder = false
     @State var reminderAt = Date()
     @State var reminderProblem: String?
@@ -874,14 +876,22 @@ struct TaskScreen: View {
                         }
                     }
                     RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
+                    let repeating = When.Repeat(task)
                     Menu {
                         ForEach(When.repeatChoices, id: \.label) { choice in
-                            Button(choice.label) { session.setRepeat(task.id, choice) }
+                            Button(choice.label) { customRepeat = false; session.setRepeat(task.id, choice) }
+                        }
+                        Button("Custom…") {
+                            customRepeat = true
+                            let started = repeating.started(due: task.dueDate, today: Store.localDate())
+                            if started != repeating { session.setRepeat(task.id, started) }
                         }
                     } label: {
-                        LabeledContent("Repeat", value: When.repeatChoices.first { $0.type == task.recurrenceType && $0.interval == task.recurrenceInterval }?.label ?? "Custom")
+                        LabeledContent("Repeat", value: repeating.label)
                     }
-                    .disabled(task.dueDate == nil)
+                    if customRepeat || repeating.needsEditor {
+                        CustomRepeat(session: session, task: task, repeating: repeating)
+                    }
                     Menu {
                         ForEach(session.lists(), id: \.id) { l in
                             Button(l.sidebarName) { session.move(task.id, to: l.id) }
@@ -2032,4 +2042,47 @@ struct Editing: Identifiable {
     let title: String
     let text: String
     let what: What
+}
+
+/// Repeat ▸ Custom…, as on the iPhone (WxCore When.Repeat, fixtures/when.json custom_repeat): every
+/// how many, the unit, and a weekly repeat's weekdays (the last one stays on). Each change is written.
+struct CustomRepeat: View {
+    let session: Session
+    let task: TaskRecord
+    let repeating: When.Repeat
+
+    var body: some View {
+        let n = repeating.interval ?? 1
+        let today = Store.localDate()
+        HStack {
+            Text("Every")
+            Spacer()
+            Button("−") { session.setRepeat(task.id, repeating.every(n - 1)) }
+                .buttonStyle(.bordered).disabled(n <= 1)
+            Text("\(n)").frame(minWidth: 28)
+            Button("+") { session.setRepeat(task.id, repeating.every(n + 1)) }
+                .buttonStyle(.bordered).disabled(n >= When.Repeat.maxInterval)
+            Menu {
+                ForEach(When.Repeat.units, id: \.self) { unit in
+                    Button(When.Repeat.unitWord(unit, n)) { session.setRepeat(task.id, repeating.unit(unit, due: task.dueDate, today: today)) }
+                }
+            } label: {
+                Text(When.Repeat.unitWord(repeating.type ?? "week", n))
+            }
+        }
+        if repeating.type == "week" {
+            HStack(spacing: 4) {
+                ForEach(1...7, id: \.self) { day in
+                    let on = repeating.days?.contains(day) ?? false
+                    Button(String(When.weekdayShort[day - 1].prefix(2))) { session.setRepeat(task.id, repeating.toggling(day)) }
+                        .buttonStyle(.plain)
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .foregroundStyle(on ? Color.white : Color.primary)
+                        .background(Capsule().fill(on ? Color(css: session.colors.buttons) : Color.secondary.opacity(0.12)))
+                        .accessibilityLabel(Text(When.weekdayShort[day - 1]))
+                }
+            }
+        }
+    }
 }
