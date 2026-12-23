@@ -1359,7 +1359,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             let container = NSView()
             for v in [chevron, button] { v.translatesAutoresizingMaskIntoConstraints = false; container.addSubview(v) }
             NSLayoutConstraint.activate([
-                button.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
+                // A button draws its title 2 in from its edge; a label doesn't.
+                button.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 2),
                 button.firstBaselineAnchor.constraint(equalTo: container.bottomAnchor, constant: -Self.headingBaseline),
                 chevron.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 2),
                 chevron.widthAnchor.constraint(equalToConstant: 14),
