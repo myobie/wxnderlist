@@ -36,3 +36,42 @@ final class CompletionSound {
         #endif
     }
 }
+
+/// Android's Today widget (TodayWidget.kt): WxCore's WidgetSnapshot, written to the app's files
+/// a second after changes settle (as the iPhone's), then the widget is told to draw it again.
+@MainActor
+enum TodayWidget {
+    private static var queued = false
+
+    static var base: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+
+    /// A second from now, once however many changes come meanwhile.
+    static func publishSoon(_ store: Store) {
+        guard !queued else { return }
+        queued = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            queued = false
+            publish((try? WidgetSnapshot.make(store)) ?? .empty)
+        }
+    }
+
+    /// Whether this launch has drawn the widget: the first snapshot redraws it even when unchanged
+    /// (after an update Android shows the widget's bare layout until it's drawn).
+    private static var drawn = false
+
+    /// Writes the snapshot (signing out writes an empty one) and redraws the widget when it changed.
+    static func publish(_ snapshot: WidgetSnapshot) {
+        let changed = snapshot.save(base: base)
+        guard changed || !drawn, let file = WidgetSnapshot.file(base: base) else { return }
+        drawn = true
+        #if os(Android)
+        do {
+            let widget = try AnyDynamicObject(forStaticsOfClassName: "wxnderlist.app.TodayWidget")
+            try widget.refresh(file.path) as Void
+        } catch {
+            print("widget: \(error)")
+        }
+        #endif
+    }
+}

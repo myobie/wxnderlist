@@ -3,6 +3,7 @@ import Observation
 import SkipFuse
 import SkipKeychain
 import SkipKit
+import SwiftUI
 import WxCore
 
 /// The signed-in account. The token is in Android's Keystore (SkipKeychain: encrypted shared
@@ -138,7 +139,7 @@ enum Place: Hashable {
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             session?.addShared(text: query.first { $0.name == "text" }?.value, subject: query.first { $0.name == "subject" }?.value)
         } else if let id = TaskLink.id(from: url.absoluteString) {
-            session?.opening = id
+            session?.path.append(TaskRoute(id: id))
         }
     }
 
@@ -173,6 +174,8 @@ enum Place: Hashable {
             try? await EmailAuth.signOut(baseURL: URL(string: old.account.server)!, token: old.account.token)
         }
         Account.forget()
+        // Nobody's to-dos on the Home Screen once signed out.
+        TodayWidget.publish(.empty)
     }
 }
 
@@ -187,8 +190,9 @@ enum Place: Hashable {
     var status: SyncCoordinator.Status?
     /// The Report or Block sheet, open over every screen (home presents it).
     var reporting: Reporting?
-    /// A to-do a link opened (home shows it).
-    var opening: String?
+    /// What's open above the lists (home's NavigationStack). A link to a to-do (the widget's, a
+    /// wx:// link) goes on top of whatever is showing.
+    var path = NavigationPath()
     /// The filter pill picked in each list (session state, as on the iPhone).
     var itemFilters: [Place: ItemFilter] = [:]
     /// Who else has the open list open, and which item (WxCore ListPresence; never stored).
@@ -206,9 +210,14 @@ enum Place: Hashable {
         let transport = SocketTransport(baseURL: URL(string: account.server)!, token: account.token, userID: account.userID)
         engine = try SyncEngine(store: store, transport: transport, userID: account.userID)
         coordinator = SyncCoordinator(engine: engine, transport: transport)
+        let widgetStore = store
         observer = store.observeChanges { [weak self] _ in
-            Task { @MainActor in self?.version += 1 }
+            Task { @MainActor in
+                self?.version += 1
+                TodayWidget.publishSoon(widgetStore)
+            }
         }
+        TodayWidget.publishSoon(store)
         presence = ListPresence(transport: transport, me: account.userID) { [weak self] people in
             Task { @MainActor in self?.present = people }
         }

@@ -164,7 +164,7 @@ struct ListsScreen: View {
         // redraws it on every store change: a read inside a method of the session isn't seen.
         let _ = session.version
         let counts = session.openCounts()
-        NavigationStack {
+        NavigationStack(path: Binding(get: { session.path }, set: { session.path = $0 })) {
             List {
                 Section {
                     TextField("Search", text: $query).themedRow(session)
@@ -227,9 +227,6 @@ struct ListsScreen: View {
             }
             .themed(session)
             .navigationTitle("Lists")
-            .navigationDestination(isPresented: Binding(get: { session.opening != nil }, set: { if !$0 { session.opening = nil } })) {
-                if let id = session.opening { TaskScreen(session: session, taskID: id) }
-            }
             .sheet(item: Binding(get: { session.reporting }, set: { session.reporting = $0 })) { item in
                 ReportSheet(session: session, prompt: item.prompt)
             }

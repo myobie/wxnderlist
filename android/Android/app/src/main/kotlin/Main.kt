@@ -41,6 +41,7 @@ open class AndroidAppMain: Application {
         super.onCreate()
         logger.info("starting app")
         ProcessInfo.launch(applicationContext)
+        TodayWidget.context = applicationContext
         AppDelegate.shared.onInit()
     }
 

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Today widget: Classic's colours (fixtures/color-system.json), light. -->
+<resources>
+    <string name="widget_today">Today</string>
+    <string name="widget_nothing">Nothing due today</string>
+    <string name="widget_description">To-dos due today and overdue</string>
+    <color name="widget_background">#FFFFFF</color>
+    <color name="widget_text">#1F1F1F</color>
+    <color name="widget_secondary">#7A7A7A</color>
+    <color name="widget_accent">#E62E1E</color>
+    <color name="widget_overdue">#D0021B</color>
+    <style name="WidgetRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingTop">7dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:visibility">gone</item>
+    </style>
+</resources>
