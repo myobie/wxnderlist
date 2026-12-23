@@ -47,7 +47,9 @@ defmodule Wx.ImportSourcesTest do
     assert groceries.recurrence_type == "week" and groceries.recurrence_interval == 2
     assert note(groceries) == "Before the weekend"
     assert subtasks(groceries) == [{"Eggs", false}, {"Bread", true}]
-    assert returned.completed
+    # Completed and repeating: completed on its day, with no repeat and no next one made.
+    assert returned.completed and returned.completed_at == ~U[2026-01-03 10:00:00.000000Z]
+    assert returned.recurrence_type == nil
     assert note(cleaning) == "" and subtasks(cleaning) == [{"Ticket 4417", false}]
   end
 
@@ -60,6 +62,44 @@ defmodule Wx.ImportSourcesTest do
     [colour, brushes] = list_tasks(ann, "Kitchen")
     assert colour.due_date == ~D[2030-03-01] and subtasks(colour) == [{"Sage", true}, {"Ochre", false}]
     assert brushes.completed
+  end
+
+  test "a completed to-do that repeats comes in completed on its day, without its repeat; an open one keeps it" do
+    ann = user!("ann")
+    tasks = [
+      %{"title" => "Water plants", "completed" => true, "completed_at" => "2026-11-02T09:30:00Z", "recurrence_type" => "week", "recurrence_interval" => 1, "due_date" => "2026-11-02"},
+      %{"title" => "Pay rent", "recurrence_type" => "month", "recurrence_interval" => 1, "due_date" => "2030-01-01"},
+      %{"title" => "Call the bank", "completed" => true}
+    ]
+    assert {:ok, %{tasks: 3}} = Router.call("POST", "import/generic", %{"lists" => [%{"title" => "Home", "tasks" => tasks}]}, ann)
+    [water, rent, bank] = list_tasks(ann, "Home")
+    assert water.completed and water.completed_at == ~U[2026-11-02 09:30:00.000000Z] and water.recurrence_type == nil
+    assert rent.recurrence_type == "month" and not rent.completed
+    # No date from the source: completed now.
+    assert bank.completed and DateTime.diff(DateTime.utc_now(), bank.completed_at) < 60
+  end
+
+  test "a source's completion time: ISO 8601 (an offset like +0000 too) or a day; a time to come is now" do
+    alias Wx.Import.Common
+    assert Common.completed_at("2026-01-03T10:00:00+0000") == ~U[2026-01-03 10:00:00Z]
+    assert Common.completed_at("2026-01-03T11:00:00+01:00") == ~U[2026-01-03 10:00:00Z]
+    assert Common.completed_at("2026-01-03") == ~U[2026-01-03 12:00:00Z]
+    assert Common.completed_at("soon") == nil and Common.completed_at("") == nil and Common.completed_at(nil) == nil
+
+    ann = user!("ann")
+    later = %{"title" => "Later", "completed" => true, "completed_at" => "2099-01-01T00:00:00Z"}
+    assert {:ok, _} = Router.call("POST", "import/generic", %{"lists" => [%{"title" => "Odd", "tasks" => [later]}]}, ann)
+    [task] = list_tasks(ann, "Odd")
+    assert DateTime.compare(task.completed_at, DateTime.utc_now()) != :gt
+  end
+
+  test "a completion time can't come from a request, only from an importer" do
+    ann = user!("ann")
+    list = Wx.Repo.get_by!(Wx.List, created_by_id: ann.id, is_inbox: true)
+    id = Wx.UUIDv7.generate()
+    params = %{"id" => id, "list_id" => list.id, "title" => "Sneaky", "completed" => true, "completed_at" => "2001-01-01T00:00:00Z"}
+    assert {:ok, _} = Router.call("POST", "tasks", params, ann)
+    assert DateTime.diff(DateTime.utc_now(), Wx.Repo.get!(Wx.Task, id).completed_at) < 60
   end
 
   test "generic (what the Mac sends for Apple Reminders), and refusing what isn't an export" do

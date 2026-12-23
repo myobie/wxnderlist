@@ -134,7 +134,8 @@ defmodule Wx.Import.Sources do
       "due_date" => Common.date(row["Due Date"]),
       "recurrence_type" => freq && %{"DAILY" => "day", "WEEKLY" => "week", "MONTHLY" => "month", "YEARLY" => "year"}[hd(freq)],
       "recurrence_interval" => interval && String.to_integer(hd(interval)),
-      "completed" => row["Status"] in ["1", "2"]
+      "completed" => row["Status"] in ["1", "2"],
+      "completed_at" => row["Completed Time"]
     }
   end
 
@@ -177,7 +178,8 @@ defmodule Wx.Import.Sources do
       "note" => a["notes"],
       "checklist" => checklist,
       "due_date" => Common.date(a["deadline"]) || things_when(a["when"]),
-      "completed" => a["completed"] == true
+      "completed" => a["completed"] == true,
+      "completed_at" => a["completion-date"]
     }
   end
 

@@ -8,6 +8,6 @@
 "","Errands","Groceries","CHECKLIST","","Before the weekend
 ▫Eggs
 ▪Bread","Y","","2030-06-01T00:00:00+0000","","FREQ=WEEKLY;INTERVAL=2","5","0","2026-01-01T10:00:00+0000","","-100","Europe/Berlin","true","false","","","list","t1",""
-"","Errands","Return library books","TEXT","","","N","","","","","0","2","2026-01-02T10:00:00+0000","2026-01-03T10:00:00+0000","0","Europe/Berlin","true","false","","","list","t2",""
+"","Errands","Return library books","TEXT","","","N","","","","FREQ=DAILY","0","2","2026-01-02T10:00:00+0000","2026-01-03T10:00:00+0000","0","Europe/Berlin","true","false","","","list","t2",""
 "","Errands","Pick up dry cleaning","TEXT","","","N","","","","","0","0","2026-01-02T10:00:00+0000","","100","Europe/Berlin","true","false","","","list","t3",""
 "","Errands","Ticket 4417","TEXT","","","N","","","","","0","0","2026-01-02T10:00:00+0000","","0","Europe/Berlin","true","false","","","list","t4","t3"

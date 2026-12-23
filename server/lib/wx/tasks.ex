@@ -25,6 +25,8 @@ defmodule Wx.Tasks do
   end
 
   defp insert(user, id, params) do
+    # An importer's completion date: server code only (an atom key, which no request's JSON has).
+    {imported_completed_at, params} = Map.pop(params, :completed_at)
     list_id = Map.get(params, "list_id")
 
     with true <- Wx.UUIDv7.valid?(list_id) || {:error, {:invalid, "list_id is required"}},
@@ -37,6 +39,7 @@ defmodule Wx.Tasks do
          {:ok, position} <- position(params, last),
          attrs = Map.put(params, "position", position),
          {:ok, changeset} <- task_changeset(%Task{id: id, created_by_id: user.id, created_via: Wx.History.client_name()}, list, attrs, user, access, list_id),
+         changeset = completed_on(changeset, imported_completed_at),
          {:ok, task} <- insert_row(changeset) do
       users = Tree.bump_lists([list_id], access)
       %Result{value: task, changes: [task], users: users}
@@ -140,6 +143,18 @@ defmodule Wx.Tasks do
       end
     end)
   end
+
+  # A completed to-do made with the date it was completed elsewhere (never later than now).
+  defp completed_on(changeset, %DateTime{} = at) do
+    if Ecto.Changeset.get_field(changeset, :completed) do
+      at = Enum.min([at, DateTime.utc_now()], DateTime)
+      Ecto.Changeset.change(changeset, completed_at: %{at | microsecond: {elem(at.microsecond, 0), 6}})
+    else
+      changeset
+    end
+  end
+
+  defp completed_on(changeset, _), do: changeset
 
   defp task_changeset(task, _list, params, user, access, list_id) do
     {:ok, task |> Task.changeset(params) |> derive(user, access |> Access.members_of(list_id) |> Enum.filter(&(&1.status == "accepted")))}

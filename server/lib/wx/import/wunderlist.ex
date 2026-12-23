@@ -57,7 +57,7 @@ defmodule Wx.Import.Wunderlist do
     subtasks = Enum.sort_by(extras.subtasks[t["id"]] || [], &{&1["created_at"] || "", to_string(&1["id"])})
 
     t
-    |> Map.take(~w(title starred due_date completed recurrence_type))
+    |> Map.take(~w(title starred due_date completed completed_at recurrence_type))
     |> Map.merge(%{
       "recurrence_interval" => t["recurrence_count"],
       "note" => (extras.notes[t["id"]] || []) |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join("\n\n"),

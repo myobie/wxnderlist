@@ -61,18 +61,22 @@ defmodule Wx.Import.Common do
     {title, rest} = t["title"] |> to_string() |> String.trim() |> Wx.Task.split_title()
     id = Wx.UUIDv7.generate()
 
+    completed = t["completed"] == true
+
+    # Completed, it's made completed (on the day it was, when the source says), and without its
+    # repeat, as a backup restores it: completing it here would make its next occurrence.
     params =
       %{"id" => id, "list_id" => list_id, "title" => title, "starred" => t["starred"] == true}
       |> put_if("due_date", date(t["due_date"]))
-      |> Map.merge(recurrence(t))
+      |> Map.merge(if completed, do: %{"completed" => true}, else: recurrence(t))
+      |> then(&if(completed and completed_at(t["completed_at"]), do: Map.put(&1, :completed_at, completed_at(t["completed_at"])), else: &1))
 
     with false <- title == "",
-         {:ok, %{object: task}} <- Router.call("POST", "tasks", params, user) do
+         {:ok, _} <- Router.call("POST", "tasks", params, user) do
       Wx.Pages.write_at_start(user, id, rest)
 
       acc
       |> count(:tasks)
-      |> complete(user, task, t["completed"] == true)
       |> add_note(user, id, note_text(t["note"]))
       |> add_subtasks(user, id, t["checklist"])
       |> remind(user, id, t, now)
@@ -82,14 +86,27 @@ defmodule Wx.Import.Common do
     end
   end
 
-  defp complete(acc, _user, _task, false), do: acc
+  @doc """
+  When a source says a to-do was completed: an ISO 8601 time (an offset like +0000 too), or a
+  day (its noon, UTC). Nil when it doesn't say, or says something else.
+  """
+  def completed_at(value) when is_binary(value) do
+    value = String.trim(value)
+    fixed = Regex.replace(~r/([+-]\d{2})(\d{2})$/, value, "\\1:\\2")
 
-  defp complete(acc, user, task, true) do
-    case Router.call("PUT", "tasks/#{task.id}", %{"revision" => task.revision, "completed" => true}, user) do
-      {:ok, _} -> acc
-      _ -> count(acc, :skipped)
+    case DateTime.from_iso8601(fixed) do
+      {:ok, at, _} ->
+        at
+
+      _ ->
+        case Date.from_iso8601(String.slice(value, 0, 10)) do
+          {:ok, day} when byte_size(value) == 10 -> DateTime.new!(day, ~T[12:00:00], "Etc/UTC")
+          _ -> nil
+        end
     end
   end
+
+  def completed_at(_), do: nil
 
   # A source's note goes on the to-do's page as a text block (its subtasks, added after, draw below it).
   defp add_note(acc, _user, _task_id, ""), do: acc
