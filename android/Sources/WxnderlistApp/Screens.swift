@@ -356,6 +356,14 @@ struct FolderRow: View {
     @Binding var closed: Set<String>
     @State var renaming = false
     @State var addingList = false
+    @State var sharing = false
+    @State var confirming: String?
+
+    /// A private folder is mine; a shared one only its owner renames.
+    var canRename: Bool {
+        if case .sharedFolder(_, let fm, _) = item { return fm.role == "owner" }
+        return true
+    }
 
     var body: some View {
         let _ = session.version
@@ -371,19 +379,49 @@ struct FolderRow: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Rename…") { renaming = true }
+            if canRename { Button("Rename…") { renaming = true } }
             if case .privateFolder(let f, _) = item {
                 Button("New List in Folder") { addingList = true }
                 Button("Share Folder") { session.shareFolder(f.id) }
                 Button("Delete Folder", role: .destructive) { session.deleteFolder(f.id) }
             }
+            if case .sharedFolder(_, let fm, _) = item {
+                // Adding a list to a shared folder takes write access to it (the server's rule).
+                if Roles.can(fm.role, accepted: fm.isAccepted, "write_tasks") {
+                    Button("New List in Folder") { addingList = true }
+                }
+                Button("Share…") { sharing = true }
+                if fm.role == "owner" {
+                    Button("Delete Folder and Its Lists", role: .destructive) { confirming = "delete" }
+                } else {
+                    Button("Leave Folder", role: .destructive) { confirming = "leave" }
+                }
+            }
+        }
+        .sheet(isPresented: $sharing) {
+            if case .sharedFolder(let f, _, _) = item { ShareSheet(session: session, target: .folder(f.id)) }
+        }
+        .alert(confirming == "delete" ? "Delete “\(title)” and every list in it?" : "Leave “\(title)”?",
+               isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } })) {
+            Button(confirming == "delete" ? "Delete" : "Leave", role: .destructive) {
+                if case .sharedFolder(let f, let fm, _) = item {
+                    if confirming == "delete" { session.deleteSharedFolder(f.id) } else { session.leaveFolder(fm.id) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(confirming == "delete" ? "This deletes the lists for everyone in the folder." : "You lose access to every list in it.")
         }
         .sheet(isPresented: $renaming) {
             NameSheet(title: "Rename Folder", initial: title) { session.renameFolder(item, $0) }
         }
         .sheet(isPresented: $addingList) {
             NameSheet(title: "New List", initial: "") { name in
-                if case .privateFolder(let f, _) = item { session.newList(name, inFolder: f.id) }
+                switch item {
+                case .privateFolder(let f, _): session.newList(name, inFolder: f.id)
+                case .sharedFolder(let f, _, _): session.newList(name, inFolder: f.id, shared: true)
+                case .list: break
+                }
             }
         }
     }
@@ -937,7 +975,7 @@ struct ListMenuButton: View {
                 if let list { NameSheet(title: "Rename List", initial: list.title) { session.renameList(list.id, $0) } }
             }
             .sheet(isPresented: $sharing) {
-                if let list { ShareSheet(session: session, list: list) }
+                if let list { ShareSheet(session: session, target: .list(list.id)) }
             }
             .navigationDestination(isPresented: $showingHistory) {
                 if let list { HistoryScreen(session: session, subject: .list(list.id)) }
@@ -1002,17 +1040,19 @@ struct ListMenuButton: View {
 /// Sharing a list: who's on it, inviting by email, and the invite link.
 struct ShareSheet: View {
     let session: Session
-    let list: ListRecord
+    let target: InviteTarget
     @State var email = ""
     @State var role = "editor"
     @State var problem: String?
     @State var link: String?
     @State var stopping = false
+    @State var leaving: String?
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
         let _ = session.version
-        let sheet = session.sharingSheet(list, hasLink: link != nil)
+        let sheet = session.sharingSheet(target, hasLink: link != nil)
+        let folder = target.isFolder
         NavigationStack {
             Form {
                 if sheet.throughFolder {
@@ -1033,7 +1073,7 @@ struct ShareSheet: View {
                                 // Their role: one of the roles I may give (WxCore Roles), checked.
                                 Menu {
                                     ForEach(row.roles, id: \.self) { r in
-                                        Button((r == row.role ? "✓ " : "") + SharingSheet.menuTitle(r)) { session.setRole(row.id, r) }
+                                        Button((r == row.role ? "✓ " : "") + SharingSheet.menuTitle(r)) { session.setRole(row.id, r, folder: folder) }
                                     }
                                 } label: {
                                     Text(Roles.title(row.role))
@@ -1041,7 +1081,7 @@ struct ShareSheet: View {
                             }
                         }
                         .contextMenu {
-                            if row.removable { Button(row.isPending ? "Cancel Invitation" : "Remove", role: .destructive) { session.removeMember(row.id) } }
+                            if row.removable { Button(row.isPending ? "Cancel Invitation" : "Remove", role: .destructive) { session.removeMember(row.id, folder: folder) } }
                         }
                     }
                 } header: {
@@ -1084,9 +1124,13 @@ struct ShareSheet: View {
                     Section { Button("Stop Sharing…", role: .destructive) { stopping = true } }
                         .themedRow(session)
                 }
+                if case .leave(let id)? = sheet.ending {
+                    Section { Button(folder ? "Leave Folder…" : "Leave List…", role: .destructive) { leaving = id } }
+                        .themedRow(session)
+                }
             }
             .themed(session)
-            .navigationTitle(sheet.title)
+            .navigationTitle(session.sharingTitle(target) ?? sheet.title)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .alert("Stop Sharing?", isPresented: $stopping) {
                 Button("Stop Sharing", role: .destructive) { stop() }
@@ -1094,9 +1138,18 @@ struct ShareSheet: View {
             } message: {
                 Text(sheet.stopSharingMessage(hasLink: link != nil))
             }
+            .alert("Leave “\(session.sharingTitle(target) ?? "")”?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } })) {
+                Button("Leave", role: .destructive) {
+                    if let leaving { session.removeMember(leaving, folder: folder) }
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(folder ? "You lose access to every list in it." : "You can only come back if someone invites you again.")
+            }
             .task {
                 // A link that's already there (server data, not synced).
-                if sheet.managesLink, let current = try? await session.engine.inviteLink(.list(list.id)) { link = current.url }
+                if sheet.managesLink, let current = try? await session.engine.inviteLink(target) { link = current.url }
             }
         }
     }
@@ -1106,7 +1159,7 @@ struct ShareSheet: View {
         let chosen = sheet.grantable.contains(role) ? role : (sheet.grantable.first ?? "editor")
         Task {
             do {
-                try await session.invite(email, toList: list.id, role: chosen)
+                try await session.invite(email, to: target, role: chosen)
                 email = ""
             } catch {
                 problem = UserFacingError.words(for: error)
@@ -1116,14 +1169,14 @@ struct ShareSheet: View {
 
     func makeLink() {
         Task {
-            do { link = try await session.inviteLink(list.id)?.url } catch { problem = UserFacingError.words(for: error) }
+            do { link = try await session.inviteLink(target)?.url } catch { problem = UserFacingError.words(for: error) }
         }
     }
 
     func stop() {
         Task {
             do {
-                try await session.stopSharing(list.id)
+                try await session.stopSharing(target)
                 link = nil
             } catch {
                 problem = UserFacingError.words(for: error)

@@ -438,10 +438,14 @@ enum Place: Hashable {
 
     // MARK: Lists and folders
 
-    func newList(_ title: String, inFolder folder: String? = nil) {
+    func newList(_ title: String, inFolder folder: String? = nil, shared: Bool = false) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
-        perform { _ = try await $0.createList(title: title, inPrivateFolder: folder) }
+        if shared {
+            perform { _ = try await $0.createList(title: title, inSharedFolder: folder) }
+        } else {
+            perform { _ = try await $0.createList(title: title, inPrivateFolder: folder) }
+        }
     }
 
     func newFolder(_ title: String) {
@@ -472,6 +476,15 @@ enum Place: Hashable {
 
     func shareFolder(_ id: String) {
         perform { _ = try await $0.sharePrivateFolder(id) }
+    }
+
+    /// Deletes a shared folder and every list in it, for everyone (its owner only).
+    func deleteSharedFolder(_ id: String) {
+        perform { try await $0.deleteSharedFolder(id) }
+    }
+
+    func leaveFolder(_ membershipID: String) {
+        perform { try await $0.removeFolderMembership(membershipID) }
     }
 
     func duplicate(_ id: String) {
@@ -538,37 +551,62 @@ enum Place: Hashable {
         return (try? store.memberships(ofList: listID)) ?? []
     }
 
-    func invite(_ email: String, toList listID: String, role: String = "editor") async throws {
-        _ = try await engine.invite(email: email.trimmingCharacters(in: .whitespaces), toList: listID, role: role)
+    func invite(_ email: String, to target: InviteTarget, role: String = "editor") async throws {
+        let email = email.trimmingCharacters(in: .whitespaces)
+        switch target {
+        case .list(let id): _ = try await engine.invite(email: email, toList: id, role: role)
+        case .folder(let id): _ = try await engine.inviteToFolder(email: email, folderID: id, role: role)
+        }
         await coordinator.nudge()
+    }
+
+    /// The list's or shared folder's title for the sheet; nil once it's gone.
+    func sharingTitle(_ target: InviteTarget) -> String? {
+        _ = version
+        switch target {
+        case .list(let id): return list(id)?.displayName
+        case .folder(let id): return ((try? store.fetch(SharedFolderRecord.self, id: id)) ?? nil)?.title
+        }
     }
 
     /// What the sharing sheet shows (WxCore SharingSheet, the same rule as every client).
     /// A list in a shared folder shows the folder's people, read-only.
-    func sharingSheet(_ list: ListRecord, hasLink: Bool) -> SharingSheet {
+    func sharingSheet(_ target: InviteTarget, hasLink: Bool) -> SharingSheet {
         _ = version
-        let folder = list.sharedFolderID
-        let target: InviteTarget = folder.map { .folder($0) } ?? .list(list.id)
-        let members = (try? store.sharingMembers(target)) ?? []
-        return SharingSheet.make(me: me, subject: .list, members: members, hasLink: hasLink, throughFolder: folder != nil)
+        var members = target
+        var throughFolder = false
+        if case .list(let id) = target, let folder = list(id)?.sharedFolderID {
+            members = .folder(folder)
+            throughFolder = true
+        }
+        return SharingSheet.make(me: me, subject: target.isFolder ? .folder : .list,
+                                 members: (try? store.sharingMembers(members)) ?? [], hasLink: hasLink, throughFolder: throughFolder)
     }
 
-    func setRole(_ membershipID: String, _ role: String) {
-        perform { try await $0.setRole(listMembership: membershipID, role: role) }
+    func setRole(_ membershipID: String, _ role: String, folder: Bool) {
+        if folder {
+            perform { try await $0.setRole(folderMembership: membershipID, role: role) }
+        } else {
+            perform { try await $0.setRole(listMembership: membershipID, role: role) }
+        }
     }
 
-    func stopSharing(_ listID: String) async throws {
-        try await engine.stopSharing(.list(listID))
+    func stopSharing(_ target: InviteTarget) async throws {
+        try await engine.stopSharing(target)
         await coordinator.nudge()
     }
 
-    func inviteLink(_ listID: String) async throws -> InviteLink? {
-        if let link = try await engine.inviteLink(.list(listID)) { return link }
-        return try await engine.makeInviteLink(.list(listID))
+    func inviteLink(_ target: InviteTarget) async throws -> InviteLink? {
+        if let link = try await engine.inviteLink(target) { return link }
+        return try await engine.makeInviteLink(target)
     }
 
-    func removeMember(_ id: String) {
-        perform { try await $0.removeMembership(id) }
+    func removeMember(_ id: String, folder: Bool) {
+        if folder {
+            perform { try await $0.removeFolderMembership(id) }
+        } else {
+            perform { try await $0.removeMembership(id) }
+        }
     }
 
     // MARK: Settings
