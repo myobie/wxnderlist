@@ -1,0 +1,9 @@
+.build/
+build/
+.gradle/
+.kotlin/
+.swiftpm/
+local.properties
+Package.resolved
+Android/app/keystore.jks
+Android/app/keystore.properties

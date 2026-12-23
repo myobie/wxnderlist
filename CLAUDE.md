@@ -28,7 +28,7 @@ A list app for people who share lists. Design docs live in `docs/`:
 - `docs/mcp-oauth.md`: how assistants connect (OAuth: act as me, or as an agent; permissions, old connector URLs). A new MCP tool needs a scope in `Wx.MCP.Scopes`.
 - `docs/mcp-apps.md`: MCP Apps: the list and to-do views Claude draws in the chat (`Wx.MCP.Apps`), the spec, and how to try them.
 - `docs/linux.md`: the Swift package on Linux (`bin/linux build|test`, in a container): what differs (Automerge vendored, SwiftNIO WebSocket, what's off).
-- `docs/android.md`: WxCore on Android (Skip's native mode; `bin/android deps|core|test`): SQLite and Automerge built for Android, what differs. No Android app yet.
+- `docs/android.md`: the Android app (`android/`, SwiftUI drawn by Skip on WxCore compiled for Android; `bin/android deps|core|test|build|run`): SQLite and Automerge built for Android, what differs.
 - `docs/ui-state.md`: UI as a function of state on every client, and the "live equals fresh" oracles that prove it.
 - `docs/load-testing.md`: `converge load`, what passing means, what limits a server. `docs/operations.md`: several machines, database connections, and how it's doing (`bin/production-status`, `/_alerts`, errors and metrics) without reading logs.
 - `docs/limits.md`: how much of everything there can be. Nothing unbounded: a new kind of row needs a limit there.

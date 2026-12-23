@@ -3,13 +3,14 @@
 #   bin/android deps     SQLite and Automerge's Rust core for Android, into core/.build-android
 #   bin/android core     WxCore for Android (deps first)
 #   bin/android test     WxCore's tests on the running emulator or phone
+#   bin/android build    the app's debug APK (android/)
+#   bin/android run      build, install on the running emulator or phone, open
 # Needs Skip (`skip android sdk install`), Android Studio's SDK, rustup with the Android targets
 # (`rustup target add aarch64-linux-android x86_64-linux-android`).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root/core"
 unset SDKROOT
-export WX_ANDROID=1
 out="$root/core/.build-android"
 api=28
 # SQLite from sqlite.org, pinned: the SHA3-256 is the one on sqlite.org/download.html.
@@ -76,19 +77,44 @@ deps_for() {
 deps() {
   deps_for aarch64 aarch64-linux-android aarch64-linux-android
   deps_for x86_64 x86_64-linux-android x86_64-linux-android
-}
-
-# Where Swift finds SQLite's header and both libraries (Swift's C importer doesn't read CPATH).
-flags() {
-  local lib="$out/${1:-aarch64}"
-  echo "-Xcc -I$lib -Xlinker -L$lib"
+  # Every Swift build for Android finds them, whoever starts it (Skip's Gradle build runs its steps
+  # in SwiftPM's sandbox, where nothing can add flags): a setting of the installed Swift SDK, for
+  # this user. The last checkout to run this is the one whose folders it names.
+  local swift sdk
+  swift=$(ls -d "$HOME/Library/Developer/Toolchains/"swift-*-RELEASE.xctoolchain/usr/bin/swift 2>/dev/null | sort | tail -1)
+  sdk=$(basename "$(dirname "$(sdk_bundle)")" .artifactbundle)
+  for arch in aarch64 x86_64; do
+    "$swift" sdk configure --include-search-path "$out/$arch" --library-search-path "$out/$arch" "$sdk" "$arch-unknown-linux-android$api" > /dev/null
+  done
 }
 
 case "${1:-}" in
   deps) deps; echo "deps in $out" ;;
-  core) deps; skip android build $(flags) ;;
+  core) deps; WX_ANDROID=1 skip android build ;;
+  build|run)
+    deps
+    cd "$root/android"
+    log="$out/gradle.log"
+    # Not WX_ANDROID: Skip's first pass builds for the Mac, with the Mac's Automerge.
+    skip gradle -p Android assembleDebug > "$log" 2>&1 && status=0 || status=$?
+    # Skip's first pass can fail while Gradle carries on with what it made last time.
+    grep -q "^error: Build failed" "$log" && status=1
+    if [ "$status" -ne 0 ]; then
+      grep -E "error:|^e: |What went wrong" -A2 "$log" | cut -c1-300 | head -40
+      echo "failed (log: $log)"; exit 1
+    fi
+    apk="$root/android/.build/Android/app/outputs/apk/debug/app-debug.apk"
+    echo "built $apk"
+    if [ "$1" = run ]; then
+      adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
+      "$adb" install -r "$apk" | tail -1
+      id=$(sed -n 's/^PRODUCT_BUNDLE_IDENTIFIER *= *//p' Skip.env)
+      pkg=$(sed -n 's/^ANDROID_PACKAGE_NAME *= *//p' Skip.env)
+      "$adb" shell am start -W -n "$id/$pkg.MainActivity" | grep -E "Status|Error"
+    fi ;;
   test)
     deps
+    export WX_ANDROID=1
     # What the tests read from the repository (Fixtures.repo), copied to the device beside them.
     copy="$out/repo"
     rm -rf "$copy" && mkdir -p "$copy/ios/Wxnderlist" "$copy/server/assets"
@@ -96,6 +122,6 @@ case "${1:-}" in
     cp "$root/ios/Wxnderlist/Views.swift" "$copy/ios/Wxnderlist/"
     cp -R "$root/server/assets/icons" "$copy/server/assets/"
     remote=/data/local/tmp/wx-core-tests
-    skip android test $(flags) --remote-folder "$remote" --copy "$copy" --env "WX_REPO=$remote/repo" ;;
+    skip android test --remote-folder "$remote" --copy "$copy" --env "WX_REPO=$remote/repo" ;;
   *) sed -n '2,6p' "$0"; exit 2 ;;
 esac

@@ -1,0 +1,52 @@
+import Foundation
+import SkipFuse
+import SwiftUI
+
+/// The app's log (adb logcat).
+let logger: Logger = Logger(subsystem: "wxnderlist.app", category: "WxnderlistApp")
+
+/// The app's top view, loaded by the Kotlin side (Android/app/src/main/kotlin/Main.kt).
+/* SKIP @bridge */public struct WxnderlistAppRootView : View {
+    /* SKIP @bridge */public init() {
+    }
+
+    public var body: some View {
+        AppRoot()
+    }
+}
+
+/// The app's life, as Android tells it.
+/* SKIP @bridge */public final class WxnderlistAppAppDelegate : Sendable {
+    /* SKIP @bridge */public static let shared = WxnderlistAppAppDelegate()
+
+    private init() {
+    }
+
+    /* SKIP @bridge */public func onInit() {
+        logger.debug("onInit")
+    }
+
+    /* SKIP @bridge */public func onLaunch() {
+        logger.debug("onLaunch")
+    }
+
+    /* SKIP @bridge */public func onResume() {
+        logger.debug("onResume")
+    }
+
+    /* SKIP @bridge */public func onPause() {
+        logger.debug("onPause")
+    }
+
+    /* SKIP @bridge */public func onStop() {
+        logger.debug("onStop")
+    }
+
+    /* SKIP @bridge */public func onDestroy() {
+        logger.debug("onDestroy")
+    }
+
+    /* SKIP @bridge */public func onLowMemory() {
+        logger.debug("onLowMemory")
+    }
+}

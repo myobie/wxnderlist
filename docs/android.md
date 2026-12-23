@@ -1,6 +1,6 @@
 # Android
 
-WxCore builds for Android with [Skip](https://skip.dev) in its native mode: the same Swift as the Mac and iPhone, compiled for Android. Its tests pass on an Android emulator. There is no Android app yet.
+The Android app is SwiftUI that [Skip](https://skip.dev) draws with Compose, on WxCore compiled for Android (Skip's native mode): the same Swift as the Mac and iPhone. WxCore's tests pass on an Android emulator. The app signs in with an email code, shows your lists and their to-dos, completes and adds to-dos, and syncs. It isn't offered anywhere yet.
 
 ## Building
 
@@ -8,7 +8,13 @@ WxCore builds for Android with [Skip](https://skip.dev) in its native mode: the 
 bin/android deps   # SQLite and Automerge's Rust core for Android, into core/.build-android
 bin/android core   # WxCore, wx and converge for Android
 bin/android test   # WxCore's tests on the running emulator or phone
+bin/android build  # the app's debug APK
+bin/android run    # build, install on the running emulator or phone, open
 ```
+
+The app is `android/`: `Sources/WxnderlistApp` (the screens and the signed-in session), `Android/` (Skip's Gradle project), `Skip.env` (its id is a placeholder, as in `Signing.xcconfig`).
+
+To try it against a test server on the same Mac: `bin/test-server start`, then `adb reverse tcp:<port> tcp:<port>` and `http://localhost:<port>` as the server on the sign-in screen. A development server fills in the code.
 
 It needs:
 
@@ -20,7 +26,7 @@ To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator 
 
 ## What's different on Android
 
-- **SQLite.** Android has no SQLite for native code, so `bin/android deps` builds it from sqlite.org's source (pinned, with its hash checked) with the options GRDB uses: FTS5, snapshots and column metadata. Swift's C importer doesn't read `CPATH`, so `bin/android` passes the paths as `-Xcc -I` and `-Xlinker -L`.
+- **SQLite.** Android has no SQLite for native code, so `bin/android deps` builds it from sqlite.org's source (pinned, with its hash checked) with the options GRDB uses: FTS5, snapshots and column metadata. Swift's C importer doesn't read `CPATH`, and Skip's Gradle build runs its steps in SwiftPM's sandbox, so `bin/android deps` gives the Swift Android SDK both folders as its own search paths (`swift sdk configure`, a setting for this user; the last checkout to run it is the one it names).
 - **Automerge (pages).** The vendored copy in `core/Vendor/automerge-swift`, as on Linux (docs/linux.md), with its Rust core built by `cargo` for each Android architecture. `Package.swift` picks it when `WX_ANDROID` (set by `bin/android`) or Skip's `SKIP_BRIDGE` is set.
 - **Foundation** is swift-corelibs-foundation, as on Linux, with a few more gaps:
   - no `ListFormatter`: `joinedList` writes "a, b and c" in English;
@@ -28,3 +34,5 @@ To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator 
   - `uname` comes from the `Android` module;
   - an `NSError` in `NSURLErrorDomain` isn't bridged to `URLError`, so `withoutAddress` turns it into one itself.
 - **The tests** find the repository through `Fixtures.repo`: `WX_REPO` when it's set, otherwise beside the test files. `bin/android test` copies what they read (`fixtures/`, `apple/`, one iPhone source file, the web's icons) to the device and sets `WX_REPO`.
+- **The app's screens.** `@State` can't be private (Skip's check), and some SF Symbols have no Android picture (the to-do's circle is drawn with shapes).
+- **The account** is a file in the app's own folder; Android backups are off in the manifest.
