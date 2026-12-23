@@ -104,8 +104,9 @@ extension SettingsWindowController {
         return box
     }
 
-    func popup(_ key: String, _ options: [SettingOptions.Option], width: CGFloat? = 207) -> NSPopUpButton {
-        let p = Self.popup(options.map { (String(localized: String.LocalizationValue($0.label)), $0.value) }, width: width)
+    func popup(_ key: String, _ options: [SettingOptions.Option], width: CGFloat? = 207) -> SettingPopUp {
+        let p = Self.popup(options.map { (String(localized: String.LocalizationValue($0.label)), $0.value) }, width: width, as: SettingPopUp())
+        p.follow { [model] in (try? model.store.setting(key)) ?? "" }
         p.identifier = .init(key)
         p.target = self
         p.action = #selector(picked(_:))
@@ -113,8 +114,7 @@ extension SettingsWindowController {
         return p
     }
 
-    static func popup(_ choices: [(title: String, value: String)], width: CGFloat? = 207) -> NSPopUpButton {
-        let p = NSPopUpButton()
+    static func popup<PopUp: NSPopUpButton>(_ choices: [(title: String, value: String)], width: CGFloat? = 207, as p: PopUp = NSPopUpButton()) -> PopUp {
         for choice in choices {
             p.addItem(withTitle: choice.title)
             p.lastItem?.representedObject = choice.value
@@ -140,6 +140,26 @@ extension SettingsWindowController {
         let line = NSBox()
         line.boxType = .separator
         return line
+    }
+}
+
+/// A setting's pop-up. Its choice and every item's checkmark come from the stored value: each time
+/// Settings redraws, and just before the menu opens. Selecting the item that's already selected
+/// leaves a checkmark on another one as it is, so each item's is set.
+final class SettingPopUp: NSPopUpButton {
+    private var stored: () -> String = { "" }
+
+    func follow(_ stored: @escaping () -> String) {
+        self.stored = stored
+        NotificationCenter.default.addObserver(self, selector: #selector(redraw), name: NSPopUpButton.willPopUpNotification, object: self)
+    }
+
+    /// A value that isn't one of the choices leaves the menu as it is.
+    @objc func redraw() {
+        let value = stored()
+        guard let i = itemArray.firstIndex(where: { $0.representedObject as? String == value }) else { return }
+        selectItem(at: i)
+        for (j, item) in itemArray.enumerated() { item.state = j == i ? .on : .off }
     }
 }
 
