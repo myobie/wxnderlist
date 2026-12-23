@@ -1494,7 +1494,7 @@ struct TasksView: View {
             let swatch = session.swatch
             let people = mixedList.flatMap { ListPeople.of($0, session) }.flatMap { $0.count > 1 ? $0 : nil }
             let ink = swatch.title
-            TitleRowLayout(titleWidth: TitleRowLayout.width(of: titleDraft ?? title)) {
+            TitleRowLayout(titleWidth: TitleRowLayout.width(of: titleDraft ?? title), rowHeight: splitNavigation ? PadPanes.titleRow : 0) {
             SwiftUI.Group {
                 if renamable != nil {
                     // Tap the name to edit it in place; Return or tapping away saves it.
@@ -1530,22 +1530,20 @@ struct TasksView: View {
             }
             if splitNavigation, hasListMenu { ListOptionsMenu(selection: selection, swatch: swatch) }
             }
+            if let showLists {
+                Button { showLists.run() } label: { Image(icon: "sidebar.left").modifier(PaneButton()) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(session.swatch.buttons)
+                    .accessibilityLabel("Show Lists")
+            }
             }
     }
 
     /// The iPad's, as the Mac's: the title and under it the add field, staying put over the rows.
     var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                if let showLists {
-                    Button { showLists.run() } label: { Image(icon: "sidebar.left").modifier(PaneButton()) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(session.swatch.buttons)
-                        .accessibilityLabel("Show Lists")
-                }
-                titleRow.padding(.leading, 4)
-            }
-            .frame(minHeight: PadPanes.titleRow)
+            titleRow
+            .padding(.leading, 4)
             // In a window of its own, beside its close and resize buttons.
             .containerCornerOffset(.leading, sizeToFit: true)
             // Level with the open to-do's title and the lists' buttons.
@@ -2212,9 +2210,13 @@ struct TitleMetaLayout: Layout {
     }
 }
 
+/// A list's name, what's at its right (its people, its ⋯) and, third, what may be at its left (an iPad's
+/// Show Lists). A name too long for one line beside them goes under them, from the left edge.
 struct TitleRowLayout: Layout {
     /// The title's width on one line, in the large bold title font.
     let titleWidth: CGFloat
+    /// The least height of the row the controls are in.
+    var rowHeight: CGFloat = 0
     var gap: CGFloat = 12
 
     static func width(of title: String) -> CGFloat {
@@ -2223,34 +2225,40 @@ struct TitleRowLayout: Layout {
         return ceil((title as NSString).size(withAttributes: [.font: font]).width) + 4
     }
 
-    func oneRow(_ width: CGFloat, _ controls: CGSize) -> Bool { titleWidth + gap + controls.width <= width }
+    private struct Measured {
+        let oneRow: Bool, controls: CGSize, leading: CGSize, title: CGSize, titleX: CGFloat, titleWidth: CGFloat, row: CGFloat
+        var height: CGFloat { oneRow ? row : row + title.height }
+    }
+
+    private func measure(_ width: CGFloat, _ subviews: Subviews) -> Measured {
+        let c = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified) : .zero
+        let l = subviews.count > 2 ? subviews[2].sizeThatFits(.unspecified) : .zero
+        let before = l.width > 0 ? l.width + gap : 0
+        let after = subviews.count > 1 ? c.width + gap : 0
+        let oneRow = subviews.count < 2 || before + titleWidth + after <= width
+        let titleX = oneRow ? before : 0
+        let titleWidth = max(0, oneRow ? width - before - after : width)
+        let t = subviews[0].sizeThatFits(ProposedViewSize(width: titleWidth, height: nil))
+        let row = max(rowHeight, c.height, l.height, oneRow ? t.height : 0)
+        return Measured(oneRow: oneRow, controls: c, leading: l, title: t, titleX: titleX, titleWidth: titleWidth, row: row)
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 390
-        guard subviews.count > 1 else { return subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: nil)) ?? .zero }
-        let c = subviews[1].sizeThatFits(.unspecified)
-        if oneRow(width, c) {
-            let t = subviews[0].sizeThatFits(ProposedViewSize(width: width - gap - c.width, height: nil))
-            return CGSize(width: width, height: max(t.height, c.height))
-        }
-        let t = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
-        return CGSize(width: width, height: c.height + t.height)
+        guard !subviews.isEmpty else { return .zero }
+        return CGSize(width: width, height: measure(width, subviews).height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count > 1 else {
-            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
-            return
+        guard !subviews.isEmpty else { return }
+        let m = measure(bounds.width, subviews)
+        subviews[0].place(at: CGPoint(x: bounds.minX + m.titleX, y: m.oneRow ? bounds.minY + (m.row - m.title.height) / 2 : bounds.minY + m.row),
+                          proposal: ProposedViewSize(width: m.titleWidth, height: nil))
+        if subviews.count > 1 {
+            subviews[1].place(at: CGPoint(x: bounds.maxX - m.controls.width, y: bounds.minY + (m.row - m.controls.height) / 2), proposal: ProposedViewSize(m.controls))
         }
-        let c = subviews[1].sizeThatFits(.unspecified)
-        if oneRow(bounds.width, c) {
-            let titleProposal = ProposedViewSize(width: bounds.width - gap - c.width, height: nil)
-            let t = subviews[0].sizeThatFits(titleProposal)
-            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY - t.height / 2), proposal: titleProposal)
-            subviews[1].place(at: CGPoint(x: bounds.maxX - c.width, y: bounds.midY - c.height / 2), proposal: ProposedViewSize(c))
-        } else {
-            subviews[1].place(at: CGPoint(x: bounds.maxX - c.width, y: bounds.minY), proposal: ProposedViewSize(c))
-            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + c.height), proposal: ProposedViewSize(width: bounds.width, height: nil))
+        if subviews.count > 2 {
+            subviews[2].place(at: CGPoint(x: bounds.minX, y: bounds.minY + (m.row - m.leading.height) / 2), proposal: ProposedViewSize(m.leading))
         }
     }
 }

@@ -108,6 +108,9 @@ struct TaskDetailView: View {
                     // Where the system's bottom search field sits (28 above the screen's bottom, into the
                     // home indicator's room); on the keyboard while writing.
                     .padding(.bottom, writingComment || writingPage ? D.navAboveKeyboard : inCard ? PadPanes.cardNavigation : D.navBottom(homeIndicator: HomeIndicator.height))
+                    // Flat controls don't blur what's under them, so the writing ends above them.
+                    .padding(.top, inCard ? PadPanes.cardNavigation : 0)
+                    .background { if inCard, !writingPage { swatch.bgRaised } }
                 }
                     // Edge to edge: the page's colour behind the status bar too (no card on the list's colour).
                     .background(swatch.bgRaised.ignoresSafeArea())

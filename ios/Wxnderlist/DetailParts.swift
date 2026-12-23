@@ -161,14 +161,19 @@ struct DetailPill<Leading: View>: View {
 /// `.interactive()`: its lighting answers more than a press, so the same screen could draw two
 /// ways. A press is `PressScale`'s 0.94.
 struct NavGlass<S: InsettableShape>: ViewModifier {
+    @Environment(\.inCard) private var inCard
     let shape: S
     let swatch: Swatch
 
     func body(content: Content) -> some View {
         // Glass alone, like the add field beside them: no ring (a border.base ring set Back,
         // ⋯ and × apart from every other control).
-        content
-            .glassEffect(.regular, in: shape)
+        // In an iPad's card, flat as the Mac's and as everything around it there.
+        if inCard {
+            content.background(shape.fill(swatch.fillArea))
+        } else {
+            content.glassEffect(.regular, in: shape)
+        }
     }
 }
 
