@@ -662,7 +662,7 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 /* A page: no tile, its lines in the checkbox's colour where a to-do's box would be. */
 .wx-app .wx-kind-page { background: none; }
 .wx-app .wx-page-lines { display: block; fill: var(--fill-base); }
-.wx-app .wx-page-lines .wx-page-ink { fill: var(--fg-primary); }
+.wx-app .wx-page-lines .wx-page-ink { fill: var(--fg-tertiary); }
 /* A web link row's preview: 8 in from the 44 card's edges, so 28,
    corners nested in the card's 12 (4); it takes the box's 20 in the row, so the title stays put.
    ↗ until the preview is known, the same size. A page image or the site's icon fills it. */

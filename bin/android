@@ -88,6 +88,12 @@ deps() {
   done
 }
 
+# Some packages' builds look for the NDK on their own (skip-kit's graph): point them at the SDK's.
+if [ -z "${ANDROID_NDK_HOME:-}" ] && b=$(sdk_bundle 2>/dev/null); then
+  ndk=$(ls -d "$b"/android-ndk-* 2>/dev/null | tail -1)
+  [ -n "$ndk" ] && export ANDROID_NDK_HOME="$ndk"
+fi
+
 case "${1:-}" in
   deps) deps; echo "deps in $out" ;;
   core) deps; WX_ANDROID=1 skip android build ;;

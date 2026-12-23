@@ -4,6 +4,8 @@
 bin/gen-app-icons              apple/AppIcons/*.icon (Icon Composer files: light, dark, clear and tinted)
 bin/gen-app-icons --pictures   also the pictures, which need a Mac with Xcode 26 or later: apple/AppIconPictures.xcassets,
                                which Settings shows, and apple/DockIcons.xcassets, which the Mac app sets in the Dock
+bin/gen-app-icons --android    also the Android app's icon (android/Android/app/src/main/res): an adaptive icon of vector
+                               drawables, flat, and ic_launcher.png for Android before 8, which rsvg-convert draws
 
 Classic's is AppIcon, the app's own; the others are AppIcon-<theme id>, chosen in Settings (WxCore's AppIconChoice)."""
 import itertools, json, math, os, shutil, struct, subprocess, sys, zlib
@@ -276,6 +278,79 @@ def write_pictures(catalog, picture, theme, platform, size):
         "info": {"author": "xcode", "version": 1}})
 
 
+ANDROID = os.path.join(ROOT, "android/Android/app/src/main/res")
+
+
+def android_hex(hexes):
+    """The same numbers, as sRGB: Android draws icons in sRGB, where P3's red turns harsh
+    (#FD0600), and taken as sRGB they're near the app's own (Classic's ribbon is #E62E1E)."""
+    return "#" + hexes
+
+
+def moved(path, dx, dy):
+    """A path of absolute commands (M, L, C, Z), moved by dx and dy."""
+    words, out, axis = path.split(), [], 0
+    for word in words:
+        if word.isalpha():
+            out.append(word)
+            axis = 0
+        else:
+            out.append(f"{float(word) + (dx if axis == 0 else dy):g}")
+            axis = 1 - axis
+    return " ".join(out)
+
+
+def write_android(light):
+    """Classic's icon as Android's adaptive icon: the background a colour, the rows, ribbon and
+    cross on a 108 point canvas, the 1024 canvas 64 points wide in its middle, inside the circle
+    every launcher's mask keeps. Monochrome (themed icons): the ribbon with the cross cut out, on
+    the rows, fainter."""
+    background, rows, ribbon, x = (android_hex(h) for h in light)
+    paths = {"rows": (ROWS, 104, 106), "ribbon": (RIBBON, 223, 83), "x": (CROSS, 349.25, 315.25)}
+    paths["cut"] = (RIBBON + " " + moved(CROSS, 349.25 - 223, 315.25 - 83), 223, 83)
+
+    def vector(body):
+        return ('<?xml version="1.0" encoding="utf-8"?>\n<!-- Written by bin/gen-app-icons (its android step). -->\n'
+                '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp"'
+                ' android:viewportWidth="108" android:viewportHeight="108">\n' + body + "</vector>\n")
+
+    def shapes(parts):
+        # The 1024 canvas at 64 points, 22 in from each edge; each shape moved to its place.
+        lines = []
+        for part, fill, extra in parts:
+            path, left, top = paths[part]
+            lines.append(f'    <group android:translateX="{22 + left * 64 / 1024:g}" android:translateY="{22 + top * 64 / 1024:g}" android:scaleX="0.0625" android:scaleY="0.0625">\n'
+                         f'        <path android:fillColor="{fill}"{extra} android:pathData="{path}"/>\n    </group>\n')
+        return "".join(lines)
+
+    drawable = os.path.join(ANDROID, "drawable")
+    os.makedirs(drawable, exist_ok=True)
+    files = {
+        "ic_launcher_background.xml": vector(f'    <path android:fillColor="{background}" android:pathData="M0,0h108v108h-108z"/>\n'),
+        "ic_launcher_foreground.xml": vector(shapes([("rows", rows, ""), ("ribbon", ribbon, ""), ("x", x, "")])),
+        # The cross a hole in the ribbon (one path, even-odd), where the rows show.
+        "ic_launcher_monochrome.xml": vector(shapes([("rows", "#FFFFFF", ' android:fillAlpha="0.45"'), ("cut", "#FFFFFF", ' android:fillType="evenOdd"')])),
+    }
+    for file, text in files.items():
+        with open(os.path.join(drawable, file), "w") as f:
+            f.write(text)
+    with open(os.path.join(ANDROID, "mipmap-anydpi/ic_launcher.xml"), "w") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                '<background android:drawable="@drawable/ic_launcher_background" />\n<foreground android:drawable="@drawable/ic_launcher_foreground" />\n'
+                '<monochrome android:drawable="@drawable/ic_launcher_monochrome" />\n</adaptive-icon>\n')
+    # Before Android 8: a square with round corners, as the Apple icon.
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
+           f'<rect width="1024" height="1024" rx="230" fill="{background}"/>'
+           + "".join(f'<path transform="translate({left} {top})" fill="{fill}" d="{path}"/>' for (path, left, top), fill in
+                     ((paths["rows"], rows), (paths["ribbon"], ribbon), (paths["x"], x))) + "</svg>")
+    for folder, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+        out = os.path.join(ANDROID, f"mipmap-{folder}")
+        for old in ("ic_launcher_background.png", "ic_launcher_foreground.png", "ic_launcher_monochrome.png"):
+            if os.path.exists(os.path.join(out, old)):
+                os.remove(os.path.join(out, old))
+        subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-o", os.path.join(out, "ic_launcher.png")], input=svg.encode(), check=True)
+
+
 shutil.rmtree(ICONS, ignore_errors=True)
 for theme, (light, dark) in THEMES.items():
     write_icon(theme, light, dark)
@@ -290,3 +365,5 @@ if "--pictures" in sys.argv[1:]:
         # The icon's part of a 512 pixel Mac icon; the app adds the margins and the shadow.
         if theme != "classic":
             write_pictures(DOCK, f"dock-icon-{theme}", theme, "macOS", 412)
+if "--android" in sys.argv[1:]:
+    write_android(THEMES["classic"][0])

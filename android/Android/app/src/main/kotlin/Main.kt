@@ -41,6 +41,7 @@ open class AndroidAppMain: Application {
         super.onCreate()
         logger.info("starting app")
         ProcessInfo.launch(applicationContext)
+        TodayWidget.context = applicationContext
         AppDelegate.shared.onInit()
     }
 
@@ -56,6 +57,7 @@ open class MainActivity: AppCompatActivity {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         logger.info("starting activity")
+        intent = sharedAsLink(intent)
         UIApplication.launch(this)
         enableEdgeToEdge()
 
@@ -114,6 +116,21 @@ open class MainActivity: AppCompatActivity {
     override fun onRestart() {
         logger.info("onRestart")
         super.onRestart()
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(sharedAsLink(intent) ?: intent)
+    }
+
+    /// Text or a link shared from another app (ACTION_SEND) becomes a wxnderlist://share link,
+    /// which the app's onOpenURL adds to the Inbox; any other intent is left as it is.
+    private fun sharedAsLink(intent: android.content.Intent?): android.content.Intent? {
+        if (intent?.action != android.content.Intent.ACTION_SEND) return intent
+        val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT) ?: return intent
+        val link = android.net.Uri.Builder().scheme("wxnderlist").authority("share")
+            .appendQueryParameter("text", text)
+        intent.getStringExtra(android.content.Intent.EXTRA_SUBJECT)?.let { link.appendQueryParameter("subject", it) }
+        return android.content.Intent(android.content.Intent.ACTION_VIEW, link.build())
     }
 
     override fun onSaveInstanceState(outState: android.os.Bundle): Unit = super.onSaveInstanceState(outState)
