@@ -495,7 +495,9 @@ struct HomeView: View {
                                 if case .task(let id)? = todos.last {
                                     // A card on the list's ground, as on the Mac: no border, no shadow.
                                     NavigationStack { TaskDetailView(taskID: id) }.id(id)
-                                        .clipShape(RoundedRectangle(cornerRadius: DetailDesign.cardRadius, style: .continuous))
+                                        // Its corners follow the screen's (or its window's): rounder there, less the ground between them,
+                                        // all four alike, and never less than the Mac's card.
+                                        .clipShape(ConcentricRectangle(corners: .concentric(minimum: .fixed(DetailDesign.cardRadius)), isUniform: true))
                                         .padding(.top, PadPanes.cardMargin.top)
                                         .padding([.trailing, .bottom], PadPanes.cardMargin.side)
                                         .ignoresSafeArea(.container, edges: .bottom)
@@ -503,6 +505,7 @@ struct HomeView: View {
                                         .background(session.swatch.bgBase.ignoresSafeArea())
                                         // Back only to the to-do it was opened from; its row in the list, tapped again, closes it.
                                         .environment(\.closeDetail, CloseDetail(goesBack: todos.count > 1) { session.path.removeLast() })
+                                        .environment(\.starInset, PadPanes.starInset)
                                         .transition(.move(edge: .trailing))
                                 }
                             }
@@ -2258,6 +2261,8 @@ extension EnvironmentValues {
     @Entry var opensBeside = false
     /// What Back does on a to-do with nothing under it (a folding iPhone's right half); nil: it goes back.
     @Entry var closeDetail: CloseDetail?
+    /// How much further in the to-do's star hangs (an iPad's round-cornered card).
+    @Entry var starInset: CGFloat = 0
 }
 
 struct ShowLists {
