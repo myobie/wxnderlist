@@ -499,7 +499,8 @@ struct HomeView: View {
                                 // own pane, so where the lists only fit over the rest, all of the rest is dimmed.
                                 if case .task(let id)? = todos.last {
                                     let writing = cardWriting, beside = PadPanes.todo(window: window.size.width)
-                                    let wide = PadPanes.writing(window: window.size.width, lists: window.size.width - list.size.width)
+                                    let wide = PadPanes.writing(window: window.size.width, lists: window.size.width - list.size.width,
+                                                                above: window.safeAreaInsets.top + PadPanes.cardMargin.top)
                                     // A card on the list's ground, as on the Mac: no border, no shadow.
                                     NavigationStack { TaskDetailView(taskID: id) }.id(id)
                                         // At the bottom its corners follow the screen's (or its window's), less the

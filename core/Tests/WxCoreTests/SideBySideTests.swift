@@ -119,8 +119,13 @@ struct WritingCardTests {
     /// Every iPad's widths, and a window's: in the middle, the card is clear of the lists beside it.
     @Test(arguments: [744.0, 834, 972, 1024, 1133, 1210, 1376]) func clearOfTheLists(window: Double) {
         let lists = PadPanes.listsGoOver(window: window) ? 0 : PadPanes.lists.usual
-        let wide = PadPanes.writing(window: window, lists: lists)
+        let wide = PadPanes.writing(window: window, lists: lists, above: 36)
         #expect(wide >= PadPanes.todo(window: window))
         #expect((window - wide) / 2 >= lists)
+    }
+
+    /// On an iPad mini held upright, the ground at its sides is as wide as above it.
+    @Test(arguments: [744.0, 756]) func evenOnASmallIPad(window: Double) {
+        #expect((window - PadPanes.writing(window: window, lists: 0, above: 36)) / 2 == 36)
     }
 }
