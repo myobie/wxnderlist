@@ -520,6 +520,10 @@ struct TaskDetailView: View {
                     .accessibilityLabel(listName.isEmpty ? "Back" : "Back to \(listName)")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
+            if inCard, !writingComment {
+                plusMenu(task, swatch: swatch)
+                    .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(text: $comment, prompt: Text("Add a comment…").foregroundStyle(swatch.fgSecondary), axis: .vertical) { Text("Comment") }
                     .font(DetailFont.font(D.fieldText))
@@ -540,7 +544,7 @@ struct TaskDetailView: View {
                         WxImage("arrow.up")
                             .foregroundStyle(empty ? swatch.fgSecondary : swatch.onSolid)
                             .frame(width: D.navSend, height: D.navSend)
-                            .background(Circle().fill(empty ? swatch.fillArea : swatch.solidBase))
+                            .background(Circle().fill(!empty ? swatch.solidBase : inCard ? swatch.bgRaised : swatch.fillArea))
                             .touchArea(width: D.navSend, height: D.navSend)
                     }
                     .buttonStyle(PressScale())
@@ -550,7 +554,7 @@ struct TaskDetailView: View {
                     .measured("control-send", global: true)
                     .accessibilityLabel("Send")
                     .accessibilityIdentifier("comment-send")
-                } else {
+                } else if !inCard {
                     plusMenu(task, swatch: swatch)
                         .padding(.bottom, (D.navControl - D.navPlus) / 2)
                 }
@@ -638,11 +642,16 @@ struct TaskDetailView: View {
                 Button { linkingItem = true } label: { Label("Link an Item", icon: "link") }
             }
         } label: {
-            WxImage("plus")
-                .foregroundStyle(swatch.buttons)
-                .frame(width: D.navPlus, height: D.navPlus)
-                .background(Circle().fill(swatch.fillArea))
-                .touchArea(width: D.navPlus, height: D.navPlus)
+            // In an iPad's card, a button of its own beside the field, as on the Mac.
+            if inCard {
+                DetailControl(symbol: "plus", swatch: swatch)
+            } else {
+                WxImage("plus")
+                    .foregroundStyle(swatch.buttons)
+                    .frame(width: D.navPlus, height: D.navPlus)
+                    .background(Circle().fill(swatch.fillArea))
+                    .touchArea(width: D.navPlus, height: D.navPlus)
+            }
         }
         .measured("control-plus", global: true)
         .accessibilityLabel("Add to this to-do")

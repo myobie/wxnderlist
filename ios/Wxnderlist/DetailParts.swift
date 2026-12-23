@@ -272,6 +272,7 @@ struct DetailComment: View {
 /// how many there are (a 36 capsule on c.sub, 15 / 700 in c.primary). A tap
 /// goes to them.
 struct LatestCommentBubble: View {
+    @Environment(\.inCard) private var inCard
     @CurrentSession var session
     let latest: CommentRecord
     let count: Int
@@ -298,7 +299,7 @@ struct LatestCommentBubble: View {
                         .foregroundStyle(swatch.buttons)
                         .padding(.horizontal, 12)
                         .frame(minWidth: D.bubbleBadge, minHeight: D.bubbleBadge)
-                        .background(Capsule().fill(swatch.bgBase))
+                        .background(Capsule().fill(inCard ? swatch.bgRaised : swatch.bgBase))
                 }
                 .padding(.leading, 9)
                 .padding(.trailing, 7)
