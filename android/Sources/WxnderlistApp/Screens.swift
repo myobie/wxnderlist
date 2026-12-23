@@ -526,17 +526,14 @@ struct ListScreen: View {
         let listID: String? = { if case .list(let id) = place { id } else { nil } }()
         let people = listID.map { session.people(of: $0) } ?? []
         List {
-            // A shared list's people (a green ring for those looking at it now, yellow if idle) and the
-            // filter pills, in one section: an empty section of its own still takes room in Skip's List.
+            // A shared list's people (a green ring for those looking at it now, yellow if idle), the
+            // filter pills and the add field, in one section: a section that's empty, even one behind
+            // an `if`, still takes room in Skip's List.
             let bar = session.filterBar(place)
-            if !people.isEmpty || bar != nil {
-                Section {
-                    if !people.isEmpty { PeopleRow(session: session, people: people).themedRow(session) }
-                    if let bar { FilterPills(session: session, place: place, bar: bar).themedRow(session) }
-                }
-            }
-            if !isCompleted {
-                Section {
+            Section {
+                if !people.isEmpty { PeopleRow(session: session, people: people).themedRow(session) }
+                if let bar { FilterPills(session: session, place: place, bar: bar).themedRow(session) }
+                if !isCompleted {
                     TextField("Add a to-do", text: $newTitle)
                         .themedRow(session)
                         .focused($adding)
@@ -1019,6 +1016,11 @@ struct TaskScreen: View {
                     ForEach(Array(session.page(task.id).enumerated()), id: \.offset) { _, drawn in
                         PagePart(session: session, taskID: task.id, drawn: drawn)
                     }
+                    // Items linked to this one (WxCore relatedItems), under the page as on the iPhone: open
+                    // one, or Unlink. Here, not a section of their own: an empty one still takes room.
+                    ForEach(session.related(task.id), id: \.link.id) { entry in
+                        RelatedRow(session: session, entry: entry)
+                    }
                     TextField("Add a subtask", text: $newSubtask)
                         .onSubmit { session.addSubtask(task.id, newSubtask); newSubtask = "" }
                     HStack {
@@ -1041,16 +1043,6 @@ struct TaskScreen: View {
                         }
                 }
                 .themedRow(session)
-                // Items linked to this one (WxCore relatedItems), as on the iPhone: open one, or Unlink.
-                let related = session.related(task.id)
-                if !related.isEmpty {
-                    Section("Linked") {
-                        ForEach(related, id: \.link.id) { entry in
-                            RelatedRow(session: session, entry: entry)
-                        }
-                    }
-                    .themedRow(session)
-                }
                 Section("Comments") {
                     ForEach(session.comments(task.id), id: \.id) { c in
                         VStack(alignment: .leading, spacing: 2) {
@@ -1087,6 +1079,13 @@ struct TaskScreen: View {
                 }
                 .themedRow(session)
                 Section {
+                    // Who made it, and who ticked it (as the iPhone's ⋯ and the web say).
+                    if let creator = task.createdByID {
+                        Text("Created by \(session.name(creator))").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if task.completed, let finisher = task.completedByID {
+                        Text("Completed by \(session.name(finisher))").font(.footnote).foregroundStyle(.secondary)
+                    }
                     NavigationLink(value: Session.HistorySubject.task(task.id)) { Text("History") }
                     Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
                     let markdown = session.pageMarkdown(task.id)
@@ -1200,7 +1199,7 @@ struct RelatedRow: View {
         if let item = entry.item {
             NavigationLink(value: TaskRoute(id: item.id)) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.isFrom ? "Linked from \(item.title)" : item.title).lineLimit(1)
+                    Text((entry.isFrom ? "Linked from " : "↔ ") + item.title).lineLimit(1)
                     if let list = entry.list?.displayName {
                         Text(entry.isFrom ? "in \(list)" : list).font(.caption).foregroundStyle(.secondary)
                     }
