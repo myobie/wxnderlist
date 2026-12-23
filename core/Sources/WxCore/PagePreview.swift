@@ -3,7 +3,7 @@ import Foundation
 /// How much is on a page, as its item's mark shows it (fixtures/page_preview.json; `Wx.PagePreview` on the web).
 ///
 /// The mark is four lines in the checkbox's colour, in an 18 box: 2 high, 5 apart, the last 13 long.
-/// Over them, in the text colour: the first line, the title, always whole; then the next three fill
+/// Over them, in the tertiary text colour (fg.tertiary): the first line, the title, always whole; then the next three fill
 /// from the left, one after another, with the page's length in characters: the second is full at
 /// 50, the third at 200, the fourth at 600. Longer pages look the same. The length is worked out on
 /// each device from the page's `plain_text` (its lines, trimmed, without newlines, and without a
