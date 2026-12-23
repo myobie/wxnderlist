@@ -939,6 +939,21 @@ struct TaskScreen: View {
                         Button("Send") { session.comment(task.id, newComment); newComment = "" }
                             .disabled(newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                    // An "@…" at the comment's end: the people it could be, to tap (WxCore Mention, as on the iPhone).
+                    if let typing = Mention.typing(newComment, caret: newComment.count) {
+                        let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
+                        let offers = Mention.offers(typing.query, names: names).map { names[$0] }
+                        if !offers.isEmpty {
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 8) {
+                                    ForEach(offers, id: \.self) { name in
+                                        Button("@" + name) { newComment = Mention.complete(newComment, typing, name: name).text }
+                                            .buttonStyle(.bordered)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 .themedRow(session)
                 Section {
