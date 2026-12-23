@@ -83,6 +83,8 @@ public enum PadPanes {
     public static let cardTopRadius = 24.0
     /// From the card's sides and bottom to the comment field and ⋯: the same all round, so they nest in its round corners.
     public static let cardNavigation = 12.0
+    /// Under the newest comment, so that at the thread's end it's this much above the comment field.
+    public static let cardThreadEnd = cardNavigation * 3 + PhoneDetail.navControl
     /// The card's bottom corners follow the screen's, and are never less round than this: around the comment
     /// field's own round ends with the same gap everywhere.
     public static let cardBottomRadius = cardNavigation + PhoneDetail.navControl / 2

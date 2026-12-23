@@ -91,7 +91,8 @@ struct TaskDetailView: View {
                     sheet(task, comments: comments, swatch: swatch, proxy: proxy)
                         .padding(.top, D.sheetBelowStatusBar)
                         .ignoresSafeArea(.container, edges: .bottom)
-                    let bubble = !writingComment && !writingPage && bubbleShows
+                    // (A card has room for it while you write a comment too.)
+                    let bubble = (inCard || !writingComment) && !writingPage && bubbleShows
                     // No fade under the navigation: the writing runs under the glass as it is.
                     VStack(spacing: D.navGap) {
                         if bubble, let latest = comments.last {
@@ -144,7 +145,10 @@ struct TaskDetailView: View {
                         comment = words
                         sendComment(task.id, proxy: proxy)
                     }
-                    .onChange(of: writingComment) { _, now in if now { writingPage = false } }
+                    .onChange(of: writingComment) { _, now in
+                        if now { writingPage = false }
+                        if now, inCard, !comments.isEmpty { showThreadEnd(proxy) }
+                    }
                     .task { if let agents = try? await session.engine.agents(), agents != session.ownAgents { session.ownAgents = agents } }
                     // A to-do opened from this one has its own keyboard.
                     .modifier(IgnoresKeyboardOver())
@@ -285,7 +289,7 @@ struct TaskDetailView: View {
                             Color.clear.frame(height: 0).id("comments")
                             commentList(comments, swatch: swatch)
                                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.contentSpace)).minY } action: { if CommentsFold.moved(commentsTop, $0) { commentsTop = $0 } }
-                                .padding(.bottom, D.scrollBottom)
+                                .padding(.bottom, inCard ? PadPanes.cardThreadEnd : D.scrollBottom)
                             // The thread's end, below the room kept for the navigation: scrolled to the
                             // bottom, the newest comment shows whole above the comment box.
                             Color.clear.frame(height: 0).id("comments-end")
@@ -311,6 +315,12 @@ struct TaskDetailView: View {
             KeyboardInset(bottom: $0.contentInsets.bottom, offset: $0.contentOffset.y + $0.contentInsets.top,
                           content: $0.contentSize.height, visible: $0.containerSize.height - $0.contentInsets.top)
         } action: { old, new in
+            // In a card, a comment is written with the newest ones above it: as the keyboard comes and the
+            // card changes size, not as you scroll.
+            if inCard, !comments.isEmpty {
+                if writingComment, old.bottom != new.bottom || old.visible != new.visible || old.content != new.content { showThreadEnd(proxy) }
+                return
+            }
             // What's worth keeping in view ends with the comments, or (none) with the page: not the room below.
             let writing = comments.isEmpty ? headerHeight + aboveHeight : .greatestFiniteMagnitude
             guard writingComment, let y = KeyboardInset.scroll(from: old, to: new, writingEnds: writing) else { return }
@@ -729,6 +739,14 @@ struct TaskDetailView: View {
                 titleBase = stored
             }
         })
+    }
+
+    /// The newest comments, above the comment field.
+    func showThreadEnd(_ proxy: ScrollViewProxy) {
+        // (After the keyboard's own adjustment, which would undo it.)
+        DispatchQueue.main.async {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { proxy.scrollTo("comments-end", anchor: .bottom) }
+        }
     }
 
     /// Once the comment just sent is in the thread and the keyboard has gone: scrolled to the
