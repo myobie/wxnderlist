@@ -114,6 +114,80 @@ final class PadTests: XCTestCase {
         XCTAssert(comment.waitForNonExistence(timeout: 5), "the other list's to-do stayed open")
     }
 
+    /// Writing in the open to-do (a comment, its title, its page): it's in the middle of the window until Done, or
+    /// a tap beside it. The newest comment shows over the comment field. A swipe to the right closes the to-do, a short one doesn't.
+    @MainActor func testWritingInTheOpenTodo() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's panes")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "WX_SERVER_URL": TouchTests.server,
+            "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+            "WX_ACTIONS": "new-list:Trip; add-to:Trip=Pack; wait:800; route:list:Trip; wait:800",
+        ]
+        app.launch()
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+        XCTAssert(any("automation-done").waitForExistence(timeout: 60), "the launch didn't finish:\n\(app.debugDescription)")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pack'")).firstMatch
+        let field = any("comment-field"), comment = any("comment-text"), done = any("keyboard-done"), beside = app.buttons["Stop writing"].firstMatch
+        XCTAssert(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssert(comment.waitForExistence(timeout: 10), "its pane didn't open:\n\(app.debugDescription)")
+        sleep(1)
+        let window = app.windows.firstMatch.frame, place = field.frame
+        XCTAssertGreaterThan(place.minX, window.width * 0.6, "the to-do isn't at the right")
+        func inPlace() -> Bool { abs(field.frame.minX - place.minX) < 2 }
+
+        // A comment: the field in the middle, on the keyboard. Done: back, and nothing sent.
+        comment.tap()
+        XCTAssert(done.waitForExistence(timeout: 5), "no Done over the keyboard:\n\(app.debugDescription)")
+        sleep(1)
+        XCTAssertEqual(field.frame.midX, window.midX, accuracy: 2, "not in the middle of the window")
+        XCTAssertGreaterThan(field.frame.width, place.width + 100, "no wider")
+        done.tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done didn't close the keyboard")
+        sleep(1)
+        XCTAssert(inPlace(), "Done didn't put the to-do back beside its list")
+
+        // Sent: shown whole in the bubble over the field.
+        comment.tap()
+        XCTAssert(done.waitForExistence(timeout: 5))
+        comment.typeText("Two bags at most")
+        any("comment-send").tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "sending didn't close the keyboard")
+        let bubble = app.buttons.matching(NSPredicate(format: "label == '1 comments. Newest: Two bags at most'")).firstMatch
+        XCTAssert(bubble.waitForExistence(timeout: 5), "the comment isn't over the field:\n\(app.debugDescription)")
+
+        // The title, left with a tap beside the to-do.
+        any("detail-title").tap()
+        XCTAssert(done.waitForExistence(timeout: 5), "no Done writing the title:\n\(app.debugDescription)")
+        XCTAssert(beside.waitForExistence(timeout: 5))
+        beside.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3)).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap beside it didn't stop the writing")
+        sleep(1)
+        XCTAssert(inPlace(), "a tap beside it didn't put the to-do back")
+
+        // The page: what a line can become is in the keyboard's row too.
+        any("page-text").tap()
+        XCTAssert(any("page-format").waitForExistence(timeout: 5) && any("page-attach").exists && done.isHittable, "the page's choices aren't over the keyboard:\n\(app.debugDescription)")
+        any("bar:Subtask").tap()
+        app.typeText("Passport")
+        done.tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssert(row.label.contains("0 of 1") || app.images["0 of 1 subtasks done"].waitForExistence(timeout: 5)
+            || app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '0 of 1 subtask'")).firstMatch.exists, "the subtask wasn't made:\n\(app.debugDescription)")
+        sleep(1)
+
+        // Swiped a little: still there. Swiped away: closed.
+        let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.minX + 40, dy: window.height * 0.6))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 50, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
+        XCTAssert(comment.exists && inPlace(), "a short swipe didn't put it back")
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: place.width * 0.7, dy: 0)), withVelocity: .default, thenHoldForDuration: 0)
+        XCTAssert(comment.waitForNonExistence(timeout: 5), "a swipe to the right didn't close it")
+    }
+
     /// Never only the lists: a new account opens on its Inbox, the next launch on the list last open,
     /// and the Inbox again once that list is gone.
     @MainActor func testOpensOnAList() throws {
