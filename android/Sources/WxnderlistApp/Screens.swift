@@ -161,6 +161,9 @@ struct ListsScreen: View {
             .navigationDestination(for: TagRoute.self) { route in
                 TagScreen(session: session, tag: route.tag)
             }
+            .navigationDestination(for: Session.HistorySubject.self) { subject in
+                HistoryScreen(session: session, subject: subject)
+            }
             .navigationDestination(for: ActivityRoute.self) { _ in
                 ActivityScreen(session: session)
             }
@@ -557,6 +560,17 @@ struct TaskScreen: View {
                     } label: {
                         LabeledContent("List", value: session.list(task.listID)?.sidebarName ?? "")
                     }
+                    let people = session.people(inList: task.listID)
+                    if people.contains(where: { $0 != session.me }) {
+                        Menu {
+                            Button("Nobody") { session.assign(task.id, to: nil) }
+                            ForEach(people, id: \.self) { id in
+                                Button(id == session.me ? "Me" : session.name(id)) { session.assign(task.id, to: id) }
+                            }
+                        } label: {
+                            LabeledContent("Who", value: task.assigneeID.map { $0 == session.me ? "Me" : session.name($0) } ?? "Nobody")
+                        }
+                    }
                 }
                 Section("Page") {
                     ForEach(Array(session.page(task.id).enumerated()), id: \.offset) { _, drawn in
@@ -587,6 +601,10 @@ struct TaskScreen: View {
                         Button("Send") { session.comment(task.id, newComment); newComment = "" }
                             .disabled(newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                }
+                Section {
+                    NavigationLink(value: Session.HistorySubject.task(task.id)) { Text("History") }
+                    Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
                 }
                 Section {
                     Button("Delete To-Do", role: .destructive) {
@@ -684,6 +702,7 @@ struct ListMenuButton: View {
     @State var renaming = false
     @State var sharing = false
     @State var confirming: ListLeaving?
+    @State var showingHistory = false
 
     var body: some View {
         let _ = session.version
@@ -719,6 +738,9 @@ struct ListMenuButton: View {
             .sheet(isPresented: $sharing) {
                 if let list { ShareSheet(session: session, list: list) }
             }
+            .navigationDestination(isPresented: $showingHistory) {
+                if let list { HistoryScreen(session: session, subject: .list(list.id)) }
+            }
             .confirmationDialog(confirming.map { ListMenu.Item.leave($0).title } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } })) {
                 if let confirming, let list {
                     Button(ListMenu.Item.leave(confirming).title.replacingOccurrences(of: "…", with: ""), role: .destructive) {
@@ -749,6 +771,10 @@ struct ListMenuButton: View {
             }
         case .share:
             Button(item.title) { sharing = true }
+        case .showHistory:
+            if list != nil { Button(item.title) { showingHistory = true } }
+        case .copyLink:
+            if let list { Button(item.title) { UIPasteboard.general.string = WxCore.ListLink.url(for: list.id).absoluteString } }
         case .shareAsText, .copyAsText:
             if let list, item == .shareAsText {
                 ShareLink(item: session.listText(list.id)) { Text(item.title) }
@@ -1034,7 +1060,58 @@ struct ActivityScreen: View {
 
     var body: some View {
         let _ = session.version
-        let rows = ActivityRow.rows(ActivityFeed.build(session.activity()))
+        FeedList(session: session, feed: ActivityFeed.build(session.activity()))
+            .navigationTitle("Activity")
+            .onDisappear { session.markActivityRead() }
+    }
+}
+
+/// A to-do's or a list's history, drawn as the activity is (ActivityFeed, from the server's
+/// history entries); press and hold a change to put it back.
+struct HistoryScreen: View {
+    let session: Session
+    let subject: Session.HistorySubject
+    @State var entries: [HistoryEntry] = []
+    @State var loaded = false
+    @State var message: String?
+    @State var confirmList: HistoryEntry?
+
+    var body: some View {
+        let _ = session.version
+        VStack(spacing: 0) {
+            FeedList(session: session, feed: ActivityFeed.build(ActivityFeed.items(history: entries)), entries: entries,
+                     restore: { entry in Task { message = await session.restore(entry); await load() } },
+                     restoreList: subject.isList ? { confirmList = $0 } : nil)
+            if let message { Text(message).font(.footnote).foregroundStyle(.secondary).padding(8) }
+        }
+        .navigationTitle("History")
+        .task { await load() }
+        .refreshable { await load() }
+        .confirmationDialog("Restore the list to this moment?", isPresented: Binding(get: { confirmList != nil }, set: { if !$0 { confirmList = nil } }), titleVisibility: .visible) {
+            Button("Restore") {
+                if let e = confirmList { Task { message = await session.restoreList(subject, to: e); await load() } }
+            }
+        } message: {
+            Text("To-dos added since then are deleted, deleted ones come back, and changes are undone.")
+        }
+    }
+
+    func load() async {
+        if let got = await session.history(subject) { entries = got; message = nil } else { message = "Couldn't load the history." }
+        loaded = true
+    }
+}
+
+/// The feed's days, events and lines, one flat list (Skip doesn't draw nested ForEach rows).
+struct FeedList: View {
+    let session: Session
+    let feed: ActivityFeed.Feed
+    var entries: [HistoryEntry] = []
+    var restore: ((HistoryEntry) -> Void)? = nil
+    var restoreList: ((HistoryEntry) -> Void)? = nil
+
+    var body: some View {
+        let rows = ActivityRow.rows(feed)
         List {
             if rows.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary) }
             ForEach(rows, id: \.id) { row in
@@ -1044,25 +1121,44 @@ struct ActivityScreen: View {
                 case .event(let e):
                     HStack(alignment: .firstTextBaseline) {
                         if e.unread { Circle().fill(Color.blue).frame(width: 8, height: 8) }
-                        Text("\(session.name(e.actorID ?? "")) \(e.verb) \(e.place)").fontWeight(.semibold)
+                        Text("\(actor(e)) \(e.verb) \(e.place)").fontWeight(.semibold)
                         Spacer()
                         if case .relative(let t) = e.time { Text(t).font(.caption).foregroundStyle(.secondary) }
                     }
                 case .line(let line):
-                    if let taskID = line.taskID {
-                        NavigationLink(value: TaskRoute(id: taskID)) { lineText(line) }
-                    } else {
-                        lineText(line)
-                    }
+                    lineRow(line)
+                        .contextMenu {
+                            if let entry = entries.first(where: { $0.id == line.historyID }) {
+                                if let restore { Button("Restore This Change") { restore(entry) } }
+                                if let restoreList { Button("Restore the List to Here…") { restoreList(entry) } }
+                            }
+                        }
                 }
             }
         }
-        .navigationTitle("Activity")
-        .onDisappear { session.markActivityRead() }
+    }
+
+    /// Who did it: their name as you know them, else the name the history gives.
+    func actor(_ e: ActivityFeed.Event) -> String {
+        let known = session.name(e.actorID ?? "")
+        if known != "Someone" { return known }
+        return entries.first(where: { $0.id == e.items.first?.id })?.actor ?? known
+    }
+
+    @ViewBuilder func lineRow(_ line: ActivityFeed.Line) -> some View {
+        if let taskID = line.taskID, entries.isEmpty {
+            NavigationLink(value: TaskRoute(id: taskID)) { lineText(line) }
+        } else {
+            lineText(line)
+        }
     }
 
     func lineText(_ line: ActivityFeed.Line) -> some View {
-        Text(line.text).strikethrough(line.done).foregroundStyle(line.done ? .secondary : .primary).padding(.leading, 16)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(line.text).strikethrough(line.done).foregroundStyle(line.done ? .secondary : .primary)
+            if let detail = line.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+        }
+        .padding(.leading, 16)
     }
 }
 

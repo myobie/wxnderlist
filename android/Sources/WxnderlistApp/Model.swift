@@ -538,6 +538,44 @@ enum Place: Hashable {
         }
     }
 
+    // MARK: History (from the server, as on the iPhone)
+
+    enum HistorySubject: Hashable {
+        case task(String), list(String)
+        var isList: Bool { if case .list = self { true } else { false } }
+    }
+
+    func history(_ subject: HistorySubject) async -> [HistoryEntry]? {
+        switch subject {
+        case .task(let id): try? await engine.history(task: id)
+        case .list(let id): try? await engine.history(list: id)
+        }
+    }
+
+    /// Puts one change back; nil, or why it couldn't.
+    func restore(_ entry: HistoryEntry) async -> String? {
+        do { try await engine.restore(entry); await coordinator.nudge(); return nil }
+        catch { return "Couldn't restore that (it may have changed meanwhile)." }
+    }
+
+    func restoreList(_ subject: HistorySubject, to entry: HistoryEntry) async -> String? {
+        guard case .list(let id) = subject else { return nil }
+        do { try await engine.restoreList(id, to: entry.at); await coordinator.nudge(); return nil }
+        catch { return "Some things couldn't be restored; try again." }
+    }
+
+    // MARK: Assigning
+
+    /// Who a to-do on this list can be given to (you first, as on the iPhone).
+    func people(inList listID: String) -> [String] {
+        _ = version
+        return (try? store.people(inList: listID)) ?? []
+    }
+
+    func assign(_ taskID: String, to userID: String?) {
+        perform { try await $0.updateTask(taskID) { $0.assigneeID = userID } }
+    }
+
     func setStarred(_ id: String, _ starred: Bool) {
         perform { try await $0.updateTask(id) { $0.starred = starred } }
     }
