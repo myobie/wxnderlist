@@ -505,7 +505,7 @@ struct HomeView: View {
                                         // At the bottom its corners follow the screen's (or its window's), less the
                                         // ground between them, both alike.
                                         .clipShape(ConcentricRectangle(uniformTopCorners: .fixed(PadPanes.cardTopRadius),
-                                                                       uniformBottomCorners: cardWriting == .page ? .fixed(0) : .concentric(minimum: .fixed(PadPanes.cardTopRadius))))
+                                                                       uniformBottomCorners: cardWriting == .page ? .fixed(0) : .concentric(minimum: .fixed(PadPanes.cardBottomRadius))))
                                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                                             WritingCard.place = .init(left: $0.minX, right: window.frame(in: .global).maxX - $0.maxX,
                                                                       ground: session.swatch.bgRaised, area: session.swatch.fillArea)

@@ -79,10 +79,13 @@ public enum PadPanes {
     public static func swipeCloses(dragged: Double, speed: Double, width: Double) -> Bool {
         dragged > 0 && speed > -100 && dragged + speed * 0.2 > width / 3
     }
-    /// The card's top corners; its bottom ones follow the screen's, and are never less round than these.
+    /// The card's top corners.
     public static let cardTopRadius = 24.0
     /// From the card's sides and bottom to the comment field and ⋯: the same all round, so they nest in its round corners.
     public static let cardNavigation = 12.0
+    /// The card's bottom corners follow the screen's, and are never less round than this: around the comment
+    /// field's own round ends with the same gap everywhere (away from the screen's corners, over the keyboard, this is what they are).
+    public static let cardBottomRadius = cardNavigation + PhoneDetail.navControl / 2
 
     /// How far under the status bar the panes' first line has its middle: the lists' buttons, the list's
     /// name and the open to-do's title (its first line) are level.
