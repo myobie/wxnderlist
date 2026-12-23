@@ -24,6 +24,8 @@ struct AvatarView: View {
     var agentTask: String? = nil
     /// Until when the agent is at work on that to-do now (AgentWorkState): its eyes move till then.
     var agentLiveUntil: Date? = nil
+    /// How many of the initials show: one where the picture is too small for two.
+    var letters = 2
     @State private var image: UIImage?
     @State private var loadedKey: String?
 
@@ -71,7 +73,7 @@ struct AvatarView: View {
         return "\(at.timeIntervalSinceReferenceDate)"
     }
 
-    func initials(_ name: String) -> String { Initials.of(name) }
+    func initials(_ name: String) -> String { String(Initials.of(name).prefix(letters)) }
 }
 
 /// An agent's face (WxCore's AgentAvatar): a rounded hexagon in its colour and two

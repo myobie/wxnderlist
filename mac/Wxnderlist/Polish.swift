@@ -44,6 +44,8 @@ final class AvatarView: NSView {
     var fallbackName: String? { didSet { if fallbackName != oldValue { needsDisplay = true } } }
     /// The initials' size (nil: in step with the picture's).
     var initialsSize: CGFloat? { didSet { if initialsSize != oldValue { needsDisplay = true } } }
+    /// How many of the initials show: one where the picture is too small for two.
+    var letters = 2 { didSet { if letters != oldValue { needsDisplay = true } } }
     private var image: NSImage?
     /// Whether the picture is drawn (not the initials): for checks.
     var hasPicture: Bool { image != nil }
@@ -198,7 +200,7 @@ final class AvatarView: NSView {
         let hue = CGFloat(StableHash.hue(name))
         NSColor(hue: hue, saturation: 0.45, brightness: 0.75, alpha: 1).setFill()
         path.fill()
-        let initials = Initials.of(name)
+        let initials = String(Initials.of(name).prefix(letters))
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: initialsSize ?? bounds.height * 0.42, weight: .semibold), .foregroundColor: NSColor.white]
         let size = initials.size(withAttributes: attrs)
         initials.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: attrs)

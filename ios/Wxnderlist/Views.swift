@@ -906,7 +906,7 @@ struct HomeView: View {
         case .sharedFolder(let f, let fm, let lists):
             // Adding a list to a shared folder takes write access to it (the server's rule).
             let canAdd = Roles.can(fm.role, accepted: fm.isAccepted, "write_tasks")
-            FolderRow(title: f.title, count: lists.count, open: openFolders.contains(item.id), shared: session.shareMark(f.id) ?? .people, toggle: { toggleFolder(item.id) },
+            FolderRow(title: f.title, count: lists.count, open: openFolders.contains(item.id), shared: session.shareMark(f.id), toggle: { toggleFolder(item.id) },
                       share: { session.sharing = .folder(f.id) },
                       add: canAdd ? { newListIn = ("shared", f.id, item.id) } : nil)
                     .modifier(HomeRowBack(pane: pane, open: false, first: first, last: last))
@@ -1004,11 +1004,11 @@ struct Row: View {
     let count: Int
     /// An invitation you haven't answered: a dot instead of a count.
     var isNew = false
-    /// Who it's shared with: people, agents or both, before the count, as on the Mac (nil: only you).
+    /// The other people in it, their faces before the count, as on the Mac (nil: only you and agents).
     var shared: ShareMark?
     /// A list titled with an emoji first: that emoji instead of the symbol (`ListRecord.emoji`).
     var emoji: String? = nil
-    /// Tapping the people icon opens the Share sheet (nil: it's only a mark).
+    /// Tapping the faces opens the Share sheet (nil: it's only a mark).
     var share: (() -> Void)? = nil
 
     var body: some View {
@@ -1082,7 +1082,7 @@ struct FolderRow: View {
     let open: Bool
     var shared: ShareMark?
     let toggle: () -> Void
-    /// Tapping the people icon opens the folder's Share sheet.
+    /// Tapping the faces opens the folder's Share sheet.
     var share: (() -> Void)? = nil
     /// The + for a new list in the folder, shown while it is open (nil: you can't add one).
     var add: (() -> Void)?
@@ -2913,32 +2913,43 @@ struct AddLinkCard: View {
     }
 }
 
-/// A shared list's or folder's person, agent or both in the sidebar: tapping it opens the Share sheet
-/// (its own button, so the row around it still opens the list).
+/// The faces of the people in a shared list or folder (WxCore ShareMark): one or two, or the first
+/// and how many more. Tapping them opens the Share sheet (their own button, so the row around
+/// it still opens the list).
 struct SharedMark: View {
     @CurrentSession var session
-    @Environment(\.homeRowOpen) private var open
     let mark: ShareMark
     let share: (() -> Void)?
 
     var body: some View {
-        let icon = Image(WxIcon.asset(mark.symbol) ?? "").resizable().frame(width: mark.width, height: .iconMeta).foregroundStyle(open ? session.swatch.navCount : session.swatch.fgSecondary)
         if let share {
-            Button(action: share) { icon.frame(width: mark.width + 16, height: 32).contentShape(Rectangle()) }
+            Button(action: share) { faces.frame(width: mark.width(Self.stack) + 12, height: 32).contentShape(Rectangle()) }
                 .buttonStyle(.borderless)
                 .padding(.vertical, -6)
                 .accessibilityLabel("Share")
-                .accessibilityValue(label)
+                .accessibilityValue(mark.label)
         } else {
-            icon.accessibilityLabel(label)
+            faces.accessibilityElement().accessibilityLabel(mark.label)
         }
     }
 
-    private var label: Text {
-        switch mark {
-        case .people: Text("Shared with people")
-        case .agents: Text("Shared with agents")
-        case .both: Text("Shared with people and agents")
+    static let stack = ShareMark.phoneStack
+
+    private var faces: some View {
+        let size = CGFloat(Self.stack.size), overlap = CGFloat(Self.stack.overlap), gap = CGFloat(Self.stack.gap)
+        return HStack(spacing: -overlap) {
+            ForEach(Array(mark.faces.enumerated()), id: \.element.id) { i, person in
+                AvatarView(userID: person.id, size: size, initialSize: CGFloat(Self.stack.initialsSize), initialWeight: .semibold, letters: 1)
+                    // Cut out by a gap where the next circle is over it.
+                    .mask { AvatarCutout(size: size, inset: 0, overlap: overlap, gap: gap, cut: i == 0 && mark.people.count > 1) }
+            }
+            if let more = mark.moreText {
+                Text(more)
+                    .font(.system(size: CGFloat(Self.stack.initialsSize), weight: .bold))
+                    .foregroundStyle(session.swatch.bgBase)
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(session.swatch.fgSecondary))
+            }
         }
     }
 }
