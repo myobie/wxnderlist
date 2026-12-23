@@ -449,6 +449,12 @@ enum Place: Hashable {
 
     /// A screen showing a list (and maybe one of its to-dos) appeared. Screens appear and
     /// disappear in either order when one is pushed, so the last word, a moment later, is told.
+    /// Each shared list's and shared folder's mark (WxCore shareMarks).
+    func shareMarks() -> [String: ShareMark] {
+        _ = version
+        return (try? store.shareMarks()) ?? [:]
+    }
+
     /// Items linked to a to-do (WxCore relatedItems).
     func related(_ taskID: String) -> [RelatedItem] {
         _ = version

@@ -200,12 +200,13 @@ struct ListsScreen: View {
                     }
                 }
                 Section("Lists") {
+                    let marks = session.shareMarks()
                     ForEach(homeRows(session.sidebar()), id: \.id) { row in
                         switch row {
                         case .list(let l):
-                            ListLink(list: l, count: counts[l.id] ?? 0).themedRow(session)
+                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id]).themedRow(session)
                         case .child(let l):
-                            ListLink(list: l, count: counts[l.id] ?? 0).padding(.leading, 20).themedRow(session)
+                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id]).padding(.leading, 20).themedRow(session)
                         case .folder(let item, let title):
                             FolderRow(session: session, item: item, title: title, closed: $closed).themedRow(session)
                         }
@@ -395,6 +396,8 @@ struct FolderRow: View {
                 Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 28)
                 Text(title).fontWeight(.semibold)
                 Spacer()
+                // A shared folder's people and agents (WxCore ShareMark; one with only you still has the person).
+                if case .sharedFolder(let f, _, _) = item { ShareMarkView(mark: session.shareMarks()[f.id] ?? .people) }
             }
         }
         .buttonStyle(.plain)
@@ -450,10 +453,11 @@ struct FolderRow: View {
 struct ListLink: View {
     let list: ListRecord
     let count: Int
+    var shared: ShareMark? = nil
 
     var body: some View {
         NavigationLink(value: Place.list(list.id)) {
-            HomeRow(symbol: "list.bullet", title: list.sidebarName, count: count, emoji: list.emoji)
+            HomeRow(symbol: "list.bullet", title: list.sidebarName, count: count, emoji: list.emoji, shared: shared)
         }
     }
 }
@@ -463,14 +467,32 @@ struct HomeRow: View {
     let title: String
     let count: Int
     var emoji: String? = nil
+    /// Who it's shared with besides you, before the count (WxCore ShareMark; nil: only you).
+    var shared: ShareMark? = nil
 
     var body: some View {
         HStack {
             if let emoji { Text(emoji).frame(width: 28) } else { Image(systemName: symbol).frame(width: 28) }
             Text(title)
             Spacer()
+            if let shared { ShareMarkView(mark: shared) }
             if count > 0 { Text("\(count)").foregroundStyle(.secondary) }
         }
+    }
+}
+
+/// The shared mark: a person for people, the agents' picture for agents, both when both.
+struct ShareMarkView: View {
+    let mark: ShareMark
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if mark != .agents { Image(systemName: "person.fill") }
+            if mark != .people { Image(systemName: "person.crop.circle") }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(Text(mark == .people ? "Shared with people" : mark == .agents ? "Shared with agents" : "Shared with people and agents"))
     }
 }
 
