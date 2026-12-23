@@ -906,6 +906,7 @@ struct TaskScreen: View {
     @State var newComment = ""
     @State var pickingDate = false
     @State var attaching = false
+    @State var linking = false
     @State var picked: URL?
     @State var pickedName: String?
     @State var pickedType: String?
@@ -1003,6 +1004,8 @@ struct TaskScreen: View {
                         Button("Add") { session.write(task.id, newWriting); newWriting = "" }
                             .disabled(newWriting.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                    Button("Link an Item…") { linking = true }
+                        .sheet(isPresented: $linking) { LinkItemSheet(session: session, taskID: task.id) }
                     Button("Attach a File…") { attaching = true }
                         // Skip's document picker: Android's own, which hands back a copy with its name and
                         // type. On the button itself: on the section it stopped opening once the page's rows
@@ -1016,6 +1019,16 @@ struct TaskScreen: View {
                         }
                 }
                 .themedRow(session)
+                // Items linked to this one (WxCore relatedItems), as on the iPhone: open one, or Unlink.
+                let related = session.related(task.id)
+                if !related.isEmpty {
+                    Section("Linked") {
+                        ForEach(related, id: \.link.id) { entry in
+                            RelatedRow(session: session, entry: entry)
+                        }
+                    }
+                    .themedRow(session)
+                }
                 Section("Comments") {
                     ForEach(session.comments(task.id), id: \.id) { c in
                         VStack(alignment: .leading, spacing: 2) {
@@ -1152,6 +1165,86 @@ struct PagePart: View {
         case .end:
             EmptyView()
         }
+    }
+}
+
+/// One item linked to a to-do: its title (or "Linked from …" for a link made in another list,
+/// that list's to undo), its list when it's another; one you can't see says only that.
+struct RelatedRow: View {
+    let session: Session
+    let entry: RelatedItem
+
+    var body: some View {
+        if let item = entry.item {
+            NavigationLink(value: TaskRoute(id: item.id)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.isFrom ? "Linked from \(item.title)" : item.title).lineLimit(1)
+                    if let list = entry.list?.displayName {
+                        Text(entry.isFrom ? "in \(list)" : list).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .contextMenu {
+                if !entry.isFrom { Button("Unlink", role: .destructive) { session.unlink(entry.link.id) } }
+            }
+        } else {
+            Text(entry.title).foregroundStyle(.secondary)
+                .contextMenu { Button("Unlink", role: .destructive) { session.unlink(entry.link.id) } }
+        }
+    }
+}
+
+/// Link an Item: a search over what this to-do can link to (WxCore linkCandidates, as on the
+/// iPhone and Mac). In a shared list, "Other lists" takes in the rest, with what its people see.
+struct LinkItemSheet: View {
+    let session: Session
+    let taskID: String
+    @Environment(\.dismiss) var dismiss
+    @State var query = ""
+    @State var otherLists = false
+
+    var body: some View {
+        let _ = session.version
+        let found = session.linkCandidates(taskID, query, otherLists: otherLists)
+        NavigationStack {
+            List {
+                Section {
+                    TextField(found.everywhere ? "Search your lists" : "Search this list", text: $query)
+                        .onSubmit { if let first = found.items.first { link(first.item.id) } }
+                }
+                .themedRow(session)
+                Section {
+                    ForEach(found.items, id: \.item.id) { pair in
+                        Button { link(pair.item.id) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pair.item.title.isEmpty ? "Untitled" : pair.item.title).lineLimit(2)
+                                Text(session.list(pair.item.listID)?.displayName ?? "").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if found.items.isEmpty {
+                        Text(query.trimmingCharacters(in: .whitespaces).isEmpty
+                             ? (found.everywhere ? "Nothing else to link" : "Nothing else in this list to link")
+                             : "No matching items")
+                            .foregroundStyle(.secondary)
+                    }
+                    if !found.isPrivate && !found.everywhere {
+                        Button("Other lists") { otherLists = true }
+                    }
+                } footer: {
+                    if !found.isPrivate { Text(LinkCandidates.otherListsNote) }
+                }
+                .themedRow(session)
+            }
+            .themed(session)
+            .navigationTitle("Link an Item")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    func link(_ otherID: String) {
+        session.linkItems(taskID, otherID)
+        dismiss()
     }
 }
 

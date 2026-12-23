@@ -449,6 +449,26 @@ enum Place: Hashable {
 
     /// A screen showing a list (and maybe one of its to-dos) appeared. Screens appear and
     /// disappear in either order when one is pushed, so the last word, a moment later, is told.
+    /// Items linked to a to-do (WxCore relatedItems).
+    func related(_ taskID: String) -> [RelatedItem] {
+        _ = version
+        return (try? store.relatedItems(to: taskID)) ?? []
+    }
+
+    func linkCandidates(_ taskID: String, _ query: String, otherLists: Bool) -> LinkCandidates {
+        _ = version
+        return (try? store.linkCandidates(for: taskID, matching: query, otherLists: otherLists))
+            ?? LinkCandidates(items: [], isPrivate: true, everywhere: true)
+    }
+
+    func linkItems(_ a: String, _ b: String) {
+        perform { _ = try await $0.linkItems(a, b) }
+    }
+
+    func unlink(_ linkID: String) {
+        perform { try await $0.unlink(linkID) }
+    }
+
     /// Opening a to-do reads its comments (WxCore markRead), as on the iPhone.
     func markRead(_ taskID: String) {
         perform { try await $0.markRead(task: taskID) }
