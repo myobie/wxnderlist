@@ -69,8 +69,8 @@ final class PadTests: XCTestCase {
         // The empty space below the rows: closed too, and nothing being added.
         row(second).tap()
         XCTAssert(comment.waitForExistence(timeout: 5))
-        let field = any("addCapsule").frame
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: field.midX, dy: app.frame.maxY - 60)).tap()
+        let rows = [row(first).frame, row(second).frame]
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: rows[0].midX, dy: rows.map(\.maxY).max()! + 40)).tap()
         XCTAssert(comment.waitForNonExistence(timeout: 5), "a tap below the rows didn't close it")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "a tap below the rows started adding a to-do too")
         app.typeKey("k", modifierFlags: .command)
