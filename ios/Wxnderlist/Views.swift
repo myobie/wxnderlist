@@ -441,8 +441,8 @@ struct HomeView: View {
     @State private var newName = ""
     /// Whether an iPad shows its lists beside the list.
     @State private var listsShown = NavigationSplitViewVisibility.automatic
-    /// What's being written in an iPad's open to-do.
-    @State private var cardWriting = CardWriting.no
+    /// Something is being written in an iPad's open to-do.
+    @State private var cardWriting = false
     /// Open folders: the session's (saved for the next launch). Not @AppStorage: a stored
     /// value's change reaches the view outside the toggle's animation, so the folder's lists
     /// would pop in instead of sliding.
@@ -480,7 +480,7 @@ struct HomeView: View {
                             }))
                             // Nothing here is typed in: the keyboard goes over it.
                             .ignoresSafeArea(.keyboard)
-                            .overlay { if cardWriting != .no { WritingScrim() } }
+                            .overlay { if cardWriting { WritingScrim() } }
                             .navigationSplitViewColumnWidth(min: PadPanes.lists.least, ideal: PadPanes.lists.usual, max: PadPanes.lists.most)
                     } detail: {
                         // The lists are beside this one when they take room at its left; else its header has a button for them.
@@ -498,22 +498,17 @@ struct HomeView: View {
                                 // The open to-do; none, and the list has its room (as on the Mac). In the split view's
                                 // own pane, so where the lists only fit over the rest, all of the rest is dimmed.
                                 if case .task(let id)? = todos.last {
-                                    let writing = cardWriting != .no, beside = PadPanes.todo(window: window.size.width)
+                                    let writing = cardWriting, beside = PadPanes.todo(window: window.size.width)
                                     let wide = PadPanes.writing(window: window.size.width, lists: window.size.width - list.size.width)
                                     // A card on the list's ground, as on the Mac: no border, no shadow.
                                     NavigationStack { TaskDetailView(taskID: id) }.id(id)
                                         // At the bottom its corners follow the screen's (or its window's), less the
                                         // ground between them, both alike.
                                         .clipShape(ConcentricRectangle(uniformTopCorners: .fixed(PadPanes.cardTopRadius),
-                                                                       uniformBottomCorners: cardWriting == .page ? .fixed(0) : .concentric(minimum: .fixed(PadPanes.cardBottomRadius))))
-                                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                                            WritingCard.place = .init(left: $0.minX, right: window.frame(in: .global).maxX - $0.maxX,
-                                                                      ground: session.swatch.bgRaised, area: session.swatch.fillArea)
-                                        }
-                                        .onDisappear { WritingCard.place = nil }
+                                                                       uniformBottomCorners: .concentric(minimum: .fixed(PadPanes.cardBottomRadius))))
                                         .padding(.top, PadPanes.cardMargin.top)
                                         .padding(.trailing, writing ? 0 : PadPanes.cardMargin.side)
-                                        .padding(.bottom, cardWriting == .page ? 0 : PadPanes.cardMargin.side)
+                                        .padding(.bottom, PadPanes.cardMargin.side)
                                         .ignoresSafeArea(.container, edges: .bottom)
                                         .frame(width: writing ? wide : beside)
                                         .offset(x: writing ? -(window.size.width - wide) / 2 : 0)

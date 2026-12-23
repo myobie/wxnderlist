@@ -1255,19 +1255,14 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
         return super.canPerformAction(action, withSender: sender)
     }
 
-    /// Above the keyboard, as Notes' bar: a glass capsule of what the line can become (a subtask,
+    /// On an iPhone, above the keyboard, as Notes' bar: a glass capsule of what the line can become (a subtask,
     /// a heading, a list…) and a link, photo or file, one tap each (without typing "/"),
     /// scrolling inside the capsule; beside it the × that puts the keyboard away. Both are the
     /// bottom bars' 48 and sit where the list's add field does (D.navSideAboveKeyboard in, D.navAboveKeyboard up).
-    private lazy var blockBar: BlockBarView = {
+    private lazy var blockBar: UIView = {
         let side = D.navSideAboveKeyboard, gap = D.navGap, control = D.navControl, below = D.navAboveKeyboard
-        let bar = BlockBarView(frame: CGRect(x: 0, y: 0, width: 320, height: control + 2 * below))
+        let bar = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: control + 2 * below))
         bar.backgroundColor = .clear
-        // In an iPad's card: its bottom, behind the controls.
-        let ground = UIView()
-        ground.isUserInteractionEnabled = false
-        ground.translatesAutoresizingMaskIntoConstraints = false
-        bar.addSubview(ground)
         let capsule = UIVisualEffectView(effect: UIGlassEffect())
         capsule.translatesAutoresizingMaskIntoConstraints = false
         capsule.cornerConfiguration = .capsule()
@@ -1316,32 +1311,12 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
         stop.translatesAutoresizingMaskIntoConstraints = false
         close.contentView.addSubview(stop)
         bar.addSubview(close)
-        let left = capsule.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: side)
-        let right = bar.trailingAnchor.constraint(equalTo: close.trailingAnchor, constant: side)
-        let groundLeft = ground.leadingAnchor.constraint(equalTo: bar.leadingAnchor)
-        let groundRight = bar.trailingAnchor.constraint(equalTo: ground.trailingAnchor)
-        place = { [weak capsule, weak close, weak scroll, weak ground] card in
-            let inside = card == nil ? side : PadPanes.cardNavigation
-            left.constant = (card?.left ?? 0) + inside
-            right.constant = (card?.right ?? 0) + inside
-            groundLeft.constant = card?.left ?? 0
-            groundRight.constant = card?.right ?? 0
-            ground?.backgroundColor = card.map { UIColor($0.ground) } ?? .clear
-            // Flat in a card, as its other controls (NavGlass).
-            guard let card else { return }
-            capsule?.effect = nil
-            scroll?.backgroundColor = UIColor(card.area)
-            close?.effect = nil
-            close?.contentView.backgroundColor = UIColor(card.area)
-            close?.contentView.layer.cornerRadius = control / 2
-        }
         NSLayoutConstraint.activate([
-            left, right, groundLeft, groundRight,
-            ground.topAnchor.constraint(equalTo: bar.topAnchor),
-            ground.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            capsule.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: side),
             capsule.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -gap),
             capsule.bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: -below),
             capsule.heightAnchor.constraint(equalToConstant: control),
+            close.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -side),
             close.bottomAnchor.constraint(equalTo: capsule.bottomAnchor),
             close.widthAnchor.constraint(equalToConstant: control),
             close.heightAnchor.constraint(equalToConstant: control),
@@ -1365,12 +1340,18 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
 
     /// The field being written in, if any.
     private(set) static weak var writing: PageTextView?
+    private var hasShortcuts = false
+    private static var onPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     override func becomeFirstResponder() -> Bool {
         // Before the keyboard says it's coming, which asks whose it is.
         let before = Self.writing
         Self.writing = self
-        placeBar()
+        if Self.onPad, !hasShortcuts {
+            // (Its own there are bold, italic and underline, in a popover.)
+            inputAssistantItem.trailingBarButtonGroups = shortcuts
+            hasShortcuts = true
+        }
         if super.becomeFirstResponder() { return true }
         Self.writing = before
         return false
@@ -1382,19 +1363,37 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
         return done
     }
 
-    /// Puts the bar where an iPad's card is (WritingCard), or across the keyboard.
-    func placeBar() {
-        let bar = blockBar
-        place?(WritingCard.place)
-        bar.layoutIfNeeded()
+    /// The same choices on an iPad, in the row its keyboard already has (beside undo and the suggested
+    /// words), so they take no room from the writing. The system gives this end of it about three buttons'
+    /// width: a subtask, a menu of the rest, and Done, which puts the keyboard away.
+    private var shortcuts: [UIBarButtonItemGroup] {
+        func action(_ item: PageSlash.Item) -> UIAction {
+            UIAction(title: item.title, image: UIImage.icon(item.symbol)) { [weak self] _ in
+                guard let self else { return }
+                self.onBlock?(item, self.selectedRange.location)
+            }
+        }
+        var buttons: [UIBarButtonItem] = []
+        if let first = PageSlash.barItems.first {
+            buttons.append(UIBarButtonItem(primaryAction: action(first)))
+            buttons[0].accessibilityIdentifier = "bar:" + first.title
+        }
+        let more = UIBarButtonItem(title: nil, image: UIImage(systemName: "textformat"), primaryAction: nil,
+                                   menu: UIMenu(children: PageSlash.barItems.dropFirst().map(action)))
+        more.accessibilityLabel = String(localized: "Format and add")
+        more.accessibilityIdentifier = "page-format"
+        let done = UIBarButtonItem(primaryAction: UIAction(title: String(localized: "Done")) { [weak self] _ in _ = self?.resignFirstResponder() })
+        done.accessibilityIdentifier = "page-stop-writing"
+        return [UIBarButtonItemGroup(barButtonItems: buttons + [more, done], representativeItem: nil)]
     }
-    private var place: ((WritingCard.Place?) -> Void)?
 
     /// The bar's buttons, tinted with the text view.
     private var blockButtons: [UIView] = []
 
     override var inputAccessoryView: UIView? {
         get {
+            // An iPad's keyboard has a row for them (shortcuts).
+            if Self.onPad { return nil }
             // In the page's colour (the caret's), as the other bars' controls.
             let bar = blockBar
             tintBar()
@@ -1405,6 +1404,7 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
 
     override func tintColorDidChange() {
         super.tintColorDidChange()
+        if Self.onPad { return }
         _ = blockBar
         tintBar()
     }

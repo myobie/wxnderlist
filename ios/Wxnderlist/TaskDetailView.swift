@@ -125,7 +125,7 @@ struct TaskDetailView: View {
                         if inCard { writingPage = false }
                     }
                     .onChange(of: writingTitle) { _, now in if inCard, now { writingPage = true } }
-                    .onChange(of: writingComment || writingTitle ? CardWriting.field : writingPage ? .page : .no) { _, now in
+                    .onChange(of: writingComment || writingTitle || writingPage) { _, now in
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { cardWriting?.wrappedValue = now }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
@@ -160,7 +160,7 @@ struct TaskDetailView: View {
                     }
                     .onDisappear {
                         showing = false
-                        cardWriting?.wrappedValue = .no
+                        cardWriting?.wrappedValue = false
                         saveTitle()
                     }
                     .task {
@@ -516,7 +516,7 @@ struct TaskDetailView: View {
                     Spacer(minLength: 0)
                     Button {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    } label: { DetailControl(symbol: "xmark", swatch: swatch) }
+                    } label: { DetailControl(symbol: inCard ? "checkmark" : "xmark", swatch: swatch) }
                         .buttonStyle(PressScale())
                         .measured("control-cancel", global: true)
                         .accessibilityLabel("Stop writing")
