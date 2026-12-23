@@ -135,20 +135,20 @@ final class PadTests: XCTestCase {
         row.tap()
         XCTAssert(comment.waitForExistence(timeout: 10), "its pane didn't open:\n\(app.debugDescription)")
         sleep(1)
-        let window = app.windows.firstMatch.frame, place = field.frame
+        let window = app.windows.firstMatch.frame, place = comment.frame
         XCTAssertGreaterThan(place.minX, window.width * 0.6, "the to-do isn't at the right")
-        func inPlace() -> Bool { abs(field.frame.minX - place.minX) < 2 }
+        func inPlace() -> Bool { abs(comment.frame.minX - place.minX) < 2 }
 
         // A comment: the field in the middle, on the keyboard. Done: back, and nothing sent.
         comment.tap()
         XCTAssert(done.waitForExistence(timeout: 5), "no Done over the keyboard:\n\(app.debugDescription)")
         sleep(1)
         XCTAssertEqual(field.frame.midX, window.midX, accuracy: 2, "not in the middle of the window")
-        XCTAssertGreaterThan(field.frame.width, place.width + 100, "no wider")
+        XCTAssertGreaterThan(comment.frame.width, place.width + 100, "no wider")
         done.tap()
         XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done didn't close the keyboard")
         sleep(1)
-        XCTAssert(inPlace(), "Done didn't put the to-do back beside its list")
+        XCTAssertEqual(comment.frame.minX, place.minX, accuracy: 2, "Done didn't put the to-do back beside its list")
 
         // Sent: shown whole in the bubble over the field.
         comment.tap()
