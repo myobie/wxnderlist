@@ -13,6 +13,17 @@ struct HomeTop: ViewModifier {
         if pane {
             content
                 .safeAreaInset(edge: .top, spacing: 0) { PaneTop(title: title, hide: hide) }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    FolderActions(footer: true)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(session.swatch.fgSecondary)
+                        .buttonStyle(.plain)
+                        .environment(\.homePane, true)
+                        .padding(.horizontal, PadPanes.rowInset)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4)
+                        .background(session.swatch.bgBase)
+                }
                 .toolbar(.hidden, for: .navigationBar)
         } else {
             content
@@ -23,8 +34,8 @@ struct HomeTop: ViewModifier {
     }
 }
 
-/// Over an iPad's lists, as the Mac's: the buttons, level with the list's name beside them; your picture
-/// and name; and the search field. They stay put over the rows.
+/// Over an iPad's lists, as the Mac's: your picture and name and the buttons, level with the list's name
+/// beside them, and under them the search field. They stay put over the rows.
 struct PaneTop: View {
     @CurrentSession var session
     let title: String
@@ -36,9 +47,22 @@ struct PaneTop: View {
         let swatch = session.swatch
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
-                Spacer()
+                HStack(spacing: PadPanes.avatarGap) {
+                    Button { session.showSettings = true } label: {
+                        HStack(spacing: PadPanes.avatarGap) {
+                            AvatarView(userID: session.me, size: PadPanes.avatar)
+                            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(swatch.fgPrimary).lineLimit(1)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Settings")
+                    .accessibilityValue(title)
+                    // Syncing, Offline, or the server limiting: beside your name, as the Mac's.
+                    if let sync = session.syncIndicator { SyncIndicatorView(indicator: sync, color: swatch.fgSecondary) }
+                }
+                Spacer(minLength: 0)
                 ActivityButton().modifier(PaneButton())
-                FolderActions().accessibilityLabel("New").modifier(PaneButton())
                 Button(action: hide) { Image(icon: "sidebar.left") }
                     .accessibilityLabel("Hide Lists")
                     .modifier(PaneButton())
@@ -46,25 +70,11 @@ struct PaneTop: View {
             .foregroundStyle(swatch.buttons)
             .buttonStyle(.plain)
             .frame(height: PadPanes.titleRow)
-            .padding(.trailing, PadPanes.rowTint)
-            .padding(.top, PadPanes.titleTop)
-            HStack(spacing: PadPanes.avatarGap) {
-                Button { session.showSettings = true } label: {
-                    HStack(spacing: PadPanes.avatarGap) {
-                        AvatarView(userID: session.me, size: PadPanes.avatar)
-                        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(swatch.fgPrimary).lineLimit(1)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
-                .accessibilityValue(title)
-                // Syncing, Offline, or the server limiting: beside your name, as the Mac's.
-                if let sync = session.syncIndicator { SyncIndicatorView(indicator: sync, color: swatch.fgSecondary) }
-            }
             .padding(.leading, PadPanes.avatarInset)
-            .padding(.trailing, PadPanes.rowInset)
+            .padding(.trailing, PadPanes.rowTint)
+            // In a window of its own, beside its close and resize buttons.
+            .containerCornerOffset(.leading, sizeToFit: true)
+            .padding(.top, PadPanes.titleTop)
             HStack(spacing: PadPanes.rowIconGap) {
                 WxImage("magnifyingglass", size: PadPanes.rowIcon).foregroundStyle(swatch.fgSecondary)
                 TextField("Search or type a command", text: $session.searchQuery)
@@ -83,7 +93,7 @@ struct PaneTop: View {
             .frame(minHeight: 40)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(swatch.bgSunken))
             .padding(.horizontal, PadPanes.rowTint)
-            .padding(.top, 4)
+            .padding(.top, 8)
             .padding(.bottom, 12)
         }
         .background(swatch.bgBase)

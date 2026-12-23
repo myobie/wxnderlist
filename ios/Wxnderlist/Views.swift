@@ -467,7 +467,6 @@ struct HomeView: View {
             // same path as the phone (so Spotlight, widgets and links work alike).
             GeometryReader { window in
                 let todos = SideBySide.split(session.path, isTodo: \.isTodo).right
-                HStack(spacing: 0) {
                     NavigationSplitView(columnVisibility: $listsShown) {
                         sidebar(selection: Binding(
                             get: { session.path.first },
@@ -480,6 +479,7 @@ struct HomeView: View {
                     } detail: {
                         // The lists are beside this one when they take room at its left; else its header has a button for them.
                         GeometryReader { list in
+                        HStack(spacing: 0) {
                         SwiftUI.Group {
                             switch session.path.first {
                             case .list(let id)?: TasksView(selection: .list(id)).id(id).environment(\.splitNavigation, true)
@@ -489,9 +489,8 @@ struct HomeView: View {
                             }
                         }
                         .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { withAnimation { listsShown = .all } })
-                        }
-                    }
-                    // The open to-do; none, and the list has its room (as on the Mac).
+                    // The open to-do; none, and the list has its room (as on the Mac). In the split view's own
+                    // pane, so when there's only room for the lists over the rest, all of the rest is dimmed.
                     if case .task(let id)? = todos.last {
                         // A card on the list's ground, as on the Mac: no border, no shadow.
                         NavigationStack { TaskDetailView(taskID: id) }.id(id)
@@ -504,7 +503,9 @@ struct HomeView: View {
                             // Back only to the to-do it was opened from; its row in the list, tapped again, closes it.
                             .environment(\.closeDetail, CloseDetail(goesBack: todos.count > 1) { session.path.removeLast() })
                     }
-                }
+                        }
+                        }
+                    }
             }
             // Never nothing: the list last open, or the Inbox.
             .onAppear { session.openSomething(last: true) }
@@ -1520,6 +1521,8 @@ struct TasksView: View {
                 titleRow.padding(.leading, 4)
             }
             .frame(minHeight: PadPanes.titleRow)
+            // In a window of its own, beside its close and resize buttons.
+            .containerCornerOffset(.leading, sizeToFit: true)
             // Level with the open to-do's title and the lists' buttons.
             .padding(.top, PadPanes.titleTop)
             if invitation == nil { addBar }

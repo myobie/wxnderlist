@@ -828,20 +828,24 @@ struct CameraPicker: UIViewControllerRepresentable {
 
 struct FolderActions: View {
     @CurrentSession var session
+    /// At the bottom of an iPad's lists: + Add List, which makes one at a tap (the rest on a press and hold).
+    var footer = false
     @State private var joining = false
     @State private var link = ""
     @State private var naming: String?
     @State private var name = ""
 
     var body: some View {
-        Menu {
-            Button("New List") { naming = "list" }
-            Button("New Folder") { naming = "folder" }
-            Button("New Shared Folder") { naming = "shared" }
-            Divider()
-            Button("Sort Lists A–Z") { session.perform { try await $0.sortSidebarAlphabetically() } }
-            Button("Join with Invite Link…") { joining = true }
-        } label: { Image(icon: "plus") }
+        SwiftUI.Group {
+            if footer {
+                Menu { choices } label: {
+                    Label("Add List", icon: "plus").labelStyle(PaneRowLabel())
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                } primaryAction: { naming = "list" }
+            } else {
+                Menu { choices } label: { Image(icon: "plus") }
+            }
+        }
             .alert("Join with Invite Link", isPresented: $joining) {
                 TextField("https://…/join/…", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Join") { let text = link; link = ""; session.join(inviteLink: text) }
@@ -863,8 +867,13 @@ struct FolderActions: View {
                 Button("Cancel", role: .cancel) {}
             }
     }
+
+    @ViewBuilder private var choices: some View {
+        Button("New List") { naming = "list" }
+        Button("New Folder") { naming = "folder" }
+        Button("New Shared Folder") { naming = "shared" }
+        Divider()
+        Button("Sort Lists A–Z") { session.perform { try await $0.sortSidebarAlphabetically() } }
+        Button("Join with Invite Link…") { joining = true }
+    }
 }
-
-
-
-
