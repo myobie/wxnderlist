@@ -505,8 +505,27 @@ enum Place: Hashable {
         return (try? store.memberships(ofList: listID)) ?? []
     }
 
-    func invite(_ email: String, toList listID: String) async throws {
-        _ = try await engine.invite(email: email.trimmingCharacters(in: .whitespaces), toList: listID)
+    func invite(_ email: String, toList listID: String, role: String = "editor") async throws {
+        _ = try await engine.invite(email: email.trimmingCharacters(in: .whitespaces), toList: listID, role: role)
+        await coordinator.nudge()
+    }
+
+    /// What the sharing sheet shows (WxCore SharingSheet, the same rule as every client).
+    /// A list in a shared folder shows the folder's people, read-only.
+    func sharingSheet(_ list: ListRecord, hasLink: Bool) -> SharingSheet {
+        _ = version
+        let folder = list.sharedFolderID
+        let target: InviteTarget = folder.map { .folder($0) } ?? .list(list.id)
+        let members = (try? store.sharingMembers(target)) ?? []
+        return SharingSheet.make(me: me, subject: .list, members: members, hasLink: hasLink, throughFolder: folder != nil)
+    }
+
+    func setRole(_ membershipID: String, _ role: String) {
+        perform { try await $0.setRole(listMembership: membershipID, role: role) }
+    }
+
+    func stopSharing(_ listID: String) async throws {
+        try await engine.stopSharing(.list(listID))
         await coordinator.nudge()
     }
 

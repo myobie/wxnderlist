@@ -976,56 +976,109 @@ struct ShareSheet: View {
     let session: Session
     let list: ListRecord
     @State var email = ""
+    @State var role = "editor"
     @State var problem: String?
     @State var link: String?
+    @State var stopping = false
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
         let _ = session.version
+        let sheet = session.sharingSheet(list, hasLink: link != nil)
         NavigationStack {
             Form {
-                Section("People") {
-                    ForEach(session.members(list.id), id: \.id) { m in
-                        HStack {
-                            Text(session.name(m.userID))
-                            Spacer()
-                            Text(m.isAccepted ? m.role.capitalized : "Invited").foregroundStyle(.secondary)
-                        }
-                        .contextMenu {
-                            if m.userID != session.me { Button("Remove", role: .destructive) { session.removeMember(m.id) } }
-                        }
-                    }
+                if sheet.throughFolder {
+                    Section { Text("Shared through its folder: the folder's people are here, and the folder is where they change.").foregroundStyle(.secondary) }
+                        .themedRow(session)
                 }
                 Section {
-                    TextField("Email", text: $email)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button("Invite") { invite() }.disabled(!email.contains("@"))
-                } header: {
-                    Text("Invite by Email")
-                } footer: {
-                    if let problem { Text(problem).foregroundStyle(.red) }
-                }
-                Section("Invite Link") {
-                    if let link {
-                        Text(link).font(.footnote)
-                        ShareLink(item: link) { Text("Share Link…") }
-                    } else {
-                        Button("Make a Link") { makeLink() }
+                    ForEach(sheet.rows) { row in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.name)
+                                if !row.detail.isEmpty { Text(row.detail).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            // The detail under the name says their role and whether they've joined;
+                            // someone who can change it gets the menu here.
+                            if !row.roles.isEmpty {
+                                // Their role: one of the roles I may give (WxCore Roles), checked.
+                                Menu {
+                                    ForEach(row.roles, id: \.self) { r in
+                                        Button((r == row.role ? "✓ " : "") + SharingSheet.menuTitle(r)) { session.setRole(row.id, r) }
+                                    }
+                                } label: {
+                                    Text(Roles.title(row.role))
+                                }
+                            }
+                        }
+                        .contextMenu {
+                            if row.removable { Button(row.isPending ? "Cancel Invitation" : "Remove", role: .destructive) { session.removeMember(row.id) } }
+                        }
                     }
+                } header: {
+                    Text(sheet.heading)
+                } footer: {
+                    if let note = sheet.note { Text(note) }
+                }
+                .themedRow(session)
+                if sheet.adding == .people {
+                    Section {
+                        TextField("Email", text: $email)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if sheet.grantable.count > 1 {
+                            Picker("They Can", selection: $role) {
+                                ForEach(sheet.grantable, id: \.self) { Text(SharingSheet.verb($0)).tag($0) }
+                            }
+                        }
+                        Button("Invite") { invite(sheet) }.disabled(!email.contains("@"))
+                    } header: {
+                        Text("Invite People")
+                    } footer: {
+                        if let problem { Text(problem).foregroundStyle(.red) }
+                    }
+                    .themedRow(session)
+                }
+                if sheet.managesLink {
+                    Section("Invite Link") {
+                        if let link {
+                            Text(link).font(.footnote)
+                            ShareLink(item: link) { Text("Share Link…") }
+                        } else {
+                            Button("Make a Link") { makeLink() }
+                        }
+                    }
+                    .themedRow(session)
+                }
+                if sheet.ending == .stopSharing {
+                    Section { Button("Stop Sharing…", role: .destructive) { stopping = true } }
+                        .themedRow(session)
                 }
             }
-            .navigationTitle("Share")
+            .themed(session)
+            .navigationTitle(sheet.title)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .alert("Stop Sharing?", isPresented: $stopping) {
+                Button("Stop Sharing", role: .destructive) { stop() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(sheet.stopSharingMessage(hasLink: link != nil))
+            }
+            .task {
+                // A link that's already there (server data, not synced).
+                if sheet.managesLink, let current = try? await session.engine.inviteLink(.list(list.id)) { link = current.url }
+            }
         }
     }
 
-    func invite() {
+    func invite(_ sheet: SharingSheet) {
         problem = nil
+        let chosen = sheet.grantable.contains(role) ? role : (sheet.grantable.first ?? "editor")
         Task {
             do {
-                try await session.invite(email, toList: list.id)
+                try await session.invite(email, toList: list.id, role: chosen)
                 email = ""
             } catch {
                 problem = UserFacingError.words(for: error)
@@ -1036,6 +1089,17 @@ struct ShareSheet: View {
     func makeLink() {
         Task {
             do { link = try await session.inviteLink(list.id)?.url } catch { problem = UserFacingError.words(for: error) }
+        }
+    }
+
+    func stop() {
+        Task {
+            do {
+                try await session.stopSharing(list.id)
+                link = nil
+            } catch {
+                problem = UserFacingError.words(for: error)
+            }
         }
     }
 }
