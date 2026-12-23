@@ -1056,9 +1056,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// "Completed" heading; every other list (a smart list, a list showing its completed ones)
     /// ends with the same space empty.
     static func bottomSpace(after rows: [Row]) -> CGFloat {
-        if case .completedToggle? = rows.last { 0 } else { completedToggleHeight }
+        if case .completedToggle? = rows.last { 0 } else { endRoom }
     }
-    static let completedToggleHeight: CGFloat = 40
+    static let endRoom: CGFloat = 40
+    /// A heading's row: 20 from the card above to its capitals, 8 from its baseline to the card below.
+    static let headingHeight: CGFloat = 36
+    static let headingBaseline: CGFloat = 8
 
     func reselect() {
         applyingSelection = true
@@ -1337,8 +1340,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             cell.configure(content)
             return cell
         case .completedToggle(_, let shown):
-            // A heading with a chevron: right while they're hidden, down while they show.
-            // The chevron has a slot of its own, so the word stays put as it turns.
+            // A heading with a chevron after it: right while they're hidden, down while they show.
+            // The word starts where the other headings do, and stays put as the chevron turns.
             let palette = model.palette
             let chevron = NSButton(image: NSImage.icon(shown ? "chevron.down" : "chevron.right", pointSize: 11, weight: .semibold)!, target: self, action: #selector(toggleShowCompleted))
             chevron.isBordered = false
@@ -1356,11 +1359,11 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             let container = NSView()
             for v in [chevron, button] { v.translatesAutoresizingMaskIntoConstraints = false; container.addSubview(v) }
             NSLayoutConstraint.activate([
-                chevron.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10),
+                button.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
+                button.firstBaselineAnchor.constraint(equalTo: container.bottomAnchor, constant: -Self.headingBaseline),
+                chevron.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 2),
                 chevron.widthAnchor.constraint(equalToConstant: 14),
-                chevron.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-                button.leadingAnchor.constraint(equalTo: chevron.trailingAnchor, constant: 4),
-                button.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+                chevron.centerYAnchor.constraint(equalTo: button.centerYAnchor),
             ])
             return container
         case .header(let title, let owner):
@@ -1381,7 +1384,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             container.addSubview(label)
             NSLayoutConstraint.activate([
                 label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
-                label.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
+                label.firstBaselineAnchor.constraint(equalTo: container.bottomAnchor, constant: -Self.headingBaseline),
             ])
             return container
         case .invitation(let invitation):
@@ -1521,9 +1524,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         switch rows[row] {
         case .task: 46
-        case .completedToggle: Self.completedToggleHeight
+        case .completedToggle: Self.headingHeight
         case .empty: 80
-        case .header: 30
+        case .header: Self.headingHeight
         case .invitation: 200
         }
     }

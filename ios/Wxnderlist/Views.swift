@@ -1300,18 +1300,18 @@ struct TasksView: View {
             if !done.isEmpty, selection != .smart(.completed) {
                 // Plain, across the whole row: a list's own button is the cell's selection,
                 // which the list's tap below the rows (RuledLinesBehind) cancels, so it never toggled.
-                // A heading with a chevron: right while they're hidden, down while they show.
+                // A heading with a chevron after it: right while they're hidden, down while they show.
                 Button { showCompleted.toggle() } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        Text("Completed")
                         // One symbol that turns, not two swapped (a swap only cross-fades
                         // between right and down), with the list's animation as the rows come and go.
                         WxImage("chevron.right")
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
                             .frame(width: 14)
                             .accessibilityHidden(true)
-                        Text("Completed")
                     }
-                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .headingRoom()
                         .contentShape(Rectangle())
                 }
                     .buttonStyle(.plain)
@@ -1321,7 +1321,7 @@ struct TasksView: View {
                     .accessibilityValue(showCompleted ? "Shown" : "Hidden")
                     .accessibilityIdentifier("completed-toggle")
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     .listRowSeparator(.hidden)
             }
             if showCompleted || selection == .smart(.completed) {
@@ -1675,9 +1675,7 @@ struct TasksView: View {
                 case .heading(let group):
                     header(group.title, owner: group.owner)
                         .accessibilityAddTraits(.isHeader)
-                        // More room above a heading than under it.
-                        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                        .padding(.top, 22)
+                        .headingRoom()
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .moveDisabled(true)

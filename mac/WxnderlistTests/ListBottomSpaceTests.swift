@@ -14,7 +14,7 @@ import Testing
     @Test func aListWithNothingCompletedEndsWithTheSameRoomEmpty() {
         // A smart list: its last row is a to-do (a header stands in for one here), nothing after it.
         let rows: [Row] = [.header("Overdue"), .header("Today")]
-        #expect(TaskListViewController.bottomSpace(after: rows) == TaskListViewController.completedToggleHeight)
+        #expect(TaskListViewController.bottomSpace(after: rows) == TaskListViewController.endRoom)
     }
 
     @Test func showingCompletedEndsWithTheRoomToo() {

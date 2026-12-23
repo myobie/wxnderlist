@@ -495,6 +495,11 @@ extension View {
     func headingStyle(_ swatch: Swatch) -> some View {
         font(.footnote.weight(.semibold)).textCase(nil).foregroundStyle(swatch.buttons)
     }
+
+    /// A heading's place among a list's cards: 28 from the card above to its capitals, 12 from its baseline to the card below.
+    func headingRoom() -> some View {
+        frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).padding(.top, 16)
+    }
 }
 
 extension Section where Parent == Heading, Footer == EmptyView, Content: View {
