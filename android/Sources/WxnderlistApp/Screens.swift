@@ -683,6 +683,7 @@ struct TaskScreen: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .themedRow(session)
                 Section {
                     Menu {
                         let s = When.shortcuts(today: Store.localDate())
@@ -728,6 +729,7 @@ struct TaskScreen: View {
                         }
                     }
                 }
+                .themedRow(session)
                 Section("Page") {
                     ForEach(Array(session.page(task.id).enumerated()), id: \.offset) { _, drawn in
                         PagePart(session: session, taskID: task.id, drawn: drawn)
@@ -740,6 +742,7 @@ struct TaskScreen: View {
                             .disabled(newWriting.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+                .themedRow(session)
                 Section("Comments") {
                     ForEach(session.comments(task.id), id: \.id) { c in
                         VStack(alignment: .leading, spacing: 2) {
@@ -758,16 +761,19 @@ struct TaskScreen: View {
                             .disabled(newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+                .themedRow(session)
                 Section {
                     NavigationLink(value: Session.HistorySubject.task(task.id)) { Text("History") }
                     Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
                 }
+                .themedRow(session)
                 Section {
                     Button("Delete To-Do", role: .destructive) {
                         session.delete(task.id)
                         dismiss()
                     }
                 }
+                .themedRow(session)
             }
             .themed(session)
             .navigationTitle(session.list(task.listID)?.sidebarName ?? "")
@@ -1064,6 +1070,7 @@ struct SettingsScreen: View {
                 }
                 NavigationLink("Devices") { DevicesScreen(session: session) }
             }
+            .themedRow(session)
             Section("Smart Lists") {
                 ForEach(Store.SmartList.allCases, id: \.rawValue) { kind in
                     Picker(kind.title, selection: binding("smart_list." + kind.rawValue)) {
@@ -1073,6 +1080,7 @@ struct SettingsScreen: View {
                     }
                 }
             }
+            .themedRow(session)
             Section("Adding") {
                 Picker("New To-Dos Go", selection: binding("new_todo_position")) {
                     Text("At the Top").tag("top")
@@ -1085,8 +1093,9 @@ struct SettingsScreen: View {
                     Text("Saturday").tag("saturday")
                 }
             }
+            .themedRow(session)
             Section("Look") {
-                Picker("Theme", selection: binding("theme")) {
+                Picker("Theme", selection: Binding(get: { session.appearance.theme.name }, set: { session.chooseTheme($0) })) {
                     ForEach(Theme.all, id: \.name) { t in Text(t.name).tag(t.name) }
                 }
                 Picker("Appearance", selection: binding("appearance")) {
@@ -1096,12 +1105,14 @@ struct SettingsScreen: View {
                 }
                 Toggle("Sounds", isOn: toggle("sounds"))
             }
+            .themedRow(session)
             Section("Email") {
                 Toggle("Email Me", isOn: toggle("email_notifications"))
                 Toggle("Reminders", isOn: toggle("notify_reminders"))
                 Toggle("Comments", isOn: toggle("notify_comments"))
                 Toggle("Activity on Shared Lists", isOn: toggle("notify_activity"))
             }
+            .themedRow(session)
             Section {
                 if let exported {
                     ShareLink(item: exported) { Text("Share Export…") }
@@ -1119,11 +1130,13 @@ struct SettingsScreen: View {
             } footer: {
                 if let problem { Text(problem).foregroundStyle(.red) }
             }
+            .themedRow(session)
             Section {
                 LabeledContent("Server", value: session.account.server)
                 Button("Sign Out") { signOut() }
                 Button("Delete Account…", role: .destructive) { deleting = true }
             }
+            .themedRow(session)
         }
         .themed(session)
         .navigationTitle("Settings")
@@ -1235,6 +1248,7 @@ struct TagScreen: View {
                 Section("Completed") {
                     ForEach(done, id: \.id) { TaskLine(session: session, task: $0, showList: true) }
                 }
+                .themedRow(session)
             }
         }
         .themed(session)
@@ -1508,6 +1522,7 @@ struct DevicesScreen: View {
             } footer: {
                 if let problem { Text(problem).foregroundStyle(.red) }
             }
+            .themedRow(session)
             Section("Signed In") {
                 if devices == nil { Text("Loading…").foregroundStyle(.secondary) }
                 ForEach(devices ?? [], id: \.id) { d in
@@ -1522,6 +1537,7 @@ struct DevicesScreen: View {
                     }
                 }
             }
+            .themedRow(session)
         }
         .themed(session)
         .navigationTitle("Devices")
@@ -1609,5 +1625,7 @@ extension View {
             .background(Color(css: colors.bgBase))
             .toolbarBackground(Color(css: colors.bgBase), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
+            // Skip reads the bar's colour once per screen: a new theme makes the screen anew.
+            .id(colors.bgBase)
     }
 }

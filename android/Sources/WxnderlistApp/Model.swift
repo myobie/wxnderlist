@@ -530,6 +530,15 @@ enum Place: Hashable {
         perform { try await $0.setSetting(key, value) }
     }
 
+    /// Choose a theme as every client does (WxCore Appearance.settingsToChoose): the font
+    /// shown now is kept, so choosing a theme never changes the font.
+    func chooseTheme(_ name: String) {
+        let writes = appearance.settingsToChoose(theme: name)
+        perform { engine in
+            for write in writes { try await engine.setSetting(write.key, write.value) }
+        }
+    }
+
     var myName: String {
         _ = version
         return ((try? store.fetch(UserRecord.self, id: me)) ?? nil)?.name ?? ""
