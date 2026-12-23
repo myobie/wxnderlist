@@ -12,7 +12,8 @@ import android.widget.RemoteViews
 import org.json.JSONObject
 import java.io.File
 
-/// The Today widget: to-dos due today and overdue, from WxCore's WidgetSnapshot (widget.json),
+/// The Today widget: to-dos due today and overdue, or what it's set to show (WidgetSetup: Tomorrow,
+/// a smart list or a list, as the iPhone's), from WxCore's WidgetSnapshot (widget.json),
 /// which the app writes a second after its data changes and then calls `refresh`. A row opens
 /// its to-do (a wxnderlist://task link), its circle completes it (the app's Swift, as the iPhone's
 /// widget: WxCore's WidgetActions), the rest of the widget opens the app.
@@ -31,7 +32,13 @@ class TodayWidget : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) manager.updateAppWidget(id, views(context))
+        for (id in ids) manager.updateAppWidget(id, views(context, id))
+    }
+
+    override fun onDeleted(context: Context, ids: IntArray) {
+        val edit = context.getSharedPreferences("widget", Context.MODE_PRIVATE).edit()
+        for (id in ids) edit.remove("show_$id")
+        edit.apply()
     }
 
     companion object {
@@ -49,24 +56,57 @@ class TodayWidget : AppWidgetProvider() {
         private fun redraw(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             for (id in manager.getAppWidgetIds(ComponentName(context, TodayWidget::class.java))) {
-                manager.updateAppWidget(id, views(context))
+                manager.updateAppWidget(id, views(context, id))
             }
         }
 
-        private fun views(context: Context): RemoteViews {
+        private fun snapshot(context: Context): JSONObject? {
+            val path = context.getSharedPreferences("widget", Context.MODE_PRIVATE).getString("path", null)
+            return path?.let { runCatching { JSONObject(File(it).readText()) }.getOrNull() }
+        }
+
+        private fun objects(array: org.json.JSONArray?): List<JSONObject> =
+            (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
+
+        /// What a widget can show: Today, Tomorrow, the smart lists, then the lists (Inbox first),
+        /// as ids ("" is Today) and titles.
+        fun choices(context: Context): List<Pair<String, String>> {
+            val snapshot = snapshot(context)
+            return listOf("" to context.getString(R.string.widget_today), "tomorrow" to context.getString(R.string.widget_tomorrow)) +
+                (objects(snapshot?.optJSONArray("smart")) + objects(snapshot?.optJSONArray("lists"))).map { it.optString("id") to it.optString("title") }
+        }
+
+        /// A widget set to show `choice` (WidgetSetup).
+        fun choose(context: Context, widget: Int, choice: String) {
+            context.getSharedPreferences("widget", Context.MODE_PRIVATE).edit().putString("show_$widget", choice).apply()
+            AppWidgetManager.getInstance(context).updateAppWidget(widget, views(context, widget))
+        }
+
+        private fun views(context: Context, widget: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_today)
             val prefs = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
-            val path = prefs.getString("path", null)
             val ticked = prefs.getStringSet("ticked", emptySet()) ?: emptySet()
-            val snapshot = path?.let { runCatching { JSONObject(File(it).readText()) }.getOrNull() }
+            val show = prefs.getString("show_$widget", "") ?: ""
+            val snapshot = snapshot(context)
             // The snapshot also holds what's coming up: only what's due by today, overdue worked
             // out from today's date, as WxCore's WidgetSnapshot.on(day) (no date: the snapshot's day).
             val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
             val written = snapshot?.optString("date").orEmpty().ifEmpty { today }
-            val all = snapshot?.optJSONArray("items")
-            val items = (0 until (all?.length() ?: 0)).mapNotNull { all?.optJSONObject(it) }
-                .filter { it.optString("due").ifEmpty { written } <= today && it.optString("id") !in ticked }
-            views.setTextViewText(R.id.widget_count, if (items.isNotEmpty()) items.size.toString() else "")
+            val tomorrow = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() + 86_400_000))
+            val list = (objects(snapshot?.optJSONArray("smart")) + objects(snapshot?.optJSONArray("lists"))).firstOrNull { it.optString("id") == show }
+            val (title, shown, empty) = when {
+                show == "tomorrow" -> Triple(context.getString(R.string.widget_tomorrow),
+                    objects(snapshot?.optJSONArray("items")).filter { it.optString("due") == tomorrow }, R.string.widget_nothing_tomorrow)
+                list != null -> Triple(list.optString("title"), objects(list.optJSONArray("items")), R.string.widget_nothing_open)
+                else -> Triple(context.getString(R.string.widget_today),
+                    objects(snapshot?.optJSONArray("items")).filter { it.optString("due").ifEmpty { written } <= today }, R.string.widget_nothing)
+            }
+            val items = shown.filter { it.optString("id") !in ticked }
+            // A list's count is all its open to-dos (the snapshot keeps its first few).
+            val count = if (list != null) maxOf(0, list.optInt("count") - (shown.size - items.size)) else items.size
+            views.setTextViewText(R.id.widget_title, title)
+            views.setTextViewText(R.id.widget_empty, context.getString(empty))
+            views.setTextViewText(R.id.widget_count, if (count > 0) count.toString() else "")
             val lines = intArrayOf(R.id.widget_line0, R.id.widget_line1, R.id.widget_line2, R.id.widget_line3, R.id.widget_line4)
             val rows = intArrayOf(R.id.widget_row0, R.id.widget_row1, R.id.widget_row2, R.id.widget_row3, R.id.widget_row4)
             val ticks = intArrayOf(R.id.widget_tick0, R.id.widget_tick1, R.id.widget_tick2, R.id.widget_tick3, R.id.widget_tick4)

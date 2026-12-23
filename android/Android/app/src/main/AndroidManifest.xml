@@ -35,6 +35,13 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- What a Today widget shows (WidgetSetup.kt). -->
+        <activity android:name=".WidgetSetup" android:exported="true" android:label="@string/widget_setup"
+            android:theme="@style/Theme.AppCompat.DayNight.Dialog">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <!-- The Today widget (TodayWidget.kt). -->
         <receiver android:name=".TodayWidget" android:exported="false" android:label="@string/widget_today">
             <intent-filter>
