@@ -83,7 +83,7 @@ enum PageDraft: Equatable {
     var look: EmbedLook {
         switch self {
         case .subtask(let title, let completed):
-            return EmbedLook(kind: .subtask, title: title, detail: nil, completed: completed, symbol: "checkmark.square")
+            return EmbedLook(kind: .subtask, title: title, detail: nil, completed: completed, symbol: "checklist")
         case .link(let url, let title):
             let link = LinkRecord(id: "", revision: 0, taskID: "", listID: "", url: url, title: title, description: nil, imageURL: nil,
                                   siteName: nil, snapshotFileID: nil, position: "", createdByID: nil)

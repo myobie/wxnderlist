@@ -664,7 +664,7 @@ struct TaskDetailView: View {
     func plusMenu(_ task: TaskRecord, swatch: Swatch) -> some View {
         let canLink = session.list(task.listID) != nil && !session.linkCandidates(for: task.id, matching: "", otherLists: true).items.isEmpty
         return Menu {
-            Button { subtaskRequest += 1 } label: { Label("Subtask", icon: "checkmark.square") }
+            Button { subtaskRequest += 1 } label: { Label("Subtask", icon: "checklist") }
             Button { pickingPhoto = true } label: { Label("Photo", icon: "photo") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { takingPhoto = true } label: { Label("Camera", icon: "camera") }

@@ -95,8 +95,8 @@ defmodule Wx.Web do
   The sidebar: `%{inbox, items, invitations}` where items are
   `{:list, list, open}`, `{:private_folder, folder, [{list, open}]}` or
   `{:shared_folder, folder, [{list, open}]}` in the user's order. `shared` is
-  the ids of lists with someone else in them, `marks` who each list and shared
-  folder is shared with (`Wx.ShareMark`, the icon on its row).
+  the ids of lists with someone else in them, `marks` the other people in
+  each list and shared folder (`Wx.ShareMark`, the mark on its row).
   """
   def sidebar(%User{} = user) do
     memberships = Reads.memberships_for_user(user)

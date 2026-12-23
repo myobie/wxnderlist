@@ -2026,7 +2026,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     }
 
     static let slashItems: [SlashItem] = [
-        SlashItem(title: String(localized: "Subtask"), symbol: "checkmark.square", hint: "[ ]") { $0.slashSubtask() },
+        SlashItem(title: String(localized: "Subtask"), symbol: "checklist", hint: "[ ]") { $0.slashSubtask() },
         SlashItem(title: String(localized: "Link"), symbol: "link", hint: String(localized: "paste")) { $0.slashLink() },
         SlashItem(title: String(localized: "Photo"), symbol: "photo") { $0.slashFile(images: true) },
         SlashItem(title: String(localized: "File"), symbol: "doc") { $0.slashFile(images: false) },

@@ -87,7 +87,7 @@ final class SidebarNode: Hashable {
         }
     }
 
-    /// Who it's shared with: people, agents or both (nil: only you).
+    /// The other people in it (nil: only you and agents).
     var shared: ShareMark?
     /// The gap between the smart lists and yours (no title), not selectable.
     var isHeader: Bool { if case .header = kind { true } else { false } }
@@ -327,9 +327,9 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
                 result.append(SidebarNode(.privateFolder(f), title: f.title, count: children.count, children: children))
             case .sharedFolder(let f, _, let lists):
                 let children = lists.map(listNode)
-                // A shared folder always shows the shared mark (as on the iPhone).
+                // With other people in it, as on the iPhone.
                 let node = SidebarNode(.sharedFolder(f), title: f.title, count: children.count, children: children)
-                node.shared = marks[f.id] ?? .people
+                node.shared = marks[f.id]
                 result.append(node)
             default: break
             }
@@ -767,10 +767,8 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
 final class SidebarCell: NSTableCellView, ThemeDrawn {
     var drawnTheme: String?
     let count = NSTextField(labelWithString: "")
-    /// The person, agent or both of a shared list or folder: clicking it opens the Share sheet.
+    /// The two people of a shared list or folder: clicking them opens the Share sheet.
     let sharedMark = NSButton()
-    /// 2 clear on each side of the drawing.
-    lazy var markWidth = sharedMark.widthAnchor.constraint(equalToConstant: 20)
     /// A folder's +: a new list in it. Shows while the folder is open, if you can add lists to it.
     let addButton = NSButton()
     var node: SidebarNode?
@@ -783,7 +781,7 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
     /// How far below the middle a line's baseline goes for its capitals to be centred there, to the half point.
     static func baseline(_ font: NSFont) -> CGFloat { font.capHeight.rounded() / 2 }
 
-    lazy var countAfterMark = count.leadingAnchor.constraint(equalTo: sharedMark.trailingAnchor, constant: 10)
+    lazy var countAfterMark = count.leadingAnchor.constraint(equalTo: sharedMark.trailingAnchor, constant: 8)
     /// The folder's + centred on the counts' last digit, so it stands in the numbers' column.
     lazy var addOnDigits = addButton.centerXAnchor.constraint(equalTo: trailingAnchor, constant: -20 - 4)
 
@@ -808,6 +806,8 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
         count.alignment = .right
         sharedMark.isBordered = false
         sharedMark.imagePosition = .imageOnly
+        // Named for what a click does; its tooltip says who.
+        sharedMark.image = Self.icon(ShareMark.symbol, String(localized: "Share…"))
         sharedMark.action = #selector(SidebarViewController.shareFromMark(_:))
         addButton.image = Self.icon("plus", String(localized: "New List in Folder"))
         addButton.imagePosition = .imageOnly
@@ -832,7 +832,7 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
             textBaseline,
             sharedMark.leadingAnchor.constraint(greaterThanOrEqualTo: text.trailingAnchor, constant: 4),
             sharedMark.centerYAnchor.constraint(equalTo: centerYAnchor),
-            markWidth,
+            sharedMark.widthAnchor.constraint(equalToConstant: 20),
             sharedMark.heightAnchor.constraint(equalToConstant: 20),
             countAfterMark,
             count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
@@ -854,21 +854,6 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
     /// One of our own icons at its own size, 20 by 20 (16 for the shared mark); Today and the other smart lists have their own.
     static func icon(_ name: String, _ description: String? = nil) -> NSImage? {
         NSImage.icon(name, description, side: name.hasSuffix(".16") ? 16 : nil, smartList: true)
-    }
-
-    /// The shared mark's drawing. The button is named for what a click does; its tooltip says who.
-    static func markImage(_ mark: ShareMark) -> NSImage? {
-        let image = icon(mark.symbol, String(localized: "Share…"))
-        image?.size = NSSize(width: mark.width, height: 16)
-        return image
-    }
-
-    static func markLabel(_ mark: ShareMark) -> String {
-        switch mark {
-        case .people: String(localized: "Shared with people")
-        case .agents: String(localized: "Shared with agents")
-        case .both: String(localized: "Shared with people and agents")
-        }
     }
 
     /// An emoji as an icon, the size of the symbols beside it.
@@ -932,11 +917,7 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
             count.setAccessibilityLabel(nil)
         }
         sharedMark.isHidden = node.shared == nil
-        if let shared = node.shared {
-            sharedMark.image = Self.markImage(shared)
-            sharedMark.toolTip = Self.markLabel(shared)
-            markWidth.constant = shared.width + 4
-        }
+        sharedMark.toolTip = node.shared?.label
         sharedMark.contentTintColor = current ? palette.navCount : palette.fgSecondary
     }
 }

@@ -1,55 +1,45 @@
 import Foundation
 import GRDB
 
-/// Who a list or a shared folder is shared with, besides you: the mark on its row in the sidebar.
-/// `fixtures/share_mark.json` holds the cases, shared with `Wx.ShareMark`.
-public enum ShareMark: String, Sendable, Equatable {
-    case people, agents, both
+/// The mark on a list's or shared folder's row in the sidebar: other people are in it. Agents
+/// don't count. `fixtures/share_mark.json` holds the cases, shared with `Wx.ShareMark`.
+public struct ShareMark: Sendable, Equatable {
+    /// The other people in it, in the order they joined.
+    public let names: [String]
 
-    /// `people` and `agents`: how many of each have joined, without you. A shared folder with
-    /// no one else in it still shows the person.
-    public init?(people: Int, agents: Int, folder: Bool = false) {
-        switch (people > 0, agents > 0) {
-        case (true, true): self = .both
-        case (true, false): self = .people
-        case (false, true): self = .agents
-        case (false, false):
-            guard folder else { return nil }
-            self = .people
-        }
+    /// Nil with no one else in it: no mark.
+    public init?(names: [String]) {
+        guard !names.isEmpty else { return nil }
+        self.names = names
     }
 
-    /// Its drawing (`WxIcon`), 16 high.
-    public var symbol: String {
-        switch self {
-        case .people: "person.crop.circle.16"
-        case .agents: "agents.outline.16"
-        case .both: "person.agents.16"
-        }
-    }
+    /// Its drawing (`WxIcon`), 16 by 16.
+    public static let symbol = "person.2.16"
 
-    /// How wide the drawing is: the person and the agent overlap a little.
-    public var width: Double { self == .both ? 27 : 16 }
+    /// Up to three names, then how many others.
+    public var label: String {
+        let named = Array(names.prefix(3)), others = names.count - named.count
+        let all = others == 0 ? named : named + [others == 1 ? "1 other" : "\(others) others"]
+        guard let last = all.last, all.count > 1 else { return "Shared with \(names[0])" }
+        return "Shared with \(all.dropLast().joined(separator: ", ")) and \(last)"
+    }
 }
 
 extension Store {
-    /// Every shared list's and shared folder's mark by its id, in two queries. Your own agents
-    /// count here (`memberCounts`, which says what is private to you, leaves them out).
+    /// Every shared list's and shared folder's mark by its id, in two queries. A membership's id
+    /// is a UUIDv7, so its order is when it was made.
     public func shareMarks() throws -> [String: ShareMark] {
         let me = try currentUserID() ?? ""
         return try read { db in
-            var marks: [String: ShareMark] = [:]
-            for (table, column, folder) in [("list_memberships", "list_id", false), ("folder_memberships", "shared_folder_id", true)] {
+            var people: [String: [String]] = [:]
+            for (table, column) in [("list_memberships", "list_id"), ("folder_memberships", "shared_folder_id")] {
                 let rows = try Row.fetchAll(db, sql: """
-                    SELECT m.\(column) AS id,
-                        SUM(m.user_id <> ? AND COALESCE(u.kind, '') <> 'agent') AS people,
-                        SUM(m.user_id <> ? AND COALESCE(u.kind, '') = 'agent') AS agents
-                    FROM \(table) m LEFT JOIN users u ON u.id = m.user_id
-                    WHERE m.status = 'accepted' GROUP BY m.\(column)
-                    """, arguments: [me, me])
-                for row in rows { marks[row["id"]] = ShareMark(people: row["people"], agents: row["agents"], folder: folder) }
+                    SELECT m.\(column) AS id, u.name FROM \(table) m JOIN users u ON u.id = m.user_id
+                    WHERE m.status = 'accepted' AND u.id <> ? AND COALESCE(u.kind, '') <> 'agent' ORDER BY m.id
+                    """, arguments: [me])
+                for row in rows { people[row["id"], default: []].append(row["name"]) }
             }
-            return marks
+            return people.compactMapValues(ShareMark.init(names:))
         }
     }
 }

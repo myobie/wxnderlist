@@ -483,7 +483,7 @@ struct PageSlash: Equatable {
 
         var symbol: String {
             switch self {
-            case .subtask: "checkmark.square"
+            case .subtask: "checklist"
             case .link: "link"
             case .photo: "photo"
             case .file: "doc"
