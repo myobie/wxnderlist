@@ -1364,9 +1364,9 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
     }
 
     /// The same choices on an iPad, in the row its keyboard already has (beside undo and the suggested
-    /// words), so they take no room from the writing. The system gives this end of it about three buttons'
-    /// width: as in Notes, a subtask, how the line looks, and what to attach. They are the system's symbols
-    /// in the grey of the keyboard's own beside them, not the app's icons. (The keyboard has its own key to go away.)
+    /// words), so they take no room from the writing. The system gives this end of it only a few buttons'
+    /// width: as in Notes, a subtask, how the line looks, and what to attach; then Done. They are the system's symbols
+    /// in the grey of the keyboard's own beside them, not the app's icons.
     private var shortcuts: [UIBarButtonItemGroup] {
         func action(_ item: PageSlash.Item) -> UIAction {
             UIAction(title: item.title, image: UIImage.icon(item.symbol)) { [weak self] _ in
@@ -1393,6 +1393,7 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
             check,
             menu("textformat", String(localized: "Format"), "page-format", PageSlash.barItems.filter { $0 != .subtask && !attached.contains($0) }),
             menu("paperclip", String(localized: "Attach"), "page-attach", attached),
+            KeyboardDone.button(),
         ], representativeItem: nil)]
     }
 

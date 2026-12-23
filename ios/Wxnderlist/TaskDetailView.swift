@@ -125,6 +125,7 @@ struct TaskDetailView: View {
                         if inCard { writingPage = false }
                     }
                     .onChange(of: writingTitle) { _, now in if inCard, now { writingPage = true } }
+                    .onChange(of: writingComment || writingTitle) { _, now in if inCard, now { KeyboardDone.addToField() } }
                     .onChange(of: writingComment || writingTitle || writingPage) { _, now in
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { cardWriting?.wrappedValue = now }
                     }
@@ -512,11 +513,12 @@ struct TaskDetailView: View {
             if writingPage {
                 // Writing the page, its × is in the bar above the keyboard, beside the block buttons
                 // (PageTextView's blockBar), so it never sits over them; writing the title, it's here.
-                if writingTitle {
+                // (An iPad's Done is in the keyboard's row: KeyboardDone.)
+                if writingTitle, !inCard {
                     Spacer(minLength: 0)
                     Button {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    } label: { DetailControl(symbol: inCard ? "checkmark" : "xmark", swatch: swatch) }
+                    } label: { DetailControl(symbol: "xmark", swatch: swatch) }
                         .buttonStyle(PressScale())
                         .measured("control-cancel", global: true)
                         .accessibilityLabel("Stop writing")
@@ -577,7 +579,9 @@ struct TaskDetailView: View {
             .measured("comment-field", global: true)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("comment-field")
-            if writingComment {
+            if writingComment, inCard {
+                // Done is in the keyboard's row.
+            } else if writingComment {
                 Button { writingComment = false } label: { DetailControl(symbol: "xmark", swatch: swatch) }
                     .buttonStyle(PressScale())
                     .measured("control-cancel", global: true)
