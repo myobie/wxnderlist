@@ -4,11 +4,15 @@ import WxCore
 /// Signed in: your lists. Signed out: the sign-in screen.
 struct AppRoot: View {
     @State var model = AppModel()
+    @Environment(\.colorScheme) var deviceScheme
 
     var body: some View {
         // Read here, not inside Group's closure, so Skip redraws when it changes.
         let session = model.session
         let _ = (model.pendingLink, model.linkProblem, model.askName)
+        // The account's theme (WxCore's Appearance), light or dark as its setting says.
+        let look = session?.appearance ?? Appearance.default
+        let colors = look.colors(systemDark: deviceScheme == .dark)
         Group {
             // Each its own identity: Compose keeps a navigation stack by its place, so without
             // these the sign-in screen would keep the screens pushed before signing out.
@@ -18,6 +22,12 @@ struct AppRoot: View {
                 SignInScreen(model: model).id("signed-out")
             }
         }
+        .tint(Color(css: colors.buttons))
+        // The device's light or dark, for the views that draw from the session's colours.
+        .onAppear { session?.systemDark = deviceScheme == .dark }
+        .onChange(of: deviceScheme) { _, new in session?.systemDark = new == .dark }
+        .onChange(of: session?.account.userID) { _, _ in session?.systemDark = deviceScheme == .dark }
+        .preferredColorScheme(look.mode == .system ? nil : (colors.dark ? .dark : .light))
         .onOpenURL { model.open($0) }
         // A sign-in link: what WxCore's SignInLinkQuestion asks, always before signing in.
         .alert(model.pendingLink?.question.title ?? "", isPresented: Binding(get: { model.pendingLink != nil }, set: { if !$0 { model.pendingLink = nil } })) {
@@ -141,7 +151,7 @@ struct ListsScreen: View {
         NavigationStack {
             List {
                 Section {
-                    TextField("Search", text: $query)
+                    TextField("Search", text: $query).themedRow(session)
                 }
                 if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section("Results") {
@@ -152,13 +162,14 @@ struct ListsScreen: View {
                                     if hit.kind != "task" { Text(hit.snippet.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                                 }
                             }
+                            .themedRow(session)
                         }
                     }
                 } else {
                 let invitations = session.invitations()
                 if !invitations.isEmpty {
                     Section("Invitations") {
-                        ForEach(invitations) { InvitationRow(session: session, invitation: $0) }
+                        ForEach(invitations) { InvitationRow(session: session, invitation: $0).themedRow(session) }
                     }
                 }
                 Section {
@@ -166,22 +177,24 @@ struct ListsScreen: View {
                         NavigationLink(value: Place.list(inbox.id)) {
                             HomeRow(symbol: "envelope", title: "Inbox", count: counts[inbox.id] ?? 0)
                         }
+                        .themedRow(session)
                     }
                     ForEach(session.smartLists(), id: \.0.rawValue) { kind, count in
                         NavigationLink(value: Place.smart(kind.rawValue)) {
                             HomeRow(symbol: androidSymbol(kind.symbol), title: kind.title, count: kind == .completed ? 0 : count)
                         }
+                        .themedRow(session)
                     }
                 }
                 Section("Lists") {
                     ForEach(homeRows(session.sidebar()), id: \.id) { row in
                         switch row {
                         case .list(let l):
-                            ListLink(list: l, count: counts[l.id] ?? 0)
+                            ListLink(list: l, count: counts[l.id] ?? 0).themedRow(session)
                         case .child(let l):
-                            ListLink(list: l, count: counts[l.id] ?? 0).padding(.leading, 20)
+                            ListLink(list: l, count: counts[l.id] ?? 0).padding(.leading, 20).themedRow(session)
                         case .folder(let item, let title):
-                            FolderRow(session: session, item: item, title: title, closed: $closed)
+                            FolderRow(session: session, item: item, title: title, closed: $closed).themedRow(session)
                         }
                     }
                 }
@@ -189,15 +202,16 @@ struct ListsScreen: View {
                 if !tags.isEmpty {
                     Section("Tags") {
                         ForEach(tags, id: \.self) { tag in
-                            NavigationLink(value: TagRoute(tag: tag)) { HomeRow(symbol: "list.bullet", title: "#" + tag, count: 0) }
+                            NavigationLink(value: TagRoute(tag: tag)) { HomeRow(symbol: "list.bullet", title: "#" + tag, count: 0) }.themedRow(session)
                         }
                     }
                 }
                 }
                 if let words = session.syncWords {
-                    Section { Text(words).font(.footnote).foregroundStyle(.secondary) }
+                    Section { Text(words).font(.footnote).foregroundStyle(.secondary).themedRow(session) }
                 }
             }
+            .themed(session)
             .navigationTitle("Lists")
             .navigationDestination(isPresented: Binding(get: { session.opening != nil }, set: { if !$0 { session.opening = nil } })) {
                 if let id = session.opening { TaskScreen(session: session, taskID: id) }
@@ -417,11 +431,12 @@ struct ListScreen: View {
         let isList: Bool = { if case .list = place { true } else { false } }()
         List {
             if let bar = session.filterBar(place) {
-                Section { FilterPills(session: session, place: place, bar: bar) }
+                Section { FilterPills(session: session, place: place, bar: bar).themedRow(session) }
             }
             if !isCompleted {
                 Section {
                     TextField("Add a to-do", text: $newTitle)
+                        .themedRow(session)
                         .focused($adding)
                         .onSubmit {
                             session.add(newTitle, to: place)
@@ -459,6 +474,7 @@ struct ListScreen: View {
                 }
             }
         }
+        .themed(session)
         .navigationTitle(session.title(place))
         .toolbar {
             if session.canUndo {
@@ -496,17 +512,19 @@ struct FilterPills: View {
         }
     }
 
+    var colors: ColorSet.Colors { session.colors }
+
     func label(_ pill: ItemFilter.Pill, on: Bool, menu: Bool) -> some View {
         HStack(spacing: 4) {
             Text(pill.label)
-            Text("\(pill.count)").foregroundStyle(on ? Color.white.opacity(0.8) : Color.secondary)
+            Text("\(pill.count)").foregroundStyle(on ? Color(css: colors.onFilterOn).opacity(0.8) : Color(css: colors.fgSecondary))
             if menu { Image(systemName: "chevron.down").font(.caption) }
         }
         .font(.subheadline)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .foregroundStyle(on ? Color.white : Color.primary)
-        .background(on ? Color.accentColor : Color.secondary.opacity(0.15))
+        .foregroundStyle(on ? Color(css: colors.onFilterOn) : Color(css: colors.fgPrimary))
+        .background(on ? Color(css: colors.filterOn) : Color(css: colors.fillBase))
         .clipShape(Capsule())
     }
 }
@@ -533,7 +551,7 @@ struct TaskLine: View {
                 Button {
                     session.setCompleted(task.id, !task.completed)
                 } label: {
-                    CompleteCircle(done: task.completed)
+                    CompleteCircle(done: task.completed, color: Color(css: session.colors.buttons))
                 }
                 .buttonStyle(.plain)
             } else {
@@ -561,8 +579,9 @@ struct TaskLine: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if task.starred { Image(systemName: "star.fill").foregroundStyle(.red) }
+            if task.starred { Image(systemName: "star.fill").foregroundStyle(Color(css: session.colors.ribbon)) }
         }
+        .themedRow(session)
         .contextMenu {
             if task.isWebLink, let url = task.url.flatMap({ URL(string: $0) }) {
                 Button("Open Link") { openURL(url) }
@@ -620,11 +639,13 @@ func dueColor(_ tone: DueTone) -> Color {
 struct CompleteCircle: View {
     let done: Bool
     var size: CGFloat = 24
+    /// The theme's colour for buttons (WxCore ColorSet `buttons`).
+    var color: Color = .secondary
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.secondary, lineWidth: 2)
-            if done { Circle().fill(Color.secondary).padding(size / 5) }
+            Circle().stroke(color, lineWidth: 2)
+            if done { Circle().fill(color).padding(size / 5) }
         }
         .frame(width: size, height: size)
     }
@@ -748,6 +769,7 @@ struct TaskScreen: View {
                     }
                 }
             }
+            .themed(session)
             .navigationTitle(session.list(task.listID)?.sidebarName ?? "")
             .onAppear { title = task.title; titleBefore = task.title }
             .onDisappear { saveTitle() }
@@ -1103,6 +1125,7 @@ struct SettingsScreen: View {
                 Button("Delete Account…", role: .destructive) { deleting = true }
             }
         }
+        .themed(session)
         .navigationTitle("Settings")
         .onAppear { name = session.myName; nameBefore = name }
         .onDisappear { saveName() }
@@ -1214,6 +1237,7 @@ struct TagScreen: View {
                 }
             }
         }
+        .themed(session)
         .navigationTitle("#" + tag)
     }
 }
@@ -1302,6 +1326,7 @@ struct FeedList: View {
                 }
             }
         }
+        .themed(session)
     }
 
     /// Who did it: their name as you know them, else the name the history gives.
@@ -1498,6 +1523,7 @@ struct DevicesScreen: View {
                 }
             }
         }
+        .themed(session)
         .navigationTitle("Devices")
         .task { devices = await session.devices() }
     }
@@ -1548,5 +1574,40 @@ struct KeepAccountSheet: View {
             .navigationTitle("Keep Your Lists")
             .toolbar { Button("Cancel") { dismiss() } }
         }
+    }
+}
+
+extension Color {
+    /// A theme colour ("#rrggbb" or "rgba(r,g,b,a)", WxCore ColorSet) as a SwiftUI colour.
+    init(css: String) {
+        if css.hasPrefix("#") {
+            let c = ColorSystem.M.rgb(css)
+            self.init(red: c[0] / 255, green: c[1] / 255, blue: c[2] / 255)
+            return
+        }
+        let inside = css.drop { $0 != "(" }.dropFirst().prefix { $0 != ")" }
+        let parts = inside.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        if parts.count == 4 {
+            self.init(red: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255, opacity: parts[3])
+        } else {
+            self = .primary
+        }
+    }
+}
+
+extension View {
+    /// A row on the theme's raised surface.
+    func themedRow(_ session: Session) -> some View {
+        listRowBackground(Color(css: session.colors.bgRaised))
+    }
+
+    /// A list on the theme's background, its rows on the theme's raised surface.
+    func themed(_ session: Session) -> some View {
+        let colors = session.colors
+        return self
+            .scrollContentBackground(.hidden)
+            .background(Color(css: colors.bgBase))
+            .toolbarBackground(Color(css: colors.bgBase), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
     }
 }

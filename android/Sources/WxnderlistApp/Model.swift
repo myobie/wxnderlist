@@ -310,6 +310,16 @@ enum Place: Hashable {
         }
     }
 
+    /// The account's look (theme, light or dark, font), from its settings.
+    var appearance: Appearance {
+        _ = version
+        return store.appearance()
+    }
+
+    /// The colours to draw with: the theme's light or dark set.
+    var systemDark = false
+    var colors: ColorSet.Colors { appearance.colors(systemDark: systemDark) }
+
     /// A web link item: read its page again (title, picture, description).
     func refreshLink(_ id: String) {
         let engine = self.engine
