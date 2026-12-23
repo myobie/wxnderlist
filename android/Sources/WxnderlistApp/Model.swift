@@ -590,6 +590,42 @@ enum Place: Hashable {
         return ((try? store.preference(forList: listID)) ?? nil)?.sort ?? "shared"
     }
 
+    // MARK: Reordering (as on the iPhone)
+
+    /// Dragging reorders a list in shared or my own order, and Today and Tomorrow (ordered by position).
+    func canReorder(_ place: Place) -> Bool {
+        switch place {
+        case .smart(let raw): return raw == Store.SmartList.today.rawValue || raw == Store.SmartList.tomorrow.rawValue
+        case .list(let id): return ["shared", "manual"].contains(sort(id))
+        }
+    }
+
+    /// Within a group, only where the order in it is by position (WxCore GroupReorder).
+    func canReorderInGroups(_ place: Place, _ grouping: Grouping) -> Bool {
+        switch place {
+        case .smart(let raw): return GroupReorder.allowed(smart: raw, sort: "shared", grouping: grouping)
+        case .list(let id): return GroupReorder.allowed(smart: nil, sort: sort(id), grouping: grouping)
+        }
+    }
+
+    /// A row dragged among `rows` (the ids in their drawn order) to above the row at `to`.
+    func reorder(_ place: Place, rows: [String], from: IndexSet, to: Int) {
+        guard let index = from.first, index < rows.count else { return }
+        let id = rows[index]
+        guard let placement = GroupReorder.placement(section: rows, dragged: [id], above: to) else { return }
+        switch place {
+        case .smart(let raw):
+            guard let kind = Store.SmartList(rawValue: raw) else { return }
+            perform { try await $0.reorderInSmartList(id, kind, placement) }
+        case .list(let listID):
+            if sort(listID) == "manual" {
+                perform { try await $0.reorderTaskPrivately(id, placement) }
+            } else {
+                perform { try await $0.reorderTask(id, placement) }
+            }
+        }
+    }
+
     func setSort(_ listID: String, _ sort: String) {
         perform { try await $0.setSort(listID: listID, sort) }
     }

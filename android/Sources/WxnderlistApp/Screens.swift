@@ -475,6 +475,8 @@ struct ListScreen: View {
     let session: Session
     let place: Place
     @State var newTitle = ""
+    /// Reorder mode: rows lose their menus so a long press drags them (Skip starts a drag with one).
+    @State var reordering = false
     @FocusState var adding: Bool
 
     var body: some View {
@@ -511,18 +513,30 @@ struct ListScreen: View {
             let view: GroupedView = { switch place { case .list(let id): .list(id); case .smart(let raw): .smart(Store.SmartList(rawValue: raw) ?? .all) } }()
             let grouping = session.grouping(view)
             if let sections = session.sections(open, by: grouping) {
+                // Within a group, where its order is by position: next to its neighbours there.
+                let movable = reordering && session.canReorderInGroups(place, grouping)
                 ForEach(sections, id: \.id) { section in
                     Section(section.title) {
                         ForEach(section.tasks, id: \.id) { task in
-                            TaskLine(session: session, task: task, showList: grouping != .list && !isList)
+                            if reordering {
+                                ReorderLine(session: session, task: task, place: place, rows: movable ? section.tasks.map(\.id) : [])
+                            } else {
+                                TaskLine(session: session, task: task, showList: grouping != .list && !isList)
+                            }
                         }
+                        .onMove(perform: movable ? { from, to in session.reorder(place, rows: section.tasks.map(\.id), from: from, to: to) } : nil)
                     }
                 }
             } else {
                 Section {
                     ForEach(open, id: \.id) { task in
-                        TaskLine(session: session, task: task, showList: !isList)
+                        if reordering {
+                            ReorderLine(session: session, task: task, place: place, rows: session.canReorder(place) ? open.map(\.id) : [])
+                        } else {
+                            TaskLine(session: session, task: task, showList: !isList)
+                        }
                     }
+                    .onMove(perform: reordering && session.canReorder(place) ? { from, to in session.reorder(place, rows: open.map(\.id), from: from, to: to) } : nil)
                 }
             }
             if !done.isEmpty {
@@ -539,10 +553,51 @@ struct ListScreen: View {
             if session.canUndo {
                 Button("Undo") { session.undoDelete() }
             }
+            if reordering {
+                Button("Done") { reordering = false }
+            } else if session.canReorder(place) || session.canReorderInGroups(place, session.grouping(view(place))) {
+                Button("Reorder") { reordering = true }
+            }
             ListMenuButton(session: session, place: place)
         }
         .onAppear { session.showing(list: listID, task: nil) }
+        // Reordering is for this visit: leaving the list ends it.
+        .onDisappear { reordering = false }
         .onDisappear { session.closed(list: listID, task: nil) }
+    }
+}
+
+func view(_ place: Place) -> GroupedView {
+    switch place {
+    case .list(let id): return .list(id)
+    case .smart(let raw): return .smart(Store.SmartList(rawValue: raw) ?? .all)
+    }
+}
+
+/// A row while reordering: its title, and ↑ and ↓ to move it past its neighbour (a long press
+/// on the title drags it). `rows`: the ids it moves among, in their drawn order; empty, it can't move.
+struct ReorderLine: View {
+    let session: Session
+    let task: TaskRecord
+    let place: Place
+    let rows: [String]
+
+    var body: some View {
+        let index = rows.firstIndex(of: task.id)
+        HStack(spacing: 12) {
+            Text(task.title).lineLimit(2)
+            Spacer()
+            if let index {
+                Button("↑") { session.reorder(place, rows: rows, from: IndexSet(integer: index), to: index - 1) }
+                    .disabled(index == 0)
+                    .accessibilityLabel(Text("Move Up"))
+                Button("↓") { session.reorder(place, rows: rows, from: IndexSet(integer: index), to: index + 2) }
+                    .disabled(index == rows.count - 1)
+                    .accessibilityLabel(Text("Move Down"))
+            }
+        }
+        .buttonStyle(.borderless)
+        .themedRow(session)
     }
 }
 
@@ -640,8 +695,12 @@ struct TaskLine: View {
 
     var body: some View {
         let _ = session.version
+        line.contextMenu { items }
+    }
+
+    var line: some View {
         let row = session.row(task, showList: showList)
-        HStack(spacing: 12) {
+        return HStack(spacing: 12) {
             if task.kind == .todo {
                 Button {
                     session.setCompleted(task.id, !task.completed)
@@ -684,7 +743,9 @@ struct TaskLine: View {
             if task.starred { Image(systemName: "star.fill").foregroundStyle(Color(css: session.colors.ribbon)) }
         }
         .themedRow(session)
-        .contextMenu {
+    }
+
+    @ViewBuilder var items: some View {
             if task.isWebLink, let url = task.url.flatMap({ URL(string: $0) }) {
                 Button("Open Link") { openURL(url) }
                 Button("Refresh Link Details") { session.refreshLink(task.id) }
@@ -697,7 +758,6 @@ struct TaskLine: View {
             Button("Due Tomorrow") { session.setDue(task.id, When.shortcuts(today: Store.localDate()).tomorrow) }
             if task.dueDate != nil { Button("Remove Due Date") { session.setDue(task.id, nil) } }
             Button("Delete", role: .destructive) { session.delete(task.id) }
-        }
     }
 }
 
