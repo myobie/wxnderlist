@@ -750,6 +750,9 @@ struct TaskLine: View {
             Button(task.starred ? "Unstar" : "Star") { session.setStarred(task.id, !task.starred) }
             if task.kind == .todo {
                 Button(task.completed ? "Mark as Not Done" : "Complete") { session.setCompleted(task.id, !task.completed) }
+                if !task.completed { Button("Turn Into Page") { session.setKind(task.id, .page) } }
+            } else {
+                Button("Turn Into To-Do") { session.setKind(task.id, .todo) }
             }
             Button("Due Today") { session.setDue(task.id, Store.localDate()) }
             Button("Due Tomorrow") { session.setDue(task.id, When.shortcuts(today: Store.localDate()).tomorrow) }
@@ -827,6 +830,8 @@ struct TaskScreen: View {
     @State var pickedName: String?
     @State var pickedType: String?
     @State var day = Date()
+    /// A comment being edited.
+    @State var editing: Editing?
     @State var pickingReminder = false
     @State var reminderAt = Date()
     @State var reminderProblem: String?
@@ -926,6 +931,7 @@ struct TaskScreen: View {
                             Text(c.text)
                         }
                         .contextMenu {
+                            if c.authorID == session.me { Button("Edit…") { editing = Editing(id: c.id, title: "Edit Comment", text: c.text, what: .comment) } }
                             if let prompt = session.reportPrompt(c) {
                                 Button(prompt.menuTitle) { session.report(prompt) }
                             }
@@ -956,6 +962,13 @@ struct TaskScreen: View {
                 Section {
                     NavigationLink(value: Session.HistorySubject.task(task.id)) { Text("History") }
                     Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
+                    let markdown = session.pageMarkdown(task.id)
+                    if !markdown.isEmpty { Button("Copy Page as Markdown") { UIPasteboard.general.string = markdown } }
+                    if task.kind != .todo {
+                        Button("Turn Into To-Do") { session.setKind(task.id, .todo) }
+                    } else if !task.completed {
+                        Button("Turn Into Page") { session.setKind(task.id, .page) }
+                    }
                 }
                 .themedRow(session)
                 Section {
@@ -968,6 +981,9 @@ struct TaskScreen: View {
             }
             .themed(session)
             .navigationTitle(session.list(task.listID)?.sidebarName ?? "")
+            .sheet(item: $editing) { e in
+                NameSheet(title: e.title, initial: e.text) { session.editComment(e.id, $0) }
+            }
             .onAppear {
                 title = task.title; titleBefore = task.title
                 session.showing(list: task.listID, task: task.id)
@@ -997,6 +1013,9 @@ struct PagePart: View {
     let session: Session
     let taskID: String
     let drawn: PageDrawn
+    /// A link's address or title being edited.
+    @State var editing: Editing?
+    @Environment(\.openURL) var openURL
 
     var body: some View {
         let _ = session.version
@@ -1020,6 +1039,18 @@ struct PagePart: View {
                     VStack(alignment: .leading) {
                         Text(link.title ?? link.url)
                         Text(url.host ?? link.url).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                // As on the iPhone: Open, Copy Address, Edit Address…, Rename… (WxCore editLinkAddress, renameLink).
+                .contextMenu {
+                    Button("Open") { openURL(url) }
+                    Button("Copy Address") { UIPasteboard.general.string = link.url }
+                    Button("Edit Address…") { editing = Editing(id: link.id, title: "Edit Address", text: link.url, what: .linkAddress) }
+                    Button("Rename…") { editing = Editing(id: link.id, title: "Rename Link", text: link.title ?? "", what: .linkTitle) }
+                }
+                .sheet(item: $editing) { e in
+                    NameSheet(title: e.title, initial: e.text) { new in
+                        if e.what == .linkAddress { session.editLinkAddress(e.id, new) } else { session.renameLink(e.id, new) }
                     }
                 }
             }
@@ -1151,6 +1182,8 @@ struct ListMenuButton: View {
         case .shareAsText, .copyAsText:
             if let list, item == .shareAsText {
                 ShareLink(item: session.listText(list.id)) { Text(item.title) }
+            } else if let list {
+                Button(item.title) { UIPasteboard.general.string = session.listText(list.id) }
             }
         case .leave(let leaving):
             Button(item.title, role: .destructive) { confirming = leaving }
@@ -1990,4 +2023,13 @@ struct RemindMe: View {
         f.dateFormat = "HH:mm"
         return f.string(from: date)
     }
+}
+
+/// Text being edited in a sheet: a comment, or a link's address or title.
+struct Editing: Identifiable {
+    enum What { case comment, linkAddress, linkTitle }
+    let id: String
+    let title: String
+    let text: String
+    let what: What
 }

@@ -508,6 +508,32 @@ enum Place: Hashable {
         return true
     }
 
+    /// Turn Into Page or Turn Into To-Do.
+    func setKind(_ id: String, _ kind: TaskRecord.Kind) {
+        perform { try await $0.setKind(id, kind) }
+    }
+
+    /// Copy Page as Markdown's text; "" when the page has nothing to copy.
+    func pageMarkdown(_ taskID: String) -> String {
+        (try? store.pageMarkdown(taskID: taskID)) ?? ""
+    }
+
+    func editComment(_ id: String, _ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        perform { try await $0.editComment(id, text: text) }
+    }
+
+    func renameLink(_ id: String, _ title: String) {
+        perform { try await $0.renameLink(id, title: title) }
+    }
+
+    func editLinkAddress(_ id: String, _ url: String) {
+        let url = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !url.isEmpty else { return }
+        perform { try await $0.editLinkAddress(id, url: url) }
+    }
+
     func setRepeat(_ id: String, _ choice: When.RepeatChoice) {
         perform { try await $0.setRepeat(task: id, choice.type, choice.interval) }
     }
