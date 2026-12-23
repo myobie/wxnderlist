@@ -90,6 +90,9 @@ public enum PadPanes {
     public static let cardControl = 44.0
     /// The newest comment's bubble over them.
     public static let cardBubble = 48.0
+    /// Its author's picture and its count are both this size, with the same room on every side.
+    public static let cardBubbleEnd = 36.0
+    public static let cardBubbleInset = (cardBubble - cardBubbleEnd) / 2
     /// Under the newest comment, so that at the thread's end it's this much above the comment field.
     public static let cardThreadEnd = cardNavigation * 3 + cardControl
     /// The card's bottom corners follow the screen's, and are never less round than this: around the comment

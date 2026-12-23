@@ -286,7 +286,7 @@ struct LatestCommentBubble: View {
             let time = UUIDv7.date(of: latest.id).map { RelativeTime.text($0, now: context.date) } ?? ""
             Button(action: open) {
                 HStack(spacing: 10) {
-                    AvatarView(userID: latest.authorID, size: D.bubbleAvatar, initialSize: 13)
+                    AvatarView(userID: latest.authorID, size: inCard ? PadPanes.cardBubbleEnd : D.bubbleAvatar, initialSize: 13)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(CommentText.plain(latest.text).replacingOccurrences(of: "\n", with: " "))
                             .font(DetailFont.font(D.bubbleText)).foregroundStyle(swatch.fgPrimary).lineLimit(1)
@@ -299,12 +299,12 @@ struct LatestCommentBubble: View {
                     Text("\(count)")
                         .font(DetailFont.font(D.bubbleText, .bold)).monospacedDigit()
                         .foregroundStyle(swatch.buttons)
-                        .padding(.horizontal, 12)
-                        .frame(minWidth: D.bubbleBadge, minHeight: D.bubbleBadge)
+                        .padding(.horizontal, inCard ? 8 : 12)
+                        .frame(minWidth: inCard ? PadPanes.cardBubbleEnd : D.bubbleBadge, minHeight: inCard ? PadPanes.cardBubbleEnd : D.bubbleBadge)
                         .background(Capsule().fill(inCard ? swatch.bgRaised : swatch.bgBase))
                 }
-                .padding(.leading, 9)
-                .padding(.trailing, 7)
+                .padding(.leading, inCard ? PadPanes.cardBubbleInset : 9)
+                .padding(.trailing, inCard ? PadPanes.cardBubbleInset : 7)
                 .frame(height: inCard ? PadPanes.cardBubble : D.bubbleHeight)
                 .contentShape(Capsule())
                 .navGlass(Capsule(), swatch: swatch)
