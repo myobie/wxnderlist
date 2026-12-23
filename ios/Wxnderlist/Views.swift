@@ -2477,7 +2477,7 @@ struct TaskRow: View {
                     .help(label)
             }
         case .subtasks:
-            CountChipView(symbol: "checkmark.square", text: form == .full ? "\(content.subtasksDone)/\(content.subtasksTotal)" : "", color: swatch.fgSecondary)
+            CountChipView(symbol: "checklist", text: form == .full ? "\(content.subtasksDone)/\(content.subtasksTotal)" : "", color: swatch.fgSecondary)
                 .fixedSize()  // whole: the title wraps first
                 .accessibilityLabel("\(content.subtasksDone) of \(content.subtasksTotal) subtasks done")
         case .links:

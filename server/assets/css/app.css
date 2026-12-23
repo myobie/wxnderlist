@@ -788,9 +788,21 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
 
 /* Rows: the title and its second text on the left; chips, date and star at the right edge. */
-.wx-app .wx-task { padding: 0 6px 0 16px; min-height: 46px; }
 .wx-app .wx-task .wx-meta { flex: 1 1 0; }
-.wx-app .wx-task input[type=checkbox] { width: 20px; height: 20px; border-radius: 6px; }
+/* The Mac's row (TaskCell): a 44 card, the 18 box 13 in from its left, top and bottom, the title 48 in and 10 before its
+   second text, the counts 4 before the star's 38 column, the star's middle 20 from the right edge. A phone has its own, below. */
+@media not ((max-width: 699px) or ((max-height: 500px) and (pointer: coarse))) {
+  .wx-app .wx-task { padding: 0 0 0 13px; gap: 10px; }
+  .wx-app .wx-task > input[type=checkbox] { margin-right: 7px; }
+  /* What isn't a to-do: a 22 mark on the box's middle. A link's preview is 28, 8 in. */
+  .wx-app .wx-task > .wx-kind { width: 22px; height: 22px; margin: 0 5px 0 -2px; }
+  .wx-app .wx-task > .wx-kind-mark { width: 28px; height: 28px; margin: 0 2px 0 -5px; }
+  .wx-app .wx-task > .wx-row-meta { margin-right: -6px; }
+  .wx-app .wx-task > .wx-star { padding-right: 2px; }
+  .wx-app .wx-task > .wx-star .wx-ribbon { right: 8px; }
+  /* Centred on the capitals, as the Mac draws them, whatever the font's line. The padding keeps descenders from being cut. */
+  .wx-app .wx-task > .wx-task-title, .wx-app .wx-task > .wx-meta > span { text-box: trim-both cap alphabetic; padding-block: .4em; }
+}
 
 .wx-app .wx-menu > button { display: flex; align-items: center; justify-content: space-between; text-align: left; height: 36px; padding: 0 10px; border-radius: 8px; color: var(--fg-primary); font-size: 14px; font-weight: 500; background: none; cursor: pointer; }
 .wx-app .wx-menu > button:hover { background: var(--fill-base); }
@@ -1275,7 +1287,10 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-row-meta { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
 .wx-app .wx-row-meta > * { flex: none; white-space: nowrap; }
 .wx-app .wx-row-meta > .wx-count, .wx-app .wx-row-meta > .wx-sub-chip { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
-.wx-app .wx-row-meta > .wx-sub-chip { height: auto; padding: 0; background: none; font-size: 12px; opacity: .8; }
+.wx-app .wx-row-meta > .wx-sub-chip { height: auto; padding: 0; background: none; }
+.wx-app .wx-row-meta > :is(.wx-sub-chip, .wx-count:not(.wx-unread)) { font-size: 12px; font-weight: 600; opacity: 1; }
+/* A number's capitals level with its icon's middle (WxCore's CountChip), not its line's. */
+.wx-app .wx-row-meta :is(.wx-n, .wx-date > span) { text-box: trim-both cap alphabetic; }
 /* Short of room (fixtures/row_meta.json): numbers go first, then the icons; new comments keep their filled icon. */
 @container (max-width: 560px) { .wx-app .wx-row-meta .wx-n { display: none; } }
 /* Short of room the capsule's avatars give way, then its eyes go with the other icons (fixtures/row_meta.json). */

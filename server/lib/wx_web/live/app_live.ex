@@ -5033,7 +5033,7 @@ defmodule WxWeb.AppLive do
          container queries on the row's width in app.css. --%>
     <span class="wx-row-meta">
       <.here_capsule :if={@here} capsule={@here} now={@here_now} id={"here-#{@key || @task.id}"} names={@names} users={@users} />
-      <span :if={@total > 0} class="wx-sub-chip" title="Subtasks" aria-label={"#{@done} of #{@total} subtasks done"}><.icon name="icon-xmark-square-16" class="wx-line-icon" /><span class="wx-n">{@done}/{@total}</span></span>
+      <span :if={@total > 0} class="wx-sub-chip" title="Subtasks" aria-label={"#{@done} of #{@total} subtasks done"}><.icon name="icon-checklist-16" class="wx-line-icon" /><span class="wx-n">{@done}/{@total}</span></span>
       <span :if={@links > 0} class="wx-count" title="Links" aria-label={"#{@links} link#{if @links != 1, do: "s"}"}><.icon name="icon-link-16" class="wx-line-icon" /><span class="wx-n">{@links}</span></span>
       <%!-- New comments (someone else's, since you last opened it): a filled bubble and a bold count, as in the apps. --%>
       <span :if={@comments > 0} class={["wx-count", @unread > 0 && "wx-unread"]} title="Comments"
