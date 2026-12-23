@@ -96,7 +96,7 @@ SwiftUI, in `ios/`, generated from `ios/project.yml` like the Mac app. `make ios
     bin/app-store-screenshots              # seed, then every size
     bin/app-store-screenshots shots duo    # one size again
 
-They go to `.build/app-store-screenshots/<size>/`, numbered in the order App Store Connect shows them. The Duo's set has both: folded (1398×2034) and open (2852×2006, wider than tall). Only a UI test can open the Duo's hinge and take a picture of the open screen, so the open ones come from `ios/WxnderlistUITests/DuoOpenShots.swift`, which the script runs.
+They go to `.build/app-store-screenshots/<size>/`, numbered in the order App Store Connect shows them. The Duo's set has both: folded (1398×2034) and open (2853×2007, wider than tall). Only a UI test can move the Duo's hinge and take a picture of the open screen, so all the Duo's come from `ios/WxnderlistUITests/DuoShots.swift`, which the script runs.
 
 ## Icons
 
