@@ -1332,6 +1332,7 @@ struct SettingsScreen: View {
                     LabeledContent("Email", value: session.account.email)
                 }
                 NavigationLink("Devices") { DevicesScreen(session: session) }
+                if !session.isGuest { NavigationLink("Agents") { AgentsScreen(session: session) } }
             }
             .themedRow(session)
             Section("Smart Lists") {
