@@ -416,6 +416,9 @@ struct ListScreen: View {
         let isCompleted: Bool = { if case .smart("completed") = place { true } else { false } }()
         let isList: Bool = { if case .list = place { true } else { false } }()
         List {
+            if let bar = session.filterBar(place) {
+                Section { FilterPills(session: session, place: place, bar: bar) }
+            }
             if !isCompleted {
                 Section {
                     TextField("Add a to-do", text: $newTitle)
@@ -463,6 +466,48 @@ struct ListScreen: View {
             }
             ListMenuButton(session: session, place: place)
         }
+    }
+}
+
+/// The filter pills above a list (WxCore ItemFilter.Bar): All, then tags or kinds, with counts.
+/// In a list with both, the All pill is a menu that switches between them.
+struct FilterPills: View {
+    let session: Session
+    let place: Place
+    let bar: ItemFilter.Bar
+
+    var body: some View {
+        let _ = session.version
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(bar.pills, id: \.filter.id) { pill in
+                    let on = pill.filter == bar.selected
+                    if bar.switchable && (pill.filter == .all || pill.filter == .allTypes) {
+                        Menu {
+                            Button("All tags") { session.pick(.all, in: place) }
+                            Button("All types") { session.pick(.allTypes, in: place) }
+                        } label: { label(pill, on: on, menu: true) }
+                    } else {
+                        Button { session.pick(pill.filter, in: place) } label: { label(pill, on: on, menu: false) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    func label(_ pill: ItemFilter.Pill, on: Bool, menu: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(pill.label)
+            Text("\(pill.count)").foregroundStyle(on ? Color.white.opacity(0.8) : Color.secondary)
+            if menu { Image(systemName: "chevron.down").font(.caption) }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .foregroundStyle(on ? Color.white : Color.primary)
+        .background(on ? Color.accentColor : Color.secondary.opacity(0.15))
+        .clipShape(Capsule())
     }
 }
 

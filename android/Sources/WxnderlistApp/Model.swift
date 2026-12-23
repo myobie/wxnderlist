@@ -184,6 +184,8 @@ enum Place: Hashable {
     var reporting: Reporting?
     /// A to-do a link opened (home shows it).
     var opening: String?
+    /// The filter pill picked in each list (session state, as on the iPhone).
+    var itemFilters: [Place: ItemFilter] = [:]
     @ObservationIgnored private var observer: StoreObserver?
 
     init(account: Account) throws {
@@ -234,15 +236,45 @@ enum Place: Hashable {
     /// What a screen of to-dos shows: open ones, then completed ones.
     func tasks(_ place: Place) -> (open: [TaskRecord], done: [TaskRecord]) {
         _ = version
-        switch place {
-        case .list(let id):
-            let all = (try? store.sortedTasks(inList: id)) ?? []
-            return (all.filter { !$0.completed }, all.filter { $0.completed })
-        case .smart(let raw):
-            guard let kind = Store.SmartList(rawValue: raw) else { return ([], []) }
-            if kind == .completed { return ([], (try? store.smartList(.completed)) ?? []) }
-            return ((try? store.smartList(kind)) ?? [], [])
+        if case .smart("completed") = place { return ([], (try? store.smartList(.completed)) ?? []) }
+        var all = unfiltered(place)
+        if let filter = appliedFilter(place, all: all), filter != .all {
+            all = all.filter { filter.matches($0, store: store) }
         }
+        return (all.filter { !$0.completed }, all.filter { $0.completed })
+    }
+
+    /// Everything a place shows, before a pill filters it.
+    private func unfiltered(_ place: Place) -> [TaskRecord] {
+        switch place {
+        case .list(let id): return (try? store.sortedTasks(inList: id)) ?? []
+        case .smart(let raw):
+            guard let kind = Store.SmartList(rawValue: raw) else { return [] }
+            return (try? store.smartList(kind)) ?? []
+        }
+    }
+
+    private func smartKind(_ place: Place) -> Store.SmartList? {
+        if case .smart(let raw) = place { Store.SmartList(rawValue: raw) } else { nil }
+    }
+
+    /// The filter that applies in a place (WxCore ItemFilter.applied), nil where there are no pills.
+    private func appliedFilter(_ place: Place, all: [TaskRecord]) -> ItemFilter? {
+        guard ItemFilter.filters(smart: smartKind(place)) else { return nil }
+        return ItemFilter.applied(itemFilters[place] ?? .all, for: all, store: store)
+    }
+
+    /// The pills above a list, nil when there's nothing to filter.
+    func filterBar(_ place: Place) -> ItemFilter.Bar? {
+        _ = version
+        guard ItemFilter.filters(smart: smartKind(place)) else { return nil }
+        let bar = ItemFilter.bar(for: unfiltered(place), chosen: itemFilters[place] ?? .all, store: store)
+        return bar.pills.isEmpty ? nil : bar
+    }
+
+    func pick(_ filter: ItemFilter, in place: Place) {
+        itemFilters[place] = filter
+        version += 1
     }
 
     func title(_ place: Place) -> String {
@@ -270,8 +302,10 @@ enum Place: Hashable {
         case .smart(let raw): smart = Store.SmartList(rawValue: raw)
         }
         let (kind, target) = (smart, listID)
+        // A tag pill picked: the new item gets the tag, so it stays in view.
+        let filter = appliedFilter(place, all: unfiltered(place))
         perform { engine in
-            let item = try await engine.addItem(text, toList: target, dates: dates, smart: kind)
+            let item = try await engine.addItem(text, toList: target, dates: dates, smart: kind, filter: filter)
             Task { await engine.titleLinkItemFromPage(item.id) }
         }
     }
