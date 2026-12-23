@@ -77,6 +77,8 @@ enum Place: Hashable {
     let coordinator: SyncCoordinator
     var version = 0
     var status: SyncCoordinator.Status?
+    /// The Report or Block sheet, open over every screen (home presents it).
+    var reporting: Reporting?
     @ObservationIgnored private var observer: StoreObserver?
 
     init(account: Account) throws {
@@ -457,6 +459,82 @@ enum Place: Hashable {
         case .syncing: "Syncing…"
         case .offline(let why), .failed(let why), .limited(let why): why
         case .idle, nil: nil
+        }
+    }
+
+    // MARK: Invitations you haven't answered
+
+    /// A list or shared folder someone invited you to.
+    struct Invitation: Identifiable {
+        enum Kind { case list, folder }
+        let id: String
+        let kind: Kind
+        let title: String
+        let invitedBy: String?
+        let role: String
+    }
+
+    func invitations() -> [Invitation] {
+        _ = version
+        let lists = ((try? store.myMemberships()) ?? []).filter { !$0.isAccepted }.map {
+            Invitation(id: $0.id, kind: .list, title: list($0.listID)?.title ?? "A shared list", invitedBy: $0.invitedByID, role: $0.role)
+        }
+        let folders = ((try? store.myFolderMemberships()) ?? []).filter { !$0.isAccepted }.map { m in
+            Invitation(id: m.id, kind: .folder,
+                       title: ((try? store.fetch(SharedFolderRecord.self, id: m.sharedFolderID)) ?? nil)?.title ?? "A shared folder",
+                       invitedBy: m.invitedByID, role: m.role)
+        }
+        return lists + folders
+    }
+
+    func accept(_ invitation: Invitation) {
+        let id = invitation.id
+        switch invitation.kind {
+        case .list: perform { try await $0.acceptInvite(membershipID: id) }
+        case .folder: perform { try await $0.acceptFolderInvite(membershipID: id) }
+        }
+    }
+
+    func decline(_ invitation: Invitation) {
+        let id = invitation.id
+        switch invitation.kind {
+        case .list: perform { try await $0.removeMembership(id) }
+        case .folder: perform { try await $0.removeFolderMembership(id) }
+        }
+    }
+
+    // MARK: Report and block (WxCore's ReportPrompt decides what's offered and every sentence)
+
+    struct Reporting: Identifiable {
+        let prompt: ReportPrompt
+        var id: String { prompt.personID + ":" + String(describing: prompt.target) }
+    }
+
+    func reportPrompt(_ invitation: Invitation) -> ReportPrompt? {
+        switch invitation.kind {
+        case .list:
+            guard let m = ((try? store.myMemberships()) ?? []).first(where: { $0.id == invitation.id }) else { return nil }
+            return ReportPrompt.listInvitation(m, store: store, me: me)
+        case .folder:
+            guard let m = ((try? store.myFolderMemberships()) ?? []).first(where: { $0.id == invitation.id }) else { return nil }
+            return ReportPrompt.folderInvitation(m, store: store, me: me)
+        }
+    }
+
+    func reportPrompt(_ comment: CommentRecord) -> ReportPrompt? { ReportPrompt.comment(comment, store: store, me: me) }
+
+    func report(_ prompt: ReportPrompt?) {
+        if let prompt { reporting = Reporting(prompt: prompt) }
+    }
+
+    /// Sends it (or with `blockOnly`, just the block); returns what the sheet ends with.
+    func sendReport(_ prompt: ReportPrompt, note: String, alsoBlock: Bool, blockOnly: Bool) async -> (title: String, text: String?) {
+        do {
+            let blocked = try await prompt.send(engine, note: note, alsoBlock: alsoBlock, blockOnly: blockOnly)
+            await coordinator.nudge()
+            return blockOnly ? (prompt.blockedDone, nil) : (ReportPrompt.thanks, prompt.blockedNote(blocked))
+        } catch {
+            return (ReportPrompt.failure(error), nil)
         }
     }
 

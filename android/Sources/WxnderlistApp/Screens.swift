@@ -105,6 +105,12 @@ struct ListsScreen: View {
                         }
                     }
                 } else {
+                let invitations = session.invitations()
+                if !invitations.isEmpty {
+                    Section("Invitations") {
+                        ForEach(invitations) { InvitationRow(session: session, invitation: $0) }
+                    }
+                }
                 Section {
                     if let inbox = session.inbox {
                         NavigationLink(value: Place.list(inbox.id)) {
@@ -143,6 +149,9 @@ struct ListsScreen: View {
                 }
             }
             .navigationTitle("Lists")
+            .sheet(item: Binding(get: { session.reporting }, set: { session.reporting = $0 })) { item in
+                ReportSheet(session: session, prompt: item.prompt)
+            }
             .navigationDestination(for: Place.self) { place in
                 ListScreen(session: session, place: place)
             }
@@ -566,6 +575,11 @@ struct TaskScreen: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(session.name(c.authorID)).font(.caption).foregroundStyle(.secondary)
                             Text(c.text)
+                        }
+                        .contextMenu {
+                            if let prompt = session.reportPrompt(c) {
+                                Button(prompt.menuTitle) { session.report(prompt) }
+                            }
                         }
                     }
                     HStack {
@@ -1083,5 +1097,98 @@ enum ActivityRow: Identifiable {
             }
         }
         return rows
+    }
+}
+
+/// A list or shared folder you're invited to: who asked, as what, Accept or Decline.
+struct InvitationRow: View {
+    let session: Session
+    let invitation: Session.Invitation
+
+    var body: some View {
+        let _ = session.version
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Circle().fill(Color.blue).frame(width: 8, height: 8)
+                Text(invitation.title).fontWeight(.semibold)
+            }
+            Text("\(session.name(invitation.invitedBy ?? "")) invited you to this \(invitation.kind == .list ? "list" : "folder"). You'd join as \(invitation.role).")
+                .font(.subheadline).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Button("Decline") { session.decline(invitation) }.buttonStyle(.bordered)
+                Button("Accept") { session.accept(invitation) }.buttonStyle(.borderedProminent)
+            }
+            if let prompt = session.reportPrompt(invitation) {
+                Button(prompt.menuTitle) { session.report(prompt) }
+                    .font(.footnote).buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Report or Block: what it says is WxCore's (ReportPrompt), as on the iPhone and the web.
+struct ReportSheet: View {
+    let session: Session
+    let prompt: ReportPrompt
+    @Environment(\.dismiss) var dismiss
+    @State var note = ""
+    @State var alsoBlock = false
+    @State var busy = false
+    @State var confirmBlock = false
+    @State var doneTitle: String?
+    @State var doneText: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let doneTitle {
+                    Section {
+                        Text(doneTitle)
+                        if let doneText { Text(doneText).foregroundStyle(.secondary) }
+                    }
+                } else {
+                    Section {
+                        Text(prompt.intro)
+                        TextField(ReportPrompt.notePlaceholder, text: $note, axis: .vertical)
+                        Text(prompt.privacy).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Section {
+                        if prompt.blocked {
+                            Text(prompt.blockedAlready).foregroundStyle(.secondary)
+                        } else {
+                            Toggle(prompt.alsoBlockTitle, isOn: $alsoBlock)
+                        }
+                    }
+                    Section {
+                        Button(ReportPrompt.reportButton) { send(blockOnly: false) }.disabled(busy)
+                        if !prompt.blocked {
+                            Button(ReportPrompt.blockButton, role: .destructive) { confirmBlock = true }.disabled(busy)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(prompt.title)
+            .toolbar {
+                Button(doneTitle == nil ? "Cancel" : "Done") { dismiss() }
+            }
+            .confirmationDialog(prompt.blockQuestion, isPresented: $confirmBlock, titleVisibility: .visible) {
+                Button(ReportPrompt.blockConfirm, role: .destructive) { send(blockOnly: true) }
+            } message: {
+                Text(ReportPrompt.blockExplanation)
+            }
+        }
+        .onAppear { alsoBlock = prompt.alsoBlockByDefault }
+    }
+
+    func send(blockOnly: Bool) {
+        busy = true
+        let prompt = prompt, note = note, alsoBlock = alsoBlock
+        Task {
+            let outcome = await session.sendReport(prompt, note: note, alsoBlock: alsoBlock, blockOnly: blockOnly)
+            doneTitle = outcome.title
+            doneText = outcome.text
+            busy = false
+        }
     }
 }

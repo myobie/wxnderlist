@@ -1,6 +1,6 @@
 # Android
 
-The Android app is SwiftUI that [Skip](https://skip.dev) draws with Compose, on WxCore compiled for Android (Skip's native mode): the same Swift as the Mac and iPhone. WxCore's tests pass on an Android emulator. The app signs in with an email code; shows the Inbox, smart lists, lists and folders; a list's to-dos, grouped and sorted; a to-do's details, page, subtasks and comments; sharing, search, tags, activity and Settings; and syncs, with live updates. It isn't offered anywhere yet.
+The Android app is SwiftUI that [Skip](https://skip.dev) draws with Compose, on WxCore compiled for Android (Skip's native mode): the same Swift as the Mac and iPhone. WxCore's tests pass on an Android emulator. The app signs in with an email code; shows the Inbox, smart lists, lists and folders; a list's to-dos, grouped and sorted; a to-do's details, page, subtasks and comments; sharing, invitations (accept, decline, report or block), search, tags, activity and Settings; and syncs, with live updates. It isn't offered anywhere yet.
 
 ## Building
 
