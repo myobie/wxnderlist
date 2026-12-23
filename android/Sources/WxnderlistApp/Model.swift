@@ -594,6 +594,28 @@ enum Place: Hashable {
         perform { _ = try await $0.createPrivateFolder(title: title) }
     }
 
+    func newSharedFolder(_ title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        perform { _ = try await $0.createSharedFolder(title: title) }
+    }
+
+    /// Sort Lists A–Z: the sidebar's order, once.
+    func sortListsAlphabetically() {
+        perform { try await $0.sortSidebarAlphabetically() }
+    }
+
+    /// Join with Invite Link…: nil when joined (the list arrives with the sync), else why not.
+    func join(inviteLink text: String) async -> String? {
+        do {
+            _ = try await engine.join(inviteLink: text.trimmingCharacters(in: .whitespacesAndNewlines))
+            await coordinator.nudge()
+            return nil
+        } catch {
+            return UserFacingError.words(for: error)
+        }
+    }
+
     func renameList(_ id: String, _ title: String) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }

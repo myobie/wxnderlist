@@ -154,6 +154,7 @@ struct ListsScreen: View {
     let session: Session
     let signOut: () -> Void
     @State var naming: Naming?
+    @State var joinProblem: String?
     @State var query = ""
     /// Folders closed on this screen (open unless closed).
     @State var closed: Set<String> = []
@@ -257,17 +258,28 @@ struct ListsScreen: View {
                 Menu {
                     Button("New List") { naming = .newList }
                     Button("New Folder") { naming = .newFolder }
+                    Button("New Shared Folder") { naming = .newSharedFolder }
+                    Divider()
+                    Button("Sort Lists A–Z") { session.sortListsAlphabetically() }
+                    Button("Join with Invite Link…") { naming = .join }
                 } label: {
                     Image(systemName: "plus")
                 }
             }
             .sheet(item: $naming) { what in
-                NameSheet(title: what.title, initial: "") { name in
+                NameSheet(title: what.title, initial: "", placeholder: what == .join ? "Paste the link someone sent you" : "Name") { name in
                     switch what {
                     case .newList: session.newList(name)
                     case .newFolder: session.newFolder(name)
+                    case .newSharedFolder: session.newSharedFolder(name)
+                    case .join: Task { joinProblem = await session.join(inviteLink: name) }
                     }
                 }
+            }
+            .alert("Couldn't Join", isPresented: Binding(get: { joinProblem != nil }, set: { if !$0 { joinProblem = nil } })) {
+                Button("OK", role: .cancel) { joinProblem = nil }
+            } message: {
+                Text(joinProblem ?? "")
             }
         }
     }
@@ -310,15 +322,23 @@ extension ListsScreen {
 
 /// What the name sheet makes.
 enum Naming: String, Identifiable {
-    case newList, newFolder
+    case newList, newFolder, newSharedFolder, join
     var id: String { rawValue }
-    var title: String { self == .newList ? "New List" : "New Folder" }
+    var title: String {
+        switch self {
+        case .newList: "New List"
+        case .newFolder: "New Folder"
+        case .newSharedFolder: "New Shared Folder"
+        case .join: "Join with Invite Link"
+        }
+    }
 }
 
 /// Asks for a name: a list's or folder's, new or renamed.
 struct NameSheet: View {
     let title: String
     let initial: String
+    var placeholder = "Name"
     let done: (String) -> Void
     @State var name = ""
     @FocusState var focused: Bool
@@ -327,7 +347,7 @@ struct NameSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Name", text: $name)
+                TextField(placeholder, text: $name)
                     .focused($focused)
                     .onSubmit { finish() }
             }
