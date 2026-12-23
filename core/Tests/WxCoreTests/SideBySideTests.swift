@@ -101,3 +101,16 @@ struct LastPlaceTests {
         #expect(LastPlace(saved: place.saved) == place)
     }
 }
+
+struct SwipeCloseTests {
+    @Test func farOrFastEnoughCloses() {
+        #expect(PadPanes.swipeCloses(dragged: 200, speed: 0, width: 400))
+        #expect(PadPanes.swipeCloses(dragged: 40, speed: 900, width: 400))
+    }
+
+    @Test func aLittleOrBackAgainDoesNot() {
+        #expect(!PadPanes.swipeCloses(dragged: 60, speed: 0, width: 400))
+        #expect(!PadPanes.swipeCloses(dragged: 300, speed: -500, width: 400))
+        #expect(!PadPanes.swipeCloses(dragged: 0, speed: 0, width: 400))
+    }
+}

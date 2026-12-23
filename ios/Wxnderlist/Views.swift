@@ -507,6 +507,7 @@ struct HomeView: View {
                                         // Back only to the to-do it was opened from; its row in the list, tapped again, closes it.
                                         .environment(\.closeDetail, CloseDetail(goesBack: todos.count > 1) { session.path.removeLast() })
                                         .environment(\.inCard, true)
+                                        .modifier(SwipeToClose { session.path = Array(session.path.prefix(1)) })
                                         .transition(.move(edge: .trailing))
                                 }
                             }
