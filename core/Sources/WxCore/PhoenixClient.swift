@@ -208,6 +208,11 @@ public actor PhoenixClient {
         if let error = error as? URLError {
             return URLError(error.code, userInfo: [NSLocalizedDescriptionKey: ns.localizedDescription])
         }
+        // Android's Foundation doesn't bridge an NSError in NSURLErrorDomain to URLError.
+        // (Its URLError.Code(rawValue:) is optional, Apple's isn't: `as URLError.Code?` suits both.)
+        if ns.domain == NSURLErrorDomain, let code = URLError.Code(rawValue: ns.code) as URLError.Code? {
+            return URLError(code, userInfo: [NSLocalizedDescriptionKey: ns.localizedDescription])
+        }
         guard let query = url.query(percentEncoded: true), "\(error) \(ns.userInfo) \(ns.localizedDescription)".contains(query) else { return error }
         return NSError(domain: ns.domain, code: ns.code, userInfo: [NSLocalizedDescriptionKey: ns.localizedDescription.contains(query) ? "The connection failed." : ns.localizedDescription])
     }

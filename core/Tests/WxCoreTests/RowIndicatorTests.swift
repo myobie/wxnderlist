@@ -10,8 +10,7 @@ struct RowIndicatorTests {
     }
 
     func fixture() throws -> Fixture {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = Fixtures.repo
             .appendingPathComponent("fixtures/row_indicators.json")
         return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
     }

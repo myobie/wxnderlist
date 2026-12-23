@@ -7,11 +7,7 @@ import Testing
 /// fails if `TaskRow` grows any @State.
 struct RowsKeepNoStateTests {
     @Test func iPhoneTaskRowHasNoAppearanceState() throws {
-        let repo = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()   // WxCoreTests
-            .deletingLastPathComponent()   // Tests
-            .deletingLastPathComponent()   // core
-            .deletingLastPathComponent()   // the repository
+        let repo = Fixtures.repo
         let source = try String(contentsOf: repo.appendingPathComponent("ios/Wxnderlist/Views.swift"), encoding: .utf8)
         let start = try #require(source.range(of: "struct TaskRow: View {"), "TaskRow moved: update this test")
         let rest = source[start.upperBound...]

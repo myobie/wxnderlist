@@ -14,7 +14,7 @@ struct MentionFixtureTests {
     }
 
     @Test func mentionsMatchTheSharedFixture() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../fixtures/mentions.json")
+        let url = Fixtures.directory.appendingPathComponent("mentions.json")
         let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
         for c in fixture.cases {
             let (title, index) = Mention.extract(c.input, names: fixture.members)
@@ -33,7 +33,7 @@ struct MentionFixtureTests {
     }
 
     @Test func commentMentionsMatchTheSharedFixture() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../fixtures/comment_mentions.json")
+        let url = Fixtures.directory.appendingPathComponent("comment_mentions.json")
         let fixture = try JSONDecoder().decode(CommentFixture.self, from: Data(contentsOf: url))
         for c in fixture.cases {
             #expect(Mention.inComment(c.text, names: fixture.members).map { fixture.members[$0] } == c.mentioned, "\(c.text)")

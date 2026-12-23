@@ -1,0 +1,101 @@
+#!/bin/bash
+# The Android app (docs/android.md): WxCore and the app's SwiftUI, built for Android by Skip.
+#   bin/android deps     SQLite and Automerge's Rust core for Android, into core/.build-android
+#   bin/android core     WxCore for Android (deps first)
+#   bin/android test     WxCore's tests on the running emulator or phone
+# Needs Skip (`skip android sdk install`), Android Studio's SDK, rustup with the Android targets
+# (`rustup target add aarch64-linux-android x86_64-linux-android`).
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root/core"
+unset SDKROOT
+export WX_ANDROID=1
+out="$root/core/.build-android"
+api=28
+# SQLite from sqlite.org, pinned: the SHA3-256 is the one on sqlite.org/download.html.
+sqlite_version=3550000
+sqlite_url="https://www.sqlite.org/2026/sqlite-amalgamation-$sqlite_version.zip"
+sqlite_sha3=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
+
+sdk_bundle() {
+  local b
+  b=$(ls -d "$HOME/Library/org.swift.swiftpm/swift-sdks/"*android*.artifactbundle 2>/dev/null | sort | tail -1)
+  [ -n "$b" ] || { echo "no Swift Android SDK: skip android sdk install" >&2; exit 1; }
+  echo "$b/swift-android"
+}
+
+ndk_bin() {
+  local d
+  d=$(ls -d "$(sdk_bundle)"/android-ndk-*/toolchains/llvm/prebuilt/*/bin | tail -1)
+  [ -d "$d" ] || { echo "no NDK in the Swift Android SDK" >&2; exit 1; }
+  echo "$d"
+}
+
+rust_bin() {
+  for r in /opt/homebrew/opt/rustup/bin "$HOME/.cargo/bin"; do
+    [ -x "$r/rustup" ] && { echo "$r"; return; }
+  done
+  echo "no rustup (brew install rustup)" >&2; exit 1
+}
+
+# One library folder per architecture: sqlite3.h, libsqlite3.a, libuniffi_automerge.a.
+deps_for() {
+  local arch=$1 triple=$2 cargo_target=$3 lib="$out/$1"
+  local cc
+  cc="$(ndk_bin)/${triple}${api}-clang"
+  mkdir -p "$lib"
+  if [ ! -f "$lib/libsqlite3.a" ]; then
+    local src="$out/sqlite-$sqlite_version"
+    if [ ! -f "$src/sqlite3.c" ]; then
+      mkdir -p "$out/download"
+      local zip="$out/download/sqlite-$sqlite_version.zip"
+      [ -f "$zip" ] || curl -sSfL -o "$zip" "$sqlite_url"
+      local got
+      got=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha3_256(open(sys.argv[1],"rb").read()).hexdigest())' "$zip")
+      [ "$got" = "$sqlite_sha3" ] || { rm -f "$zip"; echo "SQLite download doesn't match its hash" >&2; exit 1; }
+      rm -rf "$src" && mkdir -p "$src"
+      unzip -q -j "$zip" '*/sqlite3.c' '*/sqlite3.h' -d "$src"
+    fi
+    # The options of the Mac's SQLite that GRDB uses: FTS5, snapshots, column metadata (JSON is built in).
+    "$cc" -c -O2 -fPIC -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_SNAPSHOT -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_THREADSAFE=1 \
+      -DSQLITE_DQS=0 -o "$lib/sqlite3.o" "$src/sqlite3.c"
+    "$(ndk_bin)/llvm-ar" rcs "$lib/libsqlite3.a" "$lib/sqlite3.o"
+    rm "$lib/sqlite3.o"
+    cp "$src/sqlite3.h" "$lib/"
+  fi
+  if [ ! -f "$lib/libuniffi_automerge.a" ]; then
+    local upper
+    upper=$(echo "$cargo_target" | tr 'a-z-' 'A-Z_')
+    env "CARGO_TARGET_${upper}_LINKER=$cc" "CC_${cargo_target//-/_}=$cc" "AR_${cargo_target//-/_}=$(ndk_bin)/llvm-ar" \
+      PATH="$(rust_bin):$PATH" CARGO_TARGET_DIR="$out/automerge-rust" \
+      cargo +stable build --quiet --release --target "$cargo_target" --manifest-path Vendor/automerge-swift/rust/Cargo.toml
+    cp "$out/automerge-rust/$cargo_target/release/libuniffi_automerge.a" "$lib/"
+  fi
+}
+
+deps() {
+  deps_for aarch64 aarch64-linux-android aarch64-linux-android
+  deps_for x86_64 x86_64-linux-android x86_64-linux-android
+}
+
+# Where Swift finds SQLite's header and both libraries (Swift's C importer doesn't read CPATH).
+flags() {
+  local lib="$out/${1:-aarch64}"
+  echo "-Xcc -I$lib -Xlinker -L$lib"
+}
+
+case "${1:-}" in
+  deps) deps; echo "deps in $out" ;;
+  core) deps; skip android build $(flags) ;;
+  test)
+    deps
+    # What the tests read from the repository (Fixtures.repo), copied to the device beside them.
+    copy="$out/repo"
+    rm -rf "$copy" && mkdir -p "$copy/ios/Wxnderlist" "$copy/server/assets"
+    cp -R "$root/fixtures" "$root/apple" "$copy/"
+    cp "$root/ios/Wxnderlist/Views.swift" "$copy/ios/Wxnderlist/"
+    cp -R "$root/server/assets/icons" "$copy/server/assets/"
+    remote=/data/local/tmp/wx-core-tests
+    skip android test $(flags) --remote-folder "$remote" --copy "$copy" --env "WX_REPO=$remote/repo" ;;
+  *) sed -n '2,6p' "$0"; exit 2 ;;
+esac

@@ -56,8 +56,7 @@ import Testing
     }
 
     func fixture() throws -> Fixture {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = Fixtures.repo
             .appendingPathComponent("fixtures/activity_feed.json")
         return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
     }
@@ -167,8 +166,7 @@ import Testing
 
     /// The entries as GET /history sends them, through `HistoryEntry(json:)`, then the activity's builder.
     @Test func historyDrawsAsTheActivityDoes() throws {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = Fixtures.repo
             .appendingPathComponent("fixtures/history_feed.json")
         let cases = try JSONDecoder().decode(HistoryFixture.self, from: Data(contentsOf: url)).cases
         #expect(cases.count >= 5)

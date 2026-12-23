@@ -70,16 +70,16 @@ public enum UserFacingError {
     ]
 
     static let unreachablePOSIXCodes: Set<Int32> = [
-        POSIXErrorCode.ECONNREFUSED.rawValue,
-        POSIXErrorCode.ECONNRESET.rawValue,
-        POSIXErrorCode.ECONNABORTED.rawValue,
-        POSIXErrorCode.ETIMEDOUT.rawValue,
-        POSIXErrorCode.ENETDOWN.rawValue,
-        POSIXErrorCode.ENETUNREACH.rawValue,
-        POSIXErrorCode.EHOSTDOWN.rawValue,
-        POSIXErrorCode.EHOSTUNREACH.rawValue,
-        POSIXErrorCode.ENOTCONN.rawValue,
-        POSIXErrorCode.EPIPE.rawValue,
+        POSIXError.Code.ECONNREFUSED.rawValue,
+        POSIXError.Code.ECONNRESET.rawValue,
+        POSIXError.Code.ECONNABORTED.rawValue,
+        POSIXError.Code.ETIMEDOUT.rawValue,
+        POSIXError.Code.ENETDOWN.rawValue,
+        POSIXError.Code.ENETUNREACH.rawValue,
+        POSIXError.Code.EHOSTDOWN.rawValue,
+        POSIXError.Code.EHOSTUNREACH.rawValue,
+        POSIXError.Code.ENOTCONN.rawValue,
+        POSIXError.Code.EPIPE.rawValue,
     ]
 
     /// Foundation's own words for errors that never gave any ("The operation couldn't be

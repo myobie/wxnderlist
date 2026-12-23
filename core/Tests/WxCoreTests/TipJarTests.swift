@@ -5,8 +5,7 @@ import Testing
 /// The tip jar's tiers match the shared fixture (fixtures/tip_jar.json).
 struct TipJarTests {
     @Test func tiersMatchTheFixture() throws {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = Fixtures.repo
             .appendingPathComponent("fixtures/tip_jar.json")
         let fixture = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))
         let tiers = fixture["tiers"]?.arrayValue ?? []

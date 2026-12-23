@@ -13,8 +13,7 @@ struct ThemeChoiceTests {
 
     func cases() throws -> [Case] {
         struct File: Decodable { let cases: [Case] }
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = Fixtures.repo
             .appendingPathComponent("fixtures/theme-choice.json")
         return try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).cases
     }

@@ -18,9 +18,10 @@ public func lineBufferStandardOutput() {
     if let symbol = dlsym(nil, "stdout"), let out = symbol.assumingMemoryBound(to: UnsafeMutablePointer<FILE>?.self).pointee {
         setvbuf(out, nil, _IOLBF, 0)
     }
-    #else
+    #elseif canImport(Darwin)
     setvbuf(stdout, nil, _IOLBF, 0)
     #endif
+    // Android: an app's standard output goes nowhere anyone reads.
 }
 
 /// Where this system keeps its certificates, for HTTPS: each Linux has its own place, and the
@@ -31,5 +32,15 @@ public func useSystemCertificates() {
     guard let file = ["/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
                       "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem"].first(where: FileManager.default.isReadableFile) else { return }
     setenv("SSL_CERT_FILE", file, 0)
+    #endif
+}
+
+/// "a, b and c", as ListFormatter writes it. (Android's Foundation has no ListFormatter: English there.)
+public func joinedList(_ items: [String]) -> String {
+    #if canImport(Android)
+    guard items.count > 1 else { return items.first ?? "" }
+    return items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
+    #else
+    return ListFormatter.localizedString(byJoining: items)
     #endif
 }

@@ -27,8 +27,7 @@ struct ColorSystemTests {
     }
 
     func fixture() throws -> Fixture {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = Fixtures.repo
             .appendingPathComponent("fixtures/color-system.json")
         return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
     }

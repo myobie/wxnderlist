@@ -15,10 +15,16 @@ let linuxLinker: [LinkerSetting] = [
     .linkedLibrary("uniffi_automerge"),
 ]
 #else
-let automerge: Package.Dependency = .package(url: "https://github.com/automerge/automerge-swift", from: "0.7.2")
+// Android (docs/android.md): bin/android sets WX_ANDROID, and Skip sets SKIP_BRIDGE in its own pass.
+// The vendored Automerge too, with the Rust core and SQLite that bin/android builds for Android
+// (clang finds them through LIBRARY_PATH and CPATH).
+let android = Context.environment["WX_ANDROID"] != nil || (Context.environment["SKIP_BRIDGE"] ?? "0") != "0"
+let automerge: Package.Dependency = android
+    ? .package(path: "Vendor/automerge-swift")
+    : .package(url: "https://github.com/automerge/automerge-swift", from: "0.7.2")
 let linuxDependencies: [Package.Dependency] = []
 let linuxProducts: [Target.Dependency] = []
-let linuxLinker: [LinkerSetting] = []
+let linuxLinker: [LinkerSetting] = android ? [.linkedLibrary("uniffi_automerge", .when(platforms: [.android]))] : []
 #endif
 
 let package = Package(

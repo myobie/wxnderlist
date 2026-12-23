@@ -36,8 +36,7 @@ import Testing
 
     /// Every theme has its icon and its pictures in the repository, and the names lead back to it.
     @Test func everyThemeHasAnIcon() {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = Fixtures.repo
         for theme in Theme.all {
             #expect(Theme.appIcon(named: theme.appIconName) == theme)
             let dock = theme.dockIconPicture.map { picture in ["light", "dark"].map { "apple/DockIcons.xcassets/\(picture).imageset/\($0).png" } } ?? []

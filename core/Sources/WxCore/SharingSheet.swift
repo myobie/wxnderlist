@@ -388,7 +388,7 @@ public enum InviteTokens {
     /// After inviting: the addresses with no account that were emailed a link of their own (nil: none).
     public static func emailedNote(_ emails: [String]) -> String? {
         guard !emails.isEmpty else { return nil }
-        return "Emailed an invitation to \(ListFormatter.localizedString(byJoining: emails)). They join with the link in it."
+        return "Emailed an invitation to \(joinedList(emails)). They join with the link in it."
     }
 
     public static func message(for token: Token, error: Error) -> String {

@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Android)
+import Android
+#endif
 
 /// The diagnostic report people can send (docs/diagnostics.md): Help ▸ Send Diagnostic Report…
 /// on the Mac, Settings ▸ Send Diagnostic Report on the iPhone. The apps fill in `Facts`;

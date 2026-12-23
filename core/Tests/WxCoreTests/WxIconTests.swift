@@ -4,7 +4,7 @@ import Testing
 
 /// The icon names the apps use, against the drawings in the repository.
 struct WxIconTests {
-    static let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    static let repo = Fixtures.repo
 
     @Test func everyDrawingIsInTheCatalogAndOnTheWebTheSame() throws {
         let catalog = Self.repo.appendingPathComponent("apple/Icons.xcassets/Icons")

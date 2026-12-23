@@ -4,7 +4,7 @@ import Testing
 
 struct LimitsTests {
     @Test func theSameAsTheServer() throws {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../fixtures/limits.json").standardizedFileURL
+        let file = Fixtures.directory.appendingPathComponent("limits.json")
         let shared = try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: file))
         for child in Mirror(reflecting: Limits()).children {
             let name = try #require(child.label)

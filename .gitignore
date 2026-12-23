@@ -25,5 +25,6 @@ mac/.release/
 ios/.build-release/
 ios/.release/
 core/.build-linux/
+core/.build-android/
 /.build/
 core/.release-linux/

@@ -42,7 +42,7 @@ import Testing
             URLError(.notConnectedToInternet), URLError(.timedOut), URLError(.cannotConnectToHost), URLError(.networkConnectionLost),
             NSError(domain: NSURLErrorDomain, code: URLError.cannotFindHost.rawValue),
             POSIXError(.ECONNREFUSED),
-            NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.ENOTCONN.rawValue)),
+            NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXError.Code.ENOTCONN.rawValue)),
         ]
         for error in unreachable {
             #expect(UserFacingError.isUnreachable(error), "\(error)")
