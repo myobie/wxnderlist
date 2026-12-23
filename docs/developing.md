@@ -86,6 +86,18 @@ SwiftUI, in `ios/`, generated from `ios/project.yml` like the Mac app. `make ios
 
 `make ios-snapshot OUT=/tmp/ios.png ROUTE=list:Trip ACTIONS="add:milk tomorrow"` installs the build in a simulator, signs in (dev sign-in, `EMAIL=`), runs the actions, opens the route, and saves a screenshot, all through `simctl`. See `ios/Wxnderlist/Automation.swift` for the actions.
 
+### App Store screenshots
+
+`bin/app-store-screenshots` makes them for the sizes App Store Connect asks for: the 6.3-inch iPhone, the iPhone Duo and the 13-inch iPad. It seeds a made-up account on the test server, then opens each screen in its own simulator and saves it once it stops changing.
+
+    bin/test-server start
+    make ios
+    bin/swift build --product wx
+    bin/app-store-screenshots              # seed, then every size
+    bin/app-store-screenshots shots duo    # one size again
+
+They go to `.build/app-store-screenshots/<size>/`, numbered in the order App Store Connect shows them. The Duo's set has both: folded (1398×2034) and open (2852×2006, wider than tall). Only a UI test can open the Duo's hinge and take a picture of the open screen, so the open ones come from `ios/WxnderlistUITests/DuoOpenShots.swift`, which the script runs.
+
 ## Icons
 
 The icons are our own SVGs, drawn 20 by 20, some again at 16 for beside counts, dates and letters (a name ending in `.16`). The Mac and iPhone apps draw them from `apple/Icons.xcassets`, the web from `server/assets/icons` (the same files, with dashes for dots: `icon-chevron-down-16`).

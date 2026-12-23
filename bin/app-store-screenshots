@@ -24,7 +24,7 @@ SHOTS = os.path.join(ROOT, ".build/app-store-screenshots")
 RUNTIME_PLATFORM = "iOS"
 
 # Size name → (simulator name, device type, pixels it must produce). The Duo's are its screen
-# open (display 1; the simulator starts open), in portrait: one column, as the iPhone's.
+# folded (display 1); open, it's wider than tall (DUO_OPEN_PIXELS) and taken by a UI test.
 SIZES = {
     "6.9": ("Wx Screens iPhone 6.9", "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max", (1320, 2868)),
     "6.3": ("Wx Screens iPhone 6.3", "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro", (1206, 2622)),
@@ -35,6 +35,7 @@ SIZES = {
 APP_STORE = ["6.3", "duo", "ipad-13"]
 # Which display to take: the Duo has two.
 DISPLAY = {"duo": "1"}
+DUO_OPEN_PIXELS = (2852, 2006)
 
 ROBIN = ("robin@example.com", "Robin Hale")
 SAM = ("sam@example.com", "Sam Okafor")
@@ -56,6 +57,18 @@ SCREENS = [
 ]
 # The iPad in portrait shows a list and the open to-do side by side (the sidebar folds away),
 # so its screens each open a to-do: a list alone would leave half the screen empty.
+# The Duo: a mix, open (the list beside the to-do) and folded (as an iPhone), in the App Store's order.
+SCREENS_DUO_OPEN = [
+    ("01-todo-page", "task:Repaint the hallway", "Classic"),
+    ("03-trip", "task:Book the flat in Alfama", "Mint"),
+    ("05-work", "task:Review the homepage copy", "Classic"),
+    ("07-sharing", f"sharing:{HOME}|Repaint the hallway", "Classic"),
+]
+SCREENS_DUO_FOLDED = [
+    ("02-lists", "home", "Classic"),
+    ("04-today", "smart:today", "Classic"),
+    ("06-shared-list", f"list:{HOME}", "Classic"),
+]
 SCREENS_IPAD = [
     ("01-todo-page", "task:Repaint the hallway", "Classic"),
     ("02-trip", "task:Book the flat in Alfama", "Mint"),
@@ -258,6 +271,50 @@ def simulator(size):
     return udid
 
 
+def duo_open_shots(udid, out):
+    """The Duo's open screens, through ios/WxnderlistUITests/DuoOpenShots.swift (only a UI test can
+    open the hinge, and only its screenshots show the open screen). One run per theme."""
+    run("xcodegen", "generate", "--spec", os.path.join(ROOT, "ios/project.yml"), "--project", os.path.join(ROOT, "ios"))
+    log = os.path.join(out, "open-shots.log")
+    groups = []
+    for name, route, theme in SCREENS_DUO_OPEN:
+        if groups and groups[-1][0] == theme:
+            groups[-1][1].append({"name": name, "route": route})
+        else:
+            groups.append((theme, [{"name": name, "route": route}]))
+    for theme, screens in groups:
+        wx("robin", "set", "theme", theme)
+        env = {**os.environ, "TEST_RUNNER_WX_OPEN_SHOTS": json.dumps(screens), "TEST_RUNNER_WX_SHOTS_OUT": out,
+               "TEST_RUNNER_WX_SERVER_URL": SERVER, "TEST_RUNNER_WX_SIGN_IN_EMAIL": ROBIN[0], "TEST_RUNNER_WX_SIGN_IN_NAME": ROBIN[1]}
+        with open(log, "w") as f:
+            r = subprocess.run(["xcodebuild", "test", "-project", os.path.join(ROOT, "ios/WxnderlistiOS.xcodeproj"),
+                                "-scheme", "Wxnderlist", "-destination", f"platform=iOS Simulator,id={udid}",
+                                "-derivedDataPath", os.path.join(ROOT, "ios/.build-screens"),
+                                "CODE_SIGN_STYLE=Manual", "CODE_SIGN_IDENTITY=-",
+                                "-only-testing:WxnderlistUITests/DuoOpenShots/testTakeTheOpenScreens"],
+                               stdout=f, stderr=subprocess.STDOUT, env=env)
+        if r.returncode != 0 or "passed" not in open(log).read():
+            raise SystemExit(f"the Duo's open screens failed (log: {log})")
+        for s in screens:
+            path = os.path.join(out, s["name"] + ".png")
+            finish(path, DUO_OPEN_PIXELS)
+            print(f"  duo/{s['name']}.png (open)")
+    os.remove(log)
+
+
+def finish(path, expected):
+    """The corners, no alpha, and the size App Store Connect takes."""
+    fill_black_corners(path)
+    no_alpha(path)
+    w, h = (int(x) for x in run("sips", "-g", "pixelWidth", "-g", "pixelHeight", path).split()[-3::2])
+    if (w, h) == expected[::-1]:
+        # A UI test's screenshot of a screen on its side comes upright.
+        run("sips", "-r", "-90", path, "--out", path)
+        w, h = (int(x) for x in run("sips", "-g", "pixelWidth", "-g", "pixelHeight", path).split()[-3::2])
+    if (w, h) != expected:
+        raise SystemExit(f"{path} is {w}×{h}, not {expected[0]}×{expected[1]}")
+
+
 def full_screen_apps(udid):
     """An iPad in Settings ▸ Multitasking & Gestures ▸ Full Screen Apps, as most people's are (the
     simulator starts in Windowed Apps, which draws a window's resize handle in the bottom-right
@@ -363,7 +420,8 @@ def shots(size, screens=None, out=None, appearance="light"):
     simctl("install", sim, APP)
     try:
         theme = None
-        for name, route, screen_theme in screens or (SCREENS_IPAD if size.startswith("ipad") else SCREENS):
+        default = SCREENS_IPAD if size.startswith("ipad") else SCREENS_DUO_FOLDED if size == "duo" else SCREENS
+        for name, route, screen_theme in screens or default:
             if screen_theme != theme:
                 wx("robin", "set", "theme", screen_theme)
                 theme = screen_theme
@@ -389,13 +447,11 @@ def shots(size, screens=None, out=None, appearance="light"):
                 raise SystemExit(f"{size} {name}: the app never said it had drawn {route}")
             path = os.path.join(out, f"{name}.png")
             screenshot_when_still(sim, path, display=DISPLAY.get(size))
-            fill_black_corners(path)
-            no_alpha(path)
-            w, h = (int(x) for x in run("sips", "-g", "pixelWidth", "-g", "pixelHeight", path).split()[-3::2])
-            expected = SIZES[size][2]
-            if (w, h) != expected:
-                raise SystemExit(f"{path} is {w}×{h}, not {expected[0]}×{expected[1]}")
+            finish(path, SIZES[size][2])
             print(f"  {size}/{name}.png")
+        if size == "duo" and not screens:
+            duo_open_shots(sim, out)
+            theme = "Mint"  # the finally below puts Classic back
     finally:
         if theme != "Classic":
             wx("robin", "set", "theme", "Classic")
