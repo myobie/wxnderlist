@@ -133,6 +133,10 @@ enum Place: Hashable {
                     linkProblem = link.describe(error)
                 }
             }
+        } else if url.scheme == "wxnderlist", url.host == "share" {
+            // Shared from another app (Main.kt's sharedAsLink): to the Inbox.
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            session?.addShared(text: query.first { $0.name == "text" }?.value, subject: query.first { $0.name == "subject" }?.value)
         } else if let id = TaskLink.id(from: url.absoluteString) {
             session?.opening = id
         }
@@ -607,6 +611,20 @@ enum Place: Hashable {
 
     func move(_ id: String, to listID: String) {
         perform { try await $0.moveTask(id, toList: listID) }
+    }
+
+    /// What another app shared (Android's share sheet): a to-do at the top of the Inbox, an
+    /// address its link, as the iPhone's share sheet does (WxCore SharedInbox and importShared).
+    func addShared(text: String?, subject: String?) {
+        let words = text?.split(whereSeparator: { $0.isWhitespace }).map(String.init) ?? []
+        guard let inboxID = inbox?.id,
+              let item = SharedInbox.Item.from(text: text, url: words.first { LinkRecord.isAddress($0) }, pageTitle: subject) else { return }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        perform { engine in
+            try SharedInbox.add(item, base: base)
+            let added = try await engine.importShared(into: inboxID, base: base)
+            await engine.describeLinks(of: added)
+        }
     }
 
     /// Move Up and Move Down on the page (WxCore PageText.step): one step past the next block
