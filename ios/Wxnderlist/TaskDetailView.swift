@@ -73,6 +73,7 @@ struct TaskDetailView: View {
     @State private var visibleBottom = VisibleBottom()
     /// Moved only to keep what was in view as the comment keyboard comes up.
     @State private var scrollPosition = ScrollPosition()
+    @State private var reading = ReadingPlace()
     final class VisibleBottom { var y: CGFloat = 0 }
 
     nonisolated static let contentSpace = "detail-content"
@@ -147,7 +148,13 @@ struct TaskDetailView: View {
                     }
                     .onChange(of: writingComment) { _, now in
                         if now { writingPage = false }
-                        if now, inCard, !comments.isEmpty { showThreadEnd(proxy) }
+                        guard inCard else { return }
+                        if now {
+                            reading.keep()
+                            if !comments.isEmpty { showThreadEnd(proxy) }
+                        } else if PageTextView.writing == nil {
+                            goBackToReading()
+                        }
                     }
                     .task { if let agents = try? await session.engine.agents(), agents != session.ownAgents { session.ownAgents = agents } }
                     // A to-do opened from this one has its own keyboard.
@@ -317,6 +324,11 @@ struct TaskDetailView: View {
         } action: { old, new in
             // In a card, a comment is written with the newest ones above it: as the keyboard comes and the
             // card changes size, not as you scroll.
+            if inCard { reading.offset = new.offset }
+            if inCard, !writingComment, reading.goingBack {
+                if old.bottom != new.bottom || old.visible != new.visible || old.content != new.content { scrollBackToReading() }
+                return
+            }
             if inCard, !comments.isEmpty {
                 if writingComment, old.bottom != new.bottom || old.visible != new.visible || old.content != new.content { showThreadEnd(proxy) }
                 return
@@ -749,10 +761,32 @@ struct TaskDetailView: View {
         }
     }
 
+    /// Done with a comment in a card: back to what was in view before it. (One just sent shows in the bubble
+    /// over the field.) Again as the keyboard goes and the card gets its size back, for as long as that takes.
+    func goBackToReading() {
+        guard reading.kept != nil else { return }
+        newCommentID = nil
+        reading.goingBack = true
+        scrollBackToReading()
+        let reading = reading
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.8))
+            if !writingComment { reading.kept = nil }
+            reading.goingBack = false
+        }
+    }
+
+    func scrollBackToReading() {
+        DispatchQueue.main.async {
+            guard let y = reading.kept else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { scrollPosition.scrollTo(y: y) }
+        }
+    }
+
     /// Once the comment just sent is in the thread and the keyboard has gone: scrolled to the
     /// thread's end, so all of it shows above the comment box, however many lines it has.
     func revealNewComment(_ comments: [CommentRecord], _ proxy: ScrollViewProxy) {
-        guard let id = newCommentID, !keyboardUp, comments.last?.id == id else { return }
+        guard !inCard, let id = newCommentID, !keyboardUp, comments.last?.id == id else { return }
         newCommentID = nil
         Task { @MainActor in
             // After this pass: the thread has just grown by the new comment.
@@ -941,5 +975,18 @@ struct KeyboardInset: Equatable {
         let end = new.content - (new.visible - new.bottom)
         let y = min(new.offset + covered, end)
         return y > new.offset + 0.5 ? y : nil
+    }
+}
+
+/// Where an iPad's open to-do was scrolled to before you wrote a comment. Not state: nothing is drawn from it.
+@MainActor final class ReadingPlace {
+    var offset: CGFloat = 0
+    var kept: CGFloat?
+    var goingBack = false
+
+    /// Unless it's still on its way back there from the last comment.
+    func keep() {
+        if !goingBack { kept = offset }
+        goingBack = false
     }
 }
