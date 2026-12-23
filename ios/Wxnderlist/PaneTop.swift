@@ -141,3 +141,22 @@ struct PaneHeading: ViewModifier {
         content.padding(.leading, pane ? PadPanes.rowInset - 16 : 0)
     }
 }
+
+extension EnvironmentValues {
+    /// How far a narrow iPad window's close and resize buttons reach in from its left side (0: it has none there).
+    @Entry var windowButtons: CGFloat = 0
+}
+
+/// A narrow iPad window looks like an iPhone, whose titles start where the window's buttons are: they move over.
+/// (A title that scrolls can't use `containerCornerOffset`: it does nothing in a scroll view.)
+struct WindowButtons: ViewModifier {
+    @State private var reach: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.windowButtons, reach)
+            .onGeometryChange(for: CGFloat.self) { $0.containerCornerInsets.topLeading.width } action: {
+                if UIDevice.current.userInterfaceIdiom == .pad { reach = $0 }
+            }
+    }
+}
