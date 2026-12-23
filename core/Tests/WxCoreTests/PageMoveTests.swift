@@ -60,6 +60,33 @@ struct PageMoveTests {
         #expect(PageText.step("gone", up: true, in: blocks) == nil)
     }
 
+    /// Line `from` moved by ⌥⌘↑ or ⌥⌘↓, as the Mac's page does: the lines in their new order.
+    func lineStepped(_ lines: [String], _ from: Int, up: Bool) -> [String]? {
+        guard let target = PageText.lineStep(from: from, up: up, blank: lines.map { $0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return nil }
+        var out = lines
+        let line = out.remove(at: from)
+        out.insert(line, at: target > from ? target - 1 : target)
+        return out
+    }
+
+    @Test func optionCommandArrowsMoveALineOneLine() {
+        let lines = ["[ ] Eggs", "[ ] Bread", "Ask about oat milk", "[ ] Butter"]
+        #expect(lineStepped(lines, 1, up: true) == ["[ ] Bread", "[ ] Eggs", "Ask about oat milk", "[ ] Butter"])
+        #expect(lineStepped(lines, 1, up: false) == ["[ ] Eggs", "Ask about oat milk", "[ ] Bread", "[ ] Butter"])
+        #expect(lineStepped(lines, 3, up: true) == ["[ ] Eggs", "[ ] Bread", "[ ] Butter", "Ask about oat milk"])
+        // At the top and at the bottom: nothing.
+        #expect(lineStepped(lines, 0, up: true) == nil)
+        #expect(lineStepped(lines, 3, up: false) == nil)
+    }
+
+    @Test func optionCommandArrowsSkipEmptyLinesAndKeepTheEmptyLastLine() {
+        let lines = ["[ ] Eggs", "", "[ ] Bread", ""]
+        #expect(lineStepped(lines, 2, up: true) == ["[ ] Bread", "[ ] Eggs", "", ""])
+        #expect(lineStepped(lines, 0, up: false) == ["", "[ ] Bread", "[ ] Eggs", ""])
+        // Only the empty last line below: the bottom already.
+        #expect(lineStepped(lines, 2, up: false) == nil)
+    }
+
     @Test func aStepSkipsBlankWriting() {
         // An empty line between two subtasks: one step goes past it and the subtask.
         let page: [PageBlock] = [.child(.subtask, ref: "a", id: "a"), .text("", id: "gap"), .child(.subtask, ref: "b", id: "b"), .text(" ", id: "end")]

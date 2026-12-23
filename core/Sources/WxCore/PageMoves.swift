@@ -18,6 +18,19 @@ extension PageText {
         return .move(block: id, after: after)
     }
 
+    /// ⌥⌘↑ and ⌥⌘↓ in a page drawn as lines (the Mac's): where line `from` goes, as the line
+    /// to put it before (`blank.count`: to the end), past the next line that shows. `blank` is
+    /// each line's emptiness; an empty last line (where the next words go) stays last. Nil at
+    /// the top or the bottom.
+    public static func lineStep(from: Int, up: Bool, blank: [Bool]) -> Int? {
+        guard blank.indices.contains(from) else { return nil }
+        if up {
+            return blank[..<from].lastIndex(where: { !$0 })
+        }
+        guard let past = blank[(from + 1)...].firstIndex(where: { !$0 }) else { return nil }
+        return past + 1
+    }
+
     /// Where a block dropped on block `id`'s row goes, as `move`'s target:
     /// before it when dropped on its top half, before the block after it when
     /// dropped on its bottom half (nil: to the end).

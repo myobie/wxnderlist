@@ -2300,7 +2300,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// Moves a block (its line) to before paragraph `target` (the paragraph
     /// count: the end). It keeps its id, so the page writes a move: someone
     /// else's words typed into it stay in it.
-    func moveBlock(_ blockID: String, before target: Int) {
+    func moveBlock(_ blockID: String, before target: Int, caret offset: Int? = nil) {
         let all = paragraphs()
         guard let from = all.firstIndex(where: { $0.blockID == blockID && $0.isBlock }) else { return }
         // The empty last line (nothing on it yet) stays last.
@@ -2323,7 +2323,28 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             }
         }
         replace(NSRange(location: 0, length: storage.length), with: out, caret: nil)
-        select(blockID)
+        if let offset, let p = paragraphs().first(where: { $0.blockID == blockID && $0.isBlock }) {
+            textView.setSelectedRange(NSRange(location: p.range.location + min(offset, p.range.length), length: 0))
+            textView.scrollRangeToVisible(textView.selectedRange())
+        } else {
+            select(blockID)
+        }
+    }
+
+    /// ⌥⌘↑ and ⌥⌘↓: the subtask (or file, or link) at the caret goes up or down a line, the
+    /// caret with it. False on writing, or with no block there, so the keys do what they did.
+    func stepLine(up: Bool) -> Bool {
+        let all = paragraphs()
+        let at = selectedBlock.flatMap { id in all.firstIndex { $0.blockID == id && $0.isBlock } }
+            ?? paragraph(at: textView.selectedRange().location, in: all)?.0
+        guard let from = at, all[from].isBlock, let blockID = all[from].blockID else { return false }
+        let blank = all.map { $0.attachment == nil && (storage.string as NSString).substring(with: $0.range).trimmingCharacters(in: .whitespaces).isEmpty }
+        // A subtask's line is never blank, even before its title: it shows its box.
+        let shown = zip(all, blank).map { $0.isBlock ? false : $1 }
+        guard let target = PageText.lineStep(from: from, up: up, blank: shown) else { return true }
+        let offset = all[from].attachment == nil ? textView.selectedRange().location - all[from].range.location : nil
+        moveBlock(blockID, before: target, caret: offset.map { max(0, $0) })
+        return true
     }
 
     /// Moves the block titled `title` to before the line titled `before` (empty: to the end). For the snapshot automation.
@@ -2777,6 +2798,17 @@ final class PageTextView: NSTextView, DumpDescribed {
     weak var editor: PageEditor?
     var isLeftovers = false
     var isEnd = false
+
+    /// ⌥⌘↑ and ⌥⌘↓ move the subtask at the caret (PageEditor.stepLine).
+    override func keyDown(with event: NSEvent) {
+        let arrow = event.charactersIgnoringModifiers.flatMap(\.unicodeScalars.first).map { Int($0.value) }
+        if !isEnd, !isLeftovers, event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function]) == [.command, .option],
+           arrow == NSUpArrowFunctionKey || arrow == NSDownArrowFunctionKey,
+           editor?.stepLine(up: arrow == NSUpArrowFunctionKey) == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
 
     var dumpDescription: String {
         let lines = editor?.lines(of: self) ?? []
