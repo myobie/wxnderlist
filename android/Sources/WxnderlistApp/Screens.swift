@@ -782,7 +782,16 @@ struct TaskLine: View {
                             if let due = row.due { Text(due.label).foregroundStyle(dueColor(due.tone)) }
                             if row.repeats { Text("Repeats") }
                             if row.subtasksTotal > 0 { Text("\(row.subtasksDone)/\(row.subtasksTotal)") }
-                            if row.comments > 0 { Text("\(row.comments) comment\(row.comments == 1 ? "" : "s")") }
+                            if row.comments > 0 {
+                                // New comments (unread here): bold, in the theme's link colour, as on the iPhone.
+                                if row.unreadComments > 0 {
+                                    Text("\(row.comments) comment\(row.comments == 1 ? "" : "s"), \(row.unreadComments) new")
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(Color(css: session.colors.link))
+                                } else {
+                                    Text("\(row.comments) comment\(row.comments == 1 ? "" : "s")")
+                                }
+                            }
                             // An agent's work on it: Waiting, then Working (WxCore AgentWorkStatus), in its colour.
                             if let agent = row.agent, let status = agent.status {
                                 Text(status.label).foregroundStyle(Color(css: agent.color.hex(dark: session.colors.dark)))
@@ -1070,6 +1079,7 @@ struct TaskScreen: View {
             .onAppear {
                 title = task.title; titleBefore = task.title
                 session.showing(list: task.listID, task: task.id)
+                session.markRead(task.id)
             }
             .onDisappear {
                 saveTitle()

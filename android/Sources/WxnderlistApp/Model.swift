@@ -449,6 +449,11 @@ enum Place: Hashable {
 
     /// A screen showing a list (and maybe one of its to-dos) appeared. Screens appear and
     /// disappear in either order when one is pushed, so the last word, a moment later, is told.
+    /// Opening a to-do reads its comments (WxCore markRead), as on the iPhone.
+    func markRead(_ taskID: String) {
+        perform { try await $0.markRead(task: taskID) }
+    }
+
     func showing(list: String?, task: String?) {
         openList = list
         openTask = task
