@@ -56,6 +56,17 @@ if xcodebuild test -project WxnderlistiOS.xcodeproj -scheme Wxnderlist -configur
   # xcodebuild is happy when nothing has that name.
   grep -q "Test Case .* passed" "$LOG" || { echo "no test ran: is it TouchTests/$1? (full log: $LOG)"; exit 1; }
   grep -E "Test Case .* passed" "$LOG" | sed 's/^/✓ /'
+  # XCUITest waits up to a minute for the app's animations to end before each step. One that
+  # never ends passes slowly instead of failing: say which, and fail.
+  STALLS=$(grep -c "App animations complete notification not received" "$LOG")
+  if [ "$STALLS" -gt 0 ]; then
+    echo "✗ $STALLS step(s) waited a minute for an animation that never ended, after:"
+    # The step is the last line with one space after its time (its parts have more).
+    awk '/Test Case .* started/ { test = $0 } /t = +[0-9.]+s [^ ]/ && !/notification not received/ { step = $0 }
+         /App animations complete notification not received/ { sub(/^ +/, "", step); print "  " test; print "    " step }' "$LOG" | sed -E 's/Test Case .\-\[[^ ]+ ([^]]+)\]. started./\1/'
+    echo "full log: $LOG"
+    exit 1
+  fi
 else
   grep -E "error:|Test Case .* (passed|failed)" "$LOG" | sort -u
   echo "full log: $LOG"

@@ -1327,6 +1327,9 @@ final class TouchTests: XCTestCase {
             "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
             "WX_ROUTE": "task:stamps",
             "WX_ACTIONS": "new-list:Errands; add-to:Errands=stamps; route:task:stamps; add-link:https://example.com|Example",
+            // Held, a link (which can be dragged) keeps an animation going in iOS's menu while it's
+            // open, so every step waited a minute for it (Dec 23). Still, as the other block tests are.
+            "WX_NO_ANIMATIONS": "1",
         ]
         app.launch()
         waitForAutomation(app)
@@ -1351,6 +1354,7 @@ final class TouchTests: XCTestCase {
         app.typeText("Below")
         expectLines(app, ["text:Above", "block:Example", "text:Below"], "the page isn\'t as written")
         shot("attachment-between")
+        waitForQuiet(app)
         block.press(forDuration: 1)
         let item = app.buttons["Write Above"]
         XCTAssert(item.waitForExistence(timeout: 5), "no Write Above in the menu:\n\(app.debugDescription)")
