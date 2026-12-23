@@ -186,6 +186,12 @@ enum Place: Hashable {
     var opening: String?
     /// The filter pill picked in each list (session state, as on the iPhone).
     var itemFilters: [Place: ItemFilter] = [:]
+    /// Who else has the open list open, and which item (WxCore ListPresence; never stored).
+    var present: [ListPresence.Person] = []
+    @ObservationIgnored private var presence: ListPresence?
+    /// The list and to-do this copy shows, as presence was last asked to say.
+    @ObservationIgnored private var openList: String?
+    @ObservationIgnored private var openTask: String?
     @ObservationIgnored private var observer: StoreObserver?
 
     init(account: Account) throws {
@@ -197,6 +203,9 @@ enum Place: Hashable {
         coordinator = SyncCoordinator(engine: engine, transport: transport)
         observer = store.observeChanges { [weak self] _ in
             Task { @MainActor in self?.version += 1 }
+        }
+        presence = ListPresence(transport: transport, me: account.userID) { [weak self] people in
+            Task { @MainActor in self?.present = people }
         }
         let coordinator = coordinator, engine = engine
         Task {
@@ -388,6 +397,67 @@ enum Place: Hashable {
     }
 
     var me: String { account.userID }
+
+    // MARK: Who's here
+
+    /// A screen showing a list (and maybe one of its to-dos) appeared. Screens appear and
+    /// disappear in either order when one is pushed, so the last word, a moment later, is told.
+    func showing(list: String?, task: String?) {
+        openList = list
+        openTask = task
+        let presence = presence
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard self.openList == list, self.openTask == task else { return }
+            await presence?.open(listID: list, taskID: task)
+        }
+    }
+
+    /// That screen went away: nothing is open, unless another screen has said otherwise since.
+    func closed(list: String?, task: String?) {
+        guard openList == list, openTask == task else { return }
+        showing(list: nil, task: nil)
+    }
+
+    /// The app went to the background (idle) or came back.
+    func setIdle(_ idle: Bool) {
+        let presence = presence
+        Task { await presence?.setIdle(idle) }
+    }
+
+    /// The people of a shared list for its header, as on the iPhone (ListPeople): those here
+    /// first (idle after), then the rest, by name. `idle` is nil for someone not here. Empty
+    /// for a list only I am on.
+    func people(of listID: String) -> [(userID: String, idle: Bool?)] {
+        _ = version
+        guard let list = list(listID) else { return [] }
+        var ids = ((try? store.memberships(ofList: listID)) ?? []).filter(\.isAccepted).map(\.userID)
+        if let folder = list.sharedFolderID {
+            ids += ((try? store.memberships(ofFolder: folder)) ?? []).filter(\.isAccepted).map(\.userID)
+        }
+        var here: [String: Bool] = [:]
+        for p in present where here[p.userID] == nil { here[p.userID] = p.idle }
+        ids += here.keys.sorted()
+        var seen = Set<String>()
+        let people = ids.filter { seen.insert($0).inserted }.map { (userID: $0, idle: here[$0]) }
+        guard people.count > 1 else { return [] }
+        func rank(_ idle: Bool?) -> Int { idle == nil ? 2 : (idle! ? 1 : 0) }
+        return people.sorted { a, b in
+            if rank(a.idle) != rank(b.idle) { return rank(a.idle) < rank(b.idle) }
+            return name(a.userID).localizedCaseInsensitiveCompare(name(b.userID)) == .orderedAscending
+        }
+    }
+
+    /// Who else has this to-do open.
+    func lookers(_ taskID: String) -> [String] {
+        var seen = Set<String>()
+        return present.filter { $0.open == taskID && seen.insert($0.userID).inserted }.map(\.userID)
+    }
+
+    /// Initials for a picture: a person's own name, not "You".
+    func initials(_ userID: String) -> String {
+        Initials.of(((try? store.fetch(UserRecord.self, id: userID)) ?? nil)?.name ?? "?")
+    }
 
     func rename(_ id: String, _ title: String) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)

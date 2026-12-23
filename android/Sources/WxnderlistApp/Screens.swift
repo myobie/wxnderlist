@@ -6,6 +6,7 @@ import WxCore
 struct AppRoot: View {
     @State var model = AppModel()
     @Environment(\.colorScheme) var deviceScheme
+    @Environment(\.scenePhase) var scenePhase
     @Environment(\.openURL) var openURL
 
     var body: some View {
@@ -29,6 +30,8 @@ struct AppRoot: View {
         .onAppear { connect(session) }
         .onChange(of: deviceScheme) { _, new in session?.systemDark = new == .dark }
         .onChange(of: session?.account.userID) { _, _ in connect(session) }
+        // In the background, others see this copy as idle on the list it has open.
+        .onChange(of: scenePhase) { _, phase in session?.setIdle(phase != .active) }
         .preferredColorScheme(look.mode == .system ? nil : (colors.dark ? .dark : .light))
         .onOpenURL { model.open($0) }
         // A sign-in link: what WxCore's SignInLinkQuestion asks, always before signing in.
@@ -479,7 +482,13 @@ struct ListScreen: View {
         let (open, done) = session.tasks(place)
         let isCompleted: Bool = { if case .smart("completed") = place { true } else { false } }()
         let isList: Bool = { if case .list = place { true } else { false } }()
+        let listID: String? = { if case .list(let id) = place { id } else { nil } }()
+        let people = listID.map { session.people(of: $0) } ?? []
         List {
+            if !people.isEmpty {
+                // A shared list's people: a green ring for those looking at it now, yellow if idle.
+                Section { PeopleRow(session: session, people: people).themedRow(session) }
+            }
             if let bar = session.filterBar(place) {
                 Section { FilterPills(session: session, place: place, bar: bar).themedRow(session) }
             }
@@ -531,6 +540,42 @@ struct ListScreen: View {
                 Button("Undo") { session.undoDelete() }
             }
             ListMenuButton(session: session, place: place)
+        }
+        .onAppear { session.showing(list: listID, task: nil) }
+        .onDisappear { session.closed(list: listID, task: nil) }
+    }
+}
+
+/// A person's initials in a circle, with a ring when they're here (green) or idle (yellow).
+struct PersonDot: View {
+    let session: Session
+    let userID: String
+    var idle: Bool?
+    var size: CGFloat = 30
+
+    var body: some View {
+        let colors = session.colors
+        Text(session.initials(userID))
+            .font(.system(size: size * 0.38, weight: .semibold))
+            .foregroundStyle(Color(css: colors.fgPrimary))
+            .frame(width: size, height: size)
+            .background(Circle().fill(Color(css: colors.fillBase)))
+            .overlay(Circle().stroke(idle == nil ? Color.clear : (idle! ? Color.yellow : Color.green), lineWidth: 2.5))
+            .accessibilityLabel(Text(session.name(userID) + (idle == nil ? "" : (idle! ? ", idle" : ", here"))))
+    }
+}
+
+/// The people of a shared list, those here first (ListPeople on the iPhone); "+N" past eight.
+struct PeopleRow: View {
+    let session: Session
+    let people: [(userID: String, idle: Bool?)]
+
+    var body: some View {
+        let shown = Array(people.prefix(8))
+        HStack(spacing: 6) {
+            ForEach(shown, id: \.userID) { p in PersonDot(session: session, userID: p.userID, idle: p.idle) }
+            if people.count > shown.count { Text("+\(people.count - shown.count)").font(.caption).foregroundStyle(.secondary) }
+            Spacer()
         }
     }
 }
@@ -628,6 +673,13 @@ struct TaskLine: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // Who else has this to-do open now.
+            let lookers = session.lookers(task.id)
+            if !lookers.isEmpty {
+                HStack(spacing: 2) {
+                    ForEach(lookers.prefix(3), id: \.self) { PersonDot(session: session, userID: $0, idle: false, size: 22) }
+                }
             }
             if task.starred { Image(systemName: "star.fill").foregroundStyle(Color(css: session.colors.ribbon)) }
         }
@@ -840,8 +892,14 @@ struct TaskScreen: View {
             }
             .themed(session)
             .navigationTitle(session.list(task.listID)?.sidebarName ?? "")
-            .onAppear { title = task.title; titleBefore = task.title }
-            .onDisappear { saveTitle() }
+            .onAppear {
+                title = task.title; titleBefore = task.title
+                session.showing(list: task.listID, task: task.id)
+            }
+            .onDisappear {
+                saveTitle()
+                session.closed(list: task.listID, task: task.id)
+            }
             // Someone else's new title shows, unless you've changed the field.
             .onChange(of: task.title) { _, new in
                 if title == titleBefore { title = new; titleBefore = new }
