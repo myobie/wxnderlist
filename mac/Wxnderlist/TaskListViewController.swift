@@ -2212,9 +2212,9 @@ final class KindTile: NSView {
     private var ink: NSColor = .labelColor
     /// A page's lines: the checkbox's colour (the theme's "checkbox", else fill.base).
     private var lines: NSColor = .quaternaryLabelColor
-    /// Over them, in the text colour: the title's line, then how much is on the page (`PagePreview`).
+    /// Over them, in the tertiary text colour: the title's line, then how much is on the page (`PagePreview`).
     private var preview: [PagePreview.Bar?] = []
-    private var pageInk: NSColor = .labelColor
+    private var pageInk: NSColor = .tertiaryLabelColor
     enum Glyph { case none, page }
     /// Its corner radius (the detail's header icon is rounded as its checkbox, 5.83).
     var radius: CGFloat = 5 { didSet { layer?.cornerRadius = radius } }
@@ -2268,7 +2268,7 @@ final class KindTile: NSView {
         layer?.backgroundColor = palette.bgSelected.cgColor
         ink = palette.buttons
         lines = palette.fillBase
-        pageInk = palette.fgPrimary
+        pageInk = palette.fgTertiary
         preview = []
         glyph = .none
         image.image = nil

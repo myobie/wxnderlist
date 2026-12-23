@@ -2,7 +2,7 @@ defmodule Wx.PagePreview do
   @moduledoc """
   How much is on a page, as its item's mark shows it (WxCore `PagePreview`; fixtures/page_preview.json).
 
-  Four lines in the checkbox's colour in an 18 box, and over them, in the text colour: the title's
+  Four lines in the checkbox's colour in an 18 box, and over them, in the tertiary text colour (fg.tertiary): the title's
   line, always whole; then the next three fill from the left, one after another, with the page's
   length in characters (full at 50, 200 and 600). Each line is `{x, width}` or nil, in the box's units.
   """
