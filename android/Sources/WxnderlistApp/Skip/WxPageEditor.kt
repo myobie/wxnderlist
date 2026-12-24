@@ -1,0 +1,367 @@
+// Hand-written Kotlin, linked into the module by Skip. Its name must differ from every Swift file's:
+// Skip writes each Swift file as a .kt of the same name, and this one would replace it.
+package wxnderlist.app
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/// What separates the parts of `labels` and `photos`, one part per line.
+private const val SEP = '\u001F'
+
+/// The page as one text field (`PageOne.swift` keeps its lines and writes them).
+///
+/// `text`: the page's lines joined by newlines (a divider, link or file is one object character).
+/// `kinds`: a letter per line: t writing, h heading, H subheading, b bullet, n number, q quote,
+/// s subtask, S subtask done, d divider, l link, f file, p photo. `labels`: per line, a number's
+/// "1.", a link's title and address (split by \u001E), a file's name and size. `photos`: per line,
+/// a downloaded photo's path. `drawn` counts the times Swift drew the page again (its text replaces
+/// what's shown). `palette`: text, secondary, tertiary, accent, border, fill, on-accent (CSS).
+///
+/// The field owns its text: each change goes to `edit` (start, end, the text put there, whether it
+/// was Backspace), which applies the page's rules and answers "" (keep the field's own change) or
+/// "caret\u0001text" (show this instead). `tap(line, 0)` is a subtask's box or a link or file;
+/// `tap(line, 1)` its ⋯.
+@Composable
+fun WxPageEditor(
+    text: String, kinds: String, labels: String, photos: String, drawn: Int, palette: String,
+    edit: (Int, Int, String, Boolean) -> String, tap: (Int, Int) -> Unit, modifier: Modifier
+) {
+    val density = LocalDensity.current
+    val colors = remember(palette) { palette.split("|").map(::cssColor) }
+    fun color(i: Int) = colors.getOrElse(i) { Color.Gray }
+    var value by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    var shownDrawn by remember { mutableStateOf(drawn) }
+    if (drawn != shownDrawn) {
+        shownDrawn = drawn
+        if (value.text != text) {
+            val at = minOf(value.selection.start, text.length)
+            value = TextFieldValue(text, TextRange(at))
+        }
+    }
+    val labelList = remember(labels) { labels.split(SEP) }
+    val photoList = remember(photos) { photos.split(SEP) }
+    val bitmaps = remember { mutableStateMapOf<String, ImageBitmap>() }
+    LaunchedEffect(photos) {
+        for (path in photoList) {
+            if (path.isEmpty() || bitmaps.containsKey(path)) continue
+            val image = withContext(Dispatchers.IO) { decodePhoto(path) }
+            if (image != null) bitmaps[path] = image
+        }
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // The line last touched: a tap past a line's end lands after its zero-width space (see `styled`),
+    // which is the next line's start, and the caret goes back to the line touched.
+    var tappedLine by remember { mutableStateOf(-1) }
+    val measurer = rememberTextMeasurer()
+    val fg = color(0)
+    val gutter = 30f
+    val transform = remember(kinds, labels, colors) {
+        VisualTransformation { t -> TransformedText(styled(t, kinds, colors), OffsetMapping.Identity) }
+    }
+
+    BasicTextField(
+        value = value,
+        onValueChange = { new ->
+            val old = value
+            if (new.text == old.text) {
+                val at = new.selection.start
+                val t = new.text
+                value = if (new.selection.collapsed && at > 0 && t[at - 1] == '\n' && lineAt(t, at) == tappedLine + 1) {
+                    new.copy(selection = TextRange(at - 1))
+                } else new
+                tappedLine = -1
+            } else {
+                val (p, ea, put) = change(old, new.text)
+                val back = put.isEmpty() && ea - p == 1 && old.selection.collapsed && old.selection.start == ea
+                val answer = edit(p, ea, put, back)
+                if (answer.isEmpty()) {
+                    value = new
+                } else {
+                    val cut = answer.indexOf('\u0001')
+                    val shown = answer.substring(cut + 1)
+                    val caret = answer.substring(0, cut).toIntOrNull() ?: shown.length
+                    value = TextFieldValue(shown, TextRange(caret.coerceIn(0, shown.length)))
+                }
+            }
+        },
+        textStyle = TextStyle(color = fg, fontSize = 16.sp, lineHeight = 24.sp),
+        cursorBrush = SolidColor(color(3)),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        visualTransformation = transform,
+        onTextLayout = { layout = it },
+        decorationBox = { inner ->
+            androidx.compose.foundation.layout.Box {
+                if (value.text.isEmpty()) {
+                    androidx.compose.foundation.text.BasicText("Write on the page", style = TextStyle(color = color(2), fontSize = 16.sp, lineHeight = 26.sp))
+                }
+                inner()
+            }
+        },
+        modifier = modifier
+            .testTag("page-text")
+            .pointerInput(kinds) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                    val l = layout ?: return@awaitEachGesture
+                    val line = lineAt(value.text, l.getLineStart(l.getLineForVerticalPosition(down.position.y)))
+                    tappedLine = line
+                    val kind = kinds.getOrElse(line) { 't' }
+                    val box = (kind == 's' || kind == 'S') && down.position.x < gutter * density.density
+                    val thing = kind == 'l' || kind == 'f' || kind == 'p'
+                    if (!box && !thing) return@awaitEachGesture
+                    down.consume()
+                    val up = waitForUpOrCancellation(pass = PointerEventPass.Initial) ?: return@awaitEachGesture
+                    up.consume()
+                    val more = thing && down.position.x > size.width - 44 * density.density
+                    tap(line, if (more) 1 else 0)
+                }
+            }
+            .drawBehind {
+                val l = layout ?: return@drawBehind
+                val t = value.text
+                val d = density.density
+                var start = 0
+                var number = 0
+                for ((i, piece) in t.split('\n').withIndex()) {
+                    val end = start + piece.length
+                    val kind = kinds.getOrElse(i) { 't' }
+                    if (start > l.layoutInput.text.length) break
+                    val first = l.getLineForOffset(start)
+                    val last = l.getLineForOffset(end)
+                    val top = l.getLineTop(first)
+                    val firstBottom = l.getLineBottom(first)
+                    val bottom = l.getLineBottom(last)
+                    val mid = (top + firstBottom) / 2
+                    val label = labelList.getOrElse(i) { "" }
+                    if (kind == 'n') number++ else number = 0
+                    when (kind) {
+                        'b' -> drawCircle(color(1), radius = 3f * d, center = Offset(12f * d, mid))
+                        'n' -> {
+                            val m = measurer.measure(AnnotatedString(label.ifEmpty { "$number." }), TextStyle(color = color(1), fontSize = 16.sp))
+                            drawText(m, topLeft = Offset(24f * d - m.size.width, mid - m.size.height / 2))
+                        }
+                        'q' -> drawRect(color(4), topLeft = Offset(2f * d, top + 2f * d), size = Size(3f * d, bottom - top - 4f * d))
+                        's', 'S' -> {
+                            val side = 20f * d
+                            val corner = CornerRadius(5f * d)
+                            val at = Offset(0f, mid - side / 2)
+                            if (kind == 'S') {
+                                drawRoundRect(color(3), topLeft = at, size = Size(side, side), cornerRadius = corner)
+                                val path = Path().apply {
+                                    moveTo(at.x + side * 0.25f, at.y + side * 0.52f)
+                                    lineTo(at.x + side * 0.43f, at.y + side * 0.7f)
+                                    lineTo(at.x + side * 0.76f, at.y + side * 0.32f)
+                                }
+                                drawPath(path, color(6), style = Stroke(width = 2.2f * d, cap = StrokeCap.Round))
+                            } else {
+                                drawRoundRect(color(2), topLeft = at, size = Size(side, side), cornerRadius = corner, style = Stroke(width = 1.6f * d))
+                            }
+                        }
+                        'd' -> drawLine(color(4), Offset(0f, mid), Offset(size.width, mid), strokeWidth = 1f * d)
+                        'l', 'f', 'p' -> {
+                            val inset = 4f * d
+                            val box = RoundRect(0f, top + inset, size.width, bottom - inset, CornerRadius(10f * d))
+                            val parts = label.split('\u001E')
+                            if (kind == 'p') {
+                                val image = bitmaps[photoList.getOrElse(i) { "" }]
+                                val clip = Path().apply { addRoundRect(RoundRect(0f, top + inset, size.width, bottom - 26f * d, CornerRadius(10f * d))) }
+                                clipPath(clip) {
+                                    drawRect(color(5), topLeft = Offset(0f, top + inset), size = Size(size.width, bottom - 26f * d - top - inset))
+                                    if (image != null) drawCropped(image, Offset(0f, top + inset), Size(size.width, bottom - 26f * d - top - inset))
+                                }
+                                val m = measurer.measure(AnnotatedString(parts[0]), TextStyle(color = color(1), fontSize = 12.sp),
+                                    overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (size.width - 48f * d).toInt().coerceAtLeast(1)))
+                                drawText(m, topLeft = Offset(2f * d, bottom - 22f * d))
+                            } else {
+                                val path = Path().apply { addRoundRect(box) }
+                                drawPath(path, color(5))
+                                val maxWidth = (size.width - 60f * d).toInt().coerceAtLeast(1)
+                                val title = measurer.measure(AnnotatedString((if (kind == 'f') "📄  " else "") + parts[0]),
+                                    TextStyle(color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                                    overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = maxWidth))
+                                val sub = parts.getOrNull(1)
+                                if (sub != null && sub.isNotEmpty()) {
+                                    val s = measurer.measure(AnnotatedString(sub), TextStyle(color = color(1), fontSize = 12.sp),
+                                        overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = maxWidth))
+                                    val h = title.size.height + 2f * d + s.size.height
+                                    val y = (top + bottom) / 2 - h / 2
+                                    drawText(title, topLeft = Offset(12f * d, y))
+                                    drawText(s, topLeft = Offset(12f * d, y + title.size.height + 2f * d))
+                                } else {
+                                    drawText(title, topLeft = Offset(12f * d, (top + bottom) / 2 - title.size.height / 2))
+                                }
+                            }
+                            // Its menu.
+                            val dots = measurer.measure(AnnotatedString("⋯"), TextStyle(color = color(1), fontSize = 18.sp))
+                            val dotsY = if (kind == 'p') bottom - 24f * d else (top + bottom) / 2 - dots.size.height / 2
+                            drawText(dots, topLeft = Offset(size.width - 12f * d - dots.size.width, dotsY))
+                        }
+                    }
+                    start = end + 1
+                }
+            }
+    )
+}
+
+/// What changed from `old` to `b`: the range of the old text replaced, and what was put there.
+/// A change at the caret (or over the selection) is read as one: typing a newline after a line that
+/// ends in one is at the caret, not after the newline that was there (the same text either way).
+/// Backspace is the character before the caret. Anything else (a word the keyboard replaced) is the
+/// part between what's the same at the start and at the end.
+internal fun change(old: TextFieldValue, b: String): Triple<Int, Int, String> {
+    val a = old.text
+    val s = old.selection.min.coerceIn(0, a.length)
+    val e = old.selection.max.coerceIn(0, a.length)
+    val tail = a.length - e
+    if (b.length >= s + tail && b.regionMatches(0, a, 0, s) && b.regionMatches(b.length - tail, a, e, tail)) {
+        val put = b.substring(s, b.length - tail)
+        if (put.isNotEmpty() || e > s) return Triple(s, e, put)
+    }
+    if (s == e && s > 0 && b.length == a.length - 1 && b.regionMatches(0, a, 0, s - 1) && b.regionMatches(s - 1, a, s, a.length - s)) {
+        return Triple(s - 1, s, "")
+    }
+    var p = 0
+    while (p < a.length && p < b.length && a[p] == b[p]) p++
+    var ea = a.length
+    var eb = b.length
+    while (ea > p && eb > p && a[ea - 1] == b[eb - 1]) { ea--; eb-- }
+    return Triple(p, ea, b.substring(p, eb))
+}
+
+/// The line (paragraph) a place in the text is on.
+private fun lineAt(text: String, offset: Int): Int {
+    var n = 0
+    for (i in 0 until minOf(offset, text.length)) if (text[i] == '\n') n++
+    return n
+}
+
+/// The text as drawn: headings, lists' room for their marks, ticked subtasks, and room for what's
+/// drawn on a divider's, link's or file's line (its object character is hidden).
+/// Each line is a paragraph of its own (its height, its indent). Compose lays out each paragraph by
+/// itself, and one with a newline in it gets an empty line after the newline, so the newlines are
+/// drawn as zero-width spaces, each at the end of its line's paragraph: the same length, so places
+/// in the text (the caret, a selection) are the same in both.
+private fun styled(t: AnnotatedString, kinds: String, colors: List<Color>): AnnotatedString {
+    val text = t.text
+    val b = AnnotatedString.Builder(text.replace('\n', '\u200B'))
+    var start = 0
+    for ((i, piece) in text.split('\n').withIndex()) {
+        val end = start + piece.length
+        val kind = kinds.getOrElse(i) { 't' }
+        val whole = if (end < text.length) end + 1 else end
+        fun para(style: ParagraphStyle) { b.addStyle(style, start, whole) }
+        fun span(style: SpanStyle) { if (end > start) b.addStyle(style, start, end) }
+        // Every line's height, untrimmed and centered: a line's marks (a box, a bullet) are drawn at its
+        // middle, and the room between paragraphs comes from it.
+        fun height(h: Float) = ParagraphStyle(lineHeight = h.sp,
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
+        fun indented(h: Float, by: Float) = ParagraphStyle(lineHeight = h.sp, textIndent = TextIndent(by.sp, by.sp),
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
+        when (kind) {
+            'h' -> { span(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)); para(height(38f)) }
+            'H' -> { span(SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)); para(height(32f)) }
+            'b', 'n' -> para(indented(30f, 30f))
+            's' -> para(indented(38f, 30f))
+            'S' -> {
+                para(indented(38f, 30f))
+                span(SpanStyle(color = colors.getOrElse(2) { Color.Gray }, textDecoration = TextDecoration.LineThrough))
+            }
+            'q' -> { para(indented(26f, 14f)); span(SpanStyle(color = colors.getOrElse(1) { Color.Gray })) }
+            'd', 'l', 'f', 'p' -> {
+                para(height(when (kind) { 'd' -> 24f; 'l' -> 68f; 'f' -> 56f; else -> 236f }))
+                span(SpanStyle(color = Color.Transparent))
+            }
+            else -> para(height(26f))
+        }
+        start = end + 1
+    }
+    return b.toAnnotatedString()
+}
+
+/// `image` filling `size` at `at`, cut to fit (as scaledToFill).
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCropped(image: ImageBitmap, at: Offset, size: Size) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val scale = maxOf(size.width / image.width, size.height / image.height)
+    val w = (size.width / scale).toInt().coerceIn(1, image.width)
+    val h = (size.height / scale).toInt().coerceIn(1, image.height)
+    val x = (image.width - w) / 2
+    val y = (image.height - h) / 2
+    drawImage(image, srcOffset = androidx.compose.ui.unit.IntOffset(x, y), srcSize = androidx.compose.ui.unit.IntSize(w, h),
+        dstOffset = androidx.compose.ui.unit.IntOffset(at.x.toInt(), at.y.toInt()),
+        dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()))
+}
+
+/// A downloaded photo, read at about the screen's width.
+private fun decodePhoto(path: String): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= 1080) sample *= 2
+    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+}
+
+/// A theme colour: "#rrggbb" or "rgba(r,g,b,a)".
+private fun cssColor(css: String): Color {
+    val s = css.trim()
+    if (s.startsWith("#") && s.length >= 7) {
+        val v = s.substring(1, 7).toLong(16)
+        return Color(((v shr 16) and 0xFF).toInt(), ((v shr 8) and 0xFF).toInt(), (v and 0xFF).toInt())
+    }
+    val inside = s.substringAfter('(', "").substringBefore(')')
+    val parts = inside.split(',').mapNotNull { it.trim().toFloatOrNull() }
+    if (parts.size >= 3) return Color(parts[0] / 255f, parts[1] / 255f, parts[2] / 255f, parts.getOrElse(3) { 1f })
+    return Color.Gray
+}

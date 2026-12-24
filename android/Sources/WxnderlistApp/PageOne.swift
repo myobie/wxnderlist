@@ -1,0 +1,425 @@
+import Foundation
+import Observation
+import SwiftUI
+import WxCore
+#if SKIP
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+#endif
+
+/// The page in the to-do: one text field, with a link's or file's menu and a photo full screen.
+struct PageOneView: View {
+    let session: Session
+    @State var page: PageOne
+
+    init(session: Session, taskID: String) {
+        self.session = session
+        _page = State(initialValue: PageOne(session: session, taskID: taskID))
+    }
+
+    var body: some View {
+        // Read here so a change to the store reaches onChange below.
+        let _ = session.version
+        let _ = page.drawn
+        let _ = page.styled
+        let _ = page.photos
+        let colors = session.colors
+        let palette = [colors.fgPrimary, colors.fgSecondary, colors.fgTertiary, colors.solidBase, colors.borderBase, colors.fillBase, colors.onSolid].joined(separator: "|")
+        PageEditorView(page: page, palette: palette)
+            .onChange(of: session.version) { _, _ in page.storeChanged() }
+            .onDisappear { page.flush() }
+            .confirmationDialog(menuTitle, isPresented: Binding(get: { page.menu != nil }, set: { if !$0 { page.menu = nil } })) {
+                if let line = page.menu { menuItems(line) }
+            }
+            .sheet(isPresented: Binding(get: { page.viewing != nil }, set: { if !$0 { page.viewing = nil } })) {
+                if let file = page.viewing {
+                    PhotoViewer(url: page.photos[file.id.lowercased()].map { URL(fileURLWithPath: $0) }, name: file.name, save: { page.viewing = nil })
+                }
+            }
+    }
+
+    var menuTitle: String {
+        guard let line = page.menu else { return "" }
+        return page.link(line)?.title ?? page.link(line)?.url ?? page.file(line)?.name ?? ""
+    }
+
+    @ViewBuilder func menuItems(_ line: Int) -> some View {
+        Button("Open") { page.open(line) }
+        if let link = page.link(line) {
+            Button("Copy Address") { UIPasteboard.general.string = link.url }
+        }
+        if page.step(line, up: true) { Button("Move Up") { page.move(line, up: true) } }
+        if page.step(line, up: false) { Button("Move Down") { page.move(line, up: false) } }
+        Button("Delete", role: .destructive) { page.delete(line) }
+    }
+}
+
+/// The Kotlin page field (`Skip/WxPageEditor.kt`), drawn from the page's lines.
+struct PageEditorView: View {
+    let page: PageOne
+    let palette: String
+
+    var body: some View {
+        #if os(Android)
+        ComposeView {
+            PageEditorComposer(text: page.text, kinds: page.kinds, labels: page.labels, photos: page.photoPaths, drawn: page.drawn,
+                               palette: palette, edit: { a, b, put, back in page.edit(a, b, put, back: back) },
+                               tap: { line, spot in page.tap(line, more: spot == 1) })
+        }
+        #else
+        Text(page.text)
+        #endif
+    }
+}
+
+#if SKIP
+struct PageEditorComposer: ContentComposer {
+    let text: String
+    let kinds: String
+    let labels: String
+    let photos: String
+    let drawn: Int
+    let palette: String
+    let edit: (Int, Int, String, Bool) -> String
+    let tap: (Int, Int) -> Void
+
+    // Escaping, spelled out: Skip's generated bridge needs it.
+    init(text: String, kinds: String, labels: String, photos: String, drawn: Int, palette: String,
+         edit: @escaping (Int, Int, String, Bool) -> String, tap: @escaping (Int, Int) -> Void) {
+        self.text = text
+        self.kinds = kinds
+        self.labels = labels
+        self.photos = photos
+        self.drawn = drawn
+        self.palette = palette
+        self.edit = edit
+        self.tap = tap
+    }
+
+    @Composable func Compose(context: ComposeContext) {
+        WxPageEditor(text, kinds, labels, photos, drawn, palette, edit, tap, context.modifier.fillMaxWidth())
+    }
+}
+#endif
+
+/// A to-do's page edited as one text field (`Skip/WxPageEditor.kt`): its lines, the page's rules for
+/// each change (WxCore `PageFlat`), and what's written (WxCore `PageOneWrites`), after a pause and
+/// when the page is left. The field keeps its own text: a key typed doesn't draw anything again here.
+@MainActor @Observable final class PageOne {
+    let session: Session
+    let taskID: String
+    /// Counts the times the page drew again from elsewhere (the store, a tick, a delete): the field
+    /// then shows `text`.
+    private(set) var drawn = 0
+    /// Counts the changes the page's rules made to what was typed: the field already shows them (the
+    /// answer to `edit`), and only the lines' kinds draw again. (Taking `text` then could take it from
+    /// before a key typed since, and lose that key.)
+    private(set) var styled = 0
+    /// Downloaded photos: file id → path.
+    private(set) var photos: [String: String] = [:]
+    /// A link's or file's menu, open (its line).
+    var menu: Int?
+    /// A photo open full screen.
+    var viewing: FileRecord?
+
+    @ObservationIgnored private(set) var lines: [PageKeys.Line] = []
+    /// The lines last written: the next write is what changed since.
+    @ObservationIgnored private var written: [PageKeys.Line] = []
+    @ObservationIgnored private var base: PageBase?
+    @ObservationIgnored private var links: [String: String] = [:]
+    @ObservationIgnored private var dirty = false
+    @ObservationIgnored private var pause: Task<Void, Never>?
+    @ObservationIgnored private var chain: Task<Void, Never>?
+    @ObservationIgnored private var saves = 0
+    /// Ids for the blocks of rows no block places yet, by the row's key.
+    @ObservationIgnored private var placeIDs: [String: String] = [:]
+    /// The empty line after a page that ends with a subtask, divider, link or file (not written while empty).
+    @ObservationIgnored let trailingID = UUIDv7.generate()
+
+    init(session: Session, taskID: String) {
+        self.session = session
+        self.taskID = taskID
+        read()
+    }
+
+    var children: PageChildren { (try? session.store.pageChildren(forTask: taskID)) ?? PageChildren() }
+
+    // MARK: What the field shows
+
+    var text: String { PageFlat.string(lines) }
+
+    /// A letter per line (`WxPageEditor`'s kinds).
+    var kinds: String {
+        let files = Dictionary(children.files.map { ($0.id.lowercased(), $0) }) { a, _ in a }
+        return String(lines.map { line -> Character in
+            switch line.kind {
+            case .text:
+                switch line.style {
+                case .heading: "h"
+                case .subheading: "H"
+                case .bullet: "b"
+                case .number: "n"
+                case .quote: "q"
+                case nil: "t"
+                }
+            case .subtask: line.done ? "S" : "s"
+            case .divider: "d"
+            case .link: "l"
+            case .file: (files[line.ref?.lowercased() ?? ""]?.contentType.hasPrefix("image/") ?? false) ? "p" : "f"
+            case .note: "f"
+            }
+        })
+    }
+
+    /// Per line: a link's title and address, a file's name and size.
+    var labels: String {
+        let c = children
+        let links = Dictionary(c.links.map { ($0.id.lowercased(), $0) }) { a, _ in a }
+        let files = Dictionary(c.files.map { ($0.id.lowercased(), $0) }) { a, _ in a }
+        return lines.map { line -> String in
+            let ref = line.ref?.lowercased() ?? ""
+            switch line.kind {
+            case .link:
+                guard let link = links[ref] else { return "Link" }
+                let host = URL(string: link.url)?.host ?? link.url
+                return (link.title?.isEmpty == false ? link.title! : host) + "\u{1E}" + link.url
+            case .file:
+                guard let file = files[ref] else { return "File" }
+                let size = file.state == "pending" ? "Uploading…" : ByteCountFormatter.string(fromByteCount: Int64(file.byteSize), countStyle: .file)
+                return "\(file.name)\u{1E}\(size)"
+            default:
+                return ""
+            }
+        }.joined(separator: "\u{1F}")
+    }
+
+    var photoPaths: String {
+        lines.map { line in line.kind == .file ? photos[line.ref?.lowercased() ?? ""] ?? "" : "" }.joined(separator: "\u{1F}")
+    }
+
+    // MARK: Reading the store
+
+    private func stored() -> (base: PageBase?, lines: [PageKeys.Line]) {
+        let page = (try? session.store.page(forTask: taskID)) ?? nil
+        let base = page.map { PageBase(pageID: $0.id, body: $0.body) }
+        let blocks = base?.blocks ?? []
+        let c = children
+        return (base, PageKeys.lines(blocks + unplaced(in: blocks, c), c))
+    }
+
+    /// Rows no block places yet (a file just attached, a subtask added elsewhere): at the page's end,
+    /// as the iPhone draws them, each with the same block id every time. Writing the page places them.
+    private func unplaced(in blocks: [PageBlock], _ children: PageChildren) -> [PageBlock] {
+        let placed = Set(blocks.compactMap { b in b.ref.map { "\(b.kind.rawValue):\($0.lowercased())" } })
+        return children.ordered.filter { !placed.contains($0.key) }.map { child in
+            let id = placeIDs[child.key] ?? UUIDv7.generate()
+            placeIDs[child.key] = id
+            return PageBlock.child(child.kind, ref: child.id, id: id)
+        }
+    }
+
+    private func read() {
+        let s = stored()
+        base = s.base
+        written = s.lines
+        lines = withTrailing(s.lines)
+        fetchPhotos()
+    }
+
+    /// The store changed: the page draws from it, unless something typed here isn't written yet. Only a
+    /// change from what was written here draws (a subtask waiting for its title isn't written, and stays).
+    func storeChanged() {
+        fetchPhotos()
+        guard !dirty, saves == 0 else { return }
+        let s = stored()
+        base = s.base
+        guard s.lines != written else { return }
+        written = s.lines
+        lines = withTrailing(s.lines)
+        drawn += 1
+    }
+
+    private func withTrailing(_ lines: [PageKeys.Line]) -> [PageKeys.Line] {
+        guard let last = lines.last, last.isWriting else { return lines + [.text("", block: trailingID)] }
+        return lines
+    }
+
+    private func withoutTrailing(_ lines: [PageKeys.Line]) -> [PageKeys.Line] {
+        guard let last = lines.last, last.block == trailingID, last.text.isEmpty, last.style == nil else { return lines }
+        return Array(lines.dropLast())
+    }
+
+    private func fetchPhotos() {
+        for file in children.files where file.contentType.hasPrefix("image/") && file.state == "ready" && photos[file.id.lowercased()] == nil {
+            let engine = session.engine
+            Task { @MainActor [weak self] in
+                guard let url = try? await FileCache.shared.file(file, engine: engine) else { return }
+                self?.photos[file.id.lowercased()] = url.path
+            }
+        }
+    }
+
+    // MARK: Changes
+
+    /// The field's change: `start..<end` of the text became `put` (`back`: it was Backspace).
+    /// "" when the field's own change is what the page makes; else "caret\u{1}text" to show instead.
+    func edit(_ start: Int, _ end: Int, _ put: String, back: Bool) -> String {
+        let state = PageKeys.State(lines: lines, caret: PageFlat.caret(at: start, in: lines))
+        let e = back ? PageFlat.backspace(NSRange(location: end, length: 0), in: state)
+            : PageFlat.replace(NSRange(location: start, length: max(0, end - start)), with: put, in: state)
+        let next = withTrailing(e.state.lines)
+        lines = next
+        // The keyboard capitalizes a line's first letter: "Https://…" is written "https://…".
+        links.merge(e.links.mapValues(Self.lowercasingScheme)) { _, new in new }
+        dirty = true
+        scheduleSave()
+        if e.plain && next.count == e.state.lines.count { return "" }
+        styled += 1
+        return "\(PageFlat.index(of: e.state.caret, in: next))\u{1}\(PageFlat.string(next))"
+    }
+
+    static func lowercasingScheme(_ url: String) -> String {
+        guard let colon = url.range(of: "://") else { return url }
+        return url[..<colon.lowerBound].lowercased() + url[colon.lowerBound...]
+    }
+
+    /// A tap on a subtask's box (ticks it) or on a link or file (`more`: its ⋯).
+    func tap(_ line: Int, more: Bool) {
+        guard line >= 0, line < lines.count else { return }
+        let l = lines[line]
+        switch l.kind {
+        case .subtask:
+            lines[line].done.toggle()
+            if lines[line].done { session.playCompletionSound() }
+            dirty = true
+            drawn += 1
+            flush()
+        case .link, .file:
+            if more { menu = line; return }
+            open(line)
+        default:
+            break
+        }
+    }
+
+    func link(_ line: Int) -> LinkRecord? {
+        guard line < lines.count, lines[line].kind == .link, let ref = lines[line].ref?.lowercased() else { return nil }
+        return children.links.first { $0.id.lowercased() == ref }
+    }
+
+    func file(_ line: Int) -> FileRecord? {
+        guard line < lines.count, lines[line].kind == .file, let ref = lines[line].ref?.lowercased() else { return nil }
+        return children.files.first { $0.id.lowercased() == ref }
+    }
+
+    func open(_ line: Int) {
+        if let link = link(line), let url = URL(string: link.url) {
+            session.opener?(url)
+        } else if let file = file(line) {
+            if file.contentType.hasPrefix("image/") && photos[file.id.lowercased()] != nil { viewing = file } else { session.openFile(file) }
+        }
+    }
+
+    /// Takes a line off the page (its row goes too).
+    func delete(_ line: Int) {
+        guard line < lines.count else { return }
+        lines.remove(at: line)
+        lines = withTrailing(lines)
+        dirty = true
+        drawn += 1
+        flush()
+    }
+
+    /// Move Up and Move Down (WxCore PageText.step), on the page as written.
+    func step(_ line: Int, up: Bool) -> Bool {
+        guard line < lines.count else { return false }
+        return session.pageStep(taskID, block: lines[line].block, up: up) != nil
+    }
+
+    func move(_ line: Int, up: Bool) {
+        guard line < lines.count else { return }
+        flush()
+        let block = lines[line].block
+        let taskID = taskID
+        enqueue { [weak self] engine in
+            guard let store = self?.session.store, let page = (try? store.page(forTask: taskID)) ?? nil else { return }
+            let blocks = page.blocks
+            guard let move = PageText.step(block, up: up, in: blocks) else { return }
+            _ = try await engine.editPage(taskID: taskID, [move])
+        }
+    }
+
+    // MARK: Writing
+
+    private func scheduleSave() {
+        pause?.cancel()
+        pause = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    /// Writes what changed since the last write (one write at a time, in order).
+    func flush() {
+        pause?.cancel()
+        pause = nil
+        guard dirty else { return }
+        dirty = false
+        let old = written
+        let new = withoutTrailing(lines)
+        let known = Set(children.subtasks.map(\.id))
+        let rows = PageOneWrites.between(old, new, base: base?.blocks ?? [], known: known)
+        written = rows.written
+        let links = self.links
+        self.links = [:]
+        let taskID = taskID
+        guard !rows.isEmpty || !links.isEmpty else { return }
+        enqueue { [weak self] engine in
+            // The rows first: the page's blocks place them.
+            for s in rows.made {
+                _ = try await engine.addSubtask(to: taskID, title: s.title, completed: s.done, placement: s.placement, id: s.ref)
+            }
+            for (ref, url) in links {
+                let made = try await engine.addLink(to: taskID, url: url, id: ref)
+                Task { await engine.describeFromPage(made.id) }
+            }
+            // From what the write before this one wrote (read now, once it has finished).
+            let from = self?.base
+            let page = PageOneWrites.between(old, new, base: from?.blocks ?? [], known: known).page
+            if !page.isEmpty {
+                let next = try await engine.editPage(taskID: taskID, from: from, page)
+                self?.base = next
+            }
+            for (id, title) in rows.titles { try await engine.renameSubtask(id, title: title) }
+            for (id, done) in rows.done { try await engine.setSubtask(id, completed: done) }
+            for row in rows.removed {
+                switch row.kind {
+                case .subtask: try await engine.deleteSubtask(row.ref)
+                case .file: try await engine.deleteFile(row.ref)
+                case .link: try await engine.deleteLink(row.ref)
+                default: break
+                }
+            }
+        }
+    }
+
+    private func enqueue(_ work: @escaping @MainActor (SyncEngine) async throws -> Void) {
+        let previous = chain
+        let engine = session.engine, coordinator = session.coordinator
+        saves += 1
+        chain = Task { @MainActor [weak self] in
+            await previous?.value
+            do {
+                try await work(engine)
+                await coordinator.nudge()
+            } catch {
+                // A failed write: the page draws from the store again.
+                self?.dirty = false
+                self?.links = [:]
+            }
+            self?.saves -= 1
+            if self?.saves == 0 { self?.storeChanged() }
+        }
+    }
+}

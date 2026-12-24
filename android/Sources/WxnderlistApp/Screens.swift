@@ -1176,9 +1176,8 @@ struct TaskScreen: View {
                     .themedRow(session)
                 }
                 Section("Page") {
-                    ForEach(Array(session.page(task.id).enumerated()), id: \.offset) { _, drawn in
-                        PagePart(session: session, taskID: task.id, drawn: drawn)
-                    }
+                    // The whole page: one text field (PageOne).
+                    PageOneView(session: session, taskID: task.id)
                     // Items linked to this one (WxCore relatedItems), under the page as on the iPhone: open
                     // one, or Unlink. Here, not a section of their own: an empty one still takes room.
                     ForEach(session.related(task.id), id: \.link.id) { entry in
@@ -1189,7 +1188,6 @@ struct TaskScreen: View {
                         CompleteBox(session: session, done: false, size: 24).opacity(0.5)
                         AddSubtaskField(session: session, taskID: task.id)
                     }
-                    WritingField(session: session, taskID: task.id)
                     Button("Link an Item…") { linking = true }
                         .sheet(isPresented: $linking) { LinkItemSheet(session: session, taskID: task.id) }
                     Button("Attach a File…") { attaching = true }
@@ -1333,21 +1331,6 @@ struct AddSubtaskField: View {
     }
 }
 
-/// "Write on the page": Add puts it at the page's end.
-struct WritingField: View {
-    let session: Session
-    let taskID: String
-    @State var text = ""
-
-    var body: some View {
-        HStack {
-            TextField("Write on the page", text: $text, axis: .vertical)
-            Button("Add") { session.write(taskID, text); text = "" }
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-    }
-}
-
 /// The comment being written, sent with the paper plane, with the people an "@…" could be.
 struct CommentField: View {
     let session: Session
@@ -1409,76 +1392,6 @@ struct DetailChip: View {
         .foregroundStyle(tint ?? Color(css: colors.fgSecondary))
         .background(tint.map { $0.opacity(0.14) } ?? Color(css: colors.fillBase))
         .clipShape(RoundedRectangle(cornerRadius: 10))
-    }
-}
-
-/// One part of a page: writing (edited in place), a divider, or a subtask, link or file.
-struct PagePart: View {
-    let session: Session
-    let taskID: String
-    let drawn: PageDrawn
-    /// A link's address or title being edited.
-    @State var editing: Editing?
-    @Environment(\.openURL) var openURL
-
-    var body: some View {
-        let _ = session.version
-        switch drawn {
-        case .text(let block):
-            PageTextField(session: session, taskID: taskID, block: block)
-        case .divider:
-            Divider()
-        case .child(.subtask(let sub), let block):
-            HStack(spacing: 12) {
-                Button { session.setSubtask(sub.id, !sub.completed) } label: { CompleteBox(session: session, done: sub.completed, size: 24) }
-                    .buttonStyle(.plain)
-                Text(sub.title)
-                    .strikethrough(sub.completed)
-                    .foregroundStyle(sub.completed ? .secondary : .primary)
-            }
-            .contextMenu {
-                moveButtons(block)
-                Button("Delete Subtask", role: .destructive) { session.deleteSubtask(sub.id) }
-            }
-        case .child(.link(let link), let block):
-            if let url = URL(string: link.url) {
-                Link(destination: url) {
-                    LinkTile(session: session, address: link.url, name: link.title)
-                }
-                // As on the iPhone: Open, Copy Address, Edit Address…, Rename… (WxCore editLinkAddress, renameLink).
-                .contextMenu {
-                    moveButtons(block)
-                    Button("Open") { openURL(url) }
-                    Button("Copy Address") { UIPasteboard.general.string = link.url }
-                    Button("Edit Address…") { editing = Editing(id: link.id, title: "Edit Address", text: link.url, what: .linkAddress) }
-                    Button("Rename…") { editing = Editing(id: link.id, title: "Rename Link", text: link.title ?? "", what: .linkTitle) }
-                }
-                .sheet(item: $editing) { e in
-                    NameSheet(title: e.title, initial: e.text) { new in
-                        if e.what == .linkAddress { session.editLinkAddress(e.id, new) } else { session.renameLink(e.id, new) }
-                    }
-                }
-            }
-        case .child(.file(let file), let block):
-            FileTile(session: session, file: file, moves: block.map { b in
-                (up: session.pageStep(taskID, block: b, up: true) != nil, down: session.pageStep(taskID, block: b, up: false) != nil,
-                 move: { up in session.movePageBlock(taskID, block: b, up: up) })
-            })
-        case .end:
-            EmptyView()
-        }
-    }
-
-    /// Move Up and Move Down, where a step is possible (as the iPhone's menu).
-    @ViewBuilder func moveButtons(_ block: String?) -> some View {
-        if let block {
-            if session.pageStep(taskID, block: block, up: true) != nil {
-                Button("Move Up") { session.movePageBlock(taskID, block: block, up: true) }
-            }
-            if session.pageStep(taskID, block: block, up: false) != nil {
-                Button("Move Down") { session.movePageBlock(taskID, block: block, up: false) }
-            }
-        }
     }
 }
 
@@ -1728,103 +1641,6 @@ struct PhotoViewer: View {
                 Spacer()
             }
         }
-    }
-}
-
-/// A text block, edited in place: it writes when you press Return or leave it, only
-/// if it changed from where editing began.
-struct PageTextField: View {
-    let session: Session
-    let taskID: String
-    let block: PageBlock
-    @State var text = ""
-    @State var began: String?
-
-    var body: some View {
-        let _ = session.version
-        if block.style?.isList == true {
-            PageListField(session: session, taskID: taskID, block: block)
-        } else {
-            TextField("", text: $text, axis: .vertical)
-                .font(font)
-                .onAppear { if began == nil { text = block.text ?? ""; began = text } }
-                .onSubmit { save() }
-                .onDisappear { save() }
-        }
-    }
-
-    var font: Font {
-        switch block.style {
-        case .heading: .title2.bold()
-        case .subheading: .headline
-        default: .body
-        }
-    }
-
-    func save() {
-        guard let began, text != began else { return }
-        session.setText(taskID, block: block.id, text)
-        self.began = text
-    }
-}
-
-/// A bulleted, numbered or quoted block: each line an item with its mark, a field of its own.
-/// Return adds an item below; an emptied item goes when the block is written.
-struct PageListField: View {
-    let session: Session
-    let taskID: String
-    let block: PageBlock
-    @State var lines: [String] = []
-    @State var began: [String]?
-
-    var body: some View {
-        let _ = session.version
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(lines.indices), id: \.self) { i in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    mark(i)
-                    PageLineField(initial: lines[i], commit: { text, more in
-                        if i < lines.count { lines[i] = text }
-                        if more { lines.insert("", at: min(i + 1, lines.count)) }
-                        save()
-                    })
-                }
-            }
-        }
-        .onAppear { if began == nil { lines = (block.text ?? "").components(separatedBy: "\n"); began = lines } }
-    }
-
-    @ViewBuilder func mark(_ i: Int) -> some View {
-        let color = Color(css: session.colors.fgSecondary)
-        switch block.style {
-        case .number: Text("\(i + 1).").foregroundStyle(color).frame(minWidth: 18, alignment: .trailing)
-        case .quote: Rectangle().fill(Color(css: session.colors.borderBase)).frame(width: 3, height: 20)
-        default: Text("•").foregroundStyle(color).frame(minWidth: 18)
-        }
-    }
-
-    func save() {
-        guard let began, lines != began else { return }
-        let kept = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        // A new empty item stays on screen to type into, but isn't written.
-        session.setText(taskID, block: block.id, (kept.isEmpty ? [""] : kept).joined(separator: "\n"))
-        self.began = lines
-    }
-}
-
-/// One item of a bulleted, numbered or quoted block. Its text is its own until Return (`more`: an item
-/// below) or it goes away: handing each key to the block redrew the block per key, and that lost keys.
-struct PageLineField: View {
-    let initial: String
-    let commit: (String, Bool) -> Void
-    @State var text = ""
-    @State var began = false
-
-    var body: some View {
-        TextField("", text: $text)
-            .onAppear { if !began { text = initial; began = true } }
-            .onSubmit { commit(text, true) }
-            .onDisappear { if began && text != initial { commit(text, false) } }
     }
 }
 
