@@ -1255,7 +1255,7 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
         return super.canPerformAction(action, withSender: sender)
     }
 
-    /// Above the keyboard, as Notes' bar: a glass capsule of what the line can become (a subtask,
+    /// On an iPhone, above the keyboard, as Notes' bar: a glass capsule of what the line can become (a subtask,
     /// a heading, a list…) and a link, photo or file, one tap each (without typing "/"),
     /// scrolling inside the capsule; beside it the × that puts the keyboard away. Both are the
     /// bottom bars' 48 and sit where the list's add field does (D.navSideAboveKeyboard in, D.navAboveKeyboard up).
@@ -1338,11 +1338,72 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
         return bar
     }()
 
+    /// The field being written in, if any.
+    private(set) static weak var writing: PageTextView?
+    private var hasShortcuts = false
+    private static var onPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    override func becomeFirstResponder() -> Bool {
+        // Before the keyboard says it's coming, which asks whose it is.
+        let before = Self.writing
+        Self.writing = self
+        if Self.onPad, !hasShortcuts {
+            // (Its own there are bold, italic and underline, in a popover.)
+            inputAssistantItem.trailingBarButtonGroups = shortcuts
+            hasShortcuts = true
+        }
+        if super.becomeFirstResponder() { return true }
+        Self.writing = before
+        return false
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let done = super.resignFirstResponder()
+        if done, Self.writing === self { Self.writing = nil }
+        return done
+    }
+
+    /// The same choices on an iPad, in the row its keyboard already has (beside undo and the suggested
+    /// words), so they take no room from the writing. The system gives this end of it only a few buttons'
+    /// width: as in Notes, a subtask, how the line looks, and what to attach; then Done. They are the system's symbols
+    /// in the grey of the keyboard's own beside them, not the app's icons.
+    private var shortcuts: [UIBarButtonItemGroup] {
+        func action(_ item: PageSlash.Item) -> UIAction {
+            UIAction(title: item.title, image: UIImage.icon(item.symbol)) { [weak self] _ in
+                guard let self else { return }
+                self.onBlock?(item, self.selectedRange.location)
+            }
+        }
+        func symbol(_ name: String) -> UIImage? {
+            UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .regular))?
+                .withTintColor(.label.withAlphaComponent(0.6), renderingMode: .alwaysOriginal)
+        }
+        func menu(_ name: String, _ label: String, _ id: String, _ items: [PageSlash.Item]) -> UIBarButtonItem {
+            let button = UIBarButtonItem(title: nil, image: symbol(name), primaryAction: nil, menu: UIMenu(children: items.map(action)))
+            button.accessibilityLabel = label
+            button.accessibilityIdentifier = id
+            return button
+        }
+        let attached: [PageSlash.Item] = [.link, .photo, .file]
+        let subtask = action(.subtask)
+        subtask.image = symbol("checklist")
+        let check = UIBarButtonItem(primaryAction: subtask)
+        check.accessibilityIdentifier = "bar:" + PageSlash.Item.subtask.title
+        return [UIBarButtonItemGroup(barButtonItems: [
+            check,
+            menu("textformat", String(localized: "Format"), "page-format", PageSlash.barItems.filter { $0 != .subtask && !attached.contains($0) }),
+            menu("paperclip", String(localized: "Attach"), "page-attach", attached),
+            KeyboardDone.button(),
+        ], representativeItem: nil)]
+    }
+
     /// The bar's buttons, tinted with the text view.
     private var blockButtons: [UIView] = []
 
     override var inputAccessoryView: UIView? {
         get {
+            // An iPad's keyboard has a row for them (shortcuts).
+            if Self.onPad { return nil }
             // In the page's colour (the caret's), as the other bars' controls.
             let bar = blockBar
             tintBar()
@@ -1353,6 +1414,7 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
 
     override func tintColorDidChange() {
         super.tintColorDidChange()
+        if Self.onPad { return }
         _ = blockBar
         tintBar()
     }

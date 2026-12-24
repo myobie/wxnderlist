@@ -161,14 +161,19 @@ struct DetailPill<Leading: View>: View {
 /// `.interactive()`: its lighting answers more than a press, so the same screen could draw two
 /// ways. A press is `PressScale`'s 0.94.
 struct NavGlass<S: InsettableShape>: ViewModifier {
+    @Environment(\.inCard) private var inCard
     let shape: S
     let swatch: Swatch
 
     func body(content: Content) -> some View {
         // Glass alone, like the add field beside them: no ring (a border.base ring set Back,
         // ⋯ and × apart from every other control).
-        content
-            .glassEffect(.regular, in: shape)
+        // In an iPad's card, flat as the Mac's and as everything around it there.
+        if inCard {
+            content.background(shape.fill(swatch.fillArea))
+        } else {
+            content.glassEffect(.regular, in: shape)
+        }
     }
 }
 
@@ -188,11 +193,13 @@ extension View {
 struct DetailControl: View {
     let symbol: String
     let swatch: Swatch
+    @Environment(\.inCard) private var inCard
 
     var body: some View {
+        let size = inCard ? PadPanes.cardControl : D.navControl
         WxImage(symbol)
             .foregroundStyle(swatch.buttons)
-            .frame(width: D.navControl, height: D.navControl)
+            .frame(width: size, height: size)
             .contentShape(Circle())
             .navGlass(Circle(), swatch: swatch)
     }
@@ -267,6 +274,7 @@ struct DetailComment: View {
 /// how many there are (a 36 capsule on c.sub, 15 / 700 in c.primary). A tap
 /// goes to them.
 struct LatestCommentBubble: View {
+    @Environment(\.inCard) private var inCard
     @CurrentSession var session
     let latest: CommentRecord
     let count: Int
@@ -278,7 +286,7 @@ struct LatestCommentBubble: View {
             let time = UUIDv7.date(of: latest.id).map { RelativeTime.text($0, now: context.date) } ?? ""
             Button(action: open) {
                 HStack(spacing: 10) {
-                    AvatarView(userID: latest.authorID, size: D.bubbleAvatar, initialSize: 13)
+                    AvatarView(userID: latest.authorID, size: inCard ? PadPanes.cardBubbleEnd : D.bubbleAvatar, initialSize: 13)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(CommentText.plain(latest.text).replacingOccurrences(of: "\n", with: " "))
                             .font(DetailFont.font(D.bubbleText)).foregroundStyle(swatch.fgPrimary).lineLimit(1)
@@ -291,13 +299,13 @@ struct LatestCommentBubble: View {
                     Text("\(count)")
                         .font(DetailFont.font(D.bubbleText, .bold)).monospacedDigit()
                         .foregroundStyle(swatch.buttons)
-                        .padding(.horizontal, 12)
-                        .frame(minWidth: D.bubbleBadge, minHeight: D.bubbleBadge)
-                        .background(Capsule().fill(swatch.bgBase))
+                        .padding(.horizontal, inCard ? 8 : 12)
+                        .frame(minWidth: inCard ? PadPanes.cardBubbleEnd : D.bubbleBadge, minHeight: inCard ? PadPanes.cardBubbleEnd : D.bubbleBadge)
+                        .background(Capsule().fill(inCard ? swatch.bgRaised : swatch.bgBase))
                 }
-                .padding(.leading, 9)
-                .padding(.trailing, 7)
-                .frame(height: D.bubbleHeight)
+                .padding(.leading, inCard ? PadPanes.cardBubbleInset : 9)
+                .padding(.trailing, inCard ? PadPanes.cardBubbleInset : 7)
+                .frame(height: inCard ? PadPanes.cardBubble : D.bubbleHeight)
                 .contentShape(Capsule())
                 .navGlass(Capsule(), swatch: swatch)
             }
