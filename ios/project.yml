@@ -24,7 +24,7 @@ settings:
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     # The app and its extensions must match. Each TestFlight upload needs a new build number.
-    MARKETING_VERSION: "1.0.1"
+    MARKETING_VERSION: "1.0.2"
     CURRENT_PROJECT_VERSION: "3"
     # DEVELOPMENT_TEAM, WX_BUNDLE_ID and WX_APP_GROUP come from ../Signing.xcconfig.
     CODE_SIGN_STYLE: Automatic
