@@ -19,7 +19,7 @@
             android:maxLines="1"
             android:ellipsize="end"
             android:text="@string/widget_today"
-            android:textColor="@color/widget_accent"
+            android:textColor="@color/widget_text"
             android:textSize="15sp"
             android:textStyle="bold" />
         <TextView

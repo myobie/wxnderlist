@@ -77,7 +77,12 @@ enum Place: Hashable {
 
     static let device = "Android"
 
-    init() {
+    /// The app's one model. A view's `@State var model = AppModel()` would make a new one each
+    /// time the view is made again (SwiftUI keeps only the first), and each, signed in, its own
+    /// store, sync engine and socket: a change arriving on another's socket never reached the screen.
+    static let shared = AppModel()
+
+    private init() {
         if let account = Account.load() { session = try? Session(account: account) }
     }
 
@@ -92,6 +97,15 @@ enum Place: Hashable {
         guard let url = URL(string: server) else { throw URLError(.badURL) }
         let signedIn = try await EmailAuth.verifyCode(baseURL: url, email: email, code: code, device: AppModel.device)
         try use(signedIn, server: server, email: email)
+    }
+
+    /// A development server's sign-in, without a code (DevAuth): launch-time automation's.
+    func devSignIn(server: String, email: String, name: String?) async throws {
+        guard let url = URL(string: server) else { throw URLError(.badURL) }
+        let made = try await DevAuth.signIn(baseURL: url, email: email, name: name)
+        let account = Account(server: server, email: email, token: made.token, userID: made.userID)
+        try account.save()
+        session = try Session(account: account)
     }
 
     /// What the server offers on the sign-in screen (trying it without an account, say).
@@ -174,8 +188,9 @@ enum Place: Hashable {
             try? await EmailAuth.signOut(baseURL: URL(string: old.account.server)!, token: old.account.token)
         }
         Account.forget()
-        // Nobody's to-dos on the Home Screen once signed out.
+        // Nobody's to-dos on the Home Screen once signed out, and no reminders.
         TodayWidget.publish(.empty)
+        Reminders.reconcile(nil)
     }
 }
 
@@ -217,10 +232,12 @@ enum Place: Hashable {
             Task { @MainActor in
                 self?.version += 1
                 TodayWidget.publishSoon(widgetStore)
+                if let self { Reminders.reconcileSoon(self) }
             }
         }
         TodayWidget.publishSoon(store)
         Session.current = self
+        Reminders.reconcileSoon(self)
         // To-dos ticked in the widget while the app was closed.
         perform { _ = try await $0.applyWidgetActions(base: TodayWidget.base) }
         presence = ListPresence(transport: transport, me: account.userID) { [weak self] people in
@@ -573,6 +590,7 @@ enum Place: Hashable {
     /// Remind Me, set to `summary` (WxCore When, as on the iPhone). False, and nothing written, when it's in the past.
     @discardableResult
     func remind(_ taskID: String, _ summary: When.Summary, due: String?) -> Bool {
+        if summary != .off { Reminders.askToNotify() }
         switch summary {
         case .off:
             perform { try await $0.clearReminder(task: taskID) }

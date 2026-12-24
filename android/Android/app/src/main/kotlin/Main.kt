@@ -59,6 +59,7 @@ open class MainActivity: AppCompatActivity {
         logger.info("starting activity")
         intent = sharedAsLink(intent)
         UIApplication.launch(this)
+        automate(intent)
         enableEdgeToEdge()
 
         setContent {
@@ -90,6 +91,7 @@ open class MainActivity: AppCompatActivity {
 
     override fun onResume() {
         super.onResume()
+        ReminderAlarms.activity = java.lang.ref.WeakReference(this)
         AppDelegate.shared.onResume()
     }
 
@@ -120,6 +122,17 @@ open class MainActivity: AppCompatActivity {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(sharedAsLink(intent) ?: intent)
+        automate(intent)
+    }
+
+    /// Launch-time automation for bin/android-check (Automation.swift): the intent's WX_ extras.
+    /// Debug builds only.
+    private fun automate(intent: android.content.Intent?) {
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+        val extras = intent?.extras ?: return
+        val json = org.json.JSONObject()
+        for (key in extras.keySet()) if (key.startsWith("WX_")) json.put(key, extras.getString(key))
+        if (json.length() > 0) WxnderlistAppAppDelegate.shared.automate(json.toString())
     }
 
     /// Text or a link shared from another app (ACTION_SEND) becomes a wxnderlist://share link,

@@ -2700,11 +2700,17 @@ extension HomeRowCard.Box {
 @MainActor final class KeyboardUp {
     static let shared = KeyboardUp()
     private(set) var now = false
+    /// Where it is (or will be), on the screen.
+    private(set) var frame = CGRect.zero
     private init() {
         for (name, up) in [(UIResponder.keyboardWillShowNotification, true), (UIResponder.keyboardDidHideNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { KeyboardUp.shared.now = up }
             }
+        }
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { note in
+            let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+            MainActor.assumeIsolated { KeyboardUp.shared.frame = end }
         }
     }
 }

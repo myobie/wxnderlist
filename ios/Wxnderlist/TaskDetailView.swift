@@ -282,6 +282,8 @@ struct TaskDetailView: View {
                 } header: {
                     header(task, swatch: swatch)
                         .measured("pinned-header", global: true)
+                        // Where a held selection handle scrolls the page up (PageEdges).
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { PageEdges.pinnedBottom = $0 }
                 }
             }
             .padding(.horizontal, D.cardPadding)

@@ -22,6 +22,7 @@ Each client has a test (an "oracle") that runs a scenario twice on the same data
 |---|---|---|---|---|
 | Mac | the app open; changes made here, or as another device through the CLI signed in as the same user (`run:` action) | a relaunch on the same data folder, navigating to the same place | a dump of every visible view in every window (`ViewDump.swift`: labels with strikethrough, checkboxes, buttons, popups, fields, titles and subtitles), ordered by position | `make mac-check` (needs `bin/test-server start`, `make mac`) |
 | iPhone | the app with a screen open (`route:` action); after it signals (`signal`), the CLI changes things as another device | a relaunch on the same data, straight to the same screen | simulator screenshots, pixel by pixel, with the status bar frozen | `bin/ios-check state_` (needs `bin/test-server start`, `make ios`) |
+| Android | the app with a screen open (`WX_ROUTE`), after changes made there (`WX_ACTIONS`) or by the CLI as another device | a relaunch on the same data, straight to the same screen | uiautomator's dump of the app's window: every text and description, where it is and whether it's checked, ordered by position | `bin/android-check` (needs `bin/test-server start`, `bin/android run`) |
 | Web | an open LiveView; changes from page events or other devices (`Wx.Api.Router`) | a fresh `live/2` of the same URL, with the same UI events replayed | the rendered HTML | `cd server && mix test test/wx_web/state_oracle_test.exs` |
 
 Things that can differ between two runs are normalized:
@@ -50,7 +51,7 @@ What the oracles don't cover:
 - **The web socket disconnect:** asserted as the broadcast on the token's topic, since LiveViewTest has no transport to close.
 - **Server-fetched lists in open windows** (devices, MCP URLs, agents, history) refetch on each change and each minute. They aren't diffed against a fresh fetch.
 - **The browser's own state on the web:** the web oracle compares the server's HTML, so what a JavaScript hook holds (text being typed, growing fields) isn't in it.
-- **Screens without a scenario:** each oracle checks the scenarios it has (`state_*` in `bin/mac-check` and `bin/ios-check`, the tests in `state_oracle_test.exs`).
+- **Screens without a scenario:** each oracle checks the scenarios it has (`state_*` in `bin/mac-check` and `bin/ios-check`, the cases in `bin/android-check`, the tests in `state_oracle_test.exs`).
 
 ## How state reaches the screen
 
@@ -206,6 +207,10 @@ sequenceDiagram
 ```
 
 The automation actions are in `ios/Wxnderlist/Automation.swift`. Pixels, not a view dump, because SwiftUI has no public view tree to walk; the 48/255 tolerance absorbs glass-control noise while text differs by 100 or more.
+
+### Android: `bin/android-check`
+
+Each case signs a new account in with `wx` (a profile in the output folder) and makes what it needs there. Then it launches the app with WX_ extras on the intent (`am start --es`), which a debug build passes to `android/Sources/WxnderlistApp/Automation.swift` (Main.kt; a release ignores them): a development sign-in as the same person, the actions, then the route. When the screen shows what the case expects and two dumps a second apart agree, the CLI makes its change; when the screen has settled again, that's the live dump. The app is stopped and launched again straight to the route for the fresh dump. Relative times ("2m") are normalized. The dumps are kept in `<bin/test-server out>/android-check`.
 
 ### Web: `server/test/wx_web/state_oracle_test.exs`
 

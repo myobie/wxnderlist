@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Today widget: Classic's colours (fixtures/color-system.json), light. -->
+<!-- The Today widget. Its colours are Classic's (fixtures/color-system.json), light, until the app
+     sends the account's theme (TodayWidget.kt). -->
 <resources>
     <string name="widget_today">Today</string>
     <string name="widget_tomorrow">Tomorrow</string>
@@ -9,10 +10,10 @@
     <string name="widget_description">To-dos due today, or a list you pick</string>
     <string name="widget_setup">Show in the widget</string>
     <string name="widget_complete">Complete</string>
+    <string name="reminders_channel">Reminders</string>
     <color name="widget_background">#FFFFFF</color>
     <color name="widget_text">#1F1F1F</color>
     <color name="widget_secondary">#7A7A7A</color>
-    <color name="widget_accent">#E62E1E</color>
     <color name="widget_overdue">#D0021B</color>
     <style name="WidgetLine">
         <item name="android:layout_width">match_parent</item>

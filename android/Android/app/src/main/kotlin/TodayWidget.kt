@@ -6,6 +6,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.os.Build
 import android.net.Uri
 import android.view.View
 import android.widget.RemoteViews
@@ -46,10 +49,12 @@ class TodayWidget : AppWidgetProvider() {
         var context: Context? = null
         private const val COMPLETE = "wxnderlist.app.COMPLETE"
 
-        /// The app wrote a snapshot at `path`: draw every Today widget again.
-        @JvmStatic fun refresh(path: String) {
+        /// The app wrote a snapshot at `path`, and the theme's `colors` (TodayWidget.colors in the
+        /// app's Swift): draw every Today widget again.
+        @JvmStatic fun refresh(path: String, colors: String) {
             val context = context ?: return
-            context.getSharedPreferences("widget", Context.MODE_PRIVATE).edit().putString("path", path).remove("ticked").apply()
+            context.getSharedPreferences("widget", Context.MODE_PRIVATE).edit()
+                .putString("path", path).putString("colors", colors).remove("ticked").apply()
             redraw(context)
         }
 
@@ -104,6 +109,13 @@ class TodayWidget : AppWidgetProvider() {
             val items = shown.filter { it.optString("id") !in ticked }
             // A list's count is all its open to-dos (the snapshot keeps its first few).
             val count = if (list != null) maxOf(0, list.optInt("count") - (shown.size - items.size)) else items.size
+            // The account's theme, as the iPhone's widget: its background, the title and rows in its
+            // text colour, the count and the circles in its secondary one, overdue in its danger one.
+            val paint = Paint(context, views)
+            paint.background(R.id.widget_root)
+            paint(R.id.widget_title, "setTextColor", "text")
+            paint(R.id.widget_count, "setTextColor", "secondary")
+            paint(R.id.widget_empty, "setTextColor", "secondary")
             views.setTextViewText(R.id.widget_title, title)
             views.setTextViewText(R.id.widget_empty, context.getString(empty))
             views.setTextViewText(R.id.widget_count, if (count > 0) count.toString() else "")
@@ -119,13 +131,45 @@ class TodayWidget : AppWidgetProvider() {
                 val id = item.optString("id")
                 views.setViewVisibility(lines[i], View.VISIBLE)
                 views.setTextViewText(rows[i], item.optString("title"))
-                views.setTextColor(rows[i], context.getColor(if (item.optString("due").ifEmpty { written } < today) R.color.widget_overdue else R.color.widget_text))
+                paint(rows[i], "setTextColor", if (item.optString("due").ifEmpty { written } < today) "overdue" else "text")
+                paint(ticks[i], "setColorFilter", "secondary")
                 views.setOnClickPendingIntent(rows[i], open(context, "wxnderlist://task/$id", i + 1))
                 views.setOnClickPendingIntent(ticks[i], tick(context, id, i + 1))
             }
             views.setViewVisibility(R.id.widget_empty, if (items.isEmpty()) View.VISIBLE else View.GONE)
             views.setOnClickPendingIntent(R.id.widget_root, open(context, null, 0))
             return views
+        }
+
+        /// The theme's colours, as the app last sent them (`refresh`), light and dark: from Android
+        /// 12 the widget switches between them with the phone's dark mode by itself; before, it
+        /// takes the mode's now. Until the app has sent them, the layout's own (Classic's).
+        private class Paint(context: Context, val views: RemoteViews) {
+            private val all = context.getSharedPreferences("widget", Context.MODE_PRIVATE).getString("colors", null)
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+            private val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+            private fun color(mode: String, role: String): Int? =
+                all?.optJSONObject(mode)?.takeIf { it.has(role) }?.optLong(role)?.toInt()
+
+            /// `method` (one taking a colour) on view `id`, with the theme's `role`.
+            operator fun invoke(id: Int, method: String, role: String) {
+                val light = color("light", role) ?: return
+                val dark = color("dark", role) ?: light
+                if (Build.VERSION.SDK_INT >= 31) views.setColorInt(id, method, light, dark)
+                else views.setInt(id, method, if (night) dark else light)
+            }
+
+            /// The rounded background, in the theme's.
+            fun background(id: Int) {
+                val light = color("light", "background") ?: return
+                val dark = color("dark", "background") ?: light
+                if (Build.VERSION.SDK_INT >= 31) {
+                    views.setColorStateList(id, "setBackgroundTintList", ColorStateList.valueOf(light), ColorStateList.valueOf(dark))
+                } else {
+                    views.setInt(id, "setBackgroundColor", if (night) dark else light)
+                }
+            }
         }
 
         private fun tick(context: Context, id: String, code: Int): PendingIntent {

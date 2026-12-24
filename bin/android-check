@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+# The Android app's "live equals fresh" checks (docs/ui-state.md), on the running emulator or
+# phone. Each case opens a screen in the app, changes things there or as another device would
+# (wx, signed in as the same person), then relaunches the app straight to the same screen. What
+# the screen shows must be the same both times: every text and description in the app's window,
+# with where it is and whether it's checked (uiautomator's dump), in order down the screen.
+#
+#   bin/android-check            every case
+#   bin/android-check comment    the cases with "comment" in their names
+#
+# Needs the test server (bin/test-server start), the app as last built installed on the emulator
+# (bin/android run: a debug build, which takes launch-time automation; Automation.swift), and a
+# Mac build of wx ($WX, else the one on PATH). Output: <bin/test-server out>/android-check.
+import difflib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+import xml.etree.ElementTree as ET
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ADB = os.path.join(os.environ.get("ANDROID_HOME", os.path.expanduser("~/Library/Android/sdk")), "platform-tools/adb")
+WX = os.environ.get("WX") or shutil.which("wx")
+
+
+def run(*args, env=None, check=True):
+    p = subprocess.run(args, capture_output=True, text=True, env={**os.environ, **(env or {})})
+    if check and p.returncode != 0:
+        sys.exit(f"failed: {' '.join(args)}\n{p.stdout}{p.stderr}")
+    return p.stdout
+
+
+def setting(path, key):
+    try:
+        for line in open(os.path.join(ROOT, path)):
+            m = re.match(rf"\s*{key}\s*=\s*(\S+)", line)
+            if m:
+                return m.group(1)
+    except FileNotFoundError:
+        pass
+    return None
+
+
+SERVER = run(os.path.join(ROOT, "bin/test-server"), "url").strip()
+PORT = SERVER.rsplit(":", 1)[-1]
+OUT = os.path.join(run(os.path.join(ROOT, "bin/test-server"), "out").strip(), "android-check")
+CLI_HOME = os.path.join(OUT, "cli")
+# The app's id, as bin/android installs it: the iPhone's, else Skip.env's placeholder.
+APP = setting("Signing.local.xcconfig", "WX_BUNDLE_ID") or setting("android/Skip.env", "PRODUCT_BUNDLE_IDENTIFIER")
+ACTIVITY = f"{APP}/{setting('android/Skip.env', 'ANDROID_PACKAGE_NAME')}.MainActivity"
+failures = []
+
+
+def adb(*args, check=True):
+    return run(ADB, *args, check=check)
+
+
+def wx(profile, *args):
+    return run(WX, *args, "-p", profile, env={"WX_HOME": CLI_HOME})
+
+
+def launch(route, actions="", email=None):
+    """Opens the app at `route` (and with `email`, signed out first, then signed in as them)."""
+    if email:
+        adb("shell", "pm", "clear", APP)
+    else:
+        adb("shell", "am", "force-stop", APP)
+    extras = {"WX_SERVER_URL": SERVER, "WX_ROUTE": route, "WX_ACTIONS": actions}
+    if email:
+        extras["WX_SIGN_IN_EMAIL"] = email
+        extras["WX_SIGN_IN_NAME"] = "Ann Avery"
+    command = ["am", "start", "-W", "-n", ACTIVITY]
+    for key, value in extras.items():
+        command += ["--es", key, value]
+    # adb shell runs it through the device's shell: each argument quoted.
+    adb("shell", " ".join(shlex.quote(a) for a in command))
+
+
+# Words that say how long ago (a comment's "2m"): the same scene drawn a minute apart.
+AGO = re.compile(r"\b(\d+ ?(s|m|h|d|sec|min|minutes?|hours?|days?)( ago)?|just now|now)\b")
+
+
+def screen():
+    """What the app's window shows, in order down the screen: [top, left, bottom, right, text, description, checked]."""
+    adb("shell", "uiautomator", "dump", "/sdcard/wx-check.xml")
+    tree = ET.fromstring(adb("exec-out", "cat", "/sdcard/wx-check.xml"))
+    shown = []
+    for node in tree.iter("node"):
+        if node.get("package") != APP:
+            continue
+        text, desc = node.get("text") or "", node.get("content-desc") or ""
+        checkable = node.get("checkable") == "true"
+        if not (text or desc or checkable):
+            continue
+        l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds")))
+        shown.append([t, l, b, r, AGO.sub("<ago>", text), AGO.sub("<ago>", desc), node.get("checked") == "true"])
+    return sorted(shown)
+
+
+def texts(shown):
+    return [s[4] or s[5] for s in shown]
+
+
+def settled(name, expect=(), absent=(), timeout=30):
+    """The screen once it shows what's expected and has stopped changing."""
+    deadline, last = time.time() + timeout, None
+    while True:
+        now = screen()
+        words = "\n".join(texts(now))
+        ready = all(e in words for e in expect) and not any(a in words for a in absent)
+        if ready and now == last:
+            return now
+        if time.time() > deadline:
+            failures.append(f"{name}: the screen never showed {list(expect)} without {list(absent)}:\n  " + "\n  ".join(texts(now)))
+            return now
+        last = now
+        time.sleep(1)
+
+
+def oracle(name, route, setup=None, remote=None, actions="", expect=(), absent=(), fresh_route=None):
+    """Live: the app on `route`, after `actions` there and `remote` from another device. Fresh: a
+    relaunch straight to `route` (or `fresh_route`, where the change renamed what it names). The
+    two screens must be the same."""
+    email = f"android-{name}-{uuid.uuid4().hex[:8]}@example.com"
+    profile = f"{name}-{uuid.uuid4().hex[:6]}"
+    cli = lambda *args: wx(profile, *args)
+    run(WX, "login", "-p", profile, "--dev", "--server", SERVER, "--email", email, "--name", "Ann Avery", env={"WX_HOME": CLI_HOME})
+    if setup:
+        setup(cli)
+    launch(route, actions, email=email)
+    before = settled(f"{name} (before)", expect=() if remote else expect, absent=() if remote else absent)
+    if remote:
+        remote(cli)
+    live = settled(f"{name} (live)", expect, absent) if remote else before
+    launch(fresh_route or route)
+    fresh = settled(f"{name} (fresh)", expect, absent)
+    for kind, shown in (("live", live), ("fresh", fresh)):
+        json.dump(shown, open(os.path.join(OUT, f"{name}-{kind}.json"), "w"), indent=1)
+    if live != fresh:
+        lines = lambda s: [f"{t:5} {l:5} {text!r} {desc!r}{' checked' if c else ''}" for t, l, b, r, text, desc, c in s]
+        diff = "\n  ".join(difflib.unified_diff(lines(live), lines(fresh), "live", "fresh", lineterm="", n=1))
+        failures.append(f"{name}: the screen after live changes differs from a fresh launch's:\n  {diff}")
+
+
+def comment_from_another_device():
+    oracle("comment", "list:Inbox", setup=lambda cli: cli("add", "Inbox", "Milk"),
+           remote=lambda cli: cli("comment", "add", "Milk", "from the mac"), expect=("Milk", "comment"))
+
+
+def page_from_another_device():
+    oracle("page", "task:Milk", setup=lambda cli: cli("add", "Inbox", "Milk"),
+           remote=lambda cli: cli("page", "write", "Milk", "--text", "Oat, not whole\nTwo cartons"), expect=("Two cartons",))
+
+
+def rename_from_another_device():
+    oracle("rename", "task:Milk", setup=lambda cli: cli("add", "Inbox", "Milk"),
+           remote=lambda cli: cli("edit", "Milk", "--title", "Oat milk"), expect=("Oat milk",), fresh_route="task:Oat milk")
+
+
+def complete_from_another_device():
+    oracle("complete", "list:Inbox", setup=lambda cli: (cli("add", "Inbox", "Milk"), cli("add", "Inbox", "Bread")),
+           remote=lambda cli: cli("done", "Milk"), expect=("Bread", "COMPLETED"))
+
+
+def starred_from_another_device():
+    oracle("starred", "smart:starred", setup=lambda cli: cli("add", "Inbox", "Milk"),
+           remote=lambda cli: cli("edit", "Milk", "--star"), expect=("Milk",))
+
+
+def list_from_another_device():
+    oracle("newlist", "home", remote=lambda cli: (cli("list", "add", "Trip"), cli("add", "Trip", "Pack")), expect=("Trip",))
+
+
+def changes_here():
+    oracle("here", "list:Inbox", setup=lambda cli: (cli("add", "Inbox", "Milk"), cli("add", "Inbox", "Eggs")),
+           actions="add-to:Inbox=Bread; star:Bread; complete:Milk", expect=("Bread", "Eggs", "COMPLETED"))
+
+
+CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here]
+
+
+def main():
+    if not WX:
+        sys.exit("no wx: build it (make install-wx) or set WX")
+    os.makedirs(CLI_HOME, exist_ok=True)
+    for port in (PORT, "3900"):
+        adb("reverse", f"tcp:{port}", f"tcp:{port}")
+    wanted = sys.argv[1:]
+    cases = [c for c in CASES if not wanted or any(w in c.__name__ for w in wanted)]
+    started, failed = time.time(), 0
+    for case in cases:
+        before = len(failures)
+        t = time.time()
+        case()
+        failed += len(failures) > before
+        print(f"{'ok  ' if len(failures) == before else 'FAIL'} {case.__name__} ({time.time() - t:.0f}s)", flush=True)
+    for f in failures:
+        print(f"\n{f}")
+    print(f"\n{len(cases) - failed}/{len(cases)} passed in {time.time() - started:.0f}s; output in {OUT}")
+    sys.exit(1 if failures else 0)
+
+
+main()
