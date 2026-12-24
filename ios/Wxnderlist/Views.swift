@@ -1306,7 +1306,7 @@ struct TasksView: View {
                         Text("Completed")
                         // One symbol that turns, not two swapped (a swap only cross-fades
                         // between right and down), with the list's animation as the rows come and go.
-                        WxImage("chevron.right")
+                        WxImage("chevron.right", size: .iconMeta)
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
                             .frame(width: 14)
                             .accessibilityHidden(true)
