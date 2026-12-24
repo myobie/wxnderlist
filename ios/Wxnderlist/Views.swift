@@ -1260,7 +1260,7 @@ struct TasksView: View {
             titleRow
             // 12 under the title before the first row, so the room above it doesn't look larger.
             // A heading there has room of its own above it: 2 more puts its capitals 32 under the title.
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) ? 2 : 12, trailing: 16))
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) && !PillRow.shows(session, selection: selection) ? 2 : 12, trailing: 16))
             .listRowSeparator(.hidden)
             }
             if let m = invitation {
@@ -1287,7 +1287,7 @@ struct TasksView: View {
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .accessibilityIdentifier("invitationNotice")
             }
-            pills(open: open, swatch: swatch)
+            pills(open: open, headingNext: headingFirst(open: open, done: done), swatch: swatch)
             // While typing, rows take no taps: a tap anywhere in the list closes the keyboard (below).
             openRows(open).allowsHitTesting(!typing)
             // An empty Inbox or smart list says what shows up there (EmptyState, the same words on every client).
@@ -1310,10 +1310,11 @@ struct TasksView: View {
                         Text("Completed")
                         // One symbol that turns, not two swapped (a swap only cross-fades
                         // between right and down), with the list's animation as the rows come and go.
-                        // Its arrow is 12 across, 8 from the word both ways (turned, its drawing has less room at the left).
-                        WxImage("chevron.right", size: 18.3)
+                        // It turns around its centre: 12 across and 8 from the word when it points down,
+                        // a little further from it when it points right.
+                        WxImage("chevron.right.16", size: 18.3)
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
-                            .padding(.leading, showCompleted ? 4.5 : 1.5)
+                            .padding(.leading, 3.3)
                             .accessibilityHidden(true)
                     }
                         .headingRoom()
@@ -1349,8 +1350,8 @@ struct TasksView: View {
         // Flat cards two points apart, as the Mac's are.
         .listRowSpacing(PhoneRow.gap)
         // The Mac's rows: 44-point cards, 2 apart (not the system's taller default). The cards are 44
-        // themselves; the title over a heading is a little less.
-        .environment(\.defaultMinListRowHeight, 40)
+        // themselves; the title and the pills over a heading are less.
+        .environment(\.defaultMinListRowHeight, 30)
         .listSectionSpacing(.compact)
         // While typing, a tap in the list only closes the keyboard (it doesn't open
         // or tick the row under it), and scrolling scrolls (and closes it too).
@@ -1742,9 +1743,9 @@ struct TasksView: View {
         session.groupedRows(open, by: grouping, isList: isList, smart: smartKind)
     }
 
-    /// Whether a heading is the first thing under the title: a section's, or Completed when nothing is open.
+    /// Whether a heading is the first thing under the title (or the pills): a section's, or Completed when nothing is open.
     func headingFirst(open: [TaskRecord], done: [TaskRecord]) -> Bool {
-        guard invitation == nil, !PillRow.shows(session, selection: selection) else { return false }
+        guard invitation == nil else { return false }
         return open.isEmpty ? !done.isEmpty && selection != .smart(.completed) : grouping != .ungrouped
     }
 
@@ -1802,7 +1803,7 @@ struct TasksView: View {
     /// there's something to filter (PillRow), and in Agents for its switcher. With it, pinned at
     /// its end, the Group by pill (WxCore GroupPill); Group By is in the ⋯ too, always.
     @ViewBuilder
-    func pills(open: [TaskRecord], swatch: Swatch) -> some View {
+    func pills(open: [TaskRecord], headingNext: Bool, swatch: Swatch) -> some View {
         if PillRow.shows(session, selection: selection) {
             HStack(spacing: 8) {
                 if smartKind == .agents { agentsScope(swatch: swatch) }
@@ -1811,8 +1812,8 @@ struct TasksView: View {
                     groupPill(pill, swatch: swatch)
                 }
             }
-            .frame(minHeight: 38)
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 6, trailing: 16))
+            // 4 above, and 10 under before a card; a heading has its own room.
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: headingNext ? 0 : 10, trailing: 16))
             .listRowSeparator(.hidden)
         }
     }

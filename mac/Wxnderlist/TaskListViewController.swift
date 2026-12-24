@@ -1098,7 +1098,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             }
         }
         let oldByKey = Dictionary(old.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        let changed = IndexSet(new.indices.filter { !insertions.contains($0) && oldByKey[new[$0].key] != new[$0] })
+        var changed = IndexSet(new.indices.filter { !insertions.contains($0) && oldByKey[new[$0].key] != new[$0] })
         // A change above the rows in view happens at once (RowMotion): sliding, the row it brings
         // into view from above is never drawn.
         let slides = RowMotion.slides(removals: Array(removals), insertions: Array(insertions), firstInView: table.rows(in: table.visibleRect).location)
@@ -1109,6 +1109,13 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let moved = IndexSet(new.indices.filter { !insertions.contains($0) && ($0 == 0) != (newKeys[$0] == oldKeys.first) })
         if !moved.isEmpty { table.noteHeightOfRows(withIndexesChanged: moved) }
         table.endUpdates()
+        // Completed stays the view it is, so its arrow turns.
+        for row in changed {
+            guard case .completedToggle(_, let shown) = new[row],
+                  let heading = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? CompletedHeading else { continue }
+            heading.show(shown, animated: true)
+            changed.remove(row)
+        }
         if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: [0]) }
     }
 
@@ -1345,38 +1352,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             cell.configure(content)
             return cell
         case .completedToggle(_, let shown):
-            // A heading with a chevron after it: right while they're hidden, down while they show.
-            // The word starts where the other headings do, and stays put as the chevron turns.
-            let palette = model.palette
-            // Drawn a little over its 16, so the open one is 11 wide.
-            let arrow = NSImage.icon(shown ? "chevron.down" : "chevron.right", side: 16)!
-            arrow.size = NSSize(width: 16.75, height: 16.75)
-            let chevron = NSButton(image: arrow, target: self, action: #selector(toggleShowCompleted))
-            chevron.isBordered = false
-            chevron.imagePosition = .imageOnly
-            chevron.imageScaling = .scaleNone
-            chevron.contentTintColor = palette.buttons
-            // The word is the one accessible button; the chevron (and its cell, which AppKit reports) are hidden.
-            chevron.setAccessibilityElement(false)
-            chevron.cell?.setAccessibilityElement(false)
-            let button = NSButton(title: String(localized: "Completed"), target: self, action: #selector(toggleShowCompleted))
-            button.isBordered = false
-            button.attributedTitle = NSAttributedString(string: button.title, attributes: [.foregroundColor: palette.buttons, .font: palette.font(13, .semibold)])
-            button.setAccessibilityLabel(String(localized: "Completed"))
-            button.setAccessibilityValue(shown ? String(localized: "Shown") : String(localized: "Hidden"))
-            button.setAccessibilityIdentifier("completed-toggle")
-            let container = NSView()
-            for v in [chevron, button] { v.translatesAutoresizingMaskIntoConstraints = false; container.addSubview(v) }
-            NSLayoutConstraint.activate([
-                // A button draws its title 2 in from its edge; a label doesn't.
-                button.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
-                button.firstBaselineAnchor.constraint(equalTo: container.bottomAnchor, constant: -Self.headingBaseline),
-                // 6 from the word to the arrow, which has more room at its left in the closed one's drawing.
-                chevron.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: shown ? 0 : -2.5),
-                chevron.widthAnchor.constraint(equalToConstant: 17),
-                chevron.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-            ])
-            return container
+            return CompletedHeading(shown: shown, palette: model.palette, baseline: Self.headingBaseline, target: self, action: #selector(toggleShowCompleted))
         case .header(let title, let owner):
             let palette = model.palette
             let label = NSTextField(labelWithString: title)

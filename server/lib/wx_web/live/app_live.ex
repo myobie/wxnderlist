@@ -3618,9 +3618,9 @@ defmodule WxWeb.AppLive do
               <li :if={@open == [] and @done == [] and !@invitation and empty_text(@view, @lists)} class="wx-empty" id="empty-state">{empty_text(@view, @lists)}</li>
             </ul>
           <% end %>
-          <%!-- A heading with a chevron after it: right while they're hidden, down while they show. --%>
+          <%!-- A heading with an arrow after it, which turns: right while they're hidden, down while they show. --%>
           <button :if={@done != [] and @view != {:smart, "completed"}} class="wx-show-completed" phx-click="toggle_completed_list" aria-expanded={to_string(@show_completed)}>
-            Completed<.icon name={if @show_completed, do: "icon-chevron-down-16", else: "icon-chevron-right-16"} class="wx-show-completed-chevron" />
+            Completed<.icon name="icon-chevron-right-16" class="wx-show-completed-chevron" />
           </button>
           <ul :if={@show_completed or @view == {:smart, "completed"}} class="wx-tasks">
             <li :for={t <- @done} id={"t-#{t.id}"} data-id={t.id} class={["wx-task wx-done", @task_id == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>
