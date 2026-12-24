@@ -75,7 +75,8 @@ enum Place: Hashable {
         var id: String { link.server + email }
     }
 
-    static let device = "Android"
+    /// What a sign-in calls this phone: its name, set as the app starts (Main.kt).
+    nonisolated(unsafe) static var device = "Android"
 
     /// The app's one model. A view's `@State var model = AppModel()` would make a new one each
     /// time the view is made again (SwiftUI keeps only the first), and each, signed in, its own

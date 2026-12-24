@@ -35,7 +35,7 @@ struct ImportScreen: View {
             }
             .themedRow(session)
         }
-        .themed(session)
+        .settingsPage(session)
         .navigationTitle("Import")
         .withDocumentPicker(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: source.multiple,
                             selectedDocumentURLs: $picked, selectedFilenames: $names, selectedFileMimeTypes: $types)
@@ -136,7 +136,7 @@ struct DiagnosticScreen: View {
                 if let code {
                     Text(DiagnosticReport.sent(code: code, support: support)).font(.headline)
                 } else if let problem {
-                    Text(problem).foregroundStyle(.red)
+                    Text(problem).foregroundStyle(Color(css: session.colors.fgDanger))
                     Text(DiagnosticReport.copyInstead(support: support)).font(.footnote).foregroundStyle(.secondary)
                     Button(DiagnosticReport.copyButton) { UIPasteboard.general.string = text }
                 } else {
@@ -150,7 +150,7 @@ struct DiagnosticScreen: View {
             }
             .padding()
         }
-        .themed(session)
+        .settingsPage(session)
         .navigationTitle(DiagnosticReport.title)
         .toolbar {
             if code == nil {

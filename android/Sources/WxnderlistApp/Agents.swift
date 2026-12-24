@@ -49,10 +49,10 @@ struct AgentsScreen: View {
                 .themedRow(session)
             }
             if let problem {
-                Section { Text(problem).foregroundStyle(.red) }.themedRow(session)
+                Section { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }.themedRow(session)
             }
         }
-        .themed(session)
+        .settingsPage(session)
         .navigationTitle("Agents")
         .task(id: session.version) { await load() }
     }
@@ -130,7 +130,7 @@ struct AddAgentScreen: View {
             Section {
                 TextField("Name (like Claude)", text: $name)
             } footer: {
-                if let problem { Text(problem).foregroundStyle(.red) }
+                if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }
             }
             .themedRow(session)
             if !folders.isEmpty {
@@ -147,7 +147,7 @@ struct AddAgentScreen: View {
             }
             .themedRow(session)
         }
-        .themed(session)
+        .settingsPage(session)
         .navigationTitle(AgentsDirectory.add)
     }
 
@@ -285,10 +285,10 @@ struct AgentScreen: View {
                 Text("Loading…").foregroundStyle(.secondary).themedRow(session)
             }
             if let problem {
-                Section { Text(problem).foregroundStyle(.red) }.themedRow(session)
+                Section { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }.themedRow(session)
             }
         }
-        .themed(session)
+        .settingsPage(session)
         .navigationTitle(agent?.name ?? "Agent")
         .task(id: session.version) { await load() }
         .onDisappear { if let agent { rename(agent) } }

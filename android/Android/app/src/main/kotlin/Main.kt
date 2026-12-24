@@ -43,6 +43,10 @@ open class AndroidAppMain: Application {
         ProcessInfo.launch(applicationContext)
         TodayWidget.context = applicationContext
         AppDelegate.shared.onInit()
+        // What a sign-in calls this phone in Settings ▸ Account ▸ Devices: the name in the phone's
+        // About page, else its maker and model.
+        val named = android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+        WxnderlistAppAppDelegate.shared.deviceName(if (named.isNullOrBlank()) "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}" else named)
     }
 
     companion object {

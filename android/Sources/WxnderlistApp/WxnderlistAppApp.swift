@@ -52,6 +52,11 @@ let logger: Logger = Logger(subsystem: "wxnderlist.app", category: "WxnderlistAp
         Task { @MainActor in await Automation.run(json) }
     }
 
+    /// The phone's name, for signing in (Main.kt).
+    /* SKIP @bridge */public func deviceName(_ name: String) {
+        if !name.isEmpty { AppModel.device = String(name.prefix(96)) }
+    }
+
     /// The Today widget's circle was tapped (TodayWidget.kt): complete the to-do.
     /* SKIP @bridge */public func completeFromWidget(_ taskID: String) {
         Task { @MainActor in await TodayWidget.complete(taskID) }

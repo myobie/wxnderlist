@@ -1774,10 +1774,14 @@ struct ShareSheet: View {
                 }
                 Section {
                     ForEach(sheet.rows) { row in
-                        HStack {
+                        HStack(spacing: 12) {
+                            PersonDot(session: session, userID: row.userID, idle: nil, size: 36)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(row.name)
-                                if !row.detail.isEmpty { Text(row.detail).font(.caption).foregroundStyle(.secondary) }
+                                // The role shows once: on the menu, when there is one.
+                                if !row.detail.isEmpty && !(!row.roles.isEmpty && row.detail == Roles.title(row.role)) {
+                                    Text(row.detail).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             Spacer()
                             // The detail under the name says their role and whether they've joined;
@@ -1789,7 +1793,7 @@ struct ShareSheet: View {
                                         Button((r == row.role ? "✓ " : "") + SharingSheet.menuTitle(r)) { session.setRole(row.id, r, folder: folder) }
                                     }
                                 } label: {
-                                    Text(Roles.title(row.role))
+                                    Text(Roles.title(row.role)).foregroundStyle(Color(css: session.colors.fgSecondary))
                                 }
                             }
                         }
@@ -1813,12 +1817,15 @@ struct ShareSheet: View {
                             Picker("They Can", selection: $role) {
                                 ForEach(sheet.grantable, id: \.self) { Text(SharingSheet.verb($0)).tag($0) }
                             }
+                            .tint(Color(css: session.colors.fgSecondary))
                         }
-                        Button("Invite") { invite(sheet) }.disabled(!email.contains("@"))
+                        Button("Invite") { invite(sheet) }
+                            .disabled(!email.contains("@"))
+                            .foregroundStyle(Color(css: email.contains("@") ? session.colors.fgPrimary : session.colors.fgTertiary))
                     } header: {
                         Text("Invite People")
                     } footer: {
-                        if let problem { Text(problem).foregroundStyle(.red) }
+                        if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }
                     }
                     .themedRow(session)
                 }
@@ -1826,9 +1833,9 @@ struct ShareSheet: View {
                     Section("Invite Link") {
                         if let link {
                             Text(link).font(.footnote)
-                            ShareLink(item: link) { Text("Share Link…") }
+                            ShareLink(item: link) { Text("Share Link…") }.settingsButton(session)
                         } else {
-                            Button("Make a Link") { makeLink() }
+                            Button("Make a Link") { makeLink() }.settingsButton(session)
                         }
                     }
                     .themedRow(session)
@@ -1842,9 +1849,9 @@ struct ShareSheet: View {
                         .themedRow(session)
                 }
             }
-            .themed(session)
+            .settingsPage(session)
             .navigationTitle(session.sharingTitle(target) ?? sheet.title)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.settingsButton(session).fontWeight(.semibold) } }
             .alert("Stop Sharing?", isPresented: $stopping) {
                 Button("Stop Sharing", role: .destructive) { stop() }
                 Button("Cancel", role: .cancel) {}
@@ -1900,169 +1907,6 @@ struct ShareSheet: View {
 
 struct SettingsRoute: Hashable {}
 
-/// Settings: your name, which smart lists show, how adding works, notifications by email,
-/// your data, and signing out or deleting the account. Each one is a WxCore setting, shared
-/// with your other devices.
-struct SettingsScreen: View {
-    let session: Session
-    let signOut: () -> Void
-    @State var name = ""
-    @State var exported: String?
-    @State var feed: String?
-    @State var problem: String?
-    @State var deleting = false
-    @State var keeping = false
-    @State var choosingPicture = false
-    @State var pickedPicture: URL?
-    @State var pickedPictureName: String?
-    @State var pickedPictureType: String?
-    /// The name when editing began: only a change from it is written.
-    @State var nameBefore = ""
-
-    var body: some View {
-        let _ = session.version
-        Form {
-            Section("Profile") {
-                if !session.isGuest {
-                    // Your picture: Android's picker, then WxCore uploads it.
-                    Button {
-                        choosingPicture = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            PersonDot(session: session, userID: session.me, idle: nil, size: 56)
-                            Text("Change Picture")
-                        }
-                    }
-                    .withDocumentPicker(isPresented: $choosingPicture, allowedContentTypes: [.image], selectedDocumentURL: $pickedPicture,
-                                        selectedFilename: $pickedPictureName, selectedFileMimeType: $pickedPictureType)
-                    .onChange(of: pickedPicture) { _, url in
-                        guard let url else { return }
-                        session.setPicture(url, type: pickedPictureType)
-                        pickedPicture = nil
-                    }
-                }
-                TextField("Name", text: $name)
-                    .onSubmit { saveName() }
-                if session.isGuest {
-                    Button("Keep Your Lists…") { keeping = true }
-                } else {
-                    LabeledContent("Email", value: session.account.email)
-                }
-                NavigationLink("Devices") { DevicesScreen(session: session) }
-                if !session.isGuest { NavigationLink("Agents") { AgentsScreen(session: session) } }
-            }
-            .themedRow(session)
-            Section("Smart Lists") {
-                ForEach(Store.SmartList.allCases, id: \.rawValue) { kind in
-                    Picker(kind.title, selection: binding("smart_list." + kind.rawValue)) {
-                        Text("Show").tag("show")
-                        Text("Hide").tag("hide")
-                        Text("When Not Empty").tag("auto")
-                    }
-                }
-            }
-            .themedRow(session)
-            Section("Adding") {
-                Picker("New To-Dos Go", selection: binding("new_todo_position")) {
-                    Text("At the Top").tag("top")
-                    Text("At the Bottom").tag("bottom")
-                }
-                Toggle("Read Dates in What You Type", isOn: toggle("smart_dates"))
-                Picker("Start Week On", selection: binding("start_week")) {
-                    Text("Monday").tag("monday")
-                    Text("Sunday").tag("sunday")
-                    Text("Saturday").tag("saturday")
-                }
-            }
-            .themedRow(session)
-            Section("Look") {
-                Picker("Theme", selection: Binding(get: { session.appearance.theme.name }, set: { session.chooseTheme($0) })) {
-                    ForEach(Theme.all, id: \.name) { t in Text(t.name).tag(t.name) }
-                }
-                Picker("Appearance", selection: binding("appearance")) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }
-                Toggle("Sounds", isOn: toggle("sounds"))
-            }
-            .themedRow(session)
-            Section("Email") {
-                Toggle("Email Me", isOn: toggle("email_notifications"))
-                Toggle("Reminders", isOn: toggle("notify_reminders"))
-                Toggle("Comments", isOn: toggle("notify_comments"))
-                Toggle("Activity on Shared Lists", isOn: toggle("notify_activity"))
-            }
-            .themedRow(session)
-            Section {
-                if let exported {
-                    ShareLink(item: exported) { Text("Share Export…") }
-                } else {
-                    Button("Export Everything") { run { exported = try await session.exportText() } }
-                }
-                if let feed {
-                    Text(feed).font(.footnote)
-                    ShareLink(item: feed) { Text("Share Calendar Feed…") }
-                } else {
-                    Button("Calendar Feed") { run { feed = try await session.calendarFeed() } }
-                }
-                NavigationLink("Import") { ImportScreen(session: session) }
-                BackupRow(session: session)
-            } header: {
-                Text("Your Data")
-            } footer: {
-                if let problem { Text(problem).foregroundStyle(.red) }
-            }
-            .themedRow(session)
-            Section("Help") {
-                NavigationLink(DiagnosticReport.title) { DiagnosticScreen(session: session) }
-            }
-            .themedRow(session)
-            Section {
-                LabeledContent("Server", value: session.account.server)
-                Button("Sign Out") { signOut() }
-                Button("Delete Account…", role: .destructive) { deleting = true }
-            }
-            .themedRow(session)
-        }
-        .themed(session)
-        .navigationTitle("Settings")
-        .onAppear { name = session.myName; nameBefore = name }
-        .onDisappear { saveName() }
-        // A new name from elsewhere shows, unless you've changed the field.
-        .onChange(of: session.myName) { _, new in
-            if name == nameBefore { name = new; nameBefore = new }
-        }
-        .sheet(isPresented: $deleting) {
-            DeleteAccountSheet(session: session, signOut: signOut)
-        }
-        .sheet(isPresented: $keeping) {
-            KeepAccountSheet(session: session)
-        }
-    }
-
-    func binding(_ key: String) -> Binding<String> {
-        Binding(get: { session.setting(key) }, set: { session.setSetting(key, $0) })
-    }
-
-    func saveName() {
-        guard name != nameBefore else { return }
-        session.renameMe(name)
-        nameBefore = name
-    }
-
-    func toggle(_ key: String) -> Binding<Bool> {
-        Binding(get: { session.setting(key) != "false" }, set: { session.setSetting(key, $0 ? "true" : "false") })
-    }
-
-    func run(_ work: @escaping () async throws -> Void) {
-        problem = nil
-        Task {
-            do { try await work() } catch { problem = UserFacingError.words(for: error) }
-        }
-    }
-}
-
 /// Deleting the account: the server emails a code, and the code deletes it.
 struct DeleteAccountSheet: View {
     let session: Session
@@ -2089,7 +1933,7 @@ struct DeleteAccountSheet: View {
                 } else {
                     Button("Email Me a Code") { request() }
                 }
-                if let problem { Text(problem).foregroundStyle(.red) }
+                if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }
             }
             .navigationTitle("Delete Account")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -2203,31 +2047,47 @@ struct FeedList: View {
 
     var body: some View {
         let rows = ActivityRow.rows(feed)
-        List {
+        // A section a day, its title as the header, as Settings' sections are.
+        var days: [(id: String, title: String, rows: [ActivityRow])] = []
+        for row in rows {
+            if case .day(_, let title) = row { days.append((row.id, title, [])) }
+            else if days.isEmpty { days.append(("", "", [row])) }
+            else { days[days.count - 1].rows.append(row) }
+        }
+        return List {
             if rows.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary).themedRow(session) }
-            ForEach(rows, id: \.id) { row in
-                switch row {
-                case .day(_, let title):
-                    Text(title).font(.headline).padding(.top, 8)
-                case .event(let e):
-                    HStack(alignment: .firstTextBaseline) {
-                        if e.unread { Circle().fill(Color.blue).frame(width: 8, height: 8) }
-                        Text("\(actor(e)) \(e.verb) \(e.place)").fontWeight(.semibold)
-                        Spacer()
-                        if case .relative(let t) = e.time { Text(t).font(.caption).foregroundStyle(.secondary) }
+            ForEach(days, id: \.id) { day in
+                Section(day.title) {
+                    ForEach(day.rows, id: \.id) { row in
+                        rowView(row)
                     }
-                case .line(let line):
-                    lineRow(line)
-                        .contextMenu {
-                            if let entry = entries.first(where: { $0.id == line.historyID }) {
-                                if let restore { Button("Restore This Change") { restore(entry) } }
-                                if let restoreList { Button("Restore the List to Here…") { restoreList(entry) } }
-                            }
-                        }
                 }
+                .themedRow(session)
             }
         }
         .themed(session)
+    }
+
+    @ViewBuilder func rowView(_ row: ActivityRow) -> some View {
+        switch row {
+        case .day:
+            EmptyView()
+        case .event(let e):
+            HStack(alignment: .firstTextBaseline) {
+                if e.unread { Circle().fill(Color(css: session.colors.solidBase)).frame(width: 8, height: 8) }
+                Text("\(actor(e)) \(e.verb) \(e.place)").fontWeight(.semibold)
+                Spacer()
+                if case .relative(let t) = e.time { Text(t).font(.caption).foregroundStyle(.secondary) }
+            }
+        case .line(let line):
+            lineRow(line)
+                .contextMenu {
+                    if let entry = entries.first(where: { $0.id == line.historyID }) {
+                        if let restore { Button("Restore This Change") { restore(entry) } }
+                        if let restoreList { Button("Restore the List to Here…") { restoreList(entry) } }
+                    }
+                }
+        }
     }
 
     /// Who did it: their name as you know them, else the name the history gives.
@@ -2407,7 +2267,7 @@ struct DevicesScreen: View {
                     }
                 }
             } footer: {
-                if let problem { Text(problem).foregroundStyle(.red) }
+                if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }
             }
             .themedRow(session)
             Section("Signed In") {
@@ -2426,7 +2286,7 @@ struct DevicesScreen: View {
             }
             .themedRow(session)
         }
-        .themed(session)
+        .settingsPage(session)
         .navigationTitle("Devices")
         .task { devices = await session.devices() }
     }
@@ -2452,7 +2312,7 @@ struct KeepAccountSheet: View {
                         .autocorrectionDisabled()
                     if codeSent { TextField("Code from the email", text: $code).keyboardType(.numberPad) }
                 } footer: {
-                    if let problem { Text(problem).foregroundStyle(.red) } else { Text("Your lists and everything in them stay.") }
+                    if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) } else { Text("Your lists and everything in them stay.") }
                 }
                 Button(codeSent ? "Keep My Lists" : "Email Me a Code") {
                     working = true
@@ -2565,7 +2425,7 @@ struct RemindMe: View {
                 if set(.fixed(day: Store.localDate(at), time: Self.clock(at))) { picking = false }
             }
         }
-        if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+        if let problem { Text(problem).font(.footnote).foregroundStyle(Color(css: session.colors.fgDanger)) }
     }
 
     @discardableResult
