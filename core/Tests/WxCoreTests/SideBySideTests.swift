@@ -135,7 +135,7 @@ struct WindowButtonsTests {
     @Test func theNameIsUnderThem() {
         let buttons = PadPanes.WindowButtons(width: 50, height: 42)
         #expect(buttons.width == 50)
-        #expect(buttons.centre == 10.5)
+        #expect(buttons.centre == 11)
         #expect(buttons.below > buttons.centre)
     }
 

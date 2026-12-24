@@ -114,7 +114,7 @@ public enum PadPanes {
         /// How far they reach into the line from its left, and down from its top. 0: there are none.
         public var width = 0.0, height = 0.0
         /// Their middle, from the line's top: what's beside them is level with them. (Their room is 63 high.)
-        public var centre: Double { height - 31.5 }
+        public var centre: Double { height - 31 }
         /// Where a list's name goes, in a row of its own under them.
         public var below: Double { max(0, height - 4) }
 
