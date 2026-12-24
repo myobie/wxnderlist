@@ -107,6 +107,12 @@ targets:
         # Release builds have no preset, so they start on the hosted server (ServerChoice).
         Debug:
           WX_SERVER_URL: "http://localhost:4000"
+          # A phone's main thread has far less stack than the simulator's (the Mac's), so a Debug
+          # build in the simulator gets a phone's 1 MB: what runs out of stack on a phone fails in
+          # the tests too (a list's add bar did: tapping a list crashed on the phone only).
+          # (On the main executable only, so no separate debug library there: nothing uses previews.)
+          "OTHER_LDFLAGS[sdk=iphonesimulator*]": "$(inherited) -Wl,-stack_size,0x100000"
+          "ENABLE_DEBUG_DYLIB[sdk=iphonesimulator*]": NO
         Release:
           WX_SERVER_URL: ""
     # bin/ios-touch runs the touch tests (needs make server).

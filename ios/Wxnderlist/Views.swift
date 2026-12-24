@@ -1597,12 +1597,17 @@ struct TasksView: View {
             // Tomorrow, Star, Assign To). Tapped, each is set (filled) until the to-do is added.
             let chips = addChips
             let more = addMenu
+            // Each part type-erased: their full types nest so deep that a Debug build on a phone ran
+            // out of main-thread stack working out this VStack's type (a list opened, then crashed).
+            // The Debug simulator build has a phone's stack, so testTappingAListOpensIt catches it.
+            let field = AnyView(addFieldRow(writing: writing, swatch: swatch))
+            let extras = AnyView(addExtras(chips, more, writing: writing))
             if splitNavigation {
-                addFieldRow(writing: writing, swatch: swatch)
-                addExtras(chips, more, writing: writing)
+                field
+                extras
             } else {
-                addExtras(chips, more, writing: writing)
-                addFieldRow(writing: writing, swatch: swatch)
+                extras
+                field
             }
             }
             // As on a to-do: 16 from the screen's sides (at least as wide as the rows), 28 from its

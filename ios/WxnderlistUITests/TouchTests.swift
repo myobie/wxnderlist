@@ -319,6 +319,22 @@ final class TouchTests: XCTestCase {
         XCTAssert(title.exists, "the tap opened the to-do")
     }
 
+    /// A list tapped on the Home screen opens (heard as a report, Dec 24: on a phone a Debug build
+    /// crashed here, out of main-thread stack; the Debug simulator build has a phone's 1 MB).
+    @MainActor func testTappingAListOpensIt() {
+        let app = launch()
+        let back = app.buttons["Back"].firstMatch
+        XCTAssert(back.waitForExistence(timeout: 10), "no Back:\n\(app.debugDescription)")
+        back.tap()
+        let errands = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Errands'")).firstMatch
+        XCTAssert(errands.waitForExistence(timeout: 5), "no Errands row:\n\(app.debugDescription)")
+        errands.tap()
+        let title = element(app, "listTitleField")
+        XCTAssert(title.waitForExistence(timeout: 10), "the list didn't open:\n\(app.debugDescription)")
+        XCTAssertEqual(title.value as? String, "Errands")
+        XCTAssertEqual(app.state, .runningForeground, "the app quit")
+    }
+
     /// The Home screen's rows are compact: 44 at most (the system's are taller).
     @MainActor func testTheHomeRowsAreCompact() {
         let app = launch()
