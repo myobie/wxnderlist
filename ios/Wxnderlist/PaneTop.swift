@@ -161,17 +161,19 @@ struct WindowButtons: ViewModifier {
         content
             .environment(\.windowButtons, room)
             .onGeometryChange(for: CGFloat.self) { $0.containerCornerInsets.topLeading.height } action: {
-                if UIDevice.current.userInterfaceIdiom == .pad { room = $0 }
+                if UIDevice.current.userInterfaceIdiom == .pad { room = min($0, PadPanes.WindowButtons.room) }
             }
     }
 }
 
-/// The title starts below the window's buttons, as in a Mac's window.
+/// The title starts below the window's buttons, as in a Mac's window: a list's under all their room,
+/// a to-do's right at their bottom edge (its own room above the title is enough).
 struct BelowWindowButtons: ViewModifier {
     @Environment(\.windowButtons) private var room
+    let todo: Bool
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: room) }
+        content.safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: max(0, room - (todo ? PadPanes.WindowButtons.under : 0))) }
     }
 }
 

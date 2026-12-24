@@ -118,11 +118,17 @@ public enum PadPanes {
         /// Where a list's name goes, in a row of its own under them.
         public var below: Double { max(0, height - 4) }
 
+        /// Their room, from the window's safe area down. The corner's insets say the same, and more in a window
+        /// at the screen's top: there they count the status bar twice.
+        public static let room = 53.0
+        /// How much of their room is empty, under them: an open to-do's star hangs from their bottom edge.
+        public static let under = 20.0
+
         public init() {}
         /// From the line's corner insets. A corner with nothing in it
         /// still has insets, for its roundness: less than the buttons are wide.
         public init(width: Double, height: Double) {
-            if width > 32, height > 0 { (self.width, self.height) = (width, height) }
+            if width > 32, height > 0 { (self.width, self.height) = (width, min(height, Self.room - titleTop)) }
         }
     }
 }

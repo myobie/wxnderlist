@@ -577,7 +577,7 @@ struct HomeView: View {
         } else {
             NavigationStack(path: $session.path) {
                 sidebar(selection: nil)
-                    .navigationDestination(for: Destination.self) { screen($0).modifier(BelowWindowButtons()) }
+                    .navigationDestination(for: Destination.self) { screen($0).modifier(BelowWindowButtons(todo: $0.isTodo)) }
             }
             .modifier(WindowButtons())
         }

@@ -139,6 +139,11 @@ struct WindowButtonsTests {
         #expect(buttons.below > buttons.centre)
     }
 
+    /// At the screen's top the insets count the status bar twice; the buttons are where they always are.
+    @Test func atTheScreensTop() {
+        #expect(PadPanes.WindowButtons(width: 50, height: 64) == PadPanes.WindowButtons(width: 50, height: 42))
+    }
+
     /// Full screen, the corner's insets are only its roundness: the name stays on the first line.
     @Test func aRoundCornerIsNotButtons() {
         #expect(PadPanes.WindowButtons(width: 21, height: 21) == PadPanes.WindowButtons())
