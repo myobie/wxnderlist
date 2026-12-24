@@ -4,7 +4,7 @@ import WxCore
 
 /// Signed in: your lists. Signed out: the sign-in screen.
 struct AppRoot: View {
-    @State var model = AppModel()
+    @State var model = AppModel.shared
     @Environment(\.colorScheme) var deviceScheme
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.openURL) var openURL

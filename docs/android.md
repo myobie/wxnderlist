@@ -12,6 +12,7 @@ WX_SERVER_URL=http://10.0.2.2:<port> bin/android test   # and the integration te
                                                          # started with S3_PUBLIC_HOST=10.0.2.2
 bin/android build  # the app's debug APK
 bin/android run    # build, install on the running emulator or phone, open
+bin/android-check  # the app's "live equals fresh" checks (docs/ui-state.md), with a test server
 ```
 
 The app is `android/`: `Sources/WxnderlistApp` (the screens and the signed-in session), `Android/` (Skip's Gradle project), `Skip.env` (its id is a placeholder, as in `Signing.xcconfig`).
@@ -42,6 +43,7 @@ To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator 
 - **The icon** is Classic's, drawn from the same shapes as the Apple icons by `bin/gen-app-icons --android`: an adaptive icon of vector drawables (flat: no shading), with a monochrome layer for themed icons, and `ic_launcher.png` for Android before 8.
 - **The app icon** stays Classic's: Android changes an app's icon only by turning one launcher entry off and another on, which closes the app and can take it off the Home Screen.
 - **The app's screens.** `@State` can't be private (Skip's check), and some SF Symbols have no Android picture (the to-do's circle is drawn with shapes; `androidSymbol` picks a near one for the rest).
+- **The app's model** is one (`AppModel.shared`). `@State var model = AppModel()` would make a new one each time the root view is made again; SwiftUI keeps the first, but each new one opened its own store, sync engine and socket, and a change applied through another's store never reached the screen.
 - **Redrawing.** Skip redraws a view when an observable value it read in its `body` changes, but doesn't see reads made inside a method the body calls. So every view that draws from the session reads `session.version` (it ticks on every store change, live updates included) at the top of its body.
 - **Lists of rows.** In a `List`, Skip doesn't draw the rows of a `ForEach` inside another `ForEach`, or a `DisclosureGroup`'s. Rows that nest (folders and their lists, the activity feed's days, events and lines) are one flat array drawn by one `ForEach`. A `Section` with no rows still takes room, even one behind an `if`, so rows that may be missing go into a section that's always there (a list's people, pills and add field; a to-do's linked items, under its page).
 - **Pickers.** Skip's document picker and Save dialog (`withDocumentPicker`, `withDocumentExporter`) hang on the button that opens them: on a section whose rows have sheets of their own, the picker stopped opening.

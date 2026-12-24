@@ -46,6 +46,12 @@ let logger: Logger = Logger(subsystem: "wxnderlist.app", category: "WxnderlistAp
         logger.debug("onDestroy")
     }
 
+    /// Launch-time automation for bin/android-check: the launching intent's WX_ extras, as JSON
+    /// (Main.kt; debug builds only).
+    /* SKIP @bridge */public func automate(_ json: String) {
+        Task { @MainActor in await Automation.run(json) }
+    }
+
     /// The Today widget's circle was tapped (TodayWidget.kt): complete the to-do.
     /* SKIP @bridge */public func completeFromWidget(_ taskID: String) {
         Task { @MainActor in await TodayWidget.complete(taskID) }

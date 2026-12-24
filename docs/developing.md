@@ -215,7 +215,7 @@ The app checks run against a test server of their own: `bin/test-server start` s
 - then it compares the screen with a fresh launch on the same data;
 - the comparison uses a Mac window dump, iPhone screenshots or web HTML.
 
-Run them with `make mac-check`, `bin/ios-check state_` and `mix test test/wx_web/state_oracle_test.exs`. See [docs/ui-state.md](ui-state.md) for how it works.
+Run them with `make mac-check`, `bin/ios-check state_`, `bin/android-check` and `mix test test/wx_web/state_oracle_test.exs`. See [docs/ui-state.md](ui-state.md) for how it works.
 
 **Rows are a function of state.** A to-do row draws from `TaskRowContent` in WxCore: the to-do, its comments, notes and list, the day, and `TaskRowState(task:pending:)`, which covers the to-dos ticked a moment ago and not yet written (`PendingCompletions`, held by the iPhone's `Session` and the Mac's `AppModel`). Rows keep no state of their own that affects how they look. SwiftUI keeps a row's `@State` when it moves between sections, so a row that kept its own tick could show the wrong one. `CompletionTests` pin down that function, `RowsKeepNoStateTests` fails if the iPhone's `TaskRow` gains such state, and both `complete_then_reopen` scenarios check it end to end. `server/test/wx_web/socket_test.exs` tests the sync socket over real WebSockets.
 
