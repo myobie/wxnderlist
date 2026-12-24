@@ -747,8 +747,8 @@ struct HomeView: View {
                 .onMove { from, to in moveInSidebar(items, rows: rows, from: from, to: to) }
             } header: {
                 // The section itself is 16 in from the screen's edge.
-                // Moved up 3 from where a section puts it, so there's about as much under it as under a list's name.
-                Heading("Lists").padding(.bottom, 3).padding(.top, -3)
+                // Higher than a section puts it: 22 from the card above, as a list's name, and 16 to the one below.
+                Heading("Lists").padding(.bottom, 2.5).padding(.top, -9.5)
                     .listRowInsets(.leading, Heading.leading - 16)
             }
         }
@@ -1259,7 +1259,8 @@ struct TasksView: View {
             if !splitNavigation {
             titleRow
             // 12 under the title before the first row, so the room above it doesn't look larger.
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 12, trailing: 16))
+            // A heading there has room of its own above it: 2 more puts its capitals 32 under the title.
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) ? 2 : 12, trailing: 16))
             .listRowSeparator(.hidden)
             }
             if let m = invitation {
@@ -1305,13 +1306,14 @@ struct TasksView: View {
                 // which the list's tap below the rows (RuledLinesBehind) cancels, so it never toggled.
                 // A heading with a chevron after it: right while they're hidden, down while they show.
                 Button { showCompleted.toggle() } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 0) {
                         Text("Completed")
                         // One symbol that turns, not two swapped (a swap only cross-fades
                         // between right and down), with the list's animation as the rows come and go.
-                        // 16: its arrow is as tall as the word's capitals.
-                        WxImage("chevron.right", size: .iconMeta)
+                        // Its arrow is 12 across, 8 from the word both ways (turned, its drawing has less room at the left).
+                        WxImage("chevron.right", size: 18.3)
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
+                            .padding(.leading, showCompleted ? 4.5 : 1.5)
                             .accessibilityHidden(true)
                     }
                         .headingRoom()
@@ -1346,8 +1348,9 @@ struct TasksView: View {
         .listStyle(.plain)
         // Flat cards two points apart, as the Mac's are.
         .listRowSpacing(PhoneRow.gap)
-        // The Mac's rows: 44-point cards, 2 apart (not the system's taller default).
-        .environment(\.defaultMinListRowHeight, PhoneRow.card)
+        // The Mac's rows: 44-point cards, 2 apart (not the system's taller default). The cards are 44
+        // themselves; the title over a heading is a little less.
+        .environment(\.defaultMinListRowHeight, 40)
         .listSectionSpacing(.compact)
         // While typing, a tap in the list only closes the keyboard (it doesn't open
         // or tick the row under it), and scrolling scrolls (and closes it too).
@@ -1739,6 +1742,12 @@ struct TasksView: View {
         session.groupedRows(open, by: grouping, isList: isList, smart: smartKind)
     }
 
+    /// Whether a heading is the first thing under the title: a section's, or Completed when nothing is open.
+    func headingFirst(open: [TaskRecord], done: [TaskRecord]) -> Bool {
+        guard invitation == nil, !PillRow.shows(session, selection: selection) else { return false }
+        return open.isEmpty ? !done.isEmpty && selection != .smart(.completed) : grouping != .ungrouped
+    }
+
     /// What this view is grouped by.
     var grouping: Grouping { session.grouping(selection.groupedView) }
 
@@ -1802,6 +1811,7 @@ struct TasksView: View {
                     groupPill(pill, swatch: swatch)
                 }
             }
+            .frame(minHeight: 38)
             .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 6, trailing: 16))
             .listRowSeparator(.hidden)
         }
