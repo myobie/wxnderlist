@@ -367,8 +367,14 @@ enum Place: Hashable {
     /// The account's look (theme, light or dark, font), from its settings.
     var appearance: Appearance {
         _ = version
-        return store.appearance()
+        if let cached = appearanceCache, cached.version == version { return cached.appearance }
+        let appearance = store.appearance()
+        appearanceCache = (version, appearance)
+        return appearance
     }
+    /// The look as last read, and the store's version then: every row asks for the colours several
+    /// times, and reading them from the store each time made scrolling a long list stutter.
+    @ObservationIgnored private var appearanceCache: (version: Int, appearance: Appearance)?
 
     /// The colours to draw with: the theme's light or dark set.
     var systemDark = false
@@ -453,8 +459,17 @@ enum Place: Hashable {
     /// What a row shows (WxCore's TaskRowContent, as on the iPhone).
     func row(_ task: TaskRecord, showList: Bool) -> TaskRowContent {
         _ = version
-        return TaskRowContent.make(task, store: store, pending: PendingCompletions(), showList: showList)
+        let day = Store.localDate()
+        if rowCache.version != version || rowCache.day != day { rowCache = (version, day, [:]) }
+        let key = showList ? "list:" + task.id : task.id
+        if let row = rowCache.rows[key] { return row }
+        let row = TaskRowContent.make(task, store: store, pending: PendingCompletions(), showList: showList)
+        rowCache.rows[key] = row
+        return row
     }
+    /// Rows made since the store last changed (and on the same day): a row takes about ten reads of
+    /// the store, and a list's rows are made again as they scroll back into view.
+    @ObservationIgnored private var rowCache: (version: Int, day: String, rows: [String: TaskRowContent]) = (-1, "", [:])
 
     // MARK: A to-do
 

@@ -9,3 +9,5 @@
 -keep class * implements skip.bridge.** { *; }
 -keep class **._ModuleBundleAccessor_* { *; }
 -keep class wxnderlist.app.** { *; }
+# Tink (encrypted settings) names an annotation used only when compiling it.
+-dontwarn com.google.errorprone.annotations.**

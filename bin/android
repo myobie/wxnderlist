@@ -106,14 +106,22 @@ case "${1:-}" in
     [ -n "$id" ] || id=$(sed -n 's/^PRODUCT_BUNDLE_IDENTIFIER *= *//p' Skip.env)
     export WX_BUNDLE_ID="$id"
     # Not WX_ANDROID: Skip's first pass builds for the Mac, with the Mac's Automerge.
-    skip gradle -p Android assembleDebug > "$log" 2>&1 && status=0 || status=$?
+    # `build release`: optimised (R8), as people would get it; signed with the debug key unless
+    # Android/keystore.properties says otherwise. Measure speed with this one: a debug build runs
+    # Compose interpreted, several times slower.
+    variant=debug; [ "${2:-}" = release ] && variant=release
+    task=assembleDebug; [ "$variant" = release ] && task=assembleRelease
+    # Release builds every Android architecture unless told: SQLite and Automerge are built for
+    # these two (deps), so only these.
+    [ "$variant" = release ] && export SKIP_EXPORT_ARCHS="${SKIP_EXPORT_ARCHS:-aarch64}"
+    skip gradle -p Android "$task" > "$log" 2>&1 && status=0 || status=$?
     # Skip's first pass can fail while Gradle carries on with what it made last time.
     grep -q "^error: Build failed" "$log" && status=1
     if [ "$status" -ne 0 ]; then
       grep -E "error:|^e: |What went wrong" -A2 "$log" | cut -c1-300 | head -40
       echo "failed (log: $log)"; exit 1
     fi
-    apk="$root/android/.build/Android/app/outputs/apk/debug/app-debug.apk"
+    apk="$root/android/.build/Android/app/outputs/apk/$variant/app-$variant.apk"
     echo "built $apk"
     if [ "$1" = run ]; then
       adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"

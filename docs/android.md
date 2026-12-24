@@ -11,6 +11,7 @@ bin/android test   # WxCore's tests on the running emulator or phone
 WX_SERVER_URL=http://10.0.2.2:<port> bin/android test   # and the integration tests, against a test server
                                                          # started with S3_PUBLIC_HOST=10.0.2.2
 bin/android build  # the app's debug APK
+bin/android build release  # optimised (R8), for 64-bit phones; signed with the debug key without Android/keystore.properties
 bin/android run    # build, install on the running emulator or phone, open
 bin/android-check  # the app's "live equals fresh" checks (docs/ui-state.md), with a test server
 ```
@@ -26,6 +27,8 @@ It needs:
 - Skip, with its Swift SDK for Android (`brew install skip`, then `skip android sdk install`). The SDK carries the Android NDK the other steps use.
 - Android Studio's SDK, for the emulator and `adb`.
 - rustup with the Android targets (`brew install rustup`, then `rustup toolchain install stable --target aarch64-linux-android --target x86_64-linux-android`).
+
+**Speed.** Measure it on a release build: a debug build runs Compose's code interpreted and is several times slower. Install it over the debug build (same key; going back to debug needs `adb uninstall` first), let Android compile it as it would overnight (`adb shell cmd package compile -m speed-profile -f <app id>`), then scroll and read `adb shell dumpsys gfxinfo <app id>` (reset it first with `… gfxinfo <app id> reset`). Flinging through a list of 400 to-dos on a Nothing Phone: about 1% of frames late, the slowest 1% in under 20 ms. The release build doesn't take the launch-time automation, so `bin/android-check` needs the debug build. Rows are slow to make the first time (about ten reads of the store each), so the session keeps rows and the colours until the store changes; without that, 15–19% of frames were late.
 
 To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator -avd <name> -no-window -no-audio &`.
 
