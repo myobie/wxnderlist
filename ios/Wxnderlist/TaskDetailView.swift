@@ -21,6 +21,8 @@ struct TaskDetailView: View {
     @CurrentSession var session
     @Environment(\.dismiss) var dismiss
     @Environment(\.closeDetail) var closeDetail
+    @Environment(\.inCard) var inCard
+    @Environment(\.cardWriting) private var cardWriting
     func goBack() { if let closeDetail { closeDetail.run() } else { dismiss() } }
     let taskID: String
     /// The title being edited, and the stored title it started from: only a
@@ -71,6 +73,7 @@ struct TaskDetailView: View {
     @State private var visibleBottom = VisibleBottom()
     /// Moved only to keep what was in view as the comment keyboard comes up.
     @State private var scrollPosition = ScrollPosition()
+    @State private var reading = ReadingPlace()
     final class VisibleBottom { var y: CGFloat = 0 }
 
     nonisolated static let contentSpace = "detail-content"
@@ -89,7 +92,8 @@ struct TaskDetailView: View {
                     sheet(task, comments: comments, swatch: swatch, proxy: proxy)
                         .padding(.top, D.sheetBelowStatusBar)
                         .ignoresSafeArea(.container, edges: .bottom)
-                    let bubble = !writingComment && !writingPage && bubbleShows
+                    // (A card has room for it while you write a comment too.)
+                    let bubble = (inCard || !writingComment) && !writingPage && bubbleShows
                     // No fade under the navigation: the writing runs under the glass as it is.
                     VStack(spacing: D.navGap) {
                         if bubble, let latest = comments.last {
@@ -103,17 +107,29 @@ struct TaskDetailView: View {
                         }
                         navigation(task, swatch: swatch, proxy: proxy)
                     }
-                    .padding(.horizontal, D.navSide(writing: writingComment || writingPage))
+                    .padding(.horizontal, inCard ? PadPanes.cardNavigation : D.navSide(writing: writingComment || writingPage))
                     // Where the system's bottom search field sits (28 above the screen's bottom, into the
                     // home indicator's room); on the keyboard while writing.
-                    .padding(.bottom, writingComment || writingPage ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
+                    .padding(.bottom, inCard ? PadPanes.cardNavigation : writingComment || writingPage ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
+                    // Flat controls don't blur what's under them, so the writing ends above them.
+                    .padding(.top, inCard ? PadPanes.cardNavigation : 0)
+                    .background { if inCard, !writingPage { swatch.bgRaised } }
                 }
                     // Edge to edge: the page's colour behind the status bar too (no card on the list's colour).
                     .background(swatch.bgRaised.ignoresSafeArea())
                     .toolbar(.hidden, for: .navigationBar)
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                         keyboardUp = true
-                        if showing, !writingComment { writingPage = true }
+                        // (Beside its list, the keyboard may be the list's.)
+                        if showing, !writingComment, !inCard || PageTextView.writing != nil { writingPage = true }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                        if inCard { writingPage = false }
+                    }
+                    .onChange(of: writingTitle) { _, now in if inCard, now { writingPage = true } }
+                    .onChange(of: writingComment || writingTitle) { _, now in if inCard, now { KeyboardDone.addToField() } }
+                    .onChange(of: writingComment || writingTitle || writingPage) { _, now in
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { cardWriting?.wrappedValue = now }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                         writingPage = false
@@ -130,7 +146,16 @@ struct TaskDetailView: View {
                         comment = words
                         sendComment(task.id, proxy: proxy)
                     }
-                    .onChange(of: writingComment) { _, now in if now { writingPage = false } }
+                    .onChange(of: writingComment) { _, now in
+                        if now { writingPage = false }
+                        guard inCard else { return }
+                        if now {
+                            reading.keep()
+                            if !comments.isEmpty { showThreadEnd(proxy) }
+                        } else if PageTextView.writing == nil {
+                            goBackToReading()
+                        }
+                    }
                     .task { if let agents = try? await session.engine.agents(), agents != session.ownAgents { session.ownAgents = agents } }
                     // A to-do opened from this one has its own keyboard.
                     .modifier(IgnoresKeyboardOver())
@@ -147,6 +172,7 @@ struct TaskDetailView: View {
                     }
                     .onDisappear {
                         showing = false
+                        cardWriting?.wrappedValue = false
                         saveTitle()
                     }
                     .task {
@@ -270,7 +296,7 @@ struct TaskDetailView: View {
                             Color.clear.frame(height: 0).id("comments")
                             commentList(comments, swatch: swatch)
                                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.contentSpace)).minY } action: { if CommentsFold.moved(commentsTop, $0) { commentsTop = $0 } }
-                                .padding(.bottom, D.scrollBottom)
+                                .padding(.bottom, inCard ? PadPanes.cardThreadEnd : D.scrollBottom)
                             // The thread's end, below the room kept for the navigation: scrolled to the
                             // bottom, the newest comment shows whole above the comment box.
                             Color.clear.frame(height: 0).id("comments-end")
@@ -298,6 +324,17 @@ struct TaskDetailView: View {
             KeyboardInset(bottom: $0.contentInsets.bottom, offset: $0.contentOffset.y + $0.contentInsets.top,
                           content: $0.contentSize.height, visible: $0.containerSize.height - $0.contentInsets.top)
         } action: { old, new in
+            // In a card, a comment is written with the newest ones above it: as the keyboard comes and the
+            // card changes size, not as you scroll.
+            if inCard { reading.offset = new.offset }
+            if inCard, !writingComment, reading.goingBack {
+                if old.bottom != new.bottom || old.visible != new.visible || old.content != new.content { scrollBackToReading() }
+                return
+            }
+            if inCard, !comments.isEmpty {
+                if writingComment, old.bottom != new.bottom || old.visible != new.visible || old.content != new.content { showThreadEnd(proxy) }
+                return
+            }
             // What's worth keeping in view ends with the comments, or (none) with the page: not the room below.
             let writing = comments.isEmpty ? headerHeight + aboveHeight : .greatestFiniteMagnitude
             guard writingComment, let y = KeyboardInset.scroll(from: old, to: new, writingEnds: writing) else { return }
@@ -500,7 +537,8 @@ struct TaskDetailView: View {
             if writingPage {
                 // Writing the page, its × is in the bar above the keyboard, beside the block buttons
                 // (PageTextView's blockBar), so it never sits over them; writing the title, it's here.
-                if writingTitle {
+                // (An iPad's Done is in the keyboard's row: KeyboardDone.)
+                if writingTitle, !inCard {
                     Spacer(minLength: 0)
                     Button {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -518,6 +556,10 @@ struct TaskDetailView: View {
                     .accessibilityLabel(listName.isEmpty ? "Back" : "Back to \(listName)")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
+            if inCard, !writingComment {
+                plusMenu(task, swatch: swatch)
+                    .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(text: $comment, prompt: Text("Add a comment…").foregroundStyle(swatch.fgSecondary), axis: .vertical) { Text("Comment") }
                     .font(DetailFont.font(D.fieldText))
@@ -526,9 +568,9 @@ struct TaskDetailView: View {
                     .accessibilityIdentifier("comment-text")
                     .lineLimit(1...6)
                     // Return is a new line; the button sends.
-                    .padding(.vertical, D.navFieldVertical)
-                    // One line (17 type, about 22) is the capsule's 48, so the + and Send sit centred in it.
-                    .frame(maxWidth: .infinity, minHeight: D.navControl, alignment: .leading)
+                    .padding(.vertical, (navControl - 22) / 2)
+                    // One line (17 type, about 22) is less than the capsule, so the + and Send sit centred in it.
+                    .frame(maxWidth: .infinity, minHeight: navControl, alignment: .leading)
                     .contentShape(Rectangle())
                     // The capsule's padding is the field too (not the + beside it).
                     .onTapGesture { writingComment = true }
@@ -538,30 +580,33 @@ struct TaskDetailView: View {
                         WxImage("arrow.up")
                             .foregroundStyle(empty ? swatch.fgSecondary : swatch.onSolid)
                             .frame(width: D.navSend, height: D.navSend)
-                            .background(Circle().fill(empty ? swatch.fillArea : swatch.solidBase))
+                            .background(Circle().fill(!empty ? swatch.solidBase : inCard ? swatch.bgRaised : swatch.fillArea))
                             .touchArea(width: D.navSend, height: D.navSend)
                     }
                     .buttonStyle(PressScale())
                     .disabled(empty)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .padding(.bottom, (D.navControl - D.navSend) / 2)
+                    .padding(.bottom, (navControl - D.navSend) / 2)
                     .measured("control-send", global: true)
                     .accessibilityLabel("Send")
                     .accessibilityIdentifier("comment-send")
-                } else {
+                } else if !inCard {
                     plusMenu(task, swatch: swatch)
-                        .padding(.bottom, (D.navControl - D.navPlus) / 2)
+                        .padding(.bottom, (navControl - D.navPlus) / 2)
                 }
             }
             .padding(.leading, D.navFieldLeading)
-            .padding(.trailing, D.navFieldTrailing)
-            .frame(minHeight: D.navControl)
+            // In a card, Send has the same room at its right as above and below it.
+            .padding(.trailing, inCard ? (navControl - D.navSend) / 2 : D.navFieldTrailing)
+            .frame(minHeight: navControl)
             // A capsule while it's one line.
-            .navGlass(RoundedRectangle(cornerRadius: D.navControl / 2, style: .continuous), swatch: swatch)
+            .navGlass(RoundedRectangle(cornerRadius: navControl / 2, style: .continuous), swatch: swatch)
             .measured("comment-field", global: true)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("comment-field")
-            if writingComment {
+            if writingComment, inCard {
+                // Done is in the keyboard's row.
+            } else if writingComment {
                 Button { writingComment = false } label: { DetailControl(symbol: "xmark", swatch: swatch) }
                     .buttonStyle(PressScale())
                     .measured("control-cancel", global: true)
@@ -636,11 +681,16 @@ struct TaskDetailView: View {
                 Button { linkingItem = true } label: { Label("Link an Item", icon: "link") }
             }
         } label: {
-            WxImage("plus")
-                .foregroundStyle(swatch.buttons)
-                .frame(width: D.navPlus, height: D.navPlus)
-                .background(Circle().fill(swatch.fillArea))
-                .touchArea(width: D.navPlus, height: D.navPlus)
+            // In an iPad's card, a button of its own beside the field, as on the Mac.
+            if inCard {
+                DetailControl(symbol: "plus", swatch: swatch)
+            } else {
+                WxImage("plus")
+                    .foregroundStyle(swatch.buttons)
+                    .frame(width: D.navPlus, height: D.navPlus)
+                    .background(Circle().fill(swatch.fillArea))
+                    .touchArea(width: D.navPlus, height: D.navPlus)
+            }
         }
         .measured("control-plus", global: true)
         .accessibilityLabel("Add to this to-do")
@@ -706,10 +756,43 @@ struct TaskDetailView: View {
         })
     }
 
+    /// The comment field's height, and the buttons' beside it.
+    var navControl: CGFloat { inCard ? PadPanes.cardControl : D.navControl }
+
+    /// The newest comments, above the comment field.
+    func showThreadEnd(_ proxy: ScrollViewProxy) {
+        // (After the keyboard's own adjustment, which would undo it.)
+        DispatchQueue.main.async {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { proxy.scrollTo("comments-end", anchor: .bottom) }
+        }
+    }
+
+    /// Done with a comment in a card: back to what was in view before it. (One just sent shows in the bubble
+    /// over the field.) Again as the keyboard goes and the card gets its size back, for as long as that takes.
+    func goBackToReading() {
+        guard reading.kept != nil else { return }
+        newCommentID = nil
+        reading.goingBack = true
+        scrollBackToReading()
+        let reading = reading
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.8))
+            if !writingComment { reading.kept = nil }
+            reading.goingBack = false
+        }
+    }
+
+    func scrollBackToReading() {
+        DispatchQueue.main.async {
+            guard let y = reading.kept else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { scrollPosition.scrollTo(y: y) }
+        }
+    }
+
     /// Once the comment just sent is in the thread and the keyboard has gone: scrolled to the
     /// thread's end, so all of it shows above the comment box, however many lines it has.
     func revealNewComment(_ comments: [CommentRecord], _ proxy: ScrollViewProxy) {
-        guard let id = newCommentID, !keyboardUp, comments.last?.id == id else { return }
+        guard !inCard, let id = newCommentID, !keyboardUp, comments.last?.id == id else { return }
         newCommentID = nil
         Task { @MainActor in
             // After this pass: the thread has just grown by the new comment.
@@ -898,5 +981,18 @@ struct KeyboardInset: Equatable {
         let end = new.content - (new.visible - new.bottom)
         let y = min(new.offset + covered, end)
         return y > new.offset + 0.5 ? y : nil
+    }
+}
+
+/// Where an iPad's open to-do was scrolled to before you wrote a comment. Not state: nothing is drawn from it.
+@MainActor final class ReadingPlace {
+    var offset: CGFloat = 0
+    var kept: CGFloat?
+    var goingBack = false
+
+    /// Unless it's still on its way back there from the last comment.
+    func keep() {
+        if !goingBack { kept = offset }
+        goingBack = false
     }
 }

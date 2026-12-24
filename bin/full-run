@@ -229,7 +229,7 @@ def run():
         def ios_touch(env=None):
             failed = lambda t: [l.strip() for l in t.splitlines() if "failed" in l and "Test Case" in l]
             # First the iPad's, on one (the others are an iPhone's, and skip them).
-            r.step("ios-touch-ipad", ["bin/ios-touch", "PadTests/testThreePanes"], failed_lines=failed, env={"WX_SIMULATOR": "Wx Test iPad"})
+            r.step("ios-touch-ipad", ["bin/ios-touch", "PadTests"], failed_lines=failed, env={"WX_SIMULATOR": "Wx Test iPad"})
             r.step("ios-touch", ["bin/ios-touch"], failed_lines=failed, env=env)
             # The whole xcodebuild log (each failure's debugDescription of the app), before another run writes over it.
             if os.path.exists(os.path.join(out, "ios-touch.log")):

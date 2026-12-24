@@ -118,6 +118,7 @@ final class AppState {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         UserDefaults.standard.removeObject(forKey: "expandedFolders")
+        UserDefaults.standard.removeObject(forKey: Session.lastPlaceKey)
         SpotlightIndex.shared.clear()
         ExtensionFiles.clear()
         WidgetCenter.shared.reloadAllTimelines()
@@ -167,10 +168,35 @@ final class Session {
         didSet {
             guard path != oldValue else { return }
             tellPresence()
+            savePlace()
             // Asking to leave a list is about that list on screen: going elsewhere drops the question.
             if let id = askingToLeave, !path.contains(.list(id)) { askingToLeave = nil }
         }
     }
+    static let lastPlaceKey = "lastSelection"
+
+    /// The list that's open, for the next launch.
+    private func savePlace() {
+        let place: LastPlace? = switch path.first {
+        case .list(let id)?: .list(id)
+        case .smart(let kind)?: .smart(kind)
+        default: nil
+        }
+        if let place { UserDefaults.standard.set(place.saved, forKey: Self.lastPlaceKey) }
+    }
+
+    /// An iPad always has a list beside the lists: with none open, the one last open (`last`: at launch),
+    /// or the Inbox (a list that was open is gone).
+    func openSomething(last: Bool) {
+        guard path.isEmpty else { return }
+        let saved = last ? UserDefaults.standard.string(forKey: Self.lastPlaceKey) : nil
+        switch LastPlace.opening(saved: saved, inbox: inbox?.id, exists: { list($0) != nil }) {
+        case .list(let id)?: path = [.list(id)]
+        case .smart(let kind)?: path = [.smart(kind)]
+        case nil: break
+        }
+    }
+
     /// A new account's name step (session state, not kept across launches): the guessed name
     /// to start the field with, until Continue or Skip. Nil for an existing account: never asked.
     var askName: String?

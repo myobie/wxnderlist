@@ -143,6 +143,7 @@ enum PillRow {
 /// and Share…; Copy as Text and Share as Text…; Delete or Leave (asked first). Its label is the
 /// bar's 48 glass circle, as a to-do's ⋯ is.
 struct ListOptionsMenu: View {
+    @Environment(\.splitNavigation) private var splitNavigation
     @CurrentSession var session
     let selection: TaskSelection
     let swatch: Swatch
@@ -154,7 +155,14 @@ struct ListOptionsMenu: View {
             ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                 Section { ForEach(Array(section.enumerated()), id: \.offset) { _, item in self.item(item) } }
             }
-        } label: { DetailControl(symbol: "ellipsis", swatch: swatch) }
+        } label: {
+            // On an iPad beside the list's name, plain as the lists' buttons.
+            if splitNavigation {
+                Image(icon: "ellipsis").foregroundStyle(swatch.buttons).modifier(PaneButton())
+            } else {
+                DetailControl(symbol: "ellipsis", swatch: swatch)
+            }
+        }
         .buttonStyle(PressScale())
         .accessibilityLabel("List options")
         .accessibilityIdentifier("list-menu")

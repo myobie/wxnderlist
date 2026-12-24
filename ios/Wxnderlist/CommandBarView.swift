@@ -39,9 +39,8 @@ struct CommandBarView: View {
                 }
                 if sections.isEmpty { Text("No matching command").foregroundStyle(swatch.fgSecondary) }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: drill.map { CommandBar.drillTitle($0) + "…" } ?? "Search or type a command")
-            .searchFocused($focused)
-            .onSubmit(of: .search) { if let first = sections.first?.results.first { run(first) } }
+            // A field of its own, not .searchable: with that one focused, Done's first tap was often lost.
+            .safeAreaInset(edge: .top, spacing: 0) { field(first: sections.first?.results.first, swatch: swatch) }
             .navigationTitle(drill.map(CommandBar.drillTitle) ?? "Commands")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -56,6 +55,23 @@ struct CommandBarView: View {
             }
             .onAppear { focused = true }
         }
+    }
+
+    func field(first: CommandSearch.Result?, swatch: Swatch) -> some View {
+        HStack(spacing: 8) {
+            WxImage("magnifyingglass").foregroundStyle(swatch.fgSecondary)
+            TextField(drill.map { CommandBar.drillTitle($0) + "…" } ?? "Search or type a command", text: $query)
+                .focused($focused)
+                .submitLabel(.go)
+                .autocorrectionDisabled()
+                .onSubmit { if let first { run(first) } }
+                .accessibilityIdentifier("command-field")
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
+        .background(swatch.fillArea, in: Capsule())
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder func row(_ result: CommandSearch.Result, swatch: Swatch) -> some View {

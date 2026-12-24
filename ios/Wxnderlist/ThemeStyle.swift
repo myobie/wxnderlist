@@ -551,9 +551,11 @@ struct BarTitleWhenScrolled: ViewModifier {
 struct RuledLinesBehind: ViewModifier {
     let shown: Bool
     let swatch: Swatch
-    /// A tap on the lines or the empty space below the rows (adds a to-do); nil: nothing.
+    /// A tap on the lines or the empty space below the rows; nil: nothing.
     var onTapBelowRows: (() -> Void)? = nil
     @State private var rowsEnd: CGFloat?
+    /// What's over the list (the status bar, an iPad's header): the rows are measured from behind it, a tap from below it.
+    @State private var above: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
@@ -562,13 +564,15 @@ struct RuledLinesBehind: ViewModifier {
             } action: { _, bottom in
                 rowsEnd = bottom
             }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { above = $0 }
             // Alongside the rows' own taps: one above the end of the rows is theirs.
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                if RuledLines.tapIsBelowRows(tap.location.y, rowsEnd: rowsEnd) { onTapBelowRows?() }
+                if RuledLines.tapIsBelowRows(tap.location.y + above, rowsEnd: rowsEnd) { onTapBelowRows?() }
             }, including: onTapBelowRows == nil ? .subviews : .all)
             .background {
-                // Full screen, like the scroll view the rows are measured in.
-                if shown, let rowsEnd { RuledLines(from: rowsEnd, swatch: swatch).ignoresSafeArea() }
+                // The screen's height, like the scroll view the rows are measured in, but only the rows'
+                // width: an iPad's list runs on behind the lists' pane, and its rows don't.
+                if shown, let rowsEnd { RuledLines(from: rowsEnd, swatch: swatch).ignoresSafeArea(edges: .vertical) }
             }
     }
 }
