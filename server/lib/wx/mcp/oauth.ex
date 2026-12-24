@@ -75,7 +75,10 @@ defmodule Wx.MCP.OAuth do
          state: state,
          challenge: pkce,
          resource: url,
-         scopes: Enum.uniq(["wx:read" | scopes]),
+         # offline_access always: an app may stay connected with a refresh token even when it
+         # asks only for the challenge's scopes (ChatGPT does, and signed in again every hour).
+         # The spec keeps offline_access out of the challenge, so it can't be asked for there.
+         scopes: Enum.uniq(["wx:read" | scopes] ++ ["offline_access"]),
          id: Wx.UUIDv7.generate(),
          # The agent the app signs in as (`agent_hint`, like `wx login --agent <name>`): one of
          # yours by that name gets the "Sign in as" screen; otherwise it's the new agent's name.

@@ -109,6 +109,17 @@ defmodule WxWeb.MCPOAuthTest do
     assert OAuth.connections(c.user) == []
   end
 
+  test "an app that asks only for the challenge's scopes still gets a refresh token, and it works", c do
+    c = %{c | p: %{c.p | "scope" => "wx:read wx:write wx:share"}}
+    t = tokens(request(c, %{"wx:write" => "yes"}))
+    assert t["scope"] == "wx:read wx:write offline_access"
+    assert is_binary(t["refresh_token"])
+
+    refreshed = tokens(%{client_id: c.p["client_id"], grant_type: "refresh_token", refresh_token: t["refresh_token"]})
+    assert refreshed["access_token"] != t["access_token"] and is_binary(refreshed["refresh_token"])
+    assert rpc(refreshed, tool("lists", %{})).status == 200
+  end
+
   test "one use PKCE, no scope escalation, refresh rotation and family revocation", c do
     p = request(c, %{})
 
