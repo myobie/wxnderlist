@@ -58,7 +58,7 @@ defmodule WxWeb.StateOracle do
     |> String.replace(~r/\s(csrf-token|value|data-csrf)="[A-Za-z0-9_\-]{40,}"/, "")
     |> String.replace(~r/\b(\d+ (second|minute|hour|day)s? ago|just now)\b/, "<time>")
     # Control ids carry an epoch that changes when a write fails (to redraw them): not state.
-    |> String.replace(~r/id="(done-[0-9a-f-]+|detail|detail-more|detail-plus|sharing|place-list|settings|list-more|list-sort|move-shared|link-item-[0-9a-f-]+)-\d+"/, ~S(id="\1"))
+    |> String.replace(~r/id="(done-[0-9a-f-]+|detail|detail-more|detail-plus|sharing|place-list|settings|list-more|list-sort|list-group-form|move-shared|link-item-[0-9a-f-]+)-\d+"/, ~S(id="\1"))
     # A presence capsule's times (when each person came, and the server's clock) animate it; what it draws is the rest.
     |> String.replace(~r/\sdata-(capsule|now)="[^"]*"/, "")
     |> String.replace(~r/>\s*</, ">\n<")

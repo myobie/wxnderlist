@@ -435,7 +435,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
     }
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-        (item as? SidebarNode)?.isHeader == true ? 32 : 36
+        (item as? SidebarNode)?.isHeader == true ? 30 : 36
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
@@ -881,7 +881,7 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
         // font's line, and with another font there the text sits a point too high.
         textField?.font = titleFont
         // A section's title sits lower, nearer the lists under it.
-        textBaseline.constant = Self.baseline(titleFont) + (node.isHeader ? 4 : 0)
+        textBaseline.constant = Self.baseline(titleFont) + (node.isHeader ? 2.5 : 0)
         if node.isHeader {
             imageView?.image = nil
             textField?.attributedStringValue = NSAttributedString(string: node.title, attributes: [

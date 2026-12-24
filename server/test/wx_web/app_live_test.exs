@@ -354,9 +354,9 @@ defmodule WxWeb.AppLiveTest do
     old = task!(ann, list, "Book flights")
     Wx.Repo.update!(Ecto.Changeset.change(old, created_at: DateTime.add(DateTime.utc_now(), -400, :day)))
     {:ok, view, _} = live(sign_in(conn, ann), "/app/lists/#{list.id}")
-    assert view |> element("#group-by button", "Date added") |> has_element?()
+    assert view |> element("#list-group option", "Date added") |> has_element?()
     render_click(view, "group", %{"by" => "added"})
-    assert view |> element("#group-by summary") |> render() =~ "By date added"
+    assert view |> element(~s(#list-group option[value="added"][selected])) |> has_element?()
     assert view |> element("h2.wx-group", "Today") |> has_element?()
     assert view |> element("h2.wx-group", "#{Date.add(Date.utc_today(), -400).year}") |> has_element?()
   end

@@ -3449,6 +3449,13 @@ defmodule WxWeb.AppLive do
                 <option :for={{label, value} <- sort_choices(inbox?(assigns))} value={value} selected={value == shown_sort(@sort, inbox?(assigns))}>{label}</option>
               </select>
             </form>
+            <%!-- What the rows are grouped by (the apps' Group By); the pill beside the filters has the same choices. --%>
+            <form :if={@group_choices != []} phx-change="group" class="wx-inline" id={"list-group-form-#{@epoch}"}>
+              <label for="list-group" class="wx-quiet">Group By</label>
+              <select name="by" id="list-group">
+                <option :for={by <- @group_choices} value={by} selected={by == @group_by}>{Wx.Grouping.label(by)}</option>
+              </select>
+            </form>
             <button :if={@open_list} id="copy-list-link" type="button" class="wx-quiet" data-copy={@origin <> Wx.ListLink.web_path(@open_list.id)} data-copied="Link copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
             <button :if={@list_text} id="copy-list-text" type="button" class="wx-quiet" data-copy={@list_text} phx-click={JS.dispatch("wx:copy")}>Copy List as Text</button>
             <button phx-click="show_history" phx-value-kind="list" class="wx-quiet">History</button>
@@ -3542,7 +3549,8 @@ defmodule WxWeb.AppLive do
             <button type="button" role="menuitem" data-accept=""><.icon name="icon-folder" /> Choose File</button>
           </div>
         </div>
-        <div :if={@pills != [] or @group_choices != [] or @agents_view} class="wx-pills" role="group" aria-label="Filter items">
+        <%!-- Only with something to filter, or the Agents switcher: Group By is in the ⋯ too. --%>
+        <div :if={@pills != [] or @agents_view} class="wx-pills" role="group" aria-label="Filter items">
           <%!-- The Agents smart list: my agents' to-dos, or every agent's on lists I share. --%>
           <button :for={{scope, label} <- [{"mine", "My agents"}, {"everyone", "Everyone's"}]} :if={@agents_view} type="button" id={"agents-#{scope}"}
             class={["wx-pill", @agents_scope == scope && "wx-on"]} phx-click="agents_scope" phx-value-scope={scope} aria-pressed={to_string(@agents_scope == scope)}>{label}</button>
@@ -3612,7 +3620,7 @@ defmodule WxWeb.AppLive do
           <% end %>
           <%!-- A heading with a chevron after it: right while they're hidden, down while they show. --%>
           <button :if={@done != [] and @view != {:smart, "completed"}} class="wx-show-completed" phx-click="toggle_completed_list" aria-expanded={to_string(@show_completed)}>
-            Completed<.when_icon name={if @show_completed, do: "chevron-down", else: "chevron-right"} class="wx-show-completed-chevron" />
+            Completed<.icon name={if @show_completed, do: "icon-chevron-down-16", else: "icon-chevron-right-16"} class="wx-show-completed-chevron" />
           </button>
           <ul :if={@show_completed or @view == {:smart, "completed"}} class="wx-tasks">
             <li :for={t <- @done} id={"t-#{t.id}"} data-id={t.id} class={["wx-task wx-done", @task_id == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>

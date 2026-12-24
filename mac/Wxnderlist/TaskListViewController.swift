@@ -1059,9 +1059,11 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if case .completedToggle? = rows.last { 0 } else { endRoom }
     }
     static let endRoom: CGFloat = 40
-    /// A heading's row: 17 from the card above to its capitals, 11 from its baseline to the card below.
+    /// A heading's row: 16 from the card above to its capitals, 12 from its baseline to the card below.
     static let headingHeight: CGFloat = 36
-    static let headingBaseline: CGFloat = 11
+    static let headingBaseline: CGFloat = 11.5
+    /// The first row's: the table starts 8 under the add field (or the filter row), so it's 16 from there too.
+    static func headingHeight(row: Int) -> CGFloat { row == 0 ? headingHeight - 8 : headingHeight }
 
     func reselect() {
         applyingSelection = true
@@ -1103,6 +1105,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         table.beginUpdates()
         if !removals.isEmpty { table.removeRows(at: removals, withAnimation: slides ? Motion.removeRows : []) }
         if !insertions.isEmpty { table.insertRows(at: insertions, withAnimation: slides ? Motion.insertRows : []) }
+        // A heading that became the first row, or no longer is, has another height.
+        let moved = IndexSet(new.indices.filter { !insertions.contains($0) && ($0 == 0) != (newKeys[$0] == oldKeys.first) })
+        if !moved.isEmpty { table.noteHeightOfRows(withIndexesChanged: moved) }
         table.endUpdates()
         if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: [0]) }
     }
@@ -1343,9 +1348,13 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             // A heading with a chevron after it: right while they're hidden, down while they show.
             // The word starts where the other headings do, and stays put as the chevron turns.
             let palette = model.palette
-            let chevron = NSButton(image: NSImage.icon(shown ? "chevron.down" : "chevron.right", pointSize: 11, weight: .semibold)!, target: self, action: #selector(toggleShowCompleted))
+            // Drawn a little over its 16, so the open one is 11 wide.
+            let arrow = NSImage.icon(shown ? "chevron.down" : "chevron.right", side: 16)!
+            arrow.size = NSSize(width: 16.75, height: 16.75)
+            let chevron = NSButton(image: arrow, target: self, action: #selector(toggleShowCompleted))
             chevron.isBordered = false
             chevron.imagePosition = .imageOnly
+            chevron.imageScaling = .scaleNone
             chevron.contentTintColor = palette.buttons
             // The word is the one accessible button; the chevron (and its cell, which AppKit reports) are hidden.
             chevron.setAccessibilityElement(false)
@@ -1362,8 +1371,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
                 // A button draws its title 2 in from its edge; a label doesn't.
                 button.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
                 button.firstBaselineAnchor.constraint(equalTo: container.bottomAnchor, constant: -Self.headingBaseline),
-                chevron.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 2),
-                chevron.widthAnchor.constraint(equalToConstant: 14),
+                // 6 from the word to the arrow, which has more room at its left in the closed one's drawing.
+                chevron.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: shown ? 0 : -2.5),
+                chevron.widthAnchor.constraint(equalToConstant: 17),
                 chevron.centerYAnchor.constraint(equalTo: button.centerYAnchor),
             ])
             return container
@@ -1525,9 +1535,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         switch rows[row] {
         case .task: 46
-        case .completedToggle: Self.headingHeight
+        case .completedToggle: Self.headingHeight(row: row)
         case .empty: 80
-        case .header: Self.headingHeight
+        case .header: Self.headingHeight(row: row)
         case .invitation: 200
         }
     }

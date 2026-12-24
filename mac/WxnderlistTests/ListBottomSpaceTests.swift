@@ -22,4 +22,9 @@ import Testing
         let rows: [Row] = [.completedToggle(count: 1, shown: true), .empty("done")]
         #expect(TaskListViewController.bottomSpace(after: rows) == 40)
     }
+
+    @Test func theFirstHeadingIsAsFarFromTheAddFieldAsTheOthersFromTheirCards() {
+        // The table starts 8 under the add field, so the first heading's row is 8 shorter.
+        #expect(TaskListViewController.headingHeight(row: 0) + 8 == TaskListViewController.headingHeight(row: 3))
+    }
 }
