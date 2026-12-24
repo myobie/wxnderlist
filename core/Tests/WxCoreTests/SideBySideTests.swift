@@ -129,3 +129,19 @@ struct WritingCardTests {
         #expect((window - PadPanes.writing(window: window, lists: 0, above: 36)) / 2 == 36)
     }
 }
+
+struct WindowButtonsTests {
+    /// As iPadOS gives them: the buttons reach 50 into the line and 42 down.
+    @Test func theNameIsUnderThem() {
+        let buttons = PadPanes.WindowButtons(width: 50, height: 42)
+        #expect(buttons.width == 50)
+        #expect(buttons.centre == 10.5)
+        #expect(buttons.below > buttons.centre)
+    }
+
+    /// Full screen, the corner's insets are only its roundness: the name stays on the first line.
+    @Test func aRoundCornerIsNotButtons() {
+        #expect(PadPanes.WindowButtons(width: 21, height: 21) == PadPanes.WindowButtons())
+        #expect(PadPanes.WindowButtons().below == 0)
+    }
+}

@@ -108,6 +108,23 @@ public enum PadPanes {
     /// The buttons' height, and a list's name row's.
     public static let titleRow = 48.0
     public static let titleTop = titleCentre - titleRow / 2
+
+    /// A window's own buttons (close, resize) at the top left, as the first line under the window's top meets them.
+    public struct WindowButtons: Equatable, Sendable {
+        /// How far they reach into the line from its left, and down from its top. 0: there are none.
+        public var width = 0.0, height = 0.0
+        /// Their middle, from the line's top: what's beside them is level with them. (Their room is 63 high.)
+        public var centre: Double { height - 31.5 }
+        /// Where a list's name goes, in a row of its own under them.
+        public var below: Double { max(0, height - 4) }
+
+        public init() {}
+        /// From the line's corner insets. A corner with nothing in it
+        /// still has insets, for its roundness: less than the buttons are wide.
+        public init(width: Double, height: Double) {
+            if width > 32, height > 0 { (self.width, self.height) = (width, height) }
+        }
+    }
 }
 
 /// What an iPad opens on, as the Mac does: the list you last had open, or the Inbox (the first time, or

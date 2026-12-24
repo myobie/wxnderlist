@@ -46,6 +46,9 @@ struct PaneTop: View {
     @CurrentSession var session
     let title: String
     let hide: () -> Void
+    @State private var windowButtons = PadPanes.WindowButtons()
+    /// Up to the middle of the window's buttons (less than 0), with the rows after it.
+    private var raised: CGFloat { windowButtons.width > 0 ? windowButtons.centre - PadPanes.titleRow / 2 : 0 }
 
     var body: some View {
         let _ = session.version
@@ -77,8 +80,11 @@ struct PaneTop: View {
             .frame(height: PadPanes.titleRow)
             .padding(.leading, PadPanes.avatarInset)
             .padding(.trailing, PadPanes.rowTint)
-            // In a window of its own, beside its close and resize buttons.
-            .containerCornerOffset(.leading, sizeToFit: true)
+            // In a window of its own, beside its close and resize buttons and level with them.
+            .padding(.leading, windowButtons.width)
+            .offset(y: raised)
+            .onGeometryChange(for: PadPanes.WindowButtons.self) { .init(corner: $0.containerCornerInsets.topLeading) } action: { windowButtons = $0 }
+            .padding(.bottom, raised)
             .padding(.top, PadPanes.titleTop)
             // A search (a tapped #tag, or everything the command bar found) is a place you're in, as in the Mac's.
             if !session.searchQuery.isEmpty {
@@ -166,5 +172,11 @@ struct BelowWindowButtons: ViewModifier {
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: room) }
+    }
+}
+
+extension PadPanes.WindowButtons {
+    init(corner: CGSize) {
+        self.init(width: corner.width, height: corner.height)
     }
 }
