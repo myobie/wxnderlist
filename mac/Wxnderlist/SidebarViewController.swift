@@ -435,7 +435,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
     }
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-        (item as? SidebarNode)?.isHeader == true ? 34 : 36
+        (item as? SidebarNode)?.isHeader == true ? 30 : 36
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
@@ -876,16 +876,16 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
         // The counts' last digit is centred half a digit in from their right edge (20 points in).
         addOnDigits.constant = -20 - ("0" as NSString).size(withAttributes: [.font: palette.font(13, .medium)]).width / 2
         showAdd()
-        let titleFont = node.isHeader ? palette.font(11, .bold) : palette.font(14, current ? .semibold : .medium)
+        let titleFont = node.isHeader ? palette.font(13, .semibold) : palette.font(14, current ? .semibold : .medium)
         // The field's own font too, not only the string's: a single-line field draws by its own
         // font's line, and with another font there the text sits a point too high.
         textField?.font = titleFont
-        // A section's title sits 2 lower, nearer the lists under it.
-        textBaseline.constant = Self.baseline(titleFont) + (node.isHeader ? 2 : 0)
+        // A section's title sits lower, nearer the lists under it.
+        textBaseline.constant = Self.baseline(titleFont) + (node.isHeader ? 2.5 : 0)
         if node.isHeader {
             imageView?.image = nil
-            textField?.attributedStringValue = NSAttributedString(string: node.title.uppercased(), attributes: [
-                .font: titleFont, .foregroundColor: palette.fgSecondary, .kern: 0.6,
+            textField?.attributedStringValue = NSAttributedString(string: node.title, attributes: [
+                .font: titleFont, .foregroundColor: palette.buttons,
             ])
             count.stringValue = ""
             sharedMark.isHidden = true

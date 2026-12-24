@@ -195,22 +195,30 @@ defmodule WxWeb.StateOracleTest do
 
   # The pick is saved: a fresh page shows it without picking it again.
   describe "Group by" do
-    test "a pill at the pills' right end; picked, the rows sit under headings; changes from another device redraw them as a fresh load does",
+    # What the ⋯'s Group By shows.
+    defp picked_grouping(html) do
+      [_, by] = Regex.run(~r{<select name="by" id="list-group">.*?<option value="(\w+)" selected}s, html)
+      by
+    end
+
+    test "in the ⋯, and a pill beside the filters; picked, the rows sit under headings; changes from another device redraw them as a fresh load does",
          %{conn: conn, ann: ann, list: list, milk: milk, path: path} do
       {:ok, view, _} = live(conn, path)
-      # Only Milk: no filter pills, but something to group: the pill alone.
+      # Only Milk: nothing to filter, so no row of pills; the ⋯ has Group By.
       html = assert_fresh(view, conn, path)
-      assert html =~ ~s(id="group-by") and html =~ "Group by"
-      refute html =~ ~s(phx-click="filter") or html =~ ~s(class="wx-group")
+      assert picked_grouping(html) == "none"
+      refute html =~ ~s(id="group-by") or html =~ ~s(phx-click="filter") or html =~ ~s(class="wx-group")
       today = Date.utc_today()
       api!(ann, "PUT", "tasks/#{milk.id}", %{"revision" => Repo.get!(Wx.Task, milk.id).revision, "due_date" => Date.to_iso8601(today)})
       replay(view, [{"group", %{"by" => "date"}}])
       html = assert_fresh(view, conn, path)
-      assert html =~ "By date" and html =~ ~s(<h2 class="wx-group">Today</h2>)
+      assert picked_grouping(html) == "date" and html =~ ~s(<h2 class="wx-group">Today</h2>)
       # Another device adds one with no date, and one tagged: a No date section, as a fresh load grouped by date shows.
       task!(ann, list, "Bread #shop")
       html = assert_fresh(view, conn, path)
       assert html =~ ~s(<h2 class="wx-group">No date</h2>)
+      # A tag to filter by: the row of pills, with what it's grouped by at its end.
+      assert html =~ ~s(id="group-by") and html =~ "By date" and html =~ ~s(phx-click="filter")
       # By tag: #shop, then No tag.
       replay(view, [{"group", %{"by" => "tag"}}])
       html = assert_fresh(view, conn, path)
@@ -257,10 +265,10 @@ defmodule WxWeb.StateOracleTest do
       starred = "/app/smart/starred"
       {:ok, view, _} = live(conn, starred)
       html = assert_fresh(view, conn, starred)
-      assert html =~ "By list" and html =~ ~s(<h2 class="wx-group">#{list.title}</h2>)
+      assert picked_grouping(html) == "list" and html =~ ~s(<h2 class="wx-group">#{list.title}</h2>)
       replay(view, [{"group", %{"by" => "none"}}])
       html = assert_fresh(view, conn, starred)
-      assert html =~ "Group by"
+      assert picked_grouping(html) == "none"
       refute html =~ ~s(class="wx-group")
     end
 
@@ -272,12 +280,12 @@ defmodule WxWeb.StateOracleTest do
       {:ok, view, _} = live(conn, path)
 
       api!(ann, "POST", "list_preferences", %{"id" => Wx.UUIDv7.generate(), "list_id" => list.id, "sort" => "shared", "group_by" => "date"})
-      assert assert_fresh(view, conn, path) =~ "By date"
-      refute settle(bobs) =~ "By date"
+      assert picked_grouping(assert_fresh(view, conn, path)) == "date"
+      assert picked_grouping(settle(bobs)) == "none"
       # Bob's own pick leaves Ann's.
       replay(bobs, [{"group", %{"by" => "person"}}])
-      assert settle(bobs) =~ "By person"
-      assert assert_fresh(view, conn, path) =~ "By date"
+      assert picked_grouping(settle(bobs)) == "person"
+      assert picked_grouping(assert_fresh(view, conn, path)) == "date"
 
       api!(ann, "PUT", "tasks/#{milk.id}", %{"revision" => Repo.get!(Wx.Task, milk.id).revision, "starred" => true})
       starred = "/app/smart/starred"

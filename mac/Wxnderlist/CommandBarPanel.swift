@@ -443,10 +443,10 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
         let palette = controller.model.palette
         switch rows[row] {
         case .header(let title):
-            // A section's title: small, secondary, at the icons' edge, sitting low.
+            // A section's title, as the list's "Completed" looks, at the icons' edge, sitting low.
             let label = NSTextField(labelWithString: "")
             label.attributedStringValue = NSAttributedString(string: String(localized: String.LocalizationValue(title)),
-                                                             attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(12, .semibold)])
+                                                             attributes: [.foregroundColor: palette.buttons, .font: palette.font(13, .semibold)])
             label.setAccessibilityRole(.staticText)
             let cell = NSView()
             label.translatesAutoresizingMaskIntoConstraints = false

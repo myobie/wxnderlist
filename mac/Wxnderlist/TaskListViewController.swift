@@ -1056,9 +1056,14 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// "Completed" heading; every other list (a smart list, a list showing its completed ones)
     /// ends with the same space empty.
     static func bottomSpace(after rows: [Row]) -> CGFloat {
-        if case .completedToggle? = rows.last { 0 } else { completedToggleHeight }
+        if case .completedToggle? = rows.last { 0 } else { endRoom }
     }
-    static let completedToggleHeight: CGFloat = 40
+    static let endRoom: CGFloat = 40
+    /// A heading's row: 16 from the card above to its capitals, 12 from its baseline to the card below.
+    static let headingHeight: CGFloat = 36
+    static let headingBaseline: CGFloat = 11.5
+    /// The first row's: the table starts 8 under the add field (or the filter row), so it's 16 from there too.
+    static func headingHeight(row: Int) -> CGFloat { row == 0 ? headingHeight - 8 : headingHeight }
 
     func reselect() {
         applyingSelection = true
@@ -1093,14 +1098,24 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             }
         }
         let oldByKey = Dictionary(old.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        let changed = IndexSet(new.indices.filter { !insertions.contains($0) && oldByKey[new[$0].key] != new[$0] })
+        var changed = IndexSet(new.indices.filter { !insertions.contains($0) && oldByKey[new[$0].key] != new[$0] })
         // A change above the rows in view happens at once (RowMotion): sliding, the row it brings
         // into view from above is never drawn.
         let slides = RowMotion.slides(removals: Array(removals), insertions: Array(insertions), firstInView: table.rows(in: table.visibleRect).location)
         table.beginUpdates()
         if !removals.isEmpty { table.removeRows(at: removals, withAnimation: slides ? Motion.removeRows : []) }
         if !insertions.isEmpty { table.insertRows(at: insertions, withAnimation: slides ? Motion.insertRows : []) }
+        // A heading that became the first row, or no longer is, has another height.
+        let moved = IndexSet(new.indices.filter { !insertions.contains($0) && ($0 == 0) != (newKeys[$0] == oldKeys.first) })
+        if !moved.isEmpty { table.noteHeightOfRows(withIndexesChanged: moved) }
         table.endUpdates()
+        // Completed stays the view it is, so its arrow turns.
+        for row in changed {
+            guard case .completedToggle(_, let shown) = new[row],
+                  let heading = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? CompletedHeading else { continue }
+            heading.show(shown, animated: true)
+            changed.remove(row)
+        }
         if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: [0]) }
     }
 
@@ -1337,41 +1352,17 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             cell.configure(content)
             return cell
         case .completedToggle(_, let shown):
-            // A heading with a chevron: right while they're hidden, down while they show.
-            // The chevron has a slot of its own, so the word stays put as it turns.
-            let palette = model.palette
-            let chevron = NSButton(image: NSImage.icon(shown ? "chevron.down" : "chevron.right", pointSize: 11, weight: .semibold)!, target: self, action: #selector(toggleShowCompleted))
-            chevron.isBordered = false
-            chevron.imagePosition = .imageOnly
-            chevron.contentTintColor = palette.buttons
-            // The word is the one accessible button; the chevron (and its cell, which AppKit reports) are hidden.
-            chevron.setAccessibilityElement(false)
-            chevron.cell?.setAccessibilityElement(false)
-            let button = NSButton(title: String(localized: "Completed"), target: self, action: #selector(toggleShowCompleted))
-            button.isBordered = false
-            button.attributedTitle = NSAttributedString(string: button.title, attributes: [.foregroundColor: palette.buttons, .font: palette.font(13, .semibold)])
-            button.setAccessibilityLabel(String(localized: "Completed"))
-            button.setAccessibilityValue(shown ? String(localized: "Shown") : String(localized: "Hidden"))
-            button.setAccessibilityIdentifier("completed-toggle")
-            let container = NSView()
-            for v in [chevron, button] { v.translatesAutoresizingMaskIntoConstraints = false; container.addSubview(v) }
-            NSLayoutConstraint.activate([
-                chevron.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10),
-                chevron.widthAnchor.constraint(equalToConstant: 14),
-                chevron.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-                button.leadingAnchor.constraint(equalTo: chevron.trailingAnchor, constant: 4),
-                button.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            ])
-            return container
+            return CompletedHeading(shown: shown, palette: model.palette, baseline: Self.headingBaseline, target: self, action: #selector(toggleShowCompleted))
         case .header(let title, let owner):
             let palette = model.palette
             let label = NSTextField(labelWithString: title)
-            label.textColor = palette.fgSecondary
-            label.font = palette.font(13, .bold)
+            // As "Completed" looks.
+            label.textColor = palette.buttons
+            label.font = palette.font(13, .semibold)
             // An agent's section: whose it is after its name, dimmer.
             if let owner {
-                let text = NSMutableAttributedString(string: title, attributes: [.font: palette.font(13, .bold), .foregroundColor: palette.fgSecondary])
-                text.append(NSAttributedString(string: " " + owner, attributes: [.font: palette.font(13), .foregroundColor: palette.fgSecondary.withAlphaComponent(0.7)]))
+                let text = NSMutableAttributedString(string: title, attributes: [.font: palette.font(13, .semibold), .foregroundColor: palette.buttons])
+                text.append(NSAttributedString(string: " " + owner, attributes: [.font: palette.font(13), .foregroundColor: palette.buttons.withAlphaComponent(0.7)]))
                 label.attributedStringValue = text
                 label.setAccessibilityLabel("\(title), \(owner)'s agent")
             }
@@ -1379,8 +1370,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             label.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(label)
             NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
-                label.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
+                label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 6),
+                label.firstBaselineAnchor.constraint(equalTo: container.bottomAnchor, constant: -Self.headingBaseline),
             ])
             return container
         case .invitation(let invitation):
@@ -1520,9 +1511,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         switch rows[row] {
         case .task: 46
-        case .completedToggle: Self.completedToggleHeight
+        case .completedToggle: Self.headingHeight(row: row)
         case .empty: 80
-        case .header: 30
+        case .header: Self.headingHeight(row: row)
         case .invitation: 200
         }
     }

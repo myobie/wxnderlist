@@ -241,8 +241,10 @@ struct SearchResultsView: View {
             ContentUnavailableView.search(text: q)
         } else {
             ForEach((try? session.store.groupedByList(results)) ?? [], id: \.list.id) { group in
-                Section(group.list.displayName) {
+                Section {
                     ForEach(group.tasks, id: \.id) { TaskRow(content: session.rowContent($0, showList: false)) }
+                } header: {
+                    Heading(verbatim: group.list.displayName)
                 }
             }
         }
@@ -330,7 +332,7 @@ struct ActivityView: View {
                 }
                 ForEach(Array(feed.days.enumerated()), id: \.element.id) { n, day in
                     // 15 under the divider (the first) or 16 under the event above, then 13 to the first event's text.
-                    Text(dayText(day)).font(.system(size: 16, weight: .semibold)).foregroundStyle(.primary)
+                    Text(dayText(day)).headingStyle(swatch)
                         .padding(.leading, A.margin)
                         .padding(.top, n == 0 ? 15 : 3)
                         .padding(.bottom, 10)

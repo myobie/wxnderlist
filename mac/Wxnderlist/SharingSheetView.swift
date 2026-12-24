@@ -477,7 +477,7 @@ struct SharingSheetView: View {
                     }
                 }
                 if !state.waiting.isEmpty {
-                    Section(String(localized: "Waiting to Join")) {
+                    Section(String(localized: "Waiting to join")) {
                         ForEach(state.waiting) { invitation in
                             LabeledContent(invitation.email) {
                                 if invitation.canCancel {

@@ -198,7 +198,7 @@ struct SignInView: View {
                                 .accessibilityIdentifier("last-server")
                         }
                     } header: {
-                        Heading("Your server's address")
+                        Text("Your server's address")
                     } footer: {
                         if let serverProblem { Text(serverProblem).foregroundStyle(.red).accessibilityIdentifier("server-problem") }
                     }
@@ -288,7 +288,7 @@ struct SignInView: View {
                 #if DEBUG
                 // Only in development builds: a quick way to this Mac and staging.
                 if !server.showsField {
-                    Section(heading: "Development build") {
+                    Section("Development build") {
                         Picker("Server", selection: Binding(get: { app.signInServer.home }, set: { app.signInServer.home = $0 })) {
                             ForEach(ServerChoice.quick(development: true, thisMac: Self.thisMacReachable), id: \.self) { Text($0.title).tag($0) }
                         }
@@ -782,8 +782,11 @@ struct HomeView: View {
                 // A list dropped among an open folder's lists goes into that folder.
                 .onMove { from, to in moveInSidebar(items, rows: rows, from: from, to: to) }
             } header: {
-                Heading("Lists")
-                    // Over the icons, in an iPad's pane.
+                // The section itself is 16 in from the screen's edge.
+                // Higher than a section puts it: 22 from the card above, as a list's name, and 16 to the one below.
+                // An iPad's pane has its own places: over the icons.
+                Heading("Lists").padding(.bottom, pane ? 0 : 2.5).padding(.top, pane ? 0 : -9.5)
+                    .listRowInsets(.leading, pane ? nil : Heading.leading - 16)
                     .modifier(PaneHeading(pane: pane))
             }
         }
@@ -1311,7 +1314,8 @@ struct TasksView: View {
             if !splitNavigation {
             titleRow
             // 12 under the title before the first row, so the room above it doesn't look larger.
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 12, trailing: 16))
+            // A heading there has room of its own above it: 2 more puts its capitals 32 under the title.
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) && !PillRow.shows(session, selection: selection) ? 2 : 12, trailing: 16))
             .listRowSeparator(.hidden)
             }
             if let m = invitation {
@@ -1338,7 +1342,7 @@ struct TasksView: View {
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .accessibilityIdentifier("invitationNotice")
             }
-            pills(open: open, swatch: swatch)
+            pills(open: open, headingNext: headingFirst(open: open, done: done), swatch: swatch)
             // While typing, rows take no taps: a tap anywhere in the list closes the keyboard (below).
             openRows(open).allowsHitTesting(!typing)
             // An empty Inbox or smart list says what shows up there (EmptyState, the same words on every client).
@@ -1355,30 +1359,31 @@ struct TasksView: View {
             if !done.isEmpty, selection != .smart(.completed) {
                 // Plain, across the whole row: a list's own button is the cell's selection,
                 // which the list's tap below the rows (RuledLinesBehind) cancels, so it never toggled.
-                // A heading with a chevron: right while they're hidden, down while they show.
+                // A heading with a chevron after it: right while they're hidden, down while they show.
                 Button { showCompleted.toggle() } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 0) {
+                        Text("Completed")
                         // One symbol that turns, not two swapped (a swap only cross-fades
                         // between right and down), with the list's animation as the rows come and go.
-                        WxImage("chevron.right")
+                        // It turns around its centre: 12 across and 8 from the word when it points down,
+                        // a little further from it when it points right.
+                        WxImage("chevron.right.16", size: 18.3)
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
-                            .frame(width: 14)
+                            .padding(.leading, 3.3)
                             .accessibilityHidden(true)
-                        Text("Completed")
                     }
-                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .headingRoom()
                         .contentShape(Rectangle())
                 }
                     .buttonStyle(.plain)
-                    .font(.footnote.weight(.semibold))
+                    .headingStyle(swatch)
                     // On the button itself (a wrapping element would hide it from VoiceOver and the touch tests as a button).
                     .accessibilityLabel("Completed")
                     .accessibilityValue(showCompleted ? "Shown" : "Hidden")
                     .accessibilityIdentifier("completed-toggle")
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
                     .listRowSeparator(.hidden)
-                    .foregroundStyle(swatch.buttons)
             }
             if showCompleted || selection == .smart(.completed) {
                 ForEach(done, id: \.id) { TaskRow(content: session.rowContent($0, showList: !isList)) }
@@ -1399,8 +1404,9 @@ struct TasksView: View {
         .listStyle(.plain)
         // Flat cards two points apart, as the Mac's are.
         .listRowSpacing(PhoneRow.gap)
-        // The Mac's rows: 44-point cards, 2 apart (not the system's taller default).
-        .environment(\.defaultMinListRowHeight, PhoneRow.card)
+        // The Mac's rows: 44-point cards, 2 apart (not the system's taller default). The cards are 44
+        // themselves; the title and the pills over a heading are less.
+        .environment(\.defaultMinListRowHeight, 30)
         .listSectionSpacing(.compact)
         // While typing, a tap in the list only closes the keyboard (it doesn't open
         // or tick the row under it), and scrolling scrolls (and closes it too).
@@ -1744,10 +1750,8 @@ struct TasksView: View {
                 case .heading(let group):
                     header(group.title, owner: group.owner)
                         .accessibilityAddTraits(.isHeader)
-                        // More room above a heading than under it.
-                        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                        .padding(.top, 22)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .headingRoom()
+                        .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .moveDisabled(true)
                 // Each row as Session.groupedRows makes it (and the checks read): ids are unique per section.
@@ -1807,14 +1811,19 @@ struct TasksView: View {
         session.groupedRows(open, by: grouping, isList: isList, smart: smartKind)
     }
 
+    /// Whether a heading is the first thing under the title (or the pills): a section's, or Completed when nothing is open.
+    func headingFirst(open: [TaskRecord], done: [TaskRecord]) -> Bool {
+        guard invitation == nil else { return false }
+        return open.isEmpty ? !done.isEmpty && selection != .smart(.completed) : grouping != .ungrouped
+    }
+
     /// What this view is grouped by.
     var grouping: Grouping { session.grouping(selection.groupedView) }
 
     func header(_ text: String, owner: String? = nil) -> some View {
-        // Like every heading: all caps, letters spaced a little. An agent's: whose it is after its name, dimmer.
-        Text("\(Text(text))\(owner.map { Text(" " + $0).foregroundStyle(session.swatch.fgSecondary.opacity(0.7)).fontWeight(.regular) } ?? Text(""))")
-            .font(.caption.weight(.semibold)).textCase(.uppercase).kerning(1)
-            .foregroundStyle(session.swatch.fgSecondary)
+        // An agent's: whose it is after its name, dimmer.
+        Text("\(Text(text))\(owner.map { Text(" " + $0).foregroundStyle(session.swatch.buttons.opacity(0.7)).fontWeight(.regular) } ?? Text(""))")
+            .headingStyle(session.swatch)
             .accessibilityLabel(owner.map { "\(text), \($0)'s agent" } ?? text)
     }
 
@@ -1862,7 +1871,7 @@ struct TasksView: View {
     /// there's something to filter (PillRow), and in Agents for its switcher. With it, pinned at
     /// its end, the Group by pill (WxCore GroupPill); Group By is in the ⋯ too, always.
     @ViewBuilder
-    func pills(open: [TaskRecord], swatch: Swatch) -> some View {
+    func pills(open: [TaskRecord], headingNext: Bool, swatch: Swatch) -> some View {
         if PillRow.shows(session, selection: selection) {
             HStack(spacing: 8) {
                 if smartKind == .agents { agentsScope(swatch: swatch) }
@@ -1871,7 +1880,8 @@ struct TasksView: View {
                     groupPill(pill, swatch: swatch)
                 }
             }
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 6, trailing: 16))
+            // 4 above, and 10 under before a card; a heading has its own room.
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: headingNext ? 0 : 10, trailing: 16))
             .listRowSeparator(.hidden)
         }
     }

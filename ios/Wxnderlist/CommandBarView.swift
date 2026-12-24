@@ -34,7 +34,7 @@ struct CommandBarView: View {
                             Button { run(result) } label: { row(result, swatch: swatch) }
                         }
                     } header: {
-                        if !section.title.isEmpty { Text(section.title) }
+                        if !section.title.isEmpty { Heading(section.title) }
                     }
                 }
                 if sections.isEmpty { Text("No matching command").foregroundStyle(swatch.fgSecondary) }
