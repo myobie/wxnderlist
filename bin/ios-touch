@@ -58,7 +58,8 @@ if xcodebuild test -project WxnderlistiOS.xcodeproj -scheme Wxnderlist -configur
   grep -E "Test Case .* passed" "$LOG" | sed 's/^/✓ /'
   # XCUITest waits up to a minute for the app's animations to end before each step. One that
   # never ends passes slowly instead of failing: say which, and fail.
-  STALLS=$(grep -c "App animations complete notification not received" "$LOG")
+  # grep -c finds none in a clean run and exits 1, which set -e would take for a failure.
+  STALLS=$(grep -c "App animations complete notification not received" "$LOG" || true)
   if [ "$STALLS" -gt 0 ]; then
     echo "✗ $STALLS step(s) waited a minute for an animation that never ended, after:"
     # The step is the last line with one space after its time (its parts have more).
