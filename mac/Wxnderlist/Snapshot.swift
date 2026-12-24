@@ -2221,7 +2221,20 @@ extension Snapshot {
     static func duePopover() -> [String: Any] {
         guard let popover = DueDatePopover.shown, popover.isShown, let due = popover.contentViewController as? DueDatePopover else { return ["open": false] }
         let days = due.month.days.filter { !$0.isHidden }
-        return ["open": true, "width": due.view.frame.width, "height": due.view.frame.height,
+        // Custom…'s editor, in the repeat card's coordinates: whether "Every" shows whole, and where the
+        // weekday circles start and end against the labels' column and the card's right.
+        var custom: [String: Any] = ["shown": !due.repeatEditor.isHidden]
+        if !due.repeatEditor.isHidden, let card = due.repeatEditor.superview?.superview {
+            due.view.layoutSubtreeIfNeeded()
+            let label = due.everyLabel.convert(due.everyLabel.bounds, to: card)
+            let first = due.dayButtons[0].convert(due.dayButtons[0].bounds, to: card)
+            let last = due.dayButtons[6].convert(due.dayButtons[6].bounds, to: card)
+            let unit = due.unitMenu.convert(due.unitMenu.bounds, to: card)
+            custom.merge(["every_whole": due.everyLabel.frame.width + 0.5 >= due.everyLabel.intrinsicContentSize.width,
+                          "label_left": label.minX, "days_left": first.minX, "days_right": last.maxX, "unit_right": unit.maxX,
+                          "card_width": card.bounds.width, "unit_bordered": due.unitMenu.isBordered]) { $1 }
+        }
+        return ["open": true, "custom": custom, "width": due.view.frame.width, "height": due.view.frame.height,
                 "due_days": days.filter(\.isDue).map(\.day), "today_days": days.filter(\.isToday).map(\.day),
                 "days": days.count, "repeat": due.repeatValue, "remind": due.remindRow.value]
     }

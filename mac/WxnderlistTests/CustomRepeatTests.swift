@@ -56,8 +56,8 @@ import WxCore
         when.pickEvery(when.everyStepper)
         now = await stored { $0.interval == 3 }
         #expect(when.repeatResult.stringValue == "Every 3 weeks on Mon")
-        #expect(when.unitMenu.titleOfSelectedItem == "weeks")
-        when.unitMenu.selectItem(at: 2)
+        #expect(when.unitMenu.accessibilityValue() as? String == "weeks")
+        when.unitMenu.selectItem(at: 3)   // after the pull-down's title: day, week, month
         when.pickUnit(when.unitMenu)
         now = await stored { $0.type == "month" }
         #expect(now == When.Repeat(type: "month", interval: 3))
