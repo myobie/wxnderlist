@@ -42,7 +42,7 @@ To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator 
 - **The tests** find the repository through `Fixtures.repo`: `WX_REPO` when it's set, otherwise beside the test files. `bin/android test` copies what they read (`fixtures/`, `apple/`, one iPhone source file, the web's icons) to the device and sets `WX_REPO`.
 - **The icon** is Classic's, drawn from the same shapes as the Apple icons by `bin/gen-app-icons --android`: an adaptive icon of vector drawables (flat: no shading), with a monochrome layer for themed icons, and `ic_launcher.png` for Android before 8.
 - **The app icon** stays Classic's: Android changes an app's icon only by turning one launcher entry off and another on, which closes the app and can take it off the Home Screen.
-- **The app's screens.** `@State` can't be private (Skip's check), and some SF Symbols have no Android picture (the to-do's circle is drawn with shapes; `androidSymbol` picks a near one for the rest).
+- **The app's screens.** `@State` can't be private (Skip's check), and some SF Symbols have no Android picture (the to-do's box is drawn with shapes; `androidSymbol` picks a near one for the rest).
 - **The app's model** is one (`AppModel.shared`). `@State var model = AppModel()` would make a new one each time the root view is made again; SwiftUI keeps the first, but each new one opened its own store, sync engine and socket, and a change applied through another's store never reached the screen.
 - **Redrawing.** Skip redraws a view when an observable value it read in its `body` changes, but doesn't see reads made inside a method the body calls. So every view that draws from the session reads `session.version` (it ticks on every store change, live updates included) at the top of its body.
 - **Lists of rows.** In a `List`, Skip doesn't draw the rows of a `ForEach` inside another `ForEach`, or a `DisclosureGroup`'s. Rows that nest (folders and their lists, the activity feed's days, events and lines) are one flat array drawn by one `ForEach`. A `Section` with no rows still takes room, even one behind an `if`, so rows that may be missing go into a section that's always there (a list's people, pills and add field; a to-do's linked items, under its page).
@@ -54,3 +54,17 @@ To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator 
 - **Who's here.** WxCore's `ListPresence` joins the open list's topic. Screens appear and disappear in either order when one is pushed, so each says what it shows and the session tells presence the last word a moment later. In the background the app is idle.
 - **Files.** Fuse doesn't have SwiftUI's `fileImporter`, so Attach a File… uses skip-kit's `withDocumentPicker` (Android's own picker). It gives a copy of the file with its name and type; the app copies it under its real name and WxCore's `attachFile` uploads it. Tapping a file opens its download address. Some packages in skip-kit's graph look for the NDK themselves, so `bin/android` sets `ANDROID_NDK_HOME` to the Swift SDK's.
 - **Redrawing the root.** `AppRoot` reads the session and the questions it shows at the top of its body, and gives the signed-in and signed-out screens their own `.id`: without it Compose keeps the old screen's navigation after signing out or switching accounts.
+
+## How it looks next to the iPhone
+
+The screens follow the iPhone's: the same theme colours, the same parts in the same places. Where Android does something its own way, the app does it Android's way:
+
+- **The font** is the phone's own, as the iPhone uses the system font.
+- **Text fields** are plain, as on the iPhone (`.textFieldStyle(.plain)` and `tightTextFields()` on the root): no Material outline, and no Material inner padding, so a field's text starts where its row's text does.
+- **Icons** are the ones Skip has (Material's). Sending a comment is a paper plane, Android's send icon, where the iPhone draws an up arrow.
+- **Back** is the top bar's arrow and Android's back gesture. The iPhone's back button at the bottom isn't drawn.
+- **Menus and sheets** are Material's (Skip's `Menu` and `.sheet`), not drawn to look like the iPhone's.
+- **Home.** Your name is the title and your picture, at the top, opens Settings, as on the iPhone. Search stays at the top of the screen, where Android puts it, not in a bar at the bottom.
+- **A list.** The add field is at the top of the list. Each row has the iPhone's square box, the due date at its right, and a star to tap. Reorder (top bar) moves rows with up and down arrows, not by dragging.
+- **A to-do.** Under the title, its due date and who it's for are chips, as on the iPhone. Remind Me and Repeat show once it has a due date. Move to List, History, Copy Link, Turn Into and Delete are in the top bar's ⋯ menu. A page can't be one text view here: its blocks are rows, with Add a subtask, Write on the page, Link an Item… and Attach a File… under them.
+- **A page's lists.** Each item of a bulleted, numbered or quoted block is a line of its own with its mark; Return starts the next one.

@@ -2,6 +2,17 @@ import SkipKit
 import SwiftUI
 import WxCore
 
+extension View {
+    /// Text fields without Material's inner padding (Android only; the Apple build has none to take away).
+    func tightTextFields() -> some View {
+        #if os(Android)
+        return textFieldContentPadding(top: 6, leading: 0, bottom: 6, trailing: 0)
+        #else
+        return self
+        #endif
+    }
+}
+
 /// Signed in: your lists. Signed out: the sign-in screen.
 struct AppRoot: View {
     @State var model = AppModel.shared
@@ -22,10 +33,14 @@ struct AppRoot: View {
             if let session {
                 ListsScreen(session: session, signOut: { model.signOut() }).id("account:" + session.account.userID)
             } else {
-                SignInScreen(model: model).id("signed-out")
+                SignInScreen(model: model, colors: colors).id("signed-out")
             }
         }
         .tint(Color(css: colors.buttons))
+        // Text fields drawn plain, as on the iPhone: Material's outline only where a screen draws one.
+        .textFieldStyle(.plain)
+        // Without Material's inner padding too: a field's text starts where its row's text does.
+        .tightTextFields()
         // The device's light or dark, for the views that draw from the session's colours.
         .onAppear { connect(session) }
         .onChange(of: deviceScheme) { _, new in session?.systemDark = new == .dark }
@@ -70,10 +85,14 @@ extension AppRoot {
     }
 }
 
-/// An email, then the code the server emails.
+/// An email, then the code the server emails, laid out as the iPhone's: the name, what it is,
+/// the email field and its button, then the Terms, and another server's address if wanted.
 struct SignInScreen: View {
     let model: AppModel
+    /// The default theme's colours, light or dark as the phone is (no account yet).
+    let colors: ColorSet.Colors
     @State var server = ServerChoice.productionURL
+    @State var otherServer = false
     @State var email = ""
     @State var code = ""
     @State var codeSent = false
@@ -82,51 +101,93 @@ struct SignInScreen: View {
     @State var options: SignInOptions?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Email", text: $email)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if codeSent {
-                        TextField("Code from the email", text: $code)
-                            .keyboardType(.numberPad)
-                    }
-                } footer: {
-                    if let problem { Text(problem).foregroundStyle(.red) }
+        let ready = !working && !email.isEmpty && (!codeSent || !code.isEmpty)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Wxnderlist").font(.largeTitle.bold()).foregroundStyle(Color(css: colors.title))
+                    .padding(.top, 48)
+                Text(SignInText.tagline).foregroundStyle(Color(css: colors.fgSecondary)).padding(.horizontal, 4)
+                field("Email", text: $email)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if codeSent {
+                    field("Code from the email", text: $code).keyboardType(.numberPad)
+                    note("A code from Add a Device on another phone or computer works too.")
+                } else {
+                    note(options?.newAccounts == false ? SignInText.askToBeAdded : SignInText.newHere)
                 }
-                Section {
-                    Button(codeSent ? "Sign In" : "Email Me a Code") { go() }
-                        .disabled(working || email.isEmpty || (codeSent && code.isEmpty))
-                } footer: {
-                    if codeSent { Text("A code from Add a Device on another phone or computer works too.") }
+                if let problem { Text(problem).font(.footnote).foregroundStyle(Color(css: colors.fgDanger)).padding(.horizontal, 4) }
+                Button { go() } label: {
+                    Text(codeSent ? SignInText.codeButton : SignInText.emailButton)
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .foregroundStyle(Color(css: ready ? colors.onSolid : colors.fgTertiary))
+                        .background(Color(css: ready ? colors.solidBase : colors.fillBase))
+                        .clipShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .disabled(!ready)
                 if options?.tryIt == true {
-                    Section {
-                        Button("Try It Without an Account") {
-                            working = true
-                            problem = nil
-                            Task {
-                                do { try await model.tryWithoutAccount(server: server) } catch { problem = UserFacingError.words(for: error) }
-                                working = false
-                            }
+                    Button {
+                        working = true
+                        problem = nil
+                        Task {
+                            do { try await model.tryWithoutAccount(server: server) } catch { problem = UserFacingError.words(for: error) }
+                            working = false
                         }
-                        .disabled(working)
-                    } footer: {
-                        Text("Keep your lists later by adding your email in Settings.")
+                    } label: {
+                        Text("Try It Without an Account").frame(maxWidth: .infinity, minHeight: 44)
                     }
+                    .disabled(working)
+                    note("Keep your lists later by adding your email in Settings.")
                 }
-                Section("Server") {
-                    TextField("Server", text: $server)
+                if server == ServerChoice.productionURL {
+                    HStack(spacing: 0) {
+                        Text("By continuing, you agree to our ")
+                        Link(SignInText.terms, destination: URL(string: SignInText.termsURL)!).foregroundStyle(Color(css: colors.link))
+                        Text(".")
+                    }
+                    .font(.footnote).foregroundStyle(Color(css: colors.fgSecondary)).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 24).padding(.horizontal, 4)
+                    HStack(spacing: 0) {
+                        Text("Our ")
+                        Link(SignInText.privacy, destination: URL(string: SignInText.privacyURL)!).foregroundStyle(Color(css: colors.link))
+                        Text(" says what we do with your data.")
+                    }
+                    .font(.footnote).foregroundStyle(Color(css: colors.fgSecondary)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+                }
+                if otherServer {
+                    field(SignInText.serverExample, text: $server)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .padding(.top, 24)
+                    Button(SignInText.useOurs) { server = ServerChoice.productionURL; otherServer = false }
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Button(SignInText.otherServer) { otherServer = true; server = "" }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 24)
                 }
             }
-            .navigationTitle("Wxnderlist")
-            .task(id: server) { options = await model.options(server: server) }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
         }
+        .background(Color(css: colors.bgBase))
+        .task(id: server) { options = await model.options(server: server) }
+    }
+
+    /// A field as the iPhone draws it: a white capsule.
+    func field(_ placeholder: String, text: Binding<String>) -> some View {
+        TextField(placeholder, text: text)
+            .padding(.horizontal, 20)
+            .frame(minHeight: 52)
+            .background(Color(css: colors.bgRaised))
+            .clipShape(Capsule())
+    }
+
+    func note(_ words: String) -> some View {
+        Text(words).font(.footnote).foregroundStyle(Color(css: colors.fgSecondary)).padding(.horizontal, 4)
     }
 
     func go() {
@@ -167,7 +228,11 @@ struct ListsScreen: View {
         NavigationStack(path: Binding(get: { session.path }, set: { session.path = $0 })) {
             List {
                 Section {
-                    TextField("Search", text: $query).themedRow(session)
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Color(css: session.colors.fgSecondary))
+                        TextField("Search", text: $query)
+                    }
+                    .themedRow(session)
                 }
                 if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section("Results") {
@@ -188,13 +253,13 @@ struct ListsScreen: View {
                     ForEach(invitations) { InvitationRow(session: session, invitation: $0).themedRow(session) }
                     if let inbox = session.inbox {
                         NavigationLink(value: Place.list(inbox.id)) {
-                            HomeRow(symbol: "envelope", title: "Inbox", count: counts[inbox.id] ?? 0)
+                            HomeRow(symbol: "envelope", title: "Inbox", count: counts[inbox.id] ?? 0, tint: Color(css: session.colors.navIcon))
                         }
                         .themedRow(session)
                     }
                     ForEach(session.smartLists(), id: \.0.rawValue) { kind, count in
                         NavigationLink(value: Place.smart(kind.rawValue)) {
-                            HomeRow(symbol: androidSymbol(kind.symbol), title: kind.title, count: kind == .completed ? 0 : count)
+                            HomeRow(symbol: androidSymbol(kind.symbol), title: kind.title, count: kind == .completed ? 0 : count, tint: Color(css: session.colors.navIcon))
                         }
                         .themedRow(session)
                     }
@@ -204,9 +269,9 @@ struct ListsScreen: View {
                     ForEach(homeRows(session.sidebar()), id: \.id) { row in
                         switch row {
                         case .list(let l):
-                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id]).themedRow(session)
+                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon)).themedRow(session)
                         case .child(let l):
-                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id]).padding(.leading, 20).themedRow(session)
+                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon)).padding(.leading, 20).themedRow(session)
                         case .folder(let item, let title):
                             FolderRow(session: session, item: item, title: title, closed: $closed).themedRow(session)
                         }
@@ -216,7 +281,7 @@ struct ListsScreen: View {
                 if !tags.isEmpty {
                     Section("Tags") {
                         ForEach(tags, id: \.self) { tag in
-                            NavigationLink(value: TagRoute(tag: tag)) { HomeRow(symbol: "list.bullet", title: "#" + tag, count: 0) }.themedRow(session)
+                            NavigationLink(value: TagRoute(tag: tag)) { HomeRow(symbol: "list.bullet", title: "#" + tag, count: 0, tint: Color(css: session.colors.navIcon)) }.themedRow(session)
                         }
                     }
                 }
@@ -226,7 +291,7 @@ struct ListsScreen: View {
                 }
             }
             .themed(session)
-            .navigationTitle("Lists")
+            .navigationTitle(session.myName)
             .sheet(item: Binding(get: { session.reporting }, set: { session.reporting = $0 })) { item in
                 ReportSheet(session: session, prompt: item.prompt)
             }
@@ -252,7 +317,8 @@ struct ListsScreen: View {
                 NavigationLink(value: ActivityRoute()) {
                     Image(systemName: session.unreadActivity > 0 ? "bell.fill" : "bell")
                 }
-                NavigationLink(value: SettingsRoute()) { Image(systemName: "gearshape") }
+                NavigationLink(value: SettingsRoute()) { PersonDot(session: session, userID: session.me, size: 30) }
+                    .accessibilityLabel(Text("Settings"))
                 Menu {
                     Button("New List") { naming = .newList }
                     Button("New Folder") { naming = .newFolder }
@@ -451,10 +517,11 @@ struct ListLink: View {
     let list: ListRecord
     let count: Int
     var shared: ShareMark? = nil
+    var tint: Color = .secondary
 
     var body: some View {
         NavigationLink(value: Place.list(list.id)) {
-            HomeRow(symbol: "list.bullet", title: list.sidebarName, count: count, emoji: list.emoji, shared: shared)
+            HomeRow(symbol: "list.bullet", title: list.sidebarName, count: count, emoji: list.emoji, tint: tint, shared: shared)
         }
     }
 }
@@ -464,13 +531,15 @@ struct HomeRow: View {
     let title: String
     let count: Int
     var emoji: String? = nil
+    /// The icon's colour: the theme's (`navIcon`, red in Classic), as on the iPhone.
+    var tint: Color = .secondary
     /// The other people in it: a mark before the count (WxCore ShareMark; nil: only you and agents).
     var shared: ShareMark? = nil
 
     var body: some View {
         HStack {
-            if let emoji { Text(emoji).frame(width: 28) } else { Image(systemName: symbol).frame(width: 28) }
-            Text(title)
+            if let emoji { Text(emoji).frame(width: 28) } else { Image(systemName: symbol).foregroundStyle(tint).frame(width: 28) }
+            Text(title).padding(.leading, 8)
             Spacer()
             if let shared { ShareMarkView(mark: shared) }
             if count > 0 { Text("\(count)").foregroundStyle(.secondary) }
@@ -528,9 +597,12 @@ struct ListScreen: View {
                 if !people.isEmpty { PeopleRow(session: session, people: people).themedRow(session) }
                 if let bar { FilterPills(session: session, place: place, bar: bar).themedRow(session) }
                 if !isCompleted {
-                    TextField("Add a to-do", text: $newTitle)
+                    HStack(spacing: 12) {
+                        Image(systemName: "plus").foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 24)
+                        TextField("Add a to-do…", text: $newTitle)
+                            .focused($adding)
+                    }
                         .themedRow(session)
-                        .focused($adding)
                         .onSubmit {
                             session.add(newTitle, to: place)
                             newTitle = ""
@@ -775,7 +847,7 @@ struct TaskLine: View {
                 Button {
                     session.setCompleted(task.id, !task.completed)
                 } label: {
-                    CompleteCircle(done: task.completed, color: Color(css: session.colors.buttons))
+                    CompleteBox(session: session, done: task.completed)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -796,7 +868,6 @@ struct TaskLine: View {
                         HStack(spacing: 8) {
                             if let list = row.listName { Text(list) }
                             if let detail = row.detail { Text(detail).lineLimit(1) }
-                            if let due = row.due { Text(due.label).foregroundStyle(dueColor(due.tone)) }
                             if row.repeats { Text("Repeats") }
                             if row.subtasksTotal > 0 { Text("\(row.subtasksDone)/\(row.subtasksTotal)") }
                             if row.comments > 0 {
@@ -834,7 +905,15 @@ struct TaskLine: View {
             } else if let assignee = task.assigneeID {
                 PersonDot(session: session, userID: assignee, idle: nil, size: 22)
             }
-            if task.starred { Image(systemName: "star.fill").foregroundStyle(Color(css: session.colors.ribbon)) }
+            if let due = row.due {
+                Text(due.label).font(.footnote).foregroundStyle(dueColor(due.tone, session.colors))
+            }
+            Button { session.setStarred(task.id, !task.starred) } label: {
+                Image(systemName: "star.fill")
+                    .foregroundStyle(Color(css: task.starred ? session.colors.ribbon : session.colors.fillBase))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(task.starred ? "Unstar" : "Star"))
         }
         .themedRow(session)
     }
@@ -883,28 +962,34 @@ struct KindTile: View {
 /// Whether a row has a second line.
 struct RowSecondLine {
     let row: TaskRowContent
-    var isEmpty: Bool { row.listName == nil && row.detail == nil && row.due == nil && !row.repeats && row.subtasksTotal == 0 && row.comments == 0 && row.agent?.status == nil }
+    var isEmpty: Bool { row.listName == nil && row.detail == nil && !row.repeats && row.subtasksTotal == 0 && row.comments == 0 && row.agent?.status == nil }
 }
 
-func dueColor(_ tone: DueTone) -> Color {
+func dueColor(_ tone: DueTone, _ colors: ColorSet.Colors) -> Color {
     switch tone {
-    case .overdue: .red
-    case .today: .blue
-    case .later: .secondary
+    case .overdue: Color(css: colors.fgDanger)
+    case .today: Color(css: colors.dueToday)
+    case .later: Color(css: colors.fgSecondary)
     }
 }
 
-/// Drawn, not a symbol: Android has no "circle" symbol.
-struct CompleteCircle: View {
+/// A to-do's box, as on the iPhone: a rounded square in the theme's fill, ticked in its
+/// buttons colour when done.
+struct CompleteBox: View {
+    let session: Session
     let done: Bool
     var size: CGFloat = 24
-    /// The theme's colour for buttons (WxCore ColorSet `buttons`).
-    var color: Color = .secondary
 
     var body: some View {
+        let colors = session.colors
         ZStack {
-            Circle().stroke(color, lineWidth: 2)
-            if done { Circle().fill(color).padding(size / 5) }
+            RoundedRectangle(cornerRadius: size * 0.25)
+                .fill(Color(css: done ? colors.buttons : colors.fillBase))
+            if done {
+                Image(systemName: "checkmark")
+                    .font(.system(size: size * 0.6, weight: .bold))
+                    .foregroundStyle(Color(css: colors.onButtons))
+            }
         }
         .frame(width: size, height: size)
     }
@@ -942,29 +1027,51 @@ struct TaskScreen: View {
         if let task = session.task(taskID) {
             List {
                 Section {
-                    HStack(spacing: 12) {
-                        Button { session.setCompleted(task.id, !task.completed) } label: { CompleteCircle(done: task.completed, size: 28) }
+                    // The title and its chips in one row: no divider between them.
+                    VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 12) {
+                        Button { session.setCompleted(task.id, !task.completed) } label: { CompleteBox(session: session, done: task.completed, size: 28) }
                             .buttonStyle(.plain)
+                            .padding(.top, 2)
                         TextField("Title", text: $title, axis: .vertical)
-                            .font(.title3)
+                            .font(.title2.bold())
                             .onSubmit { saveTitle() }
                         Button { session.setStarred(task.id, !task.starred) } label: {
-                            Image(systemName: "star.fill").foregroundStyle(task.starred ? Color.red : Color.secondary.opacity(0.4))
+                            Image(systemName: "star.fill").foregroundStyle(Color(css: task.starred ? session.colors.ribbon : session.colors.fillBase))
                         }
                         .buttonStyle(.plain)
+                        .padding(.top, 4)
+                        .accessibilityLabel(Text(task.starred ? "Unstar" : "Star"))
                     }
-                }
-                .themedRow(session)
-                Section {
-                    Menu {
-                        let s = When.shortcuts(today: Store.localDate())
-                        Button("Today") { session.setDue(task.id, s.today) }
-                        Button("Tomorrow") { session.setDue(task.id, s.tomorrow) }
-                        Button("Next Week") { session.setDue(task.id, s.nextWeek) }
-                        Button("Pick a Date…") { pickingDate = true }
-                        if task.dueDate != nil { Button("Remove Due Date") { session.setDue(task.id, nil) } }
-                    } label: {
-                        LabeledContent("Due", value: task.dueDate.map { DueLabel.short($0, today: Store.localDate()) } ?? "None")
+                    // When it's due and who it's for, as chips under the title (as on the iPhone).
+                    HStack(spacing: 8) {
+                        Menu {
+                            let s = When.shortcuts(today: Store.localDate())
+                            Button("Today") { session.setDue(task.id, s.today) }
+                            Button("Tomorrow") { session.setDue(task.id, s.tomorrow) }
+                            Button("Next Week") { session.setDue(task.id, s.nextWeek) }
+                            Button("Pick a Date…") { pickingDate = true }
+                            if task.dueDate != nil { Button("Remove Due Date") { session.setDue(task.id, nil) } }
+                        } label: {
+                            let due = task.dueDate.map { DueLabel.short($0, today: Store.localDate()) }
+                            let tone = session.row(task, showList: false).due?.tone
+                            DetailChip(session: session, symbol: "calendar", label: due ?? "Due", tint: tone.map { dueColor($0, session.colors) })
+                        }
+                        let people = session.people(inList: task.listID)
+                        if people.contains(where: { $0 != session.me }) {
+                            Menu {
+                                Button("Nobody") { session.assign(task.id, to: nil) }
+                                ForEach(people, id: \.self) { id in
+                                    Button(id == session.me ? "Me" : session.name(id)) { session.assign(task.id, to: id) }
+                                }
+                            } label: {
+                                DetailChip(session: session, symbol: "person", label: task.assigneeID.map { $0 == session.me ? "Me" : session.name($0) } ?? "Who",
+                                           tint: task.assigneeID == nil ? nil : Color(css: session.colors.fgPrimary))
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.leading, 40)
                     }
                     if pickingDate {
                         DatePicker("Date", selection: $day, displayedComponents: .date)
@@ -973,43 +1080,31 @@ struct TaskScreen: View {
                             pickingDate = false
                         }
                     }
-                    RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
-                    let repeating = When.Repeat(task)
-                    Menu {
-                        ForEach(When.repeatChoices, id: \.label) { choice in
-                            Button(choice.label) { customRepeat = false; session.setRepeat(task.id, choice) }
-                        }
-                        Button("Custom…") {
-                            customRepeat = true
-                            let started = repeating.started(due: task.dueDate, today: Store.localDate())
-                            if started != repeating { session.setRepeat(task.id, started) }
-                        }
-                    } label: {
-                        LabeledContent("Repeat", value: repeating.label)
-                    }
-                    if customRepeat || repeating.needsEditor {
-                        CustomRepeat(session: session, task: task, repeating: repeating)
-                    }
-                    Menu {
-                        ForEach(session.lists(), id: \.id) { l in
-                            Button(l.sidebarName) { session.move(task.id, to: l.id) }
-                        }
-                    } label: {
-                        LabeledContent("List", value: session.list(task.listID)?.sidebarName ?? "")
-                    }
-                    let people = session.people(inList: task.listID)
-                    if people.contains(where: { $0 != session.me }) {
-                        Menu {
-                            Button("Nobody") { session.assign(task.id, to: nil) }
-                            ForEach(people, id: \.self) { id in
-                                Button(id == session.me ? "Me" : session.name(id)) { session.assign(task.id, to: id) }
-                            }
-                        } label: {
-                            LabeledContent("Who", value: task.assigneeID.map { $0 == session.me ? "Me" : session.name($0) } ?? "Nobody")
-                        }
-                    }
                 }
                 .themedRow(session)
+                // Reminders and repeats belong to a due date: shown once it has one.
+                if task.dueDate != nil {
+                    Section {
+                        RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
+                        let repeating = When.Repeat(task)
+                        Menu {
+                            ForEach(When.repeatChoices, id: \.label) { choice in
+                                Button(choice.label) { customRepeat = false; session.setRepeat(task.id, choice) }
+                            }
+                            Button("Custom…") {
+                                customRepeat = true
+                                let started = repeating.started(due: task.dueDate, today: Store.localDate())
+                                if started != repeating { session.setRepeat(task.id, started) }
+                            }
+                        } label: {
+                            LabeledContent("Repeat", value: repeating.label)
+                        }
+                        if customRepeat || repeating.needsEditor {
+                            CustomRepeat(session: session, task: task, repeating: repeating)
+                        }
+                    }
+                    .themedRow(session)
+                }
                 Section("Page") {
                     ForEach(Array(session.page(task.id).enumerated()), id: \.offset) { _, drawn in
                         PagePart(session: session, taskID: task.id, drawn: drawn)
@@ -1019,8 +1114,12 @@ struct TaskScreen: View {
                     ForEach(session.related(task.id), id: \.link.id) { entry in
                         RelatedRow(session: session, entry: entry)
                     }
-                    TextField("Add a subtask", text: $newSubtask)
-                        .onSubmit { session.addSubtask(task.id, newSubtask); newSubtask = "" }
+                    // An empty box in front, lined up with the subtasks above.
+                    HStack(spacing: 12) {
+                        CompleteBox(session: session, done: false, size: 24).opacity(0.5)
+                        TextField("Add a subtask", text: $newSubtask)
+                            .onSubmit { session.addSubtask(task.id, newSubtask); newSubtask = "" }
+                    }
                     HStack {
                         TextField("Write on the page", text: $newWriting, axis: .vertical)
                         Button("Add") { session.write(task.id, newWriting); newWriting = "" }
@@ -1043,9 +1142,15 @@ struct TaskScreen: View {
                 .themedRow(session)
                 Section("Comments") {
                     ForEach(session.comments(task.id), id: \.id) { c in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(session.name(c.authorID)).font(.caption).foregroundStyle(.secondary)
-                            Text(c.text)
+                        // As on the iPhone: their picture, the words, then who and when.
+                        HStack(alignment: .top, spacing: 10) {
+                            PersonDot(session: session, userID: c.authorID, size: 32)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.text)
+                                Text(session.name(c.authorID) + (commentTime(c.createdAt).map { " · " + $0 } ?? ""))
+                                    .font(.caption)
+                                    .foregroundStyle(Color(css: session.colors.fgSecondary))
+                            }
                         }
                         .contextMenu {
                             if c.authorID == session.me { Button("Edit…") { editing = Editing(id: c.id, title: "Edit Comment", text: c.text, what: .comment) } }
@@ -1054,10 +1159,19 @@ struct TaskScreen: View {
                             }
                         }
                     }
-                    HStack {
-                        TextField("Add a comment", text: $newComment, axis: .vertical)
-                        Button("Send") { session.comment(task.id, newComment); newComment = "" }
-                            .disabled(newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    HStack(spacing: 10) {
+                        TextField("Add a comment…", text: $newComment, axis: .vertical)
+                        let empty = newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        Button { session.comment(task.id, newComment); newComment = "" } label: {
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Color(css: empty ? session.colors.fgTertiary : session.colors.onSolid))
+                                .frame(width: 32, height: 32)
+                                .background(Circle().fill(Color(css: empty ? session.colors.fillBase : session.colors.solidBase)))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(empty)
+                        .accessibilityLabel(Text("Send"))
                     }
                     // An "@…" at the comment's end: the people it could be, to tap (WxCore Mention, as on the iPhone).
                     if let typing = Mention.typing(newComment, caret: newComment.count) {
@@ -1076,15 +1190,30 @@ struct TaskScreen: View {
                     }
                 }
                 .themedRow(session)
-                Section {
-                    // Who made it, and who ticked it (as the iPhone's ⋯ and the web say).
-                    if let creator = task.createdByID {
-                        Text("Created by \(session.name(creator))").font(.footnote).foregroundStyle(.secondary)
+                // Who made it, and who ticked it (as the iPhone's ⋯ and the web say).
+                if task.createdByID != nil || (task.completed && task.completedByID != nil) {
+                    Section {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let creator = task.createdByID { Text("Created by \(session.name(creator))") }
+                            if task.completed, let finisher = task.completedByID { Text("Completed by \(session.name(finisher))") }
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(Color(css: session.colors.fgSecondary))
+                        .listRowBackground(Color(css: session.colors.bgBase))
                     }
-                    if task.completed, let finisher = task.completedByID {
-                        Text("Completed by \(session.name(finisher))").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .themed(session)
+            .navigationTitle(session.list(task.listID)?.sidebarName ?? "")
+            .toolbar {
+                // What the iPhone's ⋯ has.
+                Menu {
+                    Menu("Move to List") {
+                        ForEach(session.lists(), id: \.id) { l in
+                            Button(l.sidebarName) { session.move(task.id, to: l.id) }
+                        }
                     }
-                    NavigationLink(value: Session.HistorySubject.task(task.id)) { Text("History") }
+                    Button("History") { session.path.append(Session.HistorySubject.task(task.id)) }
                     Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
                     let markdown = session.pageMarkdown(task.id)
                     if !markdown.isEmpty { Button("Copy Page as Markdown") { UIPasteboard.general.string = markdown } }
@@ -1093,18 +1222,15 @@ struct TaskScreen: View {
                     } else if !task.completed {
                         Button("Turn Into Page") { session.setKind(task.id, .page) }
                     }
-                }
-                .themedRow(session)
-                Section {
+                    Divider()
                     Button("Delete To-Do", role: .destructive) {
                         session.delete(task.id)
                         dismiss()
                     }
+                } label: {
+                    Image(systemName: "ellipsis").accessibilityLabel(Text("More"))
                 }
-                .themedRow(session)
             }
-            .themed(session)
-            .navigationTitle(session.list(task.listID)?.sidebarName ?? "")
             .sheet(item: $editing) { e in
                 NameSheet(title: e.title, initial: e.text) { session.editComment(e.id, $0) }
             }
@@ -1126,10 +1252,42 @@ struct TaskScreen: View {
         }
     }
 
+    /// "5 minutes ago" for a server time (ISO 8601, with or without fractions of a second).
+    func commentTime(_ stamp: String?) -> String? {
+        guard let stamp else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = f.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp) else { return nil }
+        return RelativeTime.text(date)
+    }
+
     func saveTitle() {
         guard title != titleBefore else { return }
         session.rename(taskID, title)
         titleBefore = title
+    }
+}
+
+/// A chip under a to-do's title (the iPhone's DetailChip): an icon and words, tinted when set.
+struct DetailChip: View {
+    let session: Session
+    let symbol: String
+    let label: String
+    /// Set (a date, someone): drawn in this colour on a wash of it; nil, in the secondary colour.
+    var tint: Color?
+
+    var body: some View {
+        let colors = session.colors
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.footnote)
+            Text(label)
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .foregroundStyle(tint ?? Color(css: colors.fgSecondary))
+        .background(tint.map { $0.opacity(0.14) } ?? Color(css: colors.fillBase))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -1151,7 +1309,7 @@ struct PagePart: View {
             Divider()
         case .child(.subtask(let sub), let block):
             HStack(spacing: 12) {
-                Button { session.setSubtask(sub.id, !sub.completed) } label: { CompleteCircle(done: sub.completed, size: 20) }
+                Button { session.setSubtask(sub.id, !sub.completed) } label: { CompleteBox(session: session, done: sub.completed, size: 24) }
                     .buttonStyle(.plain)
                 Text(sub.title)
                     .strikethrough(sub.completed)
@@ -1431,11 +1589,15 @@ struct PageTextField: View {
 
     var body: some View {
         let _ = session.version
-        TextField("", text: $text, axis: .vertical)
-            .font(font)
-            .onAppear { if began == nil { text = block.text ?? ""; began = text } }
-            .onSubmit { save() }
-            .onDisappear { save() }
+        if block.style?.isList == true {
+            PageListField(session: session, taskID: taskID, block: block)
+        } else {
+            TextField("", text: $text, axis: .vertical)
+                .font(font)
+                .onAppear { if began == nil { text = block.text ?? ""; began = text } }
+                .onSubmit { save() }
+                .onDisappear { save() }
+        }
     }
 
     var font: Font {
@@ -1450,6 +1612,51 @@ struct PageTextField: View {
         guard let began, text != began else { return }
         session.setText(taskID, block: block.id, text)
         self.began = text
+    }
+}
+
+/// A bulleted, numbered or quoted block: each line an item with its mark, a field of its own.
+/// Return adds an item below; an emptied item goes when the block is written.
+struct PageListField: View {
+    let session: Session
+    let taskID: String
+    let block: PageBlock
+    @State var lines: [String] = []
+    @State var began: [String]?
+
+    var body: some View {
+        let _ = session.version
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(lines.indices), id: \.self) { i in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    mark(i)
+                    TextField("", text: Binding(get: { i < lines.count ? lines[i] : "" }, set: { if i < lines.count { lines[i] = $0 } }))
+                        .onSubmit {
+                            lines.insert("", at: min(i + 1, lines.count))
+                            save()
+                        }
+                }
+            }
+        }
+        .onAppear { if began == nil { lines = (block.text ?? "").components(separatedBy: "\n"); began = lines } }
+        .onDisappear { save() }
+    }
+
+    @ViewBuilder func mark(_ i: Int) -> some View {
+        let color = Color(css: session.colors.fgSecondary)
+        switch block.style {
+        case .number: Text("\(i + 1).").foregroundStyle(color).frame(minWidth: 18, alignment: .trailing)
+        case .quote: Rectangle().fill(Color(css: session.colors.borderBase)).frame(width: 3, height: 20)
+        default: Text("•").foregroundStyle(color).frame(minWidth: 18)
+        }
+    }
+
+    func save() {
+        guard let began, lines != began else { return }
+        let kept = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        // A new empty item stays on screen to type into, but isn't written.
+        session.setText(taskID, block: block.id, (kept.isEmpty ? [""] : kept).joined(separator: "\n"))
+        self.began = lines
     }
 }
 
@@ -2013,7 +2220,7 @@ struct FeedList: View {
     var body: some View {
         let rows = ActivityRow.rows(feed)
         List {
-            if rows.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary) }
+            if rows.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary).themedRow(session) }
             ForEach(rows, id: \.id) { row in
                 switch row {
                 case .day(_, let title):
