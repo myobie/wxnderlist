@@ -1059,9 +1059,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if case .completedToggle? = rows.last { 0 } else { endRoom }
     }
     static let endRoom: CGFloat = 40
-    /// A heading's row: 20 from the card above to its capitals, 8 from its baseline to the card below.
+    /// A heading's row: 17 from the card above to its capitals, 11 from its baseline to the card below.
     static let headingHeight: CGFloat = 36
-    static let headingBaseline: CGFloat = 8
+    static let headingBaseline: CGFloat = 11
 
     func reselect() {
         applyingSelection = true

@@ -881,7 +881,7 @@ final class SidebarCell: NSTableCellView, ThemeDrawn {
         // font's line, and with another font there the text sits a point too high.
         textField?.font = titleFont
         // A section's title sits lower, nearer the lists under it.
-        textBaseline.constant = Self.baseline(titleFont) + (node.isHeader ? 7 : 0)
+        textBaseline.constant = Self.baseline(titleFont) + (node.isHeader ? 4 : 0)
         if node.isHeader {
             imageView?.image = nil
             textField?.attributedStringValue = NSAttributedString(string: node.title, attributes: [
