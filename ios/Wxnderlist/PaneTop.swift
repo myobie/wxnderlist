@@ -55,20 +55,7 @@ struct PaneTop: View {
         let swatch = session.swatch
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
-                HStack(spacing: PadPanes.avatarGap) {
-                    Button { session.showSettings = true } label: {
-                        HStack(spacing: PadPanes.avatarGap) {
-                            AvatarView(userID: session.me, size: PadPanes.avatar)
-                            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(swatch.fgPrimary).lineLimit(1)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Settings")
-                    .accessibilityValue(title)
-                    // Syncing, Offline, or the server limiting: beside your name, as the Mac's.
-                    if let sync = session.syncIndicator { SyncIndicatorView(indicator: sync, color: swatch.fgSecondary) }
-                }
+                if windowButtons.width == 0 { person }
                 Spacer(minLength: 0)
                 ActivityButton().modifier(PaneButton())
                 Button(action: hide) { Image(icon: "sidebar.left") }
@@ -80,12 +67,20 @@ struct PaneTop: View {
             .frame(height: PadPanes.titleRow)
             .padding(.leading, PadPanes.avatarInset)
             .padding(.trailing, PadPanes.rowTint)
-            // In a window of its own, beside its close and resize buttons and level with them.
+            // In a window of its own, beside its close and resize buttons and level with them; you're on the next line.
             .padding(.leading, windowButtons.width)
             .offset(y: raised)
             .onGeometryChange(for: PadPanes.WindowButtons.self) { .init(corner: $0.containerCornerInsets.topLeading) } action: { windowButtons = $0 }
             .padding(.bottom, raised)
             .padding(.top, PadPanes.titleTop)
+            if windowButtons.width > 0 {
+                person
+                    .foregroundStyle(swatch.buttons)
+                    .buttonStyle(.plain)
+                    .frame(height: 40)
+                    .padding(.leading, PadPanes.avatarInset)
+                    .padding(.trailing, PadPanes.rowTint)
+            }
             // A search (a tapped #tag, or everything the command bar found) is a place you're in, as in the Mac's.
             if !session.searchQuery.isEmpty {
                 HStack(spacing: PadPanes.rowIconGap) {
@@ -105,6 +100,24 @@ struct PaneTop: View {
             Color.clear.frame(height: 8)
         }
         .background(swatch.bgBase)
+    }
+
+    /// Your picture and name (they open Settings), and beside them Syncing, Offline, or the server limiting, as the Mac's.
+    @ViewBuilder private var person: some View {
+        let swatch = session.swatch
+        HStack(spacing: PadPanes.avatarGap) {
+            Button { session.showSettings = true } label: {
+                HStack(spacing: PadPanes.avatarGap) {
+                    AvatarView(userID: session.me, size: PadPanes.avatar)
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(swatch.fgPrimary).lineLimit(1)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Settings")
+            .accessibilityValue(title)
+            if let sync = session.syncIndicator { SyncIndicatorView(indicator: sync, color: swatch.fgSecondary) }
+        }
     }
 }
 
