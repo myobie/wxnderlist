@@ -479,6 +479,9 @@ struct ScreenTitle: View {
 /// A section heading, as the "Completed" one looks ("Lists", a list's name over its to-dos).
 /// Settings and signing in keep the system's.
 struct Heading: View {
+    /// From the screen's edge. The big title is 20 in, but its larger letters have more room at their left:
+    /// this lines the two up by eye.
+    static let leading: CGFloat = 21.5
     @CurrentSession private var session
     let text: Text
     init(_ text: String) { self.text = Text(LocalizedStringKey(text)) }
@@ -496,7 +499,7 @@ extension View {
         font(.subheadline.weight(.semibold)).textCase(nil).foregroundStyle(swatch.buttons)
     }
 
-    /// A heading's place among a list's cards, where its row starts at 20, as the screen's title does: 28 from the card above to its capitals, 12 from its baseline to the card below.
+    /// A heading's place among a list's cards: 28 from the card above to its capitals, 12 from its baseline to the card below.
     func headingRoom() -> some View {
         frame(maxWidth: .infinity, minHeight: 31, alignment: .leading).padding(.top, 16)
     }

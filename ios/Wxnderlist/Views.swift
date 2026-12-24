@@ -746,8 +746,8 @@ struct HomeView: View {
                 // A list dropped among an open folder's lists goes into that folder.
                 .onMove { from, to in moveInSidebar(items, rows: rows, from: from, to: to) }
             } header: {
-                // Where the screen's title starts.
-                Heading("Lists").listRowInsets(.leading, 4)
+                // The section itself is 16 in from the screen's edge.
+                Heading("Lists").listRowInsets(.leading, Heading.leading - 16)
             }
         }
     }
@@ -1322,7 +1322,7 @@ struct TasksView: View {
                     .accessibilityValue(showCompleted ? "Shown" : "Hidden")
                     .accessibilityIdentifier("completed-toggle")
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
                     .listRowSeparator(.hidden)
             }
             if showCompleted || selection == .smart(.completed) {
@@ -1677,7 +1677,7 @@ struct TasksView: View {
                     header(group.title, owner: group.owner)
                         .accessibilityAddTraits(.isHeader)
                         .headingRoom()
-                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16))
+                        .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .moveDisabled(true)
                 // Each row as Session.groupedRows makes it (and the checks read): ids are unique per section.
