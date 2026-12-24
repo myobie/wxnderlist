@@ -560,6 +560,9 @@ struct TaskDetailView: View {
                 plusMenu(task, swatch: swatch)
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
+            // Type-erased: the whole bar's type nests so deep that a Debug build ran out of main-thread
+            // stack working it out as a to-do opened (as the list's add bar did; testCustomRepeat).
+            AnyView(
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(text: $comment, prompt: Text("Add a comment…").foregroundStyle(swatch.fgSecondary), axis: .vertical) { Text("Comment") }
                     .font(DetailFont.font(D.fieldText))
@@ -604,6 +607,7 @@ struct TaskDetailView: View {
             .measured("comment-field", global: true)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("comment-field")
+            )
             if writingComment, inCard {
                 // Done is in the keyboard's row.
             } else if writingComment {
