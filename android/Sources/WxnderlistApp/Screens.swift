@@ -624,12 +624,10 @@ func androidSymbol(_ name: String) -> String {
 struct ListScreen: View {
     let session: Session
     let place: Place
-    @State var newTitle = ""
     /// The row held and being dragged: its id, the rows it moves among, and how far it's gone (WxCore RowDrag).
     @State var dragging: (id: String, rows: [String], drag: RowDrag)?
     /// Each row's drawn height, for where a dragged row lands.
     @State var heights: [String: Double] = [:]
-    @FocusState var adding: Bool
 
     var body: some View {
         let _ = session.version
@@ -647,21 +645,7 @@ struct ListScreen: View {
                 if !people.isEmpty { PeopleRow(session: session, people: people).themedRow(session) }
                 if let bar { FilterPills(session: session, place: place, bar: bar).themedRow(session) }
                 if !isCompleted {
-                    HStack(spacing: 12) {
-                        Image(systemName: "plus").foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 24)
-                        TextField("Add a to-do…", text: $newTitle)
-                            .focused($adding)
-                    }
-                        .themedRow(session)
-                        .onSubmit {
-                            session.add(newTitle, to: place)
-                            newTitle = ""
-                            // Android drops focus on Return: take it back, to keep adding.
-                            Task {
-                                try? await Task.sleep(nanoseconds: 150_000_000)
-                                adding = true
-                            }
-                        }
+                    AddTaskField(session: session, place: place).themedRow(session)
                 }
             }
             let view: GroupedView = { switch place { case .list(let id): .list(id); case .smart(let raw): .smart(Store.SmartList(rawValue: raw) ?? .all) } }()
@@ -1062,17 +1046,38 @@ struct CompleteBox: View {
     }
 }
 
+/// "Add a to-do…" at the top of a list. Its text is its own, so a key redraws only it, not the list.
+struct AddTaskField: View {
+    let session: Session
+    let place: Place
+    @State var text = ""
+    @FocusState var adding: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "plus").foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 24)
+            TextField("Add a to-do…", text: $text)
+                .focused($adding)
+        }
+        .onSubmit {
+            session.add(text, to: place)
+            text = ""
+            // Android drops focus on Return: take it back, to keep adding.
+            Task {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                adding = true
+            }
+        }
+    }
+}
+
 /// A to-do: its title, star, when it's due and repeats, its list, its page (writing,
 /// subtasks, links and files where the page places them) and its comments.
 struct TaskScreen: View {
     let session: Session
     let taskID: String
-    @State var title = ""
-    /// The title when editing began: only a change from it is written.
-    @State var titleBefore = ""
-    @State var newSubtask = ""
-    @State var newWriting = ""
-    @State var newComment = ""
+    // The text fields keep their own text, in views of their own: a key typed redraws only its field,
+    // not this whole screen (redrawing it on every key fell behind fast typing and lost keys).
     @State var pickingDate = false
     @State var attaching = false
     @State var linking = false
@@ -1100,9 +1105,7 @@ struct TaskScreen: View {
                         Button { session.setCompleted(task.id, !task.completed) } label: { CompleteBox(session: session, done: task.completed, size: 28) }
                             .buttonStyle(.plain)
                             .padding(.top, 2)
-                        TextField("Title", text: $title, axis: .vertical)
-                            .font(.title2.bold())
-                            .onSubmit { saveTitle() }
+                        TitleField(session: session, task: task)
                         Button { session.setStarred(task.id, !task.starred) } label: {
                             Image(systemName: "star.fill").foregroundStyle(Color(css: task.starred ? session.colors.ribbon : session.colors.fillBase))
                         }
@@ -1184,14 +1187,9 @@ struct TaskScreen: View {
                     // An empty box in front, lined up with the subtasks above.
                     HStack(spacing: 12) {
                         CompleteBox(session: session, done: false, size: 24).opacity(0.5)
-                        TextField("Add a subtask", text: $newSubtask)
-                            .onSubmit { session.addSubtask(task.id, newSubtask); newSubtask = "" }
+                        AddSubtaskField(session: session, taskID: task.id)
                     }
-                    HStack {
-                        TextField("Write on the page", text: $newWriting, axis: .vertical)
-                        Button("Add") { session.write(task.id, newWriting); newWriting = "" }
-                            .disabled(newWriting.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
+                    WritingField(session: session, taskID: task.id)
                     Button("Link an Item…") { linking = true }
                         .sheet(isPresented: $linking) { LinkItemSheet(session: session, taskID: task.id) }
                     Button("Attach a File…") { attaching = true }
@@ -1226,35 +1224,7 @@ struct TaskScreen: View {
                             }
                         }
                     }
-                    HStack(spacing: 10) {
-                        TextField("Add a comment…", text: $newComment, axis: .vertical)
-                        let empty = newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        Button { session.comment(task.id, newComment); newComment = "" } label: {
-                            Image(systemName: "paperplane.fill")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(Color(css: empty ? session.colors.fgTertiary : session.colors.onSolid))
-                                .frame(width: 32, height: 32)
-                                .background(Circle().fill(Color(css: empty ? session.colors.fillBase : session.colors.solidBase)))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(empty)
-                        .accessibilityLabel(Text("Send"))
-                    }
-                    // An "@…" at the comment's end: the people it could be, to tap (WxCore Mention, as on the iPhone).
-                    if let typing = Mention.typing(newComment, caret: newComment.count) {
-                        let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
-                        let offers = Mention.offers(typing.query, names: names).map { names[$0] }
-                        if !offers.isEmpty {
-                            ScrollView(.horizontal) {
-                                HStack(spacing: 8) {
-                                    ForEach(offers, id: \.self) { name in
-                                        Button("@" + name) { newComment = Mention.complete(newComment, typing, name: name).text }
-                                            .buttonStyle(.bordered)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    CommentField(session: session, task: task)
                 }
                 .themedRow(session)
                 // Who made it, and who ticked it (as the iPhone's ⋯ and the web say).
@@ -1302,17 +1272,11 @@ struct TaskScreen: View {
                 NameSheet(title: e.title, initial: e.text) { session.editComment(e.id, $0) }
             }
             .onAppear {
-                title = task.title; titleBefore = task.title
                 session.showing(list: task.listID, task: task.id)
                 session.markRead(task.id)
             }
             .onDisappear {
-                saveTitle()
                 session.closed(list: task.listID, task: task.id)
-            }
-            // Someone else's new title shows, unless you've changed the field.
-            .onChange(of: task.title) { _, new in
-                if title == titleBefore { title = new; titleBefore = new }
             }
         } else {
             Text("This to-do was deleted.").foregroundStyle(.secondary)
@@ -1328,10 +1292,100 @@ struct TaskScreen: View {
         return RelativeTime.text(date)
     }
 
-    func saveTitle() {
-        guard title != titleBefore else { return }
-        session.rename(taskID, title)
-        titleBefore = title
+}
+
+/// A to-do's title. Only a change from where editing began is written, on Return or on leaving.
+struct TitleField: View {
+    let session: Session
+    let task: TaskRecord
+    @State var title = ""
+    /// The title when editing began.
+    @State var titleBefore: String?
+
+    var body: some View {
+        TextField("Title", text: $title, axis: .vertical)
+            .font(.title2.bold())
+            .onSubmit { save() }
+            .onAppear { if titleBefore == nil { title = task.title; titleBefore = task.title } }
+            .onDisappear { save() }
+            // Someone else's new title shows, unless you've changed the field.
+            .onChange(of: task.title) { _, new in
+                if title == titleBefore { title = new; titleBefore = new }
+            }
+    }
+
+    func save() {
+        guard let titleBefore, title != titleBefore else { return }
+        session.rename(task.id, title)
+        self.titleBefore = title
+    }
+}
+
+/// "Add a subtask": Return adds it.
+struct AddSubtaskField: View {
+    let session: Session
+    let taskID: String
+    @State var text = ""
+
+    var body: some View {
+        TextField("Add a subtask", text: $text)
+            .onSubmit { session.addSubtask(taskID, text); text = "" }
+    }
+}
+
+/// "Write on the page": Add puts it at the page's end.
+struct WritingField: View {
+    let session: Session
+    let taskID: String
+    @State var text = ""
+
+    var body: some View {
+        HStack {
+            TextField("Write on the page", text: $text, axis: .vertical)
+            Button("Add") { session.write(taskID, text); text = "" }
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+}
+
+/// The comment being written, sent with the paper plane, with the people an "@…" could be.
+struct CommentField: View {
+    let session: Session
+    let task: TaskRecord
+    @State var newComment = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                TextField("Add a comment…", text: $newComment, axis: .vertical)
+                let empty = newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                Button { session.comment(task.id, newComment); newComment = "" } label: {
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Color(css: empty ? session.colors.fgTertiary : session.colors.onSolid))
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color(css: empty ? session.colors.fillBase : session.colors.solidBase)))
+                }
+                .buttonStyle(.plain)
+                .disabled(empty)
+                .accessibilityLabel(Text("Send"))
+            }
+            // An "@…" at the comment's end: the people it could be, to tap (WxCore Mention, as on the iPhone).
+            if let typing = Mention.typing(newComment, caret: newComment.count) {
+                let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
+                let offers = Mention.offers(typing.query, names: names).map { names[$0] }
+                if !offers.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(offers, id: \.self) { name in
+                                Button("@" + name) { newComment = Mention.complete(newComment, typing, name: name).text }
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1729,16 +1783,15 @@ struct PageListField: View {
             ForEach(Array(lines.indices), id: \.self) { i in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     mark(i)
-                    TextField("", text: Binding(get: { i < lines.count ? lines[i] : "" }, set: { if i < lines.count { lines[i] = $0 } }))
-                        .onSubmit {
-                            lines.insert("", at: min(i + 1, lines.count))
-                            save()
-                        }
+                    PageLineField(initial: lines[i], commit: { text, more in
+                        if i < lines.count { lines[i] = text }
+                        if more { lines.insert("", at: min(i + 1, lines.count)) }
+                        save()
+                    })
                 }
             }
         }
         .onAppear { if began == nil { lines = (block.text ?? "").components(separatedBy: "\n"); began = lines } }
-        .onDisappear { save() }
     }
 
     @ViewBuilder func mark(_ i: Int) -> some View {
@@ -1756,6 +1809,22 @@ struct PageListField: View {
         // A new empty item stays on screen to type into, but isn't written.
         session.setText(taskID, block: block.id, (kept.isEmpty ? [""] : kept).joined(separator: "\n"))
         self.began = lines
+    }
+}
+
+/// One item of a bulleted, numbered or quoted block. Its text is its own until Return (`more`: an item
+/// below) or it goes away: handing each key to the block redrew the block per key, and that lost keys.
+struct PageLineField: View {
+    let initial: String
+    let commit: (String, Bool) -> Void
+    @State var text = ""
+    @State var began = false
+
+    var body: some View {
+        TextField("", text: $text)
+            .onAppear { if !began { text = initial; began = true } }
+            .onSubmit { commit(text, true) }
+            .onDisappear { if began && text != initial { commit(text, false) } }
     }
 }
 
