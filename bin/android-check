@@ -87,7 +87,13 @@ AGO = re.compile(r"\b(\d+ ?(s|m|h|d|sec|min|minutes?|hours?|days?)( ago)?|just n
 
 def screen():
     """What the app's window shows, in order down the screen: [top, left, bottom, right, text, description, checked]."""
-    adb("shell", "uiautomator", "dump", "/sdcard/wx-check.xml")
+    # On a phone, uiautomator sometimes can't dump while the app is still drawing its first
+    # frames ("could not get idle state"): it writes nothing, and a moment later it works.
+    for _ in range(20):
+        adb("shell", "rm", "-f", "/sdcard/wx-check.xml")
+        if "dumped to" in adb("shell", "uiautomator", "dump", "/sdcard/wx-check.xml", check=False):
+            break
+        time.sleep(0.5)
     tree = ET.fromstring(adb("exec-out", "cat", "/sdcard/wx-check.xml"))
     shown = []
     for node in tree.iter("node"):
