@@ -143,20 +143,28 @@ struct PaneHeading: ViewModifier {
 }
 
 extension EnvironmentValues {
-    /// How far a narrow iPad window's close and resize buttons reach in from its left side (0: it has none there).
+    /// The room a narrow iPad window's close and resize buttons take at its top (0: it has none there).
     @Entry var windowButtons: CGFloat = 0
 }
 
-/// A narrow iPad window looks like an iPhone, whose titles start where the window's buttons are: they move over.
-/// (A title that scrolls can't use `containerCornerOffset`: it does nothing in a scroll view.)
+/// A narrow iPad window looks like an iPhone, whose titles would start under the window's own buttons.
 struct WindowButtons: ViewModifier {
-    @State private var reach: CGFloat = 0
+    @State private var room: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
-            .environment(\.windowButtons, reach)
-            .onGeometryChange(for: CGFloat.self) { $0.containerCornerInsets.topLeading.width } action: {
-                if UIDevice.current.userInterfaceIdiom == .pad { reach = $0 }
+            .environment(\.windowButtons, room)
+            .onGeometryChange(for: CGFloat.self) { $0.containerCornerInsets.topLeading.height } action: {
+                if UIDevice.current.userInterfaceIdiom == .pad { room = $0 }
             }
+    }
+}
+
+/// The title starts below the window's buttons, as in a Mac's window.
+struct BelowWindowButtons: ViewModifier {
+    @Environment(\.windowButtons) private var room
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: room) }
     }
 }

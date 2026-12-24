@@ -577,7 +577,7 @@ struct HomeView: View {
         } else {
             NavigationStack(path: $session.path) {
                 sidebar(selection: nil)
-                    .navigationDestination(for: Destination.self) { screen($0) }
+                    .navigationDestination(for: Destination.self) { screen($0).modifier(BelowWindowButtons()) }
             }
             .modifier(WindowButtons())
         }
@@ -1211,7 +1211,6 @@ struct TasksView: View {
     /// from the sidebar (Back at the bottom goes there). Not `isPresented`: an edge swipe begun
     /// and cancelled turns that false and it never comes back.
     @Environment(\.splitNavigation) private var splitNavigation
-    @Environment(\.windowButtons) private var windowButtons
     @Environment(\.showLists) private var showLists
     @Environment(\.opensBeside) private var opensBeside
     private var pushed: Bool { !splitNavigation }
@@ -1308,7 +1307,6 @@ struct TasksView: View {
             // The iPad's is above the list, with the add field (header).
             if !splitNavigation {
             titleRow
-                .padding(.leading, max(0, windowButtons - 20))
             // 12 under the title before the first row, so the room above it doesn't look larger.
             .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 12, trailing: 16))
             .listRowSeparator(.hidden)

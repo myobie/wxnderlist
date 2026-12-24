@@ -22,7 +22,6 @@ struct TaskDetailView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.closeDetail) var closeDetail
     @Environment(\.inCard) var inCard
-    @Environment(\.windowButtons) private var windowButtons
     @Environment(\.cardWriting) private var cardWriting
     func goBack() { if let closeDetail { closeDetail.run() } else { dismiss() } }
     let taskID: String
@@ -378,7 +377,6 @@ struct TaskDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: D.topSpacer)
             titleBlock(task, swatch: swatch)
-                .padding(.leading, max(0, windowButtons - D.cardPadding))
             pills(task, swatch: swatch)
                 .padding(.top, D.pillsTop)
                 .padding(.bottom, D.pillsBottom)
