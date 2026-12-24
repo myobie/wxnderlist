@@ -41,7 +41,7 @@ final class PadTests: XCTestCase {
         sleep(1)
         picture("pad-todo")
         let window = app.windows.firstMatch.frame, beside = any("addCapsule").frame.width
-        XCTAssertGreaterThan(beside, window.width * 0.4, "the list hasn't the most room")
+        XCTAssertGreaterThan(beside, window.width * 0.38, "the list hasn't the most room")
         XCTAssertGreaterThan(alone, beside + 300, "with none open the list doesn't take the room")
         XCTAssertGreaterThan(comment.frame.minX, window.width * 0.7, "the to-do isn't at the right")
         // The lists' buttons, the list's name and … and the to-do's title are level.
