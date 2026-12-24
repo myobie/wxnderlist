@@ -746,7 +746,8 @@ struct HomeView: View {
                 // A list dropped among an open folder's lists goes into that folder.
                 .onMove { from, to in moveInSidebar(items, rows: rows, from: from, to: to) }
             } header: {
-                Heading("Lists")
+                // Where the screen's title starts.
+                Heading("Lists").listRowInsets(.leading, 4)
             }
         }
     }
@@ -1306,8 +1307,8 @@ struct TasksView: View {
                         Text("Completed")
                         // One symbol that turns, not two swapped (a swap only cross-fades
                         // between right and down), with the list's animation as the rows come and go.
-                        // 14: its arrow is as tall as the word's capitals.
-                        WxImage("chevron.right", size: 14)
+                        // 16: its arrow is as tall as the word's capitals.
+                        WxImage("chevron.right", size: .iconMeta)
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
                             .accessibilityHidden(true)
                     }
@@ -1321,7 +1322,7 @@ struct TasksView: View {
                     .accessibilityValue(showCompleted ? "Shown" : "Hidden")
                     .accessibilityIdentifier("completed-toggle")
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16))
                     .listRowSeparator(.hidden)
             }
             if showCompleted || selection == .smart(.completed) {
@@ -1676,7 +1677,7 @@ struct TasksView: View {
                     header(group.title, owner: group.owner)
                         .accessibilityAddTraits(.isHeader)
                         .headingRoom()
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16))
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .moveDisabled(true)
                 // Each row as Session.groupedRows makes it (and the checks read): ids are unique per section.

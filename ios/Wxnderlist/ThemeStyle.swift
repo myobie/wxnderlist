@@ -491,14 +491,14 @@ struct Heading: View {
 }
 
 extension View {
-    /// What every section heading looks like: 13 semibold in the buttons' colour, in the case it's written in.
+    /// What every section heading looks like: 15 semibold in the buttons' colour, in the case it's written in.
     func headingStyle(_ swatch: Swatch) -> some View {
-        font(.footnote.weight(.semibold)).textCase(nil).foregroundStyle(swatch.buttons)
+        font(.subheadline.weight(.semibold)).textCase(nil).foregroundStyle(swatch.buttons)
     }
 
-    /// A heading's place among a list's cards: 28 from the card above to its capitals, 12 from its baseline to the card below.
+    /// A heading's place among a list's cards, where its row starts at 20, as the screen's title does: 28 from the card above to its capitals, 12 from its baseline to the card below.
     func headingRoom() -> some View {
-        frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).padding(.top, 16)
+        frame(maxWidth: .infinity, minHeight: 31, alignment: .leading).padding(.top, 16)
     }
 }
 
