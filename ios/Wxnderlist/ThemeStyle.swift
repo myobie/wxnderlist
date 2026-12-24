@@ -499,9 +499,9 @@ extension View {
         font(.subheadline.weight(.semibold)).textCase(nil).foregroundStyle(swatch.buttons)
     }
 
-    /// A heading's place among a list's cards: 28 from the card above to its capitals, 12 from its baseline to the card below.
+    /// A heading's place among a list's cards: 24 from the card above to its capitals, 16 from its baseline to the card below.
     func headingRoom() -> some View {
-        frame(maxWidth: .infinity, minHeight: 31, alignment: .leading).padding(.top, 16)
+        frame(maxWidth: .infinity, minHeight: 39, alignment: .leading).padding(.top, 8)
     }
 }
 

@@ -747,7 +747,9 @@ struct HomeView: View {
                 .onMove { from, to in moveInSidebar(items, rows: rows, from: from, to: to) }
             } header: {
                 // The section itself is 16 in from the screen's edge.
-                Heading("Lists").listRowInsets(.leading, Heading.leading - 16)
+                // Moved up 3 from where a section puts it, so there's about as much under it as under a list's name.
+                Heading("Lists").padding(.bottom, 3).padding(.top, -3)
+                    .listRowInsets(.leading, Heading.leading - 16)
             }
         }
     }
