@@ -5,6 +5,8 @@ options:
   # Older versions unpack Icon Composer .icon files, and the archive copies their files twice.
   minimumXcodeGenVersion: 2.49.1
   developmentLanguage: en
+  # New icons reach the app without a clean build (bin/fresh-assets says why).
+  postGenCommand: ../bin/fresh-assets
   deploymentTarget:
     iOS: "26.0"
 configFiles:

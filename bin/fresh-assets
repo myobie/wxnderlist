@@ -1,0 +1,11 @@
+#!/bin/bash
+# Xcode compiles an asset catalog again when a file it already knows changes, but not when a
+# new image set is added deep inside it: the app keeps the old catalog, its new icons missing,
+# until a clean build. So a catalog with anything newer than its own folder is touched, which
+# makes Xcode compile it again. Run by xcodegen after it makes a project (postGenCommand).
+cd "$(dirname "$0")/.." || exit 0
+for catalog in apple/*.xcassets ios/Wxnderlist/*.xcassets mac/Wxnderlist/*.xcassets; do
+  [ -d "$catalog" ] || continue
+  if [ -n "$(find "$catalog" -newer "$catalog" -print -quit)" ]; then touch "$catalog"; fi
+done
+exit 0
