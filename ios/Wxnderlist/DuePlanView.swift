@@ -369,13 +369,16 @@ struct DuePlanView: View {
                 .accessibilityIdentifier("when-repeat")
             }
             .frame(minHeight: Self.rowHeight)
+            .padding(.leading, 13)
+            .padding(.trailing, 12)
             if editing {
-                Divider().overlay(swatch.borderSubtle)
+                // As Remind Me's lines: from 45 (under the title), a hairline above from there to the edge.
                 customEditor(task, repeat: now, today: today, swatch: swatch)
+                    .padding(.leading, 45)
+                    .padding(.trailing, 12)
+                    .overlay(alignment: .top) { Rectangle().fill(swatch.fillBase).frame(height: 1).padding(.leading, 45) }
             }
         }
-        .padding(.leading, 13)
-        .padding(.trailing, 12)
         .background(RoundedRectangle(cornerRadius: 16).fill(swatch.bgRaised))
     }
 
@@ -404,10 +407,9 @@ struct DuePlanView: View {
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    menuValue(When.Repeat.unitWord(now.type ?? "week", n), ink: swatch.fgPrimary, chevron: swatch.fgSecondary, swatch: swatch)
-                        .frame(height: 34)
-                        .padding(.horizontal, 10)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(swatch.fillBase))
+                    // Plain, as Repeat's menu and Remind Me's day menu.
+                    menuValue(When.Repeat.unitWord(now.type ?? "week", n), ink: swatch.fgSecondary, chevron: swatch.fgSecondary, swatch: swatch)
+                        .frame(minHeight: 44)
                 }
                 .accessibilityLabel("Unit")
                 .accessibilityValue(When.Repeat.unitWord(now.type ?? "week", n))
@@ -422,9 +424,10 @@ struct DuePlanView: View {
                         } label: {
                             Text(String(When.weekdayShort[day - 1].prefix(1)))
                                 .font(.subheadline.weight(.medium))
-                                .foregroundStyle(on ? swatch.onButtons : swatch.fgPrimary)
+                                // A chosen day as the calendar's set day: solid.base, its letter in on.solid.
+                                .foregroundStyle(on ? swatch.onSolid : swatch.fgPrimary)
                                 .frame(width: 36, height: 36)
-                                .background(Circle().fill(on ? swatch.buttons : Color.clear))
+                                .background(Circle().fill(on ? swatch.solidBase : Color.clear))
                                 .overlay(Circle().strokeBorder(on ? Color.clear : swatch.borderSubtle))
                         }
                         .buttonStyle(.plain)

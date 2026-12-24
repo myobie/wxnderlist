@@ -2059,6 +2059,15 @@ def check_due_month_grid():
     # Repeat to-do is a menu at the row's right: picking Every 2 weeks saves it.
     r, _ = launch("due-repeat", "add:Plan the trip; wait:600; select:Plan the trip; wait:400; openDue; wait:500; pickDueDay:+1; wait:900; whenRepeat:week:2; wait:900")
     expect(r["due_popover"]["repeat"] == "Every 2 weeks", f"the Repeat menu didn't save Every 2 weeks: {r['due_popover']}")
+    # Custom…'s editor (design feedback, Dec 24): "Every" whole, the unit a borderless menu like Repeat's,
+    # the weekday circles from the labels' column to inside the card's right, as far in as the unit menu.
+    r, _ = launch("due-custom-repeat", "add:Plan the trip; wait:600; select:Plan the trip; wait:400; openDue; wait:500; pickDueDay:+1; wait:900; whenRepeat:custom; wait:900",
+                  env={"WX_SNAPSHOT_WINDOW": "due"})
+    c = r["due_popover"]["custom"]
+    expect(c["shown"] and c["every_whole"], f"\"Every\" is cut off: {c}")
+    expect(not c["unit_bordered"], f"the unit menu has a border: {c}")
+    expect(abs(c["days_left"] - c["label_left"]) <= 2, f"the weekdays don't start under the labels: {c}")
+    expect(c["days_right"] <= c["card_width"] - 8 and abs(c["days_right"] - c["unit_right"]) <= 6, f"the weekdays don't end with the row: {c}")
 
 
 def check_empty_is_ruled_lines():

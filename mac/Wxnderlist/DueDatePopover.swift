@@ -30,6 +30,8 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
     static let lineHeight: CGFloat = 32
     /// Where a card's titles start: the icon 12 in, 17 wide, then 8.
     static let textInset: CGFloat = 37
+    /// Custom…'s weekday circles: seven fit between the labels' inset and the row's right at the least spacing.
+    static let weekdaySize: CGFloat = 24
     /// Inter's 550 and 650, between the system's medium/semibold and semibold/bold.
     static let w550 = NSFont.Weight(rawValue: 0.27)
     static let w650 = NSFont.Weight(rawValue: 0.36)
@@ -85,13 +87,13 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
     private(set) var customRepeat = false
     /// Custom…'s editor: Every [n] [unit], a weekly repeat's days, the repeat in words.
     let repeatEditor = NSStackView()
-    private let everyLabel = NSTextField(labelWithString: String(localized: "Every"))
+    let everyLabel = NSTextField(labelWithString: String(localized: "Every"))
     let everyField = NSTextField()
     let everyStepper = NSStepper()
-    let unitMenu = NSPopUpButton(frame: .zero, pullsDown: false)
+    let unitMenu = NSPopUpButton(frame: .zero, pullsDown: true)
     private let everyRule = NSBox()
     private(set) var dayButtons: [NSButton] = []
-    private let daysLine = NSStackView()
+    let daysLine = NSStackView()
     let repeatResult = NSTextField(labelWithString: "")
 
     /// The calendar Custom…'s day button opens.
@@ -279,25 +281,37 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
         everyStepper.target = self
         everyStepper.action = #selector(pickEvery(_:))
         everyStepper.setAccessibilityLabel(String(localized: "Every"))
+        // As Time's row: the label whole at the left, the controls at the right; the unit a menu
+        // drawn as the Repeat and day menus are (borderless, its words and a chevron).
+        everyLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        everyLabel.setContentHuggingPriority(.required, for: .horizontal)
+        everyStepper.controlSize = .small
+        unitMenu.isBordered = false
+        (unitMenu.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         unitMenu.target = self
         unitMenu.action = #selector(pickUnit(_:))
         unitMenu.setAccessibilityLabel(String(localized: "Unit"))
+        unitMenu.setContentHuggingPriority(.required, for: .horizontal)
         let everyLine = line([everyLabel, NSView(), everyField, everyStepper, unitMenu], rule: everyRule)
+        everyLine.setCustomSpacing(2, after: everyField)
         for day in 1...7 {
             let button = NSButton(title: String(When.weekdayShort[day - 1].prefix(1)), target: self, action: #selector(pickWeekday(_:)))
             button.tag = day
             button.isBordered = false
             button.wantsLayer = true
-            button.layer?.cornerRadius = 13
+            button.layer?.cornerRadius = Self.weekdaySize / 2
             button.layer?.borderWidth = 1
             button.setButtonType(.toggle)
             button.setAccessibilityLabel(When.weekdayShort[day - 1])
-            button.widthAnchor.constraint(equalToConstant: 26).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+            button.widthAnchor.constraint(equalToConstant: Self.weekdaySize).isActive = true
+            button.heightAnchor.constraint(equalToConstant: Self.weekdaySize).isActive = true
             dayButtons.append(button)
         }
+        // From the labels' inset to the row's right: seven circles with the room between them shared
+        // out (equal spacing's minimum is `spacing`, so they have to fit at it).
         daysLine.setViews(dayButtons, in: .leading)
         daysLine.distribution = .equalSpacing
+        daysLine.spacing = 2
         daysLine.edgeInsets = NSEdgeInsets(top: 4, left: Self.textInset, bottom: 4, right: 10)
         repeatResult.font = .systemFont(ofSize: 11)
         let resultLine = NSStackView(views: [repeatResult])
@@ -521,21 +535,26 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
         let n = rep.interval ?? 1, unit = rep.type ?? "week"
         everyLabel.attributedStringValue = NSAttributedString(string: everyLabel.stringValue, attributes: [.font: body, .foregroundColor: palette.fgPrimary, .kern: -0.21])
         if everyField.currentEditor() == nil { everyField.integerValue = n }
+        everyField.font = palette.font(13, .regular)
+        everyField.textColor = palette.fgPrimary
         everyStepper.integerValue = n
         unitMenu.removeAllItems()
+        unitMenu.addItem(withTitle: "") // a pull-down's first item is its title
         for u in When.Repeat.units {
             unitMenu.addItem(withTitle: When.Repeat.unitWord(u, n))
             unitMenu.lastItem?.representedObject = u
+            unitMenu.lastItem?.state = u == unit ? .on : .off
         }
-        unitMenu.selectItem(at: When.Repeat.units.firstIndex(of: unit) ?? 1)
+        unitMenu.item(at: 0)?.attributedTitle = Self.menuTitle(When.Repeat.unitWord(unit, n), color: palette.fgSecondary, font: body)
         unitMenu.setAccessibilityValue(When.Repeat.unitWord(unit, n))
         daysLine.isHidden = unit != "week"
         for button in dayButtons {
             let on = rep.days?.contains(button.tag) == true
             button.state = on ? .on : .off
-            button.layer?.backgroundColor = (on ? palette.buttons : .clear).cgColor
+            // A chosen day as the calendar's due day: solid.base, its letter in on.solid.
+            button.layer?.backgroundColor = (on ? palette.solidBase : .clear).cgColor
             button.layer?.borderColor = (on ? NSColor.clear : palette.fillBase).cgColor
-            button.attributedTitle = NSAttributedString(string: button.title, attributes: [.font: palette.font(11, .semibold), .foregroundColor: on ? palette.onButtons : palette.fgPrimary])
+            button.attributedTitle = NSAttributedString(string: button.title, attributes: [.font: palette.font(11, .semibold), .foregroundColor: on ? palette.onSolid : palette.fgPrimary])
             button.setAccessibilityValue(on ? String(localized: "on") : String(localized: "off"))
         }
         repeatResult.stringValue = rep.label

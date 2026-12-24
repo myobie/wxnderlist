@@ -1271,6 +1271,9 @@ final class TouchTests: XCTestCase {
         pick("Custom…")
         XCTAssert(element(app, "when-repeat-result").waitForExistence(timeout: 5), "no editor after Custom…:\n\(app.debugDescription)")
         XCTAssertEqual(result(), "Every week on \(names[today - 1])")
+        if let folder = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {   // a picture of the editor
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("custom-repeat.png"))
+        }
         // Another day on, then today's off: the other stays, and the last can't go.
         element(app, "when-day-\(other)").tap()
         let both = [today, other].sorted().map { names[$0 - 1] }.joined(separator: ", ")
