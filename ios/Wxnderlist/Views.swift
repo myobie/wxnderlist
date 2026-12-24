@@ -1251,6 +1251,9 @@ struct TasksView: View {
         session.perform { try await $0.renameList(id, title: name) }
     }
 
+    /// How far the window's close and resize buttons reach into an iPad's title row.
+    @State private var cornerButtons: CGFloat = 0
+
     var title: String {
         switch selection {
         case .list(let id): session.list(id).map { $0.displayName } ?? ""
@@ -1515,7 +1518,8 @@ struct TasksView: View {
             let swatch = session.swatch
             let people = mixedList.flatMap { ListPeople.of($0, session) }.flatMap { $0.count > 1 ? $0 : nil }
             let ink = swatch.title
-            TitleRowLayout(titleWidth: TitleRowLayout.width(of: titleDraft ?? title), rowHeight: splitNavigation ? PadPanes.titleRow : 0) {
+            TitleRowLayout(titleWidth: TitleRowLayout.width(of: titleDraft ?? title), rowHeight: splitNavigation ? PadPanes.titleRow : 0,
+                           indent: splitNavigation ? cornerButtons : 0) {
             SwiftUI.Group {
                 if renamable != nil {
                     // Tap the name to edit it in place; Return or tapping away saves it.
@@ -1565,8 +1569,8 @@ struct TasksView: View {
         VStack(alignment: .leading, spacing: 12) {
             titleRow
             .padding(.leading, 4)
-            // In a window of its own, beside its close and resize buttons.
-            .containerCornerOffset(.leading, sizeToFit: true)
+            // In a window of its own, beside its close and resize buttons (a name on a line of its own is under them).
+            .onGeometryChange(for: CGFloat.self) { $0.containerCornerInsets.topLeading.width } action: { cornerButtons = $0 }
             // Level with the open to-do's title and the lists' buttons.
             .padding(.top, PadPanes.titleTop)
             if invitation == nil { addBar }
@@ -2239,6 +2243,8 @@ struct TitleRowLayout: Layout {
     /// The least height of the row the controls are in.
     var rowHeight: CGFloat = 0
     var gap: CGFloat = 12
+    /// Kept free at the row's left (a window's own buttons); a title under the row starts at the edge.
+    var indent: CGFloat = 0
 
     static func width(of title: String) -> CGFloat {
         let base = UIFont.preferredFont(forTextStyle: .largeTitle)
@@ -2254,7 +2260,7 @@ struct TitleRowLayout: Layout {
     private func measure(_ width: CGFloat, _ subviews: Subviews) -> Measured {
         let c = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified) : .zero
         let l = subviews.count > 2 ? subviews[2].sizeThatFits(.unspecified) : .zero
-        let before = l.width > 0 ? l.width + gap : 0
+        let before = indent + (l.width > 0 ? l.width + gap : 0)
         let after = subviews.count > 1 ? c.width + gap : 0
         let oneRow = subviews.count < 2 || before + titleWidth + after <= width
         let titleX = oneRow ? before : 0
@@ -2279,7 +2285,7 @@ struct TitleRowLayout: Layout {
             subviews[1].place(at: CGPoint(x: bounds.maxX - m.controls.width, y: bounds.minY + (m.row - m.controls.height) / 2), proposal: ProposedViewSize(m.controls))
         }
         if subviews.count > 2 {
-            subviews[2].place(at: CGPoint(x: bounds.minX, y: bounds.minY + (m.row - m.leading.height) / 2), proposal: ProposedViewSize(m.leading))
+            subviews[2].place(at: CGPoint(x: bounds.minX + indent, y: bounds.minY + (m.row - m.leading.height) / 2), proposal: ProposedViewSize(m.leading))
         }
     }
 }
