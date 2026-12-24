@@ -158,7 +158,7 @@
 .wx-help-link { text-align: left; padding: 6px 10px; }
 .wx-inline { display: inline-block; } .wx-inline select { border-radius: 6px; padding: 3px 6px; }
 /* A heading among cards: 20 from the card above to its capitals, 8 from its baseline to the card below. */
-.wx-group { margin: 13px 2px 7px; }
+.wx-group { margin: 13px 6px 7px; }
 .wx-task { user-select: none; }
 .wx-task.wx-multi { background: #c9ddff; box-shadow: inset 3px 0 0 #2c6fb7; }
 .wx-task.wx-dragging { opacity: .4; }
@@ -414,7 +414,7 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-empty { color: var(--fg-secondary); text-shadow: none; }
 /* Every section heading looks the same: "Lists", a group's name, "Completed", the command bar's, a day in Activity, the sharing sheet's. */
 .wx-app :is(.wx-side-heading, .wx-group, .wx-show-completed, .wx-cmd-section, .wx-act-day-head, .wx-share-heading) { font-size: 13px; font-weight: 600; color: var(--buttons); text-shadow: none; }
-.wx-show-completed { position: relative; display: flex; align-items: center; gap: 4px; margin: 0; padding: 13px 2px 7px; background: transparent; }
+.wx-show-completed { position: relative; display: flex; align-items: center; gap: 4px; margin: 0; padding: 13px 6px 7px; background: transparent; }
 .wx-app .wx-show-completed-chevron { width: 14px; height: 14px; stroke-width: 3; }
 .wx-nav.wx-active, .wx-nav.wx-drop-target { background: var(--nav-fill); color: var(--nav-text); }
 .wx-nav.wx-active .wx-count { color: var(--nav-count); }
@@ -570,6 +570,8 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 
 /* Mixed lists: pills, kind marks, related items. */
 .wx-app .wx-pills { display: flex; gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
+/* With only Group by in the row, the first section's title shares its line: the title at the left, the pill at the right, 6 above the first card. */
+.wx-app .wx-pills:has(> .wx-pill-group:only-child) + #rows > section:first-child > .wx-group { margin-top: -29px; margin-right: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wx-app .wx-pill { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--bg-sunken); color: var(--fg-secondary); font-size: 13px; font-weight: 600; }
 .wx-app .wx-pill span { font-weight: 500; opacity: .75; margin-left: 4px; }
 /* Filter chips: unselected bg.sunken with fg.secondary; selected filterOn (Wx.ColorSystem). */
