@@ -219,6 +219,10 @@ struct ListsScreen: View {
     @State var query = ""
     /// Folders closed on this screen (open unless closed).
     @State var closed: Set<String> = []
+    /// A list held and dragged among the top-level lists and folders (their ids), and how far it's gone.
+    @State var dragging: (id: String, items: [String], drag: RowDrag)?
+    /// Each Home row's drawn height, for where a dragged list lands.
+    @State var heights: [String: Double] = [:]
 
     var body: some View {
         // Every view that draws from the session reads `version` in its body, so Skip
@@ -266,14 +270,20 @@ struct ListsScreen: View {
                 }
                 Section("Lists") {
                     let marks = session.shareMarks()
-                    ForEach(homeRows(session.sidebar()), id: \.id) { row in
+                    let items = session.sidebar()
+                    ForEach(homeRows(shown(items)), id: \.id) { row in
                         switch row {
                         case .list(let l):
-                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon)).themedRow(session)
+                            draggable(ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon)),
+                                      id: "list:" + l.id, items: items).themedRow(session)
                         case .child(let l):
-                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon)).padding(.leading, 20).themedRow(session)
+                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon)).padding(.leading, 20)
+                                .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights["child:" + l.id] = $0 }
+                                .themedRow(session)
                         case .folder(let item, let title):
-                            FolderRow(session: session, item: item, title: title, closed: $closed).themedRow(session)
+                            FolderRow(session: session, item: item, title: title, closed: $closed)
+                                .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights[item.id] = $0 }
+                                .themedRow(session)
                         }
                     }
                 }
@@ -366,6 +376,44 @@ enum SidebarRow: Identifiable {
 }
 
 extension ListsScreen {
+    /// How tall a top-level item is drawn: a folder with the lists open under it.
+    func height(_ item: Store.SidebarItem) -> Double {
+        homeRows([item]).map { heights[$0.id] ?? 52 }.reduce(0, +)
+    }
+
+    /// The top-level items in the order a drag shows them: the held list where it would land.
+    func shown(_ items: [Store.SidebarItem]) -> [Store.SidebarItem] {
+        guard let dragging, dragging.items == items.map(\.id),
+              let move = dragging.drag.move(heights: items.map(height)) else { return items }
+        var moved = items
+        moved.move(fromOffsets: move.from, toOffset: move.to)
+        return moved
+    }
+
+    /// A top-level list on Home: hold, then drag it among the lists and folders (as the list rows do,
+    /// WxCore RowDrag). Folders keep their long-press menu; lists in a folder stay where they are.
+    func draggable(_ link: ListLink, id rowID: String, items: [Store.SidebarItem]) -> some View {
+        let id = items.first { if case .list(let l, _) = $0 { "list:" + l.id == rowID } else { false } }?.id
+        let held = id != nil && dragging?.id == id
+        return link
+            .background(held ? Color(css: session.colors.solidBase).opacity(0.18) : Color.clear)
+            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights[rowID] = $0 }
+            .longPressDrag(onStart: {
+                guard let id, let index = items.firstIndex(where: { $0.id == id }) else { return }
+                dragging = (id, items.map(\.id), RowDrag(index: index, distance: 0))
+            }, onMove: { distance in
+                guard let current = dragging, current.id == id else { return }
+                dragging = (current.id, current.items, RowDrag(index: current.drag.index, distance: distance))
+            }, onEnd: { ended in
+                guard let current = dragging, current.id == id else { return }
+                if ended, current.items == items.map(\.id), let move = current.drag.move(heights: items.map(height)),
+                   let from = move.from.first {
+                    session.moveInSidebar(items, from: from, to: move.to)
+                }
+                dragging = nil
+            })
+    }
+
     func homeRows(_ items: [Store.SidebarItem]) -> [SidebarRow] {
         var rows: [SidebarRow] = []
         for item in items {
@@ -571,14 +619,16 @@ func androidSymbol(_ name: String) -> String {
     }
 }
 
-/// A list's or smart list's to-dos: open ones, then completed ones. Tap the circle
-/// to complete; hold a row for its menu.
+/// A list's or smart list's to-dos: open ones, then completed ones. Tap the box to complete;
+/// hold a row and drag to move it (where the order is by hand), swipe it for its menu.
 struct ListScreen: View {
     let session: Session
     let place: Place
     @State var newTitle = ""
-    /// Reorder mode: rows lose their menus so a long press drags them (Skip starts a drag with one).
-    @State var reordering = false
+    /// The row held and being dragged: its id, the rows it moves among, and how far it's gone (WxCore RowDrag).
+    @State var dragging: (id: String, rows: [String], drag: RowDrag)?
+    /// Each row's drawn height, for where a dragged row lands.
+    @State var heights: [String: Double] = [:]
     @FocusState var adding: Bool
 
     var body: some View {
@@ -618,29 +668,24 @@ struct ListScreen: View {
             let grouping = session.grouping(view)
             if let sections = session.sections(open, by: grouping) {
                 // Within a group, where its order is by position: next to its neighbours there.
-                let movable = reordering && session.canReorderInGroups(place, grouping)
+                let movable = session.canReorderInGroups(place, grouping)
                 ForEach(sections, id: \.id) { section in
                     Section(section.title) {
-                        ForEach(section.tasks, id: \.id) { task in
-                            if reordering {
-                                ReorderLine(session: session, task: task, place: place, rows: movable ? section.tasks.map(\.id) : [])
-                            } else {
-                                TaskLine(session: session, task: task, showList: grouping != .list && !isList)
-                            }
+                        let rows = section.tasks.map(\.id)
+                        ForEach(shown(section.tasks), id: \.id) { task in
+                            draggable(TaskLine(session: session, task: task, showList: grouping != .list && !isList,
+                                               moving: movable ? (place, rows) : nil), id: task.id, rows: movable ? rows : nil)
                         }
-                        .onMove(perform: movable ? { from, to in session.reorder(place, rows: section.tasks.map(\.id), from: from, to: to) } : nil)
                     }
                 }
             } else {
                 Section {
-                    ForEach(open, id: \.id) { task in
-                        if reordering {
-                            ReorderLine(session: session, task: task, place: place, rows: session.canReorder(place) ? open.map(\.id) : [])
-                        } else {
-                            TaskLine(session: session, task: task, showList: !isList)
-                        }
+                    let movable = session.canReorder(place)
+                    let rows = open.map(\.id)
+                    ForEach(shown(open), id: \.id) { task in
+                        draggable(TaskLine(session: session, task: task, showList: !isList, moving: movable ? (place, rows) : nil),
+                                  id: task.id, rows: movable ? rows : nil)
                     }
-                    .onMove(perform: reordering && session.canReorder(place) ? { from, to in session.reorder(place, rows: open.map(\.id), from: from, to: to) } : nil)
                 }
             }
             if !done.isEmpty {
@@ -657,17 +702,46 @@ struct ListScreen: View {
             if session.canUndo {
                 Button("Undo") { session.undoDelete() }
             }
-            if reordering {
-                Button("Done") { reordering = false }
-            } else if session.canReorder(place) || session.canReorderInGroups(place, session.grouping(view(place))) {
-                Button("Reorder") { reordering = true }
-            }
             ListMenuButton(session: session, place: place)
         }
         .onAppear { session.showing(list: listID, task: nil) }
-        // Reordering is for this visit: leaving the list ends it.
-        .onDisappear { reordering = false }
         .onDisappear { session.closed(list: listID, task: nil) }
+    }
+}
+
+extension ListScreen {
+    /// The rows in the order a drag shows them: the held row where it would land (WxCore RowDrag).
+    func shown(_ tasks: [TaskRecord]) -> [TaskRecord] {
+        guard let dragging, dragging.rows == tasks.map(\.id),
+              let move = dragging.drag.move(heights: dragging.rows.map { heights[$0] ?? 56 }) else { return tasks }
+        var moved = tasks
+        moved.move(fromOffsets: move.from, toOffset: move.to)
+        return moved
+    }
+
+    /// A row that a hold then a drag moves among `rows` (nil: it can't move). Held, it's raised and
+    /// takes its place among the others as the finger passes them; letting go writes the move
+    /// (as `onMove` would). Rows are drawn in cells that clip, so it changes places rather than
+    /// sliding over the others.
+    func draggable(_ line: TaskLine, id: String, rows: [String]?) -> some View {
+        let held = dragging?.id == id
+        return line
+            .background(held ? Color(css: session.colors.solidBase).opacity(0.18) : Color.clear)
+            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights[id] = $0 }
+            .longPressDrag(onStart: {
+                guard let rows, let index = rows.firstIndex(of: id) else { return }
+                dragging = (id, rows, RowDrag(index: index, distance: 0))
+            }, onMove: { distance in
+                guard let current = dragging, current.id == id else { return }
+                dragging = (id, current.rows, RowDrag(index: current.drag.index, distance: distance))
+            }, onEnd: { ended in
+                guard let current = dragging, current.id == id else { return }
+                // The move first, so the rows don't flick back to where they were for a frame.
+                if ended, let move = current.drag.move(heights: current.rows.map { heights[$0] ?? 56 }) {
+                    session.reorder(place, rows: current.rows, from: move.from, to: move.to)
+                }
+                dragging = nil
+            })
     }
 }
 
@@ -675,33 +749,6 @@ func view(_ place: Place) -> GroupedView {
     switch place {
     case .list(let id): return .list(id)
     case .smart(let raw): return .smart(Store.SmartList(rawValue: raw) ?? .all)
-    }
-}
-
-/// A row while reordering: its title, and ↑ and ↓ to move it past its neighbour (a long press
-/// on the title drags it). `rows`: the ids it moves among, in their drawn order; empty, it can't move.
-struct ReorderLine: View {
-    let session: Session
-    let task: TaskRecord
-    let place: Place
-    let rows: [String]
-
-    var body: some View {
-        let index = rows.firstIndex(of: task.id)
-        HStack(spacing: 12) {
-            Text(task.title).lineLimit(2)
-            Spacer()
-            if let index {
-                Button("↑") { session.reorder(place, rows: rows, from: IndexSet(integer: index), to: index - 1) }
-                    .disabled(index == 0)
-                    .accessibilityLabel(Text("Move Up"))
-                Button("↓") { session.reorder(place, rows: rows, from: IndexSet(integer: index), to: index + 2) }
-                    .disabled(index == rows.count - 1)
-                    .accessibilityLabel(Text("Move Down"))
-            }
-        }
-        .buttonStyle(.borderless)
-        .themedRow(session)
     }
 }
 
@@ -833,11 +880,27 @@ struct TaskLine: View {
     let session: Session
     let task: TaskRecord
     var showList = false
+    /// Where it can be dragged: the place and the ids it moves among, in their drawn order. A long
+    /// press drags it there, so its menu comes from a swipe instead (and has Move Up and Move Down).
+    var moving: (place: Place, rows: [String])? = nil
+    @State var showingMenu = false
     @Environment(\.openURL) var openURL
 
     var body: some View {
         let _ = session.version
-        line.contextMenu { items }
+        if moving == nil {
+            line.contextMenu { items }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) { swipeButtons }
+                .confirmationDialog(task.title, isPresented: $showingMenu) { items }
+        } else {
+            line.swipeActions(edge: .trailing, allowsFullSwipe: false) { swipeButtons }
+                .confirmationDialog(task.title, isPresented: $showingMenu) { items }
+        }
+    }
+
+    @ViewBuilder var swipeButtons: some View {
+        Button("Delete", role: .destructive) { session.delete(task.id) }.tint(Color(css: session.colors.fgDanger))
+        Button("More") { showingMenu = true }.tint(Color(css: session.colors.fgTertiary))
     }
 
     var line: some View {
@@ -933,6 +996,10 @@ struct TaskLine: View {
             Button("Due Today") { session.setDue(task.id, Store.localDate()) }
             Button("Due Tomorrow") { session.setDue(task.id, When.shortcuts(today: Store.localDate()).tomorrow) }
             if task.dueDate != nil { Button("Remove Due Date") { session.setDue(task.id, nil) } }
+            if let moving, let index = moving.rows.firstIndex(of: task.id) {
+                if index > 0 { Button("Move Up") { session.reorder(moving.place, rows: moving.rows, from: IndexSet(integer: index), to: index - 1) } }
+                if index < moving.rows.count - 1 { Button("Move Down") { session.reorder(moving.place, rows: moving.rows, from: IndexSet(integer: index), to: index + 2) } }
+            }
             Button("Delete", role: .destructive) { session.delete(task.id) }
     }
 }
@@ -1515,12 +1582,14 @@ struct FileTile: View {
     /// Save to…: a copy under the file's own name, while Android's Save dialog shows.
     @State var saving: URL?
     @State var showingSave = false
+    /// A photo shown full screen, in the app (as the iPhone's Quick Look), instead of a browser download.
+    @State var viewing = false
 
     var body: some View {
         let _ = session.version
         let size = file.state == "pending" ? "Uploading…" : ByteCountFormatter.string(fromByteCount: Int64(file.byteSize), countStyle: .file)
         let isPhoto = file.contentType.hasPrefix("image/")
-        Button { session.openFile(file) } label: {
+        Button { if isPhoto && photo != nil { viewing = true } else { session.openFile(file) } } label: {
             if isPhoto {
                 VStack(alignment: .leading, spacing: 6) {
                     ZStack {
@@ -1548,8 +1617,11 @@ struct FileTile: View {
                 if moves.up { Button("Move Up") { moves.move(true) } }
                 if moves.down { Button("Move Down") { moves.move(false) } }
             }
-            Button("Open") { session.openFile(file) }
+            Button("Open") { if isPhoto && photo != nil { viewing = true } else { session.openFile(file) } }
             if file.state == "ready" { Button("Save to…") { Task { await save() } } }
+        }
+        .sheet(isPresented: $viewing) {
+            PhotoViewer(url: photo, name: file.name, save: { viewing = false; Task { await save() } })
         }
         // Download, as the iPhone's: Android's own Save dialog, for this one file.
         .withDocumentExporter(isPresented: $showingSave, contentType: .data, documentURL: saving) { _ in
@@ -1574,6 +1646,33 @@ struct FileTile: View {
             showingSave = true
         } catch {
             try? FileManager.default.removeItem(at: folder)
+        }
+    }
+}
+
+/// A photo on a black ground, fitted to the screen, with its name, Save to… and Done.
+struct PhotoViewer: View {
+    let url: URL?
+    let name: String
+    let save: () -> Void
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let url {
+                AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
+            }
+            VStack {
+                HStack {
+                    Text(name).font(.subheadline).foregroundStyle(.white).lineLimit(1)
+                    Spacer()
+                    Button("Save to…") { save() }.foregroundStyle(.white)
+                    Button("Done") { dismiss() }.foregroundStyle(.white).padding(.leading, 12)
+                }
+                .padding(16)
+                Spacer()
+            }
         }
     }
 }

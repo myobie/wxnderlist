@@ -826,6 +826,26 @@ enum Place: Hashable {
         }
     }
 
+    /// A list dragged among Home's top-level lists and folders to above the item at `to` (onMove's
+    /// terms), as the iPhone's sidebar does: placed before the item it lands above, else after the last.
+    func moveInSidebar(_ items: [Store.SidebarItem], from: Int, to: Int) {
+        func ref(_ item: Store.SidebarItem) -> SyncEngine.SidebarItemRef {
+            switch item {
+            case .list(let l, _): .list(l.id)
+            case .privateFolder(let f, _): .privateFolder(f.id)
+            case .sharedFolder(let f, _, _): .sharedFolder(f.id)
+            }
+        }
+        guard from < items.count else { return }
+        let moving = items[from]
+        let rest = items.filter { $0.id != moving.id }
+        guard !rest.isEmpty else { return }
+        let target = to > from ? to - 1 : to
+        let placement: SyncEngine.Placement = target < rest.count ? .before(ref(rest[target]).id) : .after(ref(rest[rest.count - 1]).id)
+        let movingRef = ref(moving)
+        perform { try await $0.moveInSidebar(movingRef, placement) }
+    }
+
     /// A row dragged among `rows` (the ids in their drawn order) to above the row at `to`.
     func reorder(_ place: Place, rows: [String], from: IndexSet, to: Int) {
         guard let index = from.first, index < rows.count else { return }
