@@ -29,7 +29,7 @@ const CommandField = {
 
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
-  params: {_csrf_token: csrfToken, tz_offset: -new Date().getTimezoneOffset(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone},
+  params: {_csrf_token: csrfToken, tz_offset: -new Date().getTimezoneOffset(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, languages: navigator.languages},
   uploaders: Uploaders,
   hooks: {...colocatedHooks, AddMenu, CommentBar, CommentForm, DetailCard, TitleField, ResetOnSubmit, Rows, RowMenu, Sidebar, Keys, Dialog, Idle, GrowingField, Page, PageText, PageBlock, WhenPopover, WhenGrid, AgentAvatar, PresenceCapsule, CommandField},
 })

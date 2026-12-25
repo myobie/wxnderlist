@@ -1,5 +1,5 @@
 {
-  "description": "Quick add parsing. `now` is Thursday 2026-11-26 12:00 in UTC. Missing fields mean nil / false / []. Swift today; the Elixir port (LiveView, MCP) must pass the same cases. recurrence_days: a weekly repeat's weekdays, ISO (Monday 1).",
+  "description": "Quick add parsing. `now` is Thursday 2026-11-26 12:00 in UTC. Missing fields mean nil / false / []. Swift today; the Elixir port (LiveView, MCP) must pass the same cases. recurrence_days: a weekly repeat's weekdays, ISO (Monday 1). languages: the person's, read besides English (none when missing).",
   "now": "2026-11-26T12:00:00Z",
   "time_zone": "UTC",
   "cases": [
@@ -242,6 +242,431 @@
     {
       "input": "stretch every 99999999999999999999 days",
       "title": "stretch every 99999999999999999999 days"
+    },
+    {
+      "input": "dinner Thu, 3. Dec",
+      "title": "dinner",
+      "due_date": "2026-12-03"
+    },
+    {
+      "input": "dinner 25. Dec",
+      "title": "dinner",
+      "due_date": "2026-12-25"
+    },
+    {
+      "input": "dinner 25. December at 5pm",
+      "title": "dinner",
+      "due_date": "2026-12-25",
+      "remind_at": "2026-12-25T17:00:00Z"
+    },
+    {
+      "input": "Thu, 25. Dec",
+      "title": "Thu, 25. Dec",
+      "due_date": "2026-12-25"
+    },
+    {
+      "input": "call 2.Jan",
+      "title": "call",
+      "due_date": "2027-01-02"
+    },
+    {
+      "input": "dinner 5. May",
+      "title": "dinner",
+      "due_date": "2027-05-05"
+    },
+    {
+      "input": "step 5. May need glue",
+      "title": "step 5. May need glue"
+    },
+    {
+      "input": "section 2. Mark as done",
+      "title": "section 2. Mark as done"
+    },
+    {
+      "input": "3 decide",
+      "title": "3 decide"
+    },
+    {
+      "input": "Essen Do, 3. Dez",
+      "languages": [
+        "de"
+      ],
+      "title": "Essen",
+      "due_date": "2026-12-03"
+    },
+    {
+      "input": "Essen am 25. Dezember",
+      "languages": [
+        "de"
+      ],
+      "title": "Essen",
+      "due_date": "2026-12-25"
+    },
+    {
+      "input": "Miete bis zum 1. März",
+      "languages": [
+        "de"
+      ],
+      "title": "Miete",
+      "due_date": "2027-03-01"
+    },
+    {
+      "input": "Grillen 5. August 18 Uhr",
+      "languages": [
+        "de"
+      ],
+      "title": "Grillen 18 Uhr",
+      "due_date": "2027-08-05"
+    },
+    {
+      "input": "Geschenke 24.12.",
+      "languages": [
+        "de"
+      ],
+      "title": "Geschenke",
+      "due_date": "2026-12-24"
+    },
+    {
+      "input": "Termin Fr., 08.01.2027",
+      "languages": [
+        "de"
+      ],
+      "title": "Termin",
+      "due_date": "2027-01-08"
+    },
+    {
+      "input": "Termin 08.01.27",
+      "languages": [
+        "de"
+      ],
+      "title": "Termin",
+      "due_date": "2027-01-08"
+    },
+    {
+      "input": "Geschenke 24.12.",
+      "title": "Geschenke 24.12."
+    },
+    {
+      "input": "Server 10.1.10.1 prüfen",
+      "languages": [
+        "de"
+      ],
+      "title": "Server 10.1.10.1 prüfen"
+    },
+    {
+      "input": "Müll rausbringen heute",
+      "languages": [
+        "de"
+      ],
+      "title": "Müll rausbringen",
+      "due_date": "2026-11-26"
+    },
+    {
+      "input": "Mama anrufen morgen",
+      "languages": [
+        "de"
+      ],
+      "title": "Mama anrufen",
+      "due_date": "2026-11-27"
+    },
+    {
+      "input": "Mama anrufen morgen",
+      "title": "Mama anrufen morgen"
+    },
+    {
+      "input": "Am Morgen joggen",
+      "languages": [
+        "de"
+      ],
+      "title": "Am Morgen joggen"
+    },
+    {
+      "input": "Zahnarzt am Montag",
+      "languages": [
+        "de"
+      ],
+      "title": "Zahnarzt",
+      "due_date": "2026-11-30"
+    },
+    {
+      "input": "Zahnarzt nächsten Donnerstag",
+      "languages": [
+        "de"
+      ],
+      "title": "Zahnarzt",
+      "due_date": "2026-12-03"
+    },
+    {
+      "input": "Yoga jeden Montag",
+      "languages": [
+        "de"
+      ],
+      "title": "Yoga jeden Montag"
+    },
+    {
+      "input": "Do laundry",
+      "languages": [
+        "de"
+      ],
+      "title": "Do laundry"
+    },
+    {
+      "input": "So schnell wie möglich",
+      "languages": [
+        "de"
+      ],
+      "title": "So schnell wie möglich"
+    },
+    {
+      "input": "Call Sam friday, Bericht",
+      "languages": [
+        "de"
+      ],
+      "title": "Call Sam , Bericht",
+      "due_date": "2026-11-27"
+    },
+    {
+      "input": "Dîner mar. 1er déc.",
+      "languages": [
+        "fr"
+      ],
+      "title": "Dîner",
+      "due_date": "2026-12-01"
+    },
+    {
+      "input": "Rendez-vous le 14 février",
+      "languages": [
+        "fr"
+      ],
+      "title": "Rendez-vous",
+      "due_date": "2027-02-14"
+    },
+    {
+      "input": "Dîner 5 nov 20 invités",
+      "languages": [
+        "fr"
+      ],
+      "title": "Dîner 20 invités",
+      "due_date": "2027-11-05"
+    },
+    {
+      "input": "Appeler mon frère demain",
+      "languages": [
+        "fr"
+      ],
+      "title": "Appeler mon frère",
+      "due_date": "2026-11-27"
+    },
+    {
+      "input": "Appeler mon frère",
+      "languages": [
+        "fr"
+      ],
+      "title": "Appeler mon frère"
+    },
+    {
+      "input": "Marché aujourd’hui",
+      "languages": [
+        "fr"
+      ],
+      "title": "Marché",
+      "due_date": "2026-11-26"
+    },
+    {
+      "input": "Réunion jeudi prochain",
+      "languages": [
+        "fr"
+      ],
+      "title": "Réunion",
+      "due_date": "2026-12-03"
+    },
+    {
+      "input": "Courses tous les lundi",
+      "languages": [
+        "fr"
+      ],
+      "title": "Courses tous les lundi"
+    },
+    {
+      "input": "Cena el 25 de diciembre",
+      "languages": [
+        "es"
+      ],
+      "title": "Cena",
+      "due_date": "2026-12-25"
+    },
+    {
+      "input": "Llamar a Ana mañana",
+      "languages": [
+        "es"
+      ],
+      "title": "Llamar a Ana",
+      "due_date": "2026-11-27"
+    },
+    {
+      "input": "Correr por la mañana",
+      "languages": [
+        "es"
+      ],
+      "title": "Correr por la mañana"
+    },
+    {
+      "input": "Dentista el lunes",
+      "languages": [
+        "es"
+      ],
+      "title": "Dentista",
+      "due_date": "2026-11-30"
+    },
+    {
+      "input": "Yoga todos los martes",
+      "languages": [
+        "es"
+      ],
+      "title": "Yoga todos los martes"
+    },
+    {
+      "input": "Cena gio, 3 dic",
+      "languages": [
+        "it"
+      ],
+      "title": "Cena",
+      "due_date": "2026-12-03"
+    },
+    {
+      "input": "Affitto entro il 1 settembre",
+      "languages": [
+        "it"
+      ],
+      "title": "Affitto",
+      "due_date": "2027-09-01"
+    },
+    {
+      "input": "Scuola lun 6 set",
+      "languages": [
+        "it"
+      ],
+      "title": "Scuola",
+      "due_date": "2027-09-06"
+    },
+    {
+      "input": "Comprare 5 set di posate",
+      "languages": [
+        "it"
+      ],
+      "title": "Comprare 5 set di posate"
+    },
+    {
+      "input": "Dentista venerdì",
+      "languages": [
+        "it"
+      ],
+      "title": "Dentista",
+      "due_date": "2026-11-27"
+    },
+    {
+      "input": "AirPods 3rd gen",
+      "languages": [
+        "it"
+      ],
+      "title": "AirPods 3rd gen"
+    },
+    {
+      "input": "Eten do 3 dec",
+      "languages": [
+        "nl"
+      ],
+      "title": "Eten",
+      "due_date": "2026-12-03"
+    },
+    {
+      "input": "Verjaardag 1 mrt",
+      "languages": [
+        "nl"
+      ],
+      "title": "Verjaardag",
+      "due_date": "2027-03-01"
+    },
+    {
+      "input": "Bellen vandaag",
+      "languages": [
+        "nl"
+      ],
+      "title": "Bellen",
+      "due_date": "2026-11-26"
+    },
+    {
+      "input": "Huiswerk voor morgen",
+      "languages": [
+        "nl"
+      ],
+      "title": "Huiswerk",
+      "due_date": "2026-11-27"
+    },
+    {
+      "input": "Tandarts volgende donderdag",
+      "languages": [
+        "nl"
+      ],
+      "title": "Tandarts",
+      "due_date": "2026-12-03"
+    },
+    {
+      "input": "Jantar 25 de dezembro",
+      "languages": [
+        "pt"
+      ],
+      "title": "Jantar",
+      "due_date": "2026-12-25"
+    },
+    {
+      "input": "Consulta 5 de out.",
+      "languages": [
+        "pt"
+      ],
+      "title": "Consulta",
+      "due_date": "2027-10-05"
+    },
+    {
+      "input": "Rate 5 out of 10",
+      "languages": [
+        "pt"
+      ],
+      "title": "Rate 5 out of 10"
+    },
+    {
+      "input": "Ligar amanhã",
+      "languages": [
+        "pt"
+      ],
+      "title": "Ligar",
+      "due_date": "2026-11-27"
+    },
+    {
+      "input": "Dentista na segunda-feira",
+      "languages": [
+        "pt"
+      ],
+      "title": "Dentista",
+      "due_date": "2026-11-30"
+    },
+    {
+      "input": "Segunda opinião",
+      "languages": [
+        "pt"
+      ],
+      "title": "Segunda opinião"
+    },
+    {
+      "input": "Dinner Sa 5. Dez, call mamma",
+      "languages": [
+        "de-DE",
+        "en-GB",
+        "it_IT",
+        "xx"
+      ],
+      "title": "Dinner , call mamma",
+      "due_date": "2026-12-05"
     }
   ],
   "suggestions_description": "The add fields offer a date to tap instead of reading it: `label` is what they show, `title` what's left once it's tapped (a star or tags stay as typed). No `label`: nothing to offer.",
@@ -324,6 +749,25 @@
       "input": "gym every mon and thu",
       "label": "Today · Every week on Mon, Thu",
       "title": "gym"
+    },
+    {
+      "input": "Essen Do, 3. Dez",
+      "languages": [
+        "de"
+      ],
+      "label": "Dec 3",
+      "title": "Essen"
+    },
+    {
+      "input": "Thu, 25. Dec"
+    },
+    {
+      "input": "Zahnarzt am Montag",
+      "languages": [
+        "de"
+      ],
+      "label": "Monday",
+      "title": "Zahnarzt"
     }
   ],
   "adding_description": "What an add field adds when no suggestion was tapped: the words as typed, a star and tags read, no dates.",

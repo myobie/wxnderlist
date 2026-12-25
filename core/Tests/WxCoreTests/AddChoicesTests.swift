@@ -36,6 +36,26 @@ struct AddChoicesTests {
         #expect(labels(choices.menu(for: "buy milk friday", smartDates: false, canAssign: false, now: now, timeZone: utc)) == ["Today", "Tomorrow", "☆"])
     }
 
+    /// A page or a link has no date: its title keeps every word, and no chip shows.
+    @Test func aPageOrLinkKeepsItsDateWords() {
+        let choices = AddChoices()
+        for text in ["/page Thu, 25. Dec", "page: Dinner tomorrow", "https://example.com/menu dinner friday", "Dinner friday\nBring wine"] {
+            let submit = choices.submit(text, smartDates: true, now: now, timeZone: utc, languages: [])
+            #expect(submit.text == text && submit.dates == nil, "\(text)")
+            #expect(choices.chips(for: text, smartDates: true, canAssign: false, now: now, timeZone: utc, languages: []).isEmpty, "\(text)")
+        }
+        #expect(MixedAdd.parse(choices.submit("/page Thu, 25. Dec", smartDates: true, now: now, timeZone: utc).text, dates: .tapped(nil)).title == "Thu, 25. Dec")
+        // "/todo" keeps it a to-do, so its date is taken.
+        #expect(choices.submit("/todo Dinner friday", smartDates: true, now: now, timeZone: utc).dates?.dueDate == "2026-11-27")
+    }
+
+    @Test func aDateInAnotherLanguage() {
+        let choices = AddChoices()
+        #expect(labels(choices.chips(for: "Essen Do, 3. Dez", smartDates: true, canAssign: false, now: now, timeZone: utc, languages: ["de"])) == ["✓Dec 3"])
+        #expect(choices.submit("Essen Do, 3. Dez", smartDates: true, now: now, timeZone: utc, languages: ["de"]).text == "Essen")
+        #expect(choices.submit("Essen Do, 3. Dez", smartDates: true, now: now, timeZone: utc, languages: []).dates == nil)
+    }
+
     @Test func tappingSetsEachAndAddingUsesThem() {
         var choices = AddChoices()
         let text = "call mom monday"

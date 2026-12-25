@@ -35,6 +35,8 @@ public actor SyncEngine {
     public func setRefusalHandler(_ handler: (@Sendable (Refusal) -> Void)?) { refusalHandler = handler }
     /// The server answered 404 to several settings at once: it predates that, so send them one by one.
     var settingsOneByOne = false
+    /// The server doesn't know the `languages` setting (`adoptLanguages`).
+    var languagesRefused = false
     var liveTask: _Concurrency.Task<Void, Never>?
     var liveChangeHandler: (@Sendable () -> Void)?
 

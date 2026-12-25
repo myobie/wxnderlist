@@ -15,8 +15,8 @@ defmodule Wx.MixedAdd do
 
   @url ~r/https?:\/\/\S+/
 
-  @doc "`dates` as `Wx.QuickAdd.reading/4` takes it (`:read`, or `{:tapped, quick}` from an add field)."
-  def parse(input, now \\ DateTime.utc_now(), offset_seconds \\ 0, dates \\ :read) do
+  @doc "`dates` as `Wx.QuickAdd.reading/4` takes it (`:read`, or `{:tapped, quick}` from an add field), `languages` as `Wx.QuickAdd.parse/4`."
+  def parse(input, now \\ DateTime.utc_now(), offset_seconds \\ 0, dates \\ :read, languages \\ []) do
     {text, starred} = input |> String.trim() |> bang()
 
     todo = command("/todo", text)
@@ -25,7 +25,7 @@ defmodule Wx.MixedAdd do
     cond do
       todo not in [nil, ""] ->
         todo = todo |> String.split("\n") |> Enum.map_join(" ", &String.trim/1)
-        quick = Wx.QuickAdd.reading(todo, dates, now, offset_seconds)
+        quick = Wx.QuickAdd.reading(todo, dates, now, offset_seconds, languages)
         %__MODULE__{kind: "todo", title: quick.title, starred: starred or quick.starred, quick: quick}
 
       rest not in [nil, ""] ->
@@ -41,7 +41,7 @@ defmodule Wx.MixedAdd do
         %__MODULE__{kind: "link", title: if(rest == "", do: host(url), else: rest), url: url, starred: starred}
 
       true ->
-        quick = Wx.QuickAdd.reading(text, dates, now, offset_seconds)
+        quick = Wx.QuickAdd.reading(text, dates, now, offset_seconds, languages)
         %__MODULE__{kind: "todo", title: quick.title, starred: starred or quick.starred, quick: quick}
     end
   end

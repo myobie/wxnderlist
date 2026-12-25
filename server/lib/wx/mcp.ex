@@ -1339,7 +1339,7 @@ defmodule Wx.MCP do
   # `previous` (the one before it in a batch).
   defp add_task(%{"list" => list_ref, "title" => title} = args, user, previous) do
     with {:ok, list} <- find_list(list_ref, user) do
-      parsed = if args["literal"], do: %Wx.QuickAdd{title: title}, else: Wx.QuickAdd.parse(title, DateTime.utc_now(), Web.utc_offset(Web.time_zone(user)))
+      parsed = if args["literal"], do: %Wx.QuickAdd{title: title}, else: Wx.QuickAdd.parse(title, DateTime.utc_now(), Web.utc_offset(Web.time_zone(user)), languages: Web.languages(user))
       id = Web.new_id()
       {title, rest} = Wx.Task.split_title(parsed.title)
 

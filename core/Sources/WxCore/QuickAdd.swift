@@ -6,6 +6,8 @@ import Foundation
 /// Understood (case-insensitive, anywhere in the text):
 ///   - dates: today, tonight, tomorrow, next week, (next) monday…sunday,
 ///     in N days/weeks/months, dec 5 / 5 dec / december 5th, 2026-12-05
+///     (and "25. Dec"); these also in the person's other languages (`DateWords`): heute, morgen,
+///     Montag, Do, 25. Dez, 25.12.
 ///   - times: at 5pm, at 5:30pm, at 17:00, noon (a time sets a reminder)
 ///   - repeats: daily / weekly / monthly / yearly, every day / week / month / year,
 ///     every N days…, every monday, every month on the 1st
@@ -92,8 +94,9 @@ public struct QuickAdd: Equatable, Sendable {
     }
 
     /// A date, time or repeat in `input` to offer (nil: none, or nothing would be left of the title).
-    public static func suggestion(for input: String, now: Date = Date(), timeZone: TimeZone = .current) -> Suggestion? {
-        let quick = parse(input, now: now, timeZone: timeZone, star: false)
+    public static func suggestion(for input: String, now: Date = Date(), timeZone: TimeZone = .current,
+                                  languages: [String] = Locale.preferredLanguages) -> Suggestion? {
+        let quick = parse(input, now: now, timeZone: timeZone, star: false, languages: languages)
         guard quick.dueDate != nil || quick.remindAt != nil || quick.recurrenceType != nil,
               quick.title != input.split(whereSeparator: \.isWhitespace).joined(separator: " ") else { return nil }
         return Suggestion(label: label(quick, now: now, timeZone: timeZone), quick: quick)
@@ -106,9 +109,10 @@ public struct QuickAdd: Equatable, Sendable {
         case tapped(QuickAdd?)
     }
 
-    public static func reading(_ input: String, dates: Dates, now: Date = Date(), timeZone: TimeZone = .current) -> QuickAdd {
+    public static func reading(_ input: String, dates: Dates, now: Date = Date(), timeZone: TimeZone = .current,
+                               languages: [String] = Locale.preferredLanguages) -> QuickAdd {
         switch dates {
-        case .read: parse(input, now: now, timeZone: timeZone)
+        case .read: parse(input, now: now, timeZone: timeZone, languages: languages)
         case .tapped(let accepted): adding(input, accepted: accepted, now: now, timeZone: timeZone)
         }
     }
@@ -162,9 +166,11 @@ public struct QuickAdd: Equatable, Sendable {
     }
 
     /// `dates: false` reads no dates, times or repeats (their words stay in the title);
-    /// `star: false` leaves a `*` or `!` in it.
+    /// `star: false` leaves a `*` or `!` in it. `languages`: the person's, read besides English
+    /// (the device's; in the apps `Store.dateLanguages`).
     public static func parse(_ input: String, now: Date = Date(), timeZone: TimeZone = .current,
-                             dates: Bool = true, star: Bool = true) -> QuickAdd {
+                             dates: Bool = true, star: Bool = true,
+                             languages: [String] = Locale.preferredLanguages) -> QuickAdd {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         calendar.firstWeekday = 2
@@ -174,9 +180,10 @@ public struct QuickAdd: Equatable, Sendable {
         var due: Date?
         var time: (h: Int, m: Int)?
 
-        /// Removes the first case-insensitive match of `pattern` and returns its captures.
-        func take(_ pattern: String) -> [String]? {
-            guard let re = try? NSRegularExpression(pattern: "(?<=\\s)(?:(?:on|by|due|at)\\s+)?" + pattern + "(?=[\\s,.;]|$)", options: [.caseInsensitive]),
+        /// Removes the first case-insensitive match of `pattern` (and a word of `before` in front
+        /// of it) and returns its captures.
+        func take(_ pattern: String, before: String = "on|by|due|at") -> [String]? {
+            guard let re = try? NSRegularExpression(pattern: "(?<=\\s)(?:(?:\(before))\\s+)?" + pattern + "(?=[\\s,.;]|$)", options: [.caseInsensitive]),
                 let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
             else { return nil }
             let groups = (1..<m.numberOfRanges).map { i -> String in
@@ -188,8 +195,6 @@ public struct QuickAdd: Equatable, Sendable {
 
         let weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
         let weekdayPattern = "(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday)?"
-        /// A weekday before a date ("thu 3 dec", "friday, dec 4") goes with it.
-        let weekdayPrefix = "(?:(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday)?,?\\s+)?"
         func weekdayNumber(_ s: String) -> Int { weekdays.firstIndex { $0.hasPrefix(String(s.prefix(3))) }! + 1 }
         /// The next `weekday`, today included unless `strictlyAfter`.
         func next(weekday: Int, strictlyAfter: Bool) -> Date {
@@ -197,8 +202,6 @@ public struct QuickAdd: Equatable, Sendable {
             while calendar.component(.weekday, from: d) != weekday { d = calendar.date(byAdding: .day, value: 1, to: d)! }
             return d
         }
-        let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-        let monthPattern = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
         /// The next date with this month and day, today included.
         /// A day past the end of its month is the month's last day ("the 31st" in
         /// November, "feb 30"); an impossible month is no date (as on the server).
@@ -256,12 +259,15 @@ public struct QuickAdd: Equatable, Sendable {
 
         // Dates.
         if due == nil {
-            if take("today") != nil {
+            let words = DateWords(languages)
+            let before = words.before
+            func named(_ day: String, _ month: String) -> Date? { words.month(month).flatMap { upcoming(month: $0, day: Int(day)!) } }
+            if take(words.today, before: before) != nil {
                 due = today
             } else if take("tonight") != nil {
                 due = today
                 time = (20, 0)
-            } else if take("tomorrow|tmrw") != nil {
+            } else if take(words.tomorrow, before: before) != nil {
                 due = calendar.date(byAdding: .day, value: 1, to: today)
             } else if take("next\\s+week") != nil {
                 due = next(weekday: 2, strictlyAfter: true)
@@ -269,14 +275,21 @@ public struct QuickAdd: Equatable, Sendable {
                 let n = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3][g[0]] ?? Int(g[0]) ?? 1
                 let component: Calendar.Component = [ "day": .day, "week": .weekOfYear, "month": .month, "year": .year][unit(g[1])]!
                 due = calendar.date(byAdding: component, value: n, to: today)
-            } else if let g = take("(\\d{4})-(\\d{2})-(\\d{2})") {
+            } else if let g = take("(\\d{4})-(\\d{2})-(\\d{2})", before: before) {
                 due = clamped(year: Int(g[0]) ?? 0, month: Int(g[1]) ?? 0, day: Int(g[2]) ?? 0)
-            } else if let g = take(weekdayPrefix + monthPattern + "\\s+(\\d{1,2})(?:st|nd|rd|th)?") {
-                due = upcoming(month: months.firstIndex(of: g[0])! + 1, day: Int(g[1])!)
-            } else if let g = take(weekdayPrefix + "(\\d{1,2})(?:st|nd|rd|th)?\\s+" + monthPattern) {
-                due = upcoming(month: months.firstIndex(of: g[1])! + 1, day: Int(g[0])!)
-            } else if let g = take("(next\\s+)?" + weekdayPattern) {
+            } else if let g = take(words.weekdayDayMonth, before: before) {
+                due = named(g[0], g[1])
+            } else if let g = take(words.monthDay, before: before) {
+                due = named(g[1], g[0])
+            } else if let g = take(words.dayMonth, before: before) {
+                due = named(g[0], g[1])
+            } else if words.dottedNumbers, let g = take(words.numbers, before: before) {
+                due = g[2].isEmpty ? upcoming(month: Int(g[1])!, day: Int(g[0])!)
+                    : clamped(year: Int(g[2])! + (g[2].count == 2 ? 2000 : 0), month: Int(g[1])!, day: Int(g[0])!)
+            } else if let g = take("(next\\s+)?" + words.notOrdinary + weekdayPattern, before: before) {
                 due = next(weekday: weekdayNumber(g[1]), strictlyAfter: !g[0].isEmpty)
+            } else if words.others, let g = take(words.otherWeekday, before: before) {
+                due = words.weekday(g[1]).map { next(weekday: $0, strictlyAfter: !g[0].isEmpty || !g[2].isEmpty) }
             }
         }
 

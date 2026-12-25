@@ -7,7 +7,7 @@ defmodule Wx.QuickAddTest do
     {:ok, now, 0} = DateTime.from_iso8601(@fixtures["now"])
 
     for c <- @fixtures["cases"] do
-      got = Wx.QuickAdd.parse(c["input"], now, 0)
+      got = Wx.QuickAdd.parse(c["input"], now, 0, languages: c["languages"] || [])
 
       expected = %Wx.QuickAdd{
         title: c["title"],
@@ -28,7 +28,7 @@ defmodule Wx.QuickAddTest do
     {:ok, now, 0} = DateTime.from_iso8601(@fixtures["now"])
 
     for c <- @fixtures["suggestions"] do
-      case Wx.QuickAdd.suggestion(c["input"], now, 0) do
+      case Wx.QuickAdd.suggestion(c["input"], now, 0, c["languages"] || []) do
         nil ->
           assert c["label"] == nil, "#{c["input"]}: no suggestion"
 
@@ -36,7 +36,7 @@ defmodule Wx.QuickAddTest do
           assert {label, quick.title} == {c["label"], c["title"]}, c["input"]
           # Tapped: the field's words added with those dates are the full reading less its star.
           added = Wx.QuickAdd.adding(quick.title, quick, now, 0)
-          full = Wx.QuickAdd.parse(c["input"], now, 0)
+          full = Wx.QuickAdd.parse(c["input"], now, 0, languages: c["languages"] || [])
           assert added == %{full | title: added.title, tags: added.tags}, c["input"]
       end
     end

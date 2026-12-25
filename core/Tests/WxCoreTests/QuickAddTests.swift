@@ -5,6 +5,7 @@ import Testing
 struct QuickAddFixtures: Decodable {
     struct Case: Decodable {
         let input: String
+        let languages: [String]?
         let title: String
         let due_date: String?
         let remind_at: String?
@@ -16,6 +17,7 @@ struct QuickAddFixtures: Decodable {
     }
     struct Suggestion: Decodable {
         let input: String
+        let languages: [String]?
         let label: String?
         let title: String?
     }
@@ -32,7 +34,7 @@ struct QuickAddFixtures: Decodable {
         let now = ISO8601DateFormatter().date(from: fixtures.now)!
         let zone = TimeZone(identifier: fixtures.time_zone)!
         for c in fixtures.cases {
-            let got = QuickAdd.parse(c.input, now: now, timeZone: zone)
+            let got = QuickAdd.parse(c.input, now: now, timeZone: zone, languages: c.languages ?? [])
             let expected = QuickAdd(
                 title: c.title, dueDate: c.due_date, remindAt: c.remind_at, recurrenceType: c.recurrence_type,
                 recurrenceInterval: c.recurrence_interval, recurrenceDays: c.recurrence_days, starred: c.starred ?? false, tags: c.tags ?? [])
@@ -46,13 +48,13 @@ struct QuickAddFixtures: Decodable {
         let now = ISO8601DateFormatter().date(from: fixtures.now)!
         let zone = TimeZone(identifier: fixtures.time_zone)!
         for c in fixtures.suggestions {
-            let got = QuickAdd.suggestion(for: c.input, now: now, timeZone: zone)
+            let got = QuickAdd.suggestion(for: c.input, now: now, timeZone: zone, languages: c.languages ?? [])
             #expect(got?.label == c.label, "\(c.input)")
             #expect(got?.quick.title == c.title, "\(c.input)")
             if let got {
                 // Tapped: what the field then holds, added with those dates, is the full reading less its star.
                 let added = QuickAdd.adding(got.quick.title, accepted: got.quick, now: now, timeZone: zone)
-                var full = QuickAdd.parse(c.input, now: now, timeZone: zone)
+                var full = QuickAdd.parse(c.input, now: now, timeZone: zone, languages: c.languages ?? [])
                 full.title = added.title
                 full.tags = added.tags
                 #expect(added == full, "\(c.input)")

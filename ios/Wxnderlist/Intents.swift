@@ -28,7 +28,7 @@ struct AddToDoIntent: AppIntent {
             let listID = list.flatMap { name in (try? session.store.lists())?.first { $0.title.localizedCaseInsensitiveCompare(name) == .orderedSame }?.id }
             // Spoken: nothing to tap, so dates are read from the words.
             session.addTask(text, to: listID, dates: .read)
-            return .result(dialog: "Added “\(QuickAdd.parse(text).title)”.")
+            return .result(dialog: "Added “\(QuickAdd.parse(text, languages: session.store.dateLanguages()).title)”.")
         }
         if let item = SharedInbox.Item.from(text: text, url: nil) { try? SharedInbox.add(item) }
         return .result(dialog: "Saved; it'll be added when you open Wxnderlist.")

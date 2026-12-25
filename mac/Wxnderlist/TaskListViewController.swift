@@ -1166,7 +1166,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         addChoices = AddChoices()
         addField.stringValue = ""
         // The date tapped, or the one in the words unless it was turned off (AddChoices.submit).
-        let (title, dates) = choices.submit(text, smartDates: (try? model.store.setting("smart_dates")) != "false")
+        let (title, dates) = choices.submit(text, smartDates: (try? model.store.setting("smart_dates")) != "false", languages: model.store.dateLanguages())
         model.addTask(title, dates: .tapped(dates), starred: choices.starred, assigneeID: choices.assigneeID)
         drawAddChips()
         Sounds.play(.add)
@@ -1179,14 +1179,14 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     var addChips: [AddChoices.Chip] {
         let text = addField.stringValue
         if MixedAdd.parse(text, dates: .tapped(nil)).kind != .todo { return [] }
-        return addChoices.chips(for: text, smartDates: (try? model.store.setting("smart_dates")) != "false", canAssign: assignListID != nil)
+        return addChoices.chips(for: text, smartDates: (try? model.store.setting("smart_dates")) != "false", canAssign: assignListID != nil, languages: model.store.dateLanguages())
     }
 
     /// The … menu's choices: all of them (dates, star, who it's for).
     var addMenu: [AddChoices.Chip] {
         let text = addField.stringValue
         if MixedAdd.parse(text, dates: .tapped(nil)).kind != .todo { return [] }
-        return addChoices.menu(for: text, smartDates: (try? model.store.setting("smart_dates")) != "false", canAssign: assignListID != nil)
+        return addChoices.menu(for: text, smartDates: (try? model.store.setting("smart_dates")) != "false", canAssign: assignListID != nil, languages: model.store.dateLanguages())
     }
 
     /// What a … menu choice says.
