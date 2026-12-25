@@ -551,10 +551,9 @@ struct PageEngineTests {
         }
         let merged = try #require(try engine.store.page(forTask: task.id))
         #expect(merged.revision == 7)
-        // Both inserted after "Plan" at once: either may come first.
-        #expect(merged.blocks.map(\.id) == ["t1"] && merged.blocks.first?.style == .heading)
-        #expect(["Plan it\nEnd", "Plan\nEnd it"].contains(merged.blocks.first?.text ?? ""))
-        #expect(merged.plainText == "# " + (merged.blocks.first?.text ?? ""))
+        // My new title, their heading, and the divider gone; "End" stays writing (it isn't a heading).
+        #expect(merged.blocks == [.text("Plan it", style: .heading, id: "t1"), .text("End", id: "t2")])
+        #expect(merged.plainText == "# Plan it\nEnd")
     }
 }
 

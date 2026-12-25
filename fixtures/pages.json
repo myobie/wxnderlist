@@ -1460,7 +1460,7 @@
       ]
     },
     {
-      "name": "remove a divider between styled text",
+      "name": "remove a divider between a list and writing: each keeps its style",
       "blocks": [
         {
           "id": "b1",
@@ -1488,8 +1488,123 @@
         {
           "id": "b1",
           "kind": "text",
-          "text": "One\nTwo",
+          "text": "One",
           "style": "bullet"
+        },
+        {
+          "id": "b3",
+          "kind": "text",
+          "text": "Two"
+        }
+      ]
+    },
+    {
+      "name": "remove a link in a page of headings and lists: only neighbours with the same style join",
+      "blocks": [
+        {
+          "id": "b1",
+          "kind": "text",
+          "text": "Plan",
+          "style": "heading"
+        },
+        {
+          "id": "b2",
+          "kind": "text",
+          "text": "Milk",
+          "style": "bullet"
+        },
+        {
+          "id": "b3",
+          "kind": "link",
+          "ref": "l1"
+        },
+        {
+          "id": "b4",
+          "kind": "text",
+          "text": "Eggs",
+          "style": "bullet"
+        },
+        {
+          "id": "b5",
+          "kind": "text",
+          "text": "Notes"
+        },
+        {
+          "id": "b6",
+          "kind": "text",
+          "text": "Later",
+          "style": "subheading"
+        }
+      ],
+      "ops": [
+        {
+          "op": "remove",
+          "block": "b3"
+        }
+      ],
+      "result": [
+        {
+          "id": "b1",
+          "kind": "text",
+          "text": "Plan",
+          "style": "heading"
+        },
+        {
+          "id": "b2",
+          "kind": "text",
+          "text": "Milk\nEggs",
+          "style": "bullet"
+        },
+        {
+          "id": "b5",
+          "kind": "text",
+          "text": "Notes"
+        },
+        {
+          "id": "b6",
+          "kind": "text",
+          "text": "Later",
+          "style": "subheading"
+        }
+      ]
+    },
+    {
+      "name": "remove a file between a heading and writing: nothing joins",
+      "blocks": [
+        {
+          "id": "b1",
+          "kind": "text",
+          "text": "Title",
+          "style": "heading"
+        },
+        {
+          "id": "b2",
+          "kind": "file",
+          "ref": "f1"
+        },
+        {
+          "id": "b3",
+          "kind": "text",
+          "text": "Body"
+        }
+      ],
+      "ops": [
+        {
+          "op": "remove",
+          "block": "b2"
+        }
+      ],
+      "result": [
+        {
+          "id": "b1",
+          "kind": "text",
+          "text": "Title",
+          "style": "heading"
+        },
+        {
+          "id": "b3",
+          "kind": "text",
+          "text": "Body"
         }
       ]
     },

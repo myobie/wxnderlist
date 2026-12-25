@@ -248,9 +248,17 @@ public final class PageDocument: @unchecked Sendable {
     /// After a remove at `i`: the text blocks side by side there join into the first.
     func joinRun(at i: Int, in m: ObjId) throws {
         let all = ordered()
-        guard let run = PageText.run(at: i, all.map { Optional($0.block.kind) }) else { return }
-        let first = all[run.lowerBound].map
-        let blocks = all[run].map(\.block)
+        // From the last group back: each group's blocks are found by place in `all`, which a join
+        // before it doesn't move.
+        for run in PageText.runs(at: i, all.map { ($0.block.kind, $0.block.style) }).reversed() {
+            try join(all[run], in: m)
+        }
+    }
+
+    /// Joins text blocks side by side into the first: its style stays.
+    func join(_ entries: ArraySlice<Entry>, in m: ObjId) throws {
+        let first = entries.first!.map
+        let blocks = entries.map(\.block)
         let (text, _) = PageText.joined(blocks.map { ($0.text ?? "", $0.allMarks) })
         // The first block's text keeps its own marks; the others' move with their text.
         let firstText = blocks.first?.text ?? ""

@@ -781,16 +781,24 @@ extension PageText {
         }
     }
 
-    /// The run of text blocks side by side around the gap before `i`.
-    static func run(at i: Int, _ kinds: [PageBlock.Kind?]) -> Range<Int>? {
+    /// The text blocks side by side around the gap before `i` that join: neighbours with the same
+    /// style, in groups of two or more. A heading never takes in a list, nor a list the writing
+    /// after it: joining keeps only the first block's style.
+    static func runs(at i: Int, _ blocks: [(kind: PageBlock.Kind, style: PageBlock.Style?)]) -> [Range<Int>] {
         var start = i, end = i
-        while start > 0, kinds[start - 1] == .text { start -= 1 }
-        while end < kinds.count, kinds[end] == .text { end += 1 }
-        return end - start > 1 ? start..<end : nil
+        while start > 0, blocks[start - 1].kind == .text { start -= 1 }
+        while end < blocks.count, blocks[end].kind == .text { end += 1 }
+        var groups: [Range<Int>] = []
+        var first = start
+        while first < end {
+            var next = first + 1
+            while next < end, blocks[next].style == blocks[first].style { next += 1 }
+            if next - first > 1 { groups.append(first..<next) }
+            first = next
+        }
+        return groups
     }
 
-    /// The text blocks joined: non-empty texts with newlines between, the
-    /// marks moved with their text. Returns the text and marks.
     static func joined(_ parts: [(text: String, marks: [PageMark])]) -> (String, [PageMark]) {
         var text = ""
         var marks: [PageMark] = []
@@ -805,11 +813,13 @@ extension PageText {
     }
 
     static func joinRun(at i: Int, _ blocks: inout [PageBlock]) {
-        guard let run = run(at: i, blocks.map(\.kind)) else { return }
-        let (text, marks) = joined(blocks[run].map { ($0.text ?? "", $0.allMarks) })
-        blocks[run.lowerBound].text = text
-        blocks[run.lowerBound].marks = PageMark.normalized(marks)
-        blocks.removeSubrange((run.lowerBound + 1)..<run.upperBound)
+        // From the last group back, so the earlier groups' places stay.
+        for run in runs(at: i, blocks.map { ($0.kind, $0.style) }).reversed() {
+            let (text, marks) = joined(blocks[run].map { ($0.text ?? "", $0.allMarks) })
+            blocks[run.lowerBound].text = text
+            blocks[run.lowerBound].marks = PageMark.normalized(marks)
+            blocks.removeSubrange((run.lowerBound + 1)..<run.upperBound)
+        }
     }
 
     /// Marks after a text changes from `old` to `new`, moved as the common

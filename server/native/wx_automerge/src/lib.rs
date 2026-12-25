@@ -391,6 +391,9 @@ fn write_block(doc: &mut AutoCommit, m: &ObjId, block: &Json, position: &str) ->
 /// After a remove at `index`: the run of text blocks side by side there
 /// joins into the first of them: the texts that aren't empty, newlines
 /// between, the first one's style, the others' marks moved with their text.
+/// After a remove at `index`: of the text blocks side by side there, neighbours with the same
+/// style join into the first of them (WxCore `PageText.runs`). A heading never takes in a list,
+/// nor a list the writing after it: a join keeps only the first block's style.
 fn join_run(doc: &mut AutoCommit, m: &ObjId, index: usize) -> AmResult<()> {
     let all = ordered(doc)?;
     let (mut start, mut end) = (index, index);
@@ -400,15 +403,32 @@ fn join_run(doc: &mut AutoCommit, m: &ObjId, index: usize) -> AmResult<()> {
     while end < all.len() && all[end].kind == "text" {
         end += 1;
     }
-    if end - start < 2 {
-        return Ok(());
+    let mut styles = Vec::with_capacity(end - start);
+    for e in &all[start..end] {
+        styles.push(get_str(doc, &e.map, "style")?.filter(|s| STYLES.contains(&s.as_str())));
     }
-    let head = all[start].map.clone();
+    let mut first = start;
+    while first < end {
+        let mut next = first + 1;
+        while next < end && styles[next - start] == styles[first - start] {
+            next += 1;
+        }
+        if next - first > 1 {
+            join(doc, m, &all[first..next])?;
+        }
+        first = next;
+    }
+    Ok(())
+}
+
+/// Joins text blocks side by side into the first: its style stays.
+fn join(doc: &mut AutoCommit, m: &ObjId, blocks: &[Entry]) -> AmResult<()> {
+    let head = blocks[0].map.clone();
     let head_text = match text_of(doc, &head)? {
         Some(t) => t,
         None => doc.put_object(&head, "text", ObjType::Text)?,
     };
-    for next in &all[start + 1..end] {
+    for next in &blocks[1..] {
         let words = block_text(doc, &next.map)?;
         if !words.is_empty() {
             let marks = match text_of(doc, &next.map)? {
