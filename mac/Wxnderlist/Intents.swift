@@ -29,7 +29,7 @@ struct AddToDoIntent: AppIntent {
         if let target { model.selection = .list(target.id) }
         // Spoken: nothing to tap, so dates are read from the words.
         model.addTask(text, dates: .read)
-        return .result(dialog: "Added “\(QuickAdd.parse(text).title)”.")
+        return .result(dialog: "Added “\(QuickAdd.parse(text, languages: model.store.dateLanguages()).title)”.")
     }
 }
 

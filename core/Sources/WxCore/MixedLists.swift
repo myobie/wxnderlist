@@ -131,7 +131,8 @@ public struct MixedAdd: Sendable {
         return (title, page.isEmpty ? nil : page)
     }
 
-    public static func parse(_ input: String, now: Date = Date(), timeZone: TimeZone = .current, dates: QuickAdd.Dates = .read) -> MixedAdd {
+    public static func parse(_ input: String, now: Date = Date(), timeZone: TimeZone = .current, dates: QuickAdd.Dates = .read,
+                             languages: [String] = Locale.preferredLanguages) -> MixedAdd {
         var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         var starred = false
         if text == "!" || text.hasPrefix("! ") { text = String(text.dropFirst()).trimmingCharacters(in: .whitespaces); starred = true }
@@ -139,7 +140,7 @@ public struct MixedAdd: Sendable {
 
         if let rest = prefix("/todo", of: text), !rest.isEmpty {
             let quick = QuickAdd.reading(rest.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " "),
-                                         dates: dates, now: now, timeZone: timeZone)
+                                         dates: dates, now: now, timeZone: timeZone, languages: languages)
             return MixedAdd(kind: .todo, title: quick.title, url: nil, page: nil, starred: starred || quick.starred, quick: quick)
         }
         if let rest = pagePrefix(text), !rest.isEmpty {
@@ -158,7 +159,7 @@ public struct MixedAdd: Sendable {
             rest = rest.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             return MixedAdd(kind: .link, title: rest.isEmpty ? host(url) : rest, url: url, page: nil, starred: starred, quick: nil)
         }
-        let quick = QuickAdd.reading(text, dates: dates, now: now, timeZone: timeZone)
+        let quick = QuickAdd.reading(text, dates: dates, now: now, timeZone: timeZone, languages: languages)
         return MixedAdd(kind: .todo, title: quick.title, url: nil, page: nil, starred: starred || quick.starred, quick: quick)
     }
 
@@ -348,7 +349,7 @@ extension SyncEngine {
     public func addItem(_ text: String, toList listID: String, now: Date = Date(), dates: QuickAdd.Dates = .read,
                         starred: Bool = false, assigneeID: String? = nil, smart: Store.SmartList? = nil,
                         filter: ItemFilter? = nil) throws -> TaskRecord {
-        var parsed = MixedAdd.parse(text, now: now, dates: dates)
+        var parsed = MixedAdd.parse(text, now: now, dates: dates, languages: store.dateLanguages())
         parsed.starred = parsed.starred || starred || smart == .starred
         if parsed.kind == .todo, dates == .read, (try? store.setting("smart_dates")) == "false" {
             // Smart dates off: no date reading, so "tomorrow" stays in the title.

@@ -25,6 +25,7 @@ defmodule WxWeb.AppLive do
     offset = if(connected?(socket), do: get_connect_params(socket)["tz_offset"], else: nil) || 0
     zone = if(connected?(socket), do: get_connect_params(socket)["time_zone"], else: nil)
     if connected?(socket), do: save_time_zone(user, zone)
+    if connected?(socket), do: Web.adopt_languages(user, get_connect_params(socket)["languages"])
 
     {:ok,
      socket
@@ -493,7 +494,8 @@ defmodule WxWeb.AppLive do
     todo = Wx.MixedAdd.parse(text, now, socket.assigns.tz_offset, {:tapped, nil}).kind == "todo"
 
     with true <- todo and Web.setting(socket.assigns.current_user, "smart_dates", "true") != "false",
-         {label, _} = found when label != socket.assigns.add_declined <- Wx.QuickAdd.suggestion(String.trim(text), now, socket.assigns.tz_offset) do
+         languages = Web.languages(socket.assigns.current_user),
+         {label, _} = found when label != socket.assigns.add_declined <- Wx.QuickAdd.suggestion(String.trim(text), now, socket.assigns.tz_offset, languages) do
       found
     else
       _ -> nil
@@ -518,7 +520,7 @@ defmodule WxWeb.AppLive do
 
       text ->
         {text, reading} = submitting(socket, text)
-        m = Wx.MixedAdd.parse(text, DateTime.utc_now(), socket.assigns.tz_offset, reading)
+        m = Wx.MixedAdd.parse(text, DateTime.utc_now(), socket.assigns.tz_offset, reading, Web.languages(user))
         q = m.quick || %Wx.QuickAdd{}
         chosen = {socket.assigns.add_starred, socket.assigns.add_assignee}
         socket = clear_add(socket)
@@ -571,7 +573,7 @@ defmodule WxWeb.AppLive do
     accepted = socket.assigns.add_accepted
     smart = todo and Web.setting(user, "smart_dates", "true") != "false"
     # The date in the words: taken (a set chip) unless it was turned off; then the menu offers it.
-    in_words = if is_nil(accepted) and smart, do: Wx.QuickAdd.suggestion(String.trim(text), now, socket.assigns.tz_offset)
+    in_words = if is_nil(accepted) and smart, do: Wx.QuickAdd.suggestion(String.trim(text), now, socket.assigns.tz_offset, Web.languages(user))
     {suggestion, off} = if in_words && elem(in_words, 0) == socket.assigns.add_declined, do: {nil, in_words}, else: {in_words, nil}
 
     dates =

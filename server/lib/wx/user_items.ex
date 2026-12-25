@@ -28,6 +28,7 @@ defmodule Wx.Setting do
   def default("activity_read_at"), do: ""
   def default("start_week"), do: "monday"
   def default("time_zone"), do: ""
+  def default("languages"), do: ""
   def default("group_by." <> _), do: "auto"
   def default(_), do: "true"
 

@@ -91,6 +91,20 @@ struct StoreTests {
         #expect(try setting().map(\.value) == ["Europe/Berlin"])
     }
 
+    /// A device adds its languages to those already there; only a change is written.
+    @Test func adoptLanguagesAddsTheDevices() async throws {
+        let engine = try engine()
+        let stored = { try engine.store.setting("languages") }
+
+        #expect(try await !engine.adoptLanguages(["en-US", "ja-JP"]))
+        #expect(try stored() == "")
+        #expect(try await engine.adoptLanguages(["fr-FR", "en"]))
+        #expect(try await engine.adoptLanguages(["de-DE"]))
+        #expect(try stored() == "de,fr")
+        #expect(try await !engine.adoptLanguages(["fr-CA"]))
+        #expect(engine.store.dateLanguages(device: ["it-IT", "en"]) == ["de", "fr", "it"])
+    }
+
     @Test func liveUpdatesKeepTheStoredRevision() async throws {
         let engine = try engine()
         let store = engine.store

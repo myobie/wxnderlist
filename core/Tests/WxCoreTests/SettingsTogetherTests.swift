@@ -9,6 +9,8 @@ final class SettingsServer: ApiTransport, @unchecked Sendable {
     let together: Bool
     var rows: [String: [String: JSONValue]] = [:]
     var requests: [String] = []
+    /// Off: a server from before the `languages` setting.
+    var knowsLanguages = true
 
     init(themes: Set<String>, together: Bool) {
         self.themes = themes
@@ -35,6 +37,9 @@ final class SettingsServer: ApiTransport, @unchecked Sendable {
     func check(_ item: JSONValue) throws {
         let id = item["id"]?.stringValue ?? ""
         let key = item["key"]?.stringValue ?? rows[id]?["key"]?.stringValue
+        if key == "languages", !knowsLanguages {
+            throw ApiError(status: 422, body: ["error": "invalid", "fields": ["key": ["is not a known setting"]]])
+        }
         if key == "theme", let value = item["value"]?.stringValue, !themes.contains(value) {
             throw ApiError(status: 422, body: ["error": "invalid", "fields": ["value": ["is not allowed for theme"]]])
         }
@@ -91,6 +96,23 @@ struct SettingsTogetherTests {
         #expect(try store.allPending().isEmpty)
         #expect(server.rows["s-font"]?["value"]?.stringValue == "theme")
         #expect(told.refusals.map(\.message) == ["The server doesn't know the theme “Classic”, so it wasn't saved. The server may need updating."])
+    }
+
+    /// Nobody chose it, so nobody is told; what's sent with it is kept, and it isn't tried again.
+    @Test func aServerThatDoesntKnowLanguagesKeepsTheRestQuietly() async throws {
+        let server = SettingsServer(themes: ["Rosé Pine"], together: true)
+        server.knowsLanguages = false
+        let (store, engine) = try setUp(server)
+        let told = Told()
+        await engine.setRefusalHandler { told.refusals.append($0) }
+        #expect(try await engine.adoptTimeZone("Europe/Berlin"))
+        #expect(try await engine.adoptLanguages(["de-DE"]))
+        try await engine.pushPending()
+        #expect(told.refusals.isEmpty)
+        #expect(try store.allPending().isEmpty)
+        #expect(try store.setting("time_zone") == "Europe/Berlin")
+        #expect(try store.setting("languages") == "")
+        #expect(try await !engine.adoptLanguages(["de-DE"]))
     }
 
     @Test func aServerFromBeforeGetsThemOneByOneAndARefusalStillSaysWhy() async throws {

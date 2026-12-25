@@ -331,10 +331,12 @@ final class AppModel {
     /// After a finished sync (so a zone another device wrote is in the store):
     /// the device's time zone becomes the synced `time_zone` setting when it
     /// differs, so the server reckons "today" (MCP, repeats) where you are.
+    /// Its languages too, for reading dates.
     private func adoptTimeZone() {
         let engine = engine, coordinator = coordinator
         Task {
-            if (try? await engine.adoptTimeZone()) == true { await coordinator.nudge() }
+            let zone = try? await engine.adoptTimeZone(), languages = try? await engine.adoptLanguages()
+            if zone == true || languages == true { await coordinator.nudge() }
         }
     }
 

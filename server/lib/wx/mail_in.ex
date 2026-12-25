@@ -21,7 +21,7 @@ defmodule Wx.MailIn do
     else
       inbox = Wx.Repo.get_by!(Wx.List, created_by_id: user.id, is_inbox: true)
       # "tomorrow" is the sender's tomorrow (their synced time zone).
-      parsed = Wx.QuickAdd.parse(title, DateTime.utc_now(), Wx.Web.utc_offset(Wx.Web.time_zone(user)))
+      parsed = Wx.QuickAdd.parse(title, DateTime.utc_now(), Wx.Web.utc_offset(Wx.Web.time_zone(user)), languages: Wx.Web.languages(user))
       id = Wx.UUIDv7.generate()
       {short, rest} = Wx.Task.split_title(parsed.title)
 

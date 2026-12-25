@@ -9,11 +9,7 @@ defmodule Wx.QuickAdd do
 
   @weekdays ~w(sunday monday tuesday wednesday thursday friday saturday)
   @weekday_pattern "(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday)?"
-  @months ~w(jan feb mar apr may jun jul aug sep oct nov dec)
-  @month_pattern "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
   @any_weekday "(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday)?"
-  # A weekday before a date ("thu 3 dec", "friday, dec 4") goes with it.
-  @weekday_prefix "(?:(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday)?,?\\s+)?"
 
   def hashtags(text) do
     ~r/(?:^|\s)#([\p{L}\p{N}_-]+)/u
@@ -25,7 +21,8 @@ defmodule Wx.QuickAdd do
   @doc """
   `now` is a UTC DateTime; `offset_seconds` how far local time is ahead of UTC.
   `dates: false` reads no dates, times or repeats (their words stay in the title);
-  `star: false` leaves a `*` or `!` in it.
+  `star: false` leaves a `*` or `!` in it. `languages`: the person's (`Wx.Web.languages/1`),
+  read besides English.
   """
   def parse(input, now \\ DateTime.utc_now(), offset_seconds \\ 0, opts \\ []) do
     local_now = DateTime.add(now, offset_seconds) |> DateTime.to_naive()
@@ -34,7 +31,7 @@ defmodule Wx.QuickAdd do
 
     state =
       if Keyword.get(opts, :dates, true),
-        do: state |> repeats(today) |> dates(today) |> times(),
+        do: state |> repeats(today) |> dates(today, Wx.DateWords.new(Keyword.get(opts, :languages, []))) |> times(),
         else: state
 
     state = if Keyword.get(opts, :star, true), do: star(state), else: state
@@ -46,8 +43,8 @@ defmodule Wx.QuickAdd do
   `{label, quick}` ("Tomorrow at 5 PM · Weekly"; the dates, and the title with their words
   taken out, a star or tags as typed), or nil (none, or nothing would be left of the title).
   """
-  def suggestion(input, now \\ DateTime.utc_now(), offset_seconds \\ 0) do
-    quick = parse(input, now, offset_seconds, star: false)
+  def suggestion(input, now \\ DateTime.utc_now(), offset_seconds \\ 0, languages \\ []) do
+    quick = parse(input, now, offset_seconds, star: false, languages: languages)
 
     if (quick.due_date || quick.remind_at || quick.recurrence_type) && quick.title != input |> String.split() |> Enum.join(" "),
       do: {label(quick, now, offset_seconds), quick}
@@ -67,9 +64,9 @@ defmodule Wx.QuickAdd do
   How an add reads dates: `:read` from its words (MCP, mail-in), or `{:tapped, quick}`
   only from the suggestion tapped in an add field (nil: none was).
   """
-  def reading(input, dates, now \\ DateTime.utc_now(), offset_seconds \\ 0)
-  def reading(input, :read, now, offset_seconds), do: parse(input, now, offset_seconds)
-  def reading(input, {:tapped, accepted}, now, offset_seconds), do: adding(input, accepted, now, offset_seconds)
+  def reading(input, dates, now \\ DateTime.utc_now(), offset_seconds \\ 0, languages \\ [])
+  def reading(input, :read, now, offset_seconds, languages), do: parse(input, now, offset_seconds, languages: languages)
+  def reading(input, {:tapped, accepted}, now, offset_seconds, _languages), do: adding(input, accepted, now, offset_seconds)
 
   @doc "What an add field adds: its words as typed (a star and tags read, no dates), with the tapped suggestion's dates (nil: none)."
   def adding(input, accepted, now \\ DateTime.utc_now(), offset_seconds \\ 0) do
@@ -126,9 +123,10 @@ defmodule Wx.QuickAdd do
     [when_, every] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")
   end
 
-  # Removes the first match of `pattern` (case-insensitive) and returns {captures, state}.
-  defp take(state, pattern) do
-    re = Regex.compile!("(?<=\\s)(?:(?:on|by|due|at)\\s+)?" <> pattern <> "(?=[\\s,.;]|$)", "iu")
+  # Removes the first match of `pattern` (case-insensitive), and a word of `before` in front of
+  # it, and returns {captures, state}.
+  defp take(state, pattern, before \\ "on|by|due|at") do
+    re = Regex.compile!("(?<=\\s)(?:(?:#{before})\\s+)?" <> pattern <> "(?=[\\s,.;]|$)", "iu")
 
     case Regex.run(re, state.text, return: :index) do
       nil ->
@@ -222,12 +220,15 @@ defmodule Wx.QuickAdd do
   defp on({nil, state}, _fun), do: {nil, state}
   defp on({captures, state}, fun), do: {:done, fun.(captures, state)}
 
-  defp dates(%{due: due} = state, _today) when not is_nil(due), do: state
+  defp dates(%{due: due} = state, _today, _words) when not is_nil(due), do: state
 
-  defp dates(state, today) do
-    with {nil, state} <- take(state, "today") |> on(fn _, s -> %{s | due: today} end),
+  defp dates(state, today, words) do
+    before = Wx.DateWords.before(words)
+    named = fn s, d, m -> %{s | due: upcoming(today, Wx.DateWords.month(words, m), String.to_integer(d))} end
+
+    with {nil, state} <- take(state, Wx.DateWords.today(words), before) |> on(fn _, s -> %{s | due: today} end),
          {nil, state} <- take(state, "tonight") |> on(fn _, s -> %{s | due: today, time: {20, 0}} end),
-         {nil, state} <- take(state, "tomorrow|tmrw") |> on(fn _, s -> %{s | due: Date.add(today, 1)} end),
+         {nil, state} <- take(state, Wx.DateWords.tomorrow(words), before) |> on(fn _, s -> %{s | due: Date.add(today, 1)} end),
          {nil, state} <- take(state, "next\\s+week") |> on(fn _, s -> %{s | due: next_weekday(today, 2, true)} end),
          {nil, state} <- take(state, "in\\s+(\\d+|a|an|one|two|three)\\s+(day|week|month|year)s?") |> on(fn [n, u], s ->
            n = %{"a" => 1, "an" => 1, "one" => 1, "two" => 2, "three" => 3}[n] || String.to_integer(n)
@@ -239,23 +240,42 @@ defmodule Wx.QuickAdd do
            end
            %{s | due: due}
          end),
-         {nil, state} <- take(state, "(\\d{4})-(\\d{2})-(\\d{2})") |> on(fn [y, m, d], s ->
+         {nil, state} <- take(state, "(\\d{4})-(\\d{2})-(\\d{2})", before) |> on(fn [y, m, d], s ->
            %{s | due: clamped(String.to_integer(y), String.to_integer(m), String.to_integer(d))}
          end),
-         {nil, state} <- take(state, @weekday_prefix <> @month_pattern <> "\\s+(\\d{1,2})(?:st|nd|rd|th)?") |> on(fn [m, d], s ->
-           %{s | due: upcoming(today, Enum.find_index(@months, &(&1 == m)) + 1, String.to_integer(d))}
+         {nil, state} <- take(state, Wx.DateWords.weekday_day_month(words), before) |> on(fn [d, m], s -> named.(s, d, m) end),
+         {nil, state} <- take(state, Wx.DateWords.month_day(words), before) |> on(fn [m, d], s -> named.(s, d, m) end),
+         {nil, state} <- take(state, Wx.DateWords.day_month(words), before) |> on(fn [d, m], s -> named.(s, d, m) end),
+         {nil, state} <- numbers(state, words, before) |> on(fn [d, m, y], s ->
+           {d, m} = {String.to_integer(d), String.to_integer(m)}
+
+           due =
+             case y do
+               "" -> upcoming(today, m, d)
+               <<_, _>> -> clamped(2000 + String.to_integer(y), m, d)
+               _ -> clamped(String.to_integer(y), m, d)
+             end
+
+           %{s | due: due}
          end),
-         {nil, state} <- take(state, @weekday_prefix <> "(\\d{1,2})(?:st|nd|rd|th)?\\s+" <> @month_pattern) |> on(fn [d, m], s ->
-           %{s | due: upcoming(today, Enum.find_index(@months, &(&1 == m)) + 1, String.to_integer(d))}
-         end),
-         {nil, state} <- take(state, "(next\\s+)?" <> @weekday_pattern) |> on(fn [nxt, wd], s ->
+         {nil, state} <- take(state, "(next\\s+)?" <> Wx.DateWords.not_ordinary(words) <> @weekday_pattern, before) |> on(fn [nxt, wd], s ->
            %{s | due: next_weekday(today, weekday_number(wd), nxt != "")}
+         end),
+         {nil, state} <- other_weekday(state, words, before) |> on(fn [nxt, wd, after_], s ->
+           %{s | due: next_weekday(today, Wx.DateWords.weekday(words, wd), nxt != "" or after_ != "")}
          end) do
       state
     else
       {:done, state} -> state
     end
   end
+
+  # "25.12." only where it's how dates are written.
+  defp numbers(state, words, before),
+    do: if(Wx.DateWords.dotted_numbers?(words), do: take(state, Wx.DateWords.numbers(words), before), else: {nil, state})
+
+  defp other_weekday(state, words, before),
+    do: if(Wx.DateWords.others?(words), do: take(state, Wx.DateWords.other_weekday(words), before), else: {nil, state})
 
   defp times(%{time: t} = state) when not is_nil(t), do: state
 
@@ -299,7 +319,7 @@ defmodule Wx.QuickAdd do
       state.text
       |> String.split()
       |> Enum.join(" ")
-      |> String.trim(" ,;")
+      |> String.replace(~r/^[ ,;]+|[ ,;]+$/, "")
 
     title = if title == "", do: String.trim(input), else: title
     result = struct(state.result, title: title, tags: hashtags(title), due_date: state.due && Date.to_iso8601(state.due))

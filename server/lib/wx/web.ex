@@ -680,6 +680,25 @@ defmodule Wx.Web do
     {now |> local(zone) |> DateTime.to_date(), zone}
   end
 
+  @doc """
+  The languages dates are read in besides English (`Wx.DateWords`): the synced `languages`
+  setting ("de,fr"), which the apps and the web add the device's to.
+  """
+  def languages(%User{} = user), do: user |> setting("languages", "") |> String.split(",", trim: true)
+
+  @doc """
+  Adds a browser's languages (`["de-DE", "en"]`) to the `languages` setting, as the apps do
+  (WxCore's `adoptLanguages`): only a change is written, and others' languages stay.
+  """
+  def adopt_languages(%User{} = user, languages) when is_list(languages) do
+    stored = languages(user)
+    all = (stored ++ (languages |> Enum.filter(&is_binary/1) |> Wx.DateWords.known())) |> Enum.uniq() |> Enum.sort()
+    if length(all) > length(stored), do: set_setting(user, "languages", Enum.join(all, ","))
+    :ok
+  end
+
+  def adopt_languages(_user, _languages), do: :ok
+
   @doc "Seconds `zone` is ahead of UTC at `now` (for `Wx.QuickAdd.parse/3`)."
   def utc_offset(zone, now \\ DateTime.utc_now()) do
     local = local(now, zone)

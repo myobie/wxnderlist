@@ -123,8 +123,10 @@ extension SyncEngine {
     /// Sends every pending setting in one write (`PUT /settings`): the server keeps all of them or
     /// none, so choosing a theme can't leave only the font changed. A refusal puts each back as the
     /// server has it and says why. A server from before this (404) gets them one by one.
+    /// `languages` always goes alone: an older server that refuses it still takes the others.
     func sendSettings(_ item: Store.Pending) async throws {
-        if item.kind == .delete || settingsOneByOne { return try await send(item, as: SettingRecord.self) }
+        let languages = try store.fetch(SettingRecord.self, id: item.id)?.key == "languages"
+        if item.kind == .delete || settingsOneByOne || languages { return try await send(item, as: SettingRecord.self) }
         for _ in 0..<20 {
             let items = try store.allPending().filter { $0.type == .setting && $0.kind != .delete }
             var batch: [(pending: Store.Pending, row: SettingRecord, sent: Store.Sent?)] = []
@@ -133,6 +135,7 @@ extension SyncEngine {
                     try store.write { db in try Store.clearPending(db, .setting, pending.id) }
                     continue
                 }
+                if row.key == "languages" { continue }
                 batch.append((pending, row, pending.kind == .create ? try store.sending(pending, try row.json()) : nil))
             }
             guard !batch.isEmpty else { return }
@@ -194,6 +197,8 @@ extension SyncEngine {
     /// Tells the app the server refused this change (before it's put back).
     func refused<R: SyncRecord>(_ row: R, _ error: ApiError) {
         let settings = (row as? SettingRecord).map { [$0.key: $0.value] } ?? [:]
+        // Nobody chose it: nothing to tell.
+        if settings["languages"] != nil { languagesRefused = true; return }
         refusalHandler?(Refusal(type: R.entityType, settings: settings, reason: Refusal.reason(error), status: error.status))
     }
 
@@ -211,6 +216,20 @@ extension SyncEngine {
         }
         guard stored?.value != zone else { return false }
         try setSetting("time_zone", zone)
+        return true
+    }
+
+    /// Adds the device's languages to the synced `languages` setting, so dates are read in them
+    /// everywhere (mail-in, MCP, the web). Those other devices added stay: a phone in German and a
+    /// Mac in English don't take turns. Only a change is written. An older server that doesn't
+    /// know the setting is asked once. Call it when `adoptTimeZone` is. Returns whether it wrote.
+    @discardableResult
+    public func adoptLanguages(_ languages: [String] = Locale.preferredLanguages) throws -> Bool {
+        guard !languagesRefused else { return false }
+        let stored = Store.languageCodes(try store.setting("languages"))
+        let all = Set(stored).union(DateWords.known(languages)).sorted()
+        guard all.count > stored.count else { return false }
+        try setSetting("languages", all.joined(separator: ","))
         return true
     }
 

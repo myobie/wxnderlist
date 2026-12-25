@@ -2117,7 +2117,7 @@ struct TasksView: View {
         guard !text.isEmpty else { return }
         let choices = addChoices
         // The date tapped, or the one in the words unless it was turned off (AddChoices.submit).
-        let submit = choices.submit(text, smartDates: (try? session.store.setting("smart_dates")) != "false")
+        let submit = choices.submit(text, smartDates: (try? session.store.setting("smart_dates")) != "false", languages: session.store.dateLanguages())
         let dates = QuickAdd.Dates.tapped(submit.dates)
         addChoices = AddChoices()
         newTask = ""
@@ -2138,7 +2138,7 @@ struct TasksView: View {
     /// The add field's chips for what's typed: none for a page or link, none with nothing typed.
     var addChips: [AddChoices.Chip] {
         if MixedAdd.parse(newTask, dates: .tapped(nil)).kind != .todo { return [] }
-        return addChoices.chips(for: newTask, smartDates: (try? session.store.setting("smart_dates")) != "false", canAssign: assignListID != nil)
+        return addChoices.chips(for: newTask, smartDates: (try? session.store.setting("smart_dates")) != "false", canAssign: assignListID != nil, languages: session.store.dateLanguages())
     }
 
     /// Who Assign offers: you, then the list's people.
@@ -2151,7 +2151,7 @@ struct TasksView: View {
     /// The … menu's choices: all of them (dates, star, who it's for).
     var addMenu: [AddChoices.Chip] {
         if MixedAdd.parse(newTask, dates: .tapped(nil)).kind != .todo { return [] }
-        return addChoices.menu(for: newTask, smartDates: (try? session.store.setting("smart_dates")) != "false", canAssign: assignListID != nil)
+        return addChoices.menu(for: newTask, smartDates: (try? session.store.setting("smart_dates")) != "false", canAssign: assignListID != nil, languages: session.store.dateLanguages())
     }
 
     /// The … beside the chips: every choice, Assign To a submenu of people.
