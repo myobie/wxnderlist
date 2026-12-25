@@ -638,6 +638,10 @@ enum Snapshot {
                         SharingWindowController.show(model: model, target: .list(list))
                     }
                 case "search": model.selection = .search(arg)
+                case "foldSection":
+                    // A click on a group's heading (by its title): its rows hide, or show again.
+                    let tasks = controller.tasks
+                    for case .header(let title, _, let fold?) in tasks.rows where title == arg { tasks.foldSection(fold.section) }
                 case "addTyped":
                     // Return in the add field: adds what's in it.
                     controller.tasks.addTask()
@@ -869,7 +873,7 @@ enum Snapshot {
                     let titles = (from == nil ? parts[0] : String(parts[0].split(separator: ">")[1])).split(separator: ",").map(String.init)
                     var heading = "", target: Int?, ids: [String] = []
                     for (i, row) in tasks.rows.enumerated() {
-                        if case .header(let title, _) = row { heading = title; if title == parts[1] { target = i } }
+                        if case .header(let title, _, _) = row { heading = title; if title == parts[1] { target = i } }
                         if case .task(let t) = row, titles.contains(t.title), from == nil || from == heading {
                             _ = tasks.tableView(tasks.table, pasteboardWriterForRow: i)
                             ids.append(t.id)
@@ -878,7 +882,7 @@ enum Snapshot {
                     guard let target, !ids.isEmpty, let section = tasks.section(ofRow: target) else { Snapshot.unhandled.append(step); break }
                     // Where the gap would open ("# heading" or the title above it), then the drop.
                     let landing = tasks.landingRow(ids, in: section)
-                    Snapshot.groupDrops.append(landing.map { tasks.rows[$0 - 1] }.map { if case .task(let t) = $0 { t.title } else if case .header(let h, _) = $0 { "# " + h } else { "" } } ?? "refused")
+                    Snapshot.groupDrops.append(landing.map { tasks.rows[$0 - 1] }.map { if case .task(let t) = $0 { t.title } else if case .header(let h, _, _) = $0 { "# " + h } else { "" } } ?? "refused")
                     if landing != nil { tasks.move(ids, toSection: section) }
                     tasks.draggingEnded()
                 case "dropWithinGroup":

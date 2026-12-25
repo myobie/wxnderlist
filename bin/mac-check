@@ -681,6 +681,20 @@ def agents_trip(name):
     return email, me
 
 
+def state_groups_fold():
+    # Grouped by tag, a click on #home's heading (or its arrow at the right) hides its rows, as Completed
+    # does; a fresh launch draws it folded too (this Mac's choice), and a to-do added to it stays hidden.
+    oracle("groups-fold", lambda cli: f"{cli('list', 'add', 'Chores')}; wait:1500; show:Chores; wait:600; "
+           f"{cli('add', 'Chores', 'Sweep #home')}; {cli('add', 'Chores', 'Email Ann #work')}; wait:1500; group:tag; wait:600; "
+           f"foldSection:#home; wait:800; {cli('add', 'Chores', 'Dust #home')}; wait:1500", "show:Chores; wait:1500")
+    live = open(os.path.join(OUT, "groups-fold.live.txt")).read()
+    expect('button [ ] "#home"' in live and "Sweep" not in live and "Dust" not in live and "Email Ann" in live, f"#home didn't fold: {live[:600]}")
+    # A second click opens it again.
+    r, _ = launch("groups-unfold", lambda cli: f"{cli('list', 'add', 'Chores')}; wait:1500; show:Chores; wait:600; "
+                  f"{cli('add', 'Chores', 'Sweep #home')}; wait:1500; group:tag; wait:600; foldSection:#home; wait:500; foldSection:#home; wait:800")
+    expect(r["row_lines"] == ["# #home", "Sweep #home"], f"a second click didn't open #home: {r['row_lines']}")
+
+
 def check_agent_eyes_move():
     # Claude commented on Find a campsite a moment ago (agents_trip): at work on it now, so its face on
     # the row moves (its clock runs and draws), as on the iPhone; Waiting faces stay still.
@@ -3514,7 +3528,7 @@ def check_use_another_server():
 SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu, check_drag_within_a_group, check_use_another_server, check_restored_server, check_add_a_device, check_sign_in_window, check_sign_in_window_follows_the_server, check_sign_in_link, check_invitation_is_a_list, check_a_closed_folder_stays_closed, check_scroller_at_the_window_edge, check_folder_invitation_in_the_window, check_leave_a_list_in_a_shared_folder, check_sort_lists_a_to_z, state_folder_closed_while_scrolled, state_todo_moved_away_from_a_short_list, state_todo_moved_away_while_scrolled, check_switch_to_an_empty_list, check_switching_lists_fades, check_new_list_starts_empty, complete_then_reopen, undo_a_checkbox_complete, undo_a_star_click, starring_moves_the_row_at_once, critical_flows, invite_an_address_with_no_account, quitting_keeps_the_last_words, complete_shows_done, cancelled_tick_writes_nothing, keyboard_complete_then_reopen,
              state_comment_here, state_comment_from_another_device, state_page_from_another_device, state_link_from_another_device,
              state_edits_from_another_device, state_complete_from_another_device, state_complete_from_another_device_while_typing, state_delete_open_todo_from_another_device,
-             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device,
+             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device,
              state_sharing_from_another_device, state_history_window_open, check_history_draws_like_activity, state_selected_list_renamed_from_another_device,
              state_selected_list_deleted_from_another_device, state_show_completed_toggle, state_title_focus_keeps_a_remote_rename, state_title_rename_with_return,
              state_activity_open_while_others_comment, state_sharing_panel_follows_a_rename, state_theme_from_another_device, state_settings_from_another_device, state_account_and_agents_settings_from_another_device,

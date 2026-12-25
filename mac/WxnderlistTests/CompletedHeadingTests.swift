@@ -21,6 +21,23 @@ import WxCore
         #expect(live.word.accessibilityValue() as? String == fresh.word.accessibilityValue() as? String)
     }
 
+    @Test func theArrowIsAtTheRight() {
+        let view = heading(shown: true)
+        #expect(abs(view.arrow.frame.maxX - (view.bounds.width - 4)) < 0.5)
+        #expect(view.word.frame.minX < 10)
+    }
+
+    @Test func aGroupsHeadingFoldsAsCompletedDoes() {
+        let title = NSAttributedString(string: "Home")
+        let open = CompletedHeading(title: title, label: "Home", identifier: "section-toggle", shown: true, palette: palette,
+                                    baseline: TaskListViewController.headingBaseline, target: nil, action: nil)
+        let folded = CompletedHeading(title: title, label: "Home", identifier: "section-toggle", shown: false, palette: palette,
+                                      baseline: TaskListViewController.headingBaseline, target: nil, action: nil)
+        open.show(false, animated: false)
+        #expect(open.arrow.turn == folded.arrow.turn)
+        #expect(open.word.accessibilityValue() as? String == "Hidden")
+    }
+
     @Test func theArrowTurnsWithoutMoving() {
         let closed = heading(shown: false), open = heading(shown: true)
         #expect(closed.arrow.turn != open.arrow.turn)

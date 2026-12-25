@@ -1,20 +1,30 @@
 import AppKit
 import QuartzCore
 
-/// "Completed" over a list's completed to-dos, as the other headings look, with an arrow after it:
-/// right while they're hidden, down while they show. A click on either shows or hides them.
+/// A heading that folds: "Completed" over a list's completed to-dos, or a group's heading, with an
+/// arrow at the row's right: right while its rows are hidden, down while they show. A click on
+/// either shows or hides them. `section`: the group it heads (nil: Completed).
 final class CompletedHeading: NSView {
     let word: NSButton
     let arrow: TurningArrow
+    var section: String?
 
-    init(shown: Bool, palette: Palette, baseline: CGFloat, target: AnyObject?, action: Selector?) {
-        word = NSButton(title: String(localized: "Completed"), target: target, action: action)
+    convenience init(shown: Bool, palette: Palette, baseline: CGFloat, target: AnyObject?, action: Selector?) {
+        let completed = String(localized: "Completed")
+        self.init(title: NSAttributedString(string: completed, attributes: [.foregroundColor: palette.buttons, .font: palette.font(13, .semibold)]),
+                  label: completed, identifier: "completed-toggle", shown: shown, palette: palette, baseline: baseline, target: target, action: action)
+    }
+
+    init(title: NSAttributedString, label: String, identifier: String, shown: Bool, palette: Palette, baseline: CGFloat, target: AnyObject?, action: Selector?) {
+        word = NSButton(title: title.string, target: target, action: action)
         arrow = TurningArrow(color: palette.buttons)
         super.init(frame: .zero)
         word.isBordered = false
-        word.attributedTitle = NSAttributedString(string: word.title, attributes: [.foregroundColor: palette.buttons, .font: palette.font(13, .semibold)])
-        word.setAccessibilityLabel(String(localized: "Completed"))
-        word.setAccessibilityIdentifier("completed-toggle")
+        word.attributedTitle = title
+        word.lineBreakMode = .byTruncatingTail
+        word.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        word.setAccessibilityLabel(label)
+        word.setAccessibilityIdentifier(identifier)
         arrow.target = target
         arrow.action = action
         // The word is the one accessible button; the arrow (and its cell, which AppKit reports) are hidden.
@@ -25,8 +35,9 @@ final class CompletedHeading: NSView {
             // A button draws its title 2 in from its edge; a label doesn't.
             word.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             word.firstBaselineAnchor.constraint(equalTo: bottomAnchor, constant: -baseline),
-            // The arrow turns in place: 6 from the word when it points down, a little more when it points right.
-            arrow.leadingAnchor.constraint(equalTo: word.trailingAnchor),
+            // At the row's right (design feedback, Dec 25), where it turns in place.
+            arrow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            word.trailingAnchor.constraint(lessThanOrEqualTo: arrow.leadingAnchor, constant: -4),
             arrow.widthAnchor.constraint(equalToConstant: 17),
             arrow.heightAnchor.constraint(equalToConstant: 17),
             arrow.centerYAnchor.constraint(equalTo: word.centerYAnchor),

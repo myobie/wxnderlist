@@ -28,10 +28,17 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         case task(TaskRowContent)
         case completedToggle(count: Int, shown: Bool)
         case empty(String)
-        /// A section's heading; `owner`: by person or agent, whose agent it is (after the name, dimmer).
-        case header(String, owner: String? = nil)
+        /// A section's heading; `owner`: by person or agent, whose agent it is (after the name, dimmer);
+        /// `fold`: a group's, which folds (search results' list headings don't).
+        case header(String, owner: String? = nil, fold: Fold? = nil)
         /// A list you're invited to and haven't answered: who asked, Accept and Decline.
         case invitation(Invitation)
+    }
+
+    /// A group's heading folds as Completed does (SectionFolds): its section, and whether it's folded.
+    struct Fold: Equatable {
+        let section: String
+        let folded: Bool
     }
 
     struct Invitation: Equatable {
@@ -890,7 +897,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     var rowLines: [String] {
         rows.compactMap { row in
             switch row {
-            case .header(let title, let owner): "# " + title + (owner.map { " " + $0 } ?? "")
+            case .header(let title, let owner, let fold): "# " + title + (owner.map { " " + $0 } ?? "") + (fold?.folded == true ? " (folded)" : "")
             case .task(let t): t.task.completed ? nil : t.task.title
             default: nil
             }
@@ -903,7 +910,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         table.selectedRowIndexes.compactMap { i in
             guard i < rows.count, case .task(let t) = rows[i] else { return nil }
             let heading = rows[..<i].last { if case .header = $0 { true } else { false } }
-            if case .header(let title, _)? = heading { return title + " › " + t.task.title }
+            if case .header(let title, _, _)? = heading { return title + " › " + t.task.title }
             return t.task.title
         }
     }
@@ -1109,11 +1116,14 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let moved = IndexSet(new.indices.filter { !insertions.contains($0) && ($0 == 0) != (newKeys[$0] == oldKeys.first) })
         if !moved.isEmpty { table.noteHeightOfRows(withIndexesChanged: moved) }
         table.endUpdates()
-        // Completed stays the view it is, so its arrow turns.
+        // Completed and a group's heading stay the views they are, so their arrows turn.
         for row in changed {
-            guard case .completedToggle(_, let shown) = new[row],
-                  let heading = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? CompletedHeading else { continue }
-            heading.show(shown, animated: true)
+            guard let heading = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? CompletedHeading else { continue }
+            switch (new[row], oldByKey[new[row].key]) {
+            case (.completedToggle(_, let shown), _): heading.show(shown, animated: true)
+            case (.header(let t, let o, let fold?), .header(let t0, let o0, _)?) where t == t0 && o == o0: heading.show(!fold.folded, animated: true)
+            default: continue
+            }
             changed.remove(row)
         }
         if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: [0]) }
@@ -1130,11 +1140,15 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         }
         guard let sections = (try? model.store.sections(open, by: model.grouping)) ?? nil else { return open.map(row) }
         // Each row knows its section: by tag one to-do can be in two (rows are its section and it).
+        let view = model.groupedView, grouping = model.grouping
         return sections.flatMap { section in
-            [Row.header(section.title, owner: Grouping.member(ofSection: section.id).flatMap(model.store.agentOwner))] + section.tasks.map { task in
+            let folded = view.map { sectionFolds.folded($0, grouping, section: section.id) } ?? false
+            let heading = Row.header(section.title, owner: Grouping.member(ofSection: section.id).flatMap(model.store.agentOwner),
+                                     fold: view == nil ? nil : Fold(section: section.id, folded: folded))
+            return [heading] + (folded ? [] : section.tasks.map { task in
                 guard case .task(let content) = row(task) else { return row(task) }
                 return .task(content.inSection(section.id))
-            }
+            })
         }
     }
 
@@ -1341,6 +1355,26 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         reload()
     }
 
+    /// Groups folded shut on this Mac (SectionFolds), as Completed is.
+    var sectionFolds: SectionFolds {
+        get { SectionFolds(keys: Set(UserDefaults.standard.stringArray(forKey: "foldedSections") ?? [])) }
+        set { UserDefaults.standard.set(newValue.keys.sorted(), forKey: "foldedSections") }
+    }
+
+    /// A click on a group's heading or its arrow: its rows hide, or show again.
+    @objc func toggleSection(_ sender: NSView) {
+        var view: NSView? = sender
+        while let v = view, !(v is CompletedHeading) { view = v.superview }
+        guard let section = (view as? CompletedHeading)?.section else { return }
+        foldSection(section)
+    }
+
+    func foldSection(_ section: String) {
+        guard let view = model.groupedView else { return }
+        sectionFolds.toggle(view, model.grouping, section: section)
+        reload()
+    }
+
     // MARK: Data source and delegate
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
@@ -1353,7 +1387,15 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             return cell
         case .completedToggle(_, let shown):
             return CompletedHeading(shown: shown, palette: model.palette, baseline: Self.headingBaseline, target: self, action: #selector(toggleShowCompleted))
-        case .header(let title, let owner):
+        case .header(let title, let owner, let fold?):
+            let palette = model.palette
+            let text = NSMutableAttributedString(string: title, attributes: [.font: palette.font(13, .semibold), .foregroundColor: palette.buttons])
+            if let owner { text.append(NSAttributedString(string: " " + owner, attributes: [.font: palette.font(13), .foregroundColor: palette.buttons.withAlphaComponent(0.7)])) }
+            let heading = CompletedHeading(title: text, label: owner.map { "\(title), \($0)'s agent" } ?? title, identifier: "section-toggle",
+                                           shown: !fold.folded, palette: palette, baseline: Self.headingBaseline, target: self, action: #selector(toggleSection(_:)))
+            heading.section = fold.section
+            return heading
+        case .header(let title, let owner, nil):
             let palette = model.palette
             let label = NSTextField(labelWithString: title)
             // As "Completed" looks.
@@ -1540,7 +1582,7 @@ extension TaskListViewController.Row {
         case .task(let t): "t:\(t.rowKey):\(t.completed)"
         case .completedToggle: "completed-toggle"
         case .empty: "empty"
-        case .header(let title, let owner): "h:\(title)|\(owner ?? "")"
+        case .header(let title, let owner, let fold): "h:\(fold?.section ?? title)|\(owner ?? "")"
         case .invitation(let i): "invite:\(i.membershipID)"
         }
     }

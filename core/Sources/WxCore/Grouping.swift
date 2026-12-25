@@ -370,3 +370,31 @@ public struct GroupPill: Equatable, Sendable {
         return GroupPill(applied: Grouping.applied(chosen, smart: smart, overdue: overdue), choices: choices)
     }
 }
+
+/// Sections folded shut, as Completed folds: a heading's arrow hides its rows and shows them again.
+/// This device's choice, not synced (as Completed's), kept per view and grouping: folding "Home" by
+/// tag in one list leaves the same heading open elsewhere. `keys` is what a device stores.
+public struct SectionFolds: Equatable, Sendable {
+    public var keys: Set<String>
+
+    public init(keys: Set<String> = []) { self.keys = keys }
+
+    /// A section's key in a view grouped some way.
+    public static func key(_ view: GroupedView, _ grouping: Grouping, section: String) -> String {
+        let place = switch view {
+        case .list(let id): "list:" + id
+        case .smart(let kind): "smart:" + kind.rawValue
+        }
+        return place + "|" + grouping.rawValue + "|" + section
+    }
+
+    public func folded(_ view: GroupedView, _ grouping: Grouping, section: String) -> Bool {
+        keys.contains(Self.key(view, grouping, section: section))
+    }
+
+    /// Folds it if it's open, opens it if it's folded.
+    public mutating func toggle(_ view: GroupedView, _ grouping: Grouping, section: String) {
+        let key = Self.key(view, grouping, section: section)
+        if keys.remove(key) == nil { keys.insert(key) }
+    }
+}
