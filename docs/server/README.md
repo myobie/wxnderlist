@@ -172,6 +172,7 @@ The API paths themselves (`GET /tasks/revisions?list_id=…`, `PUT /tasks/:id`, 
 | `Wx.Backup` | `lib/wx/backup.ex` | A whole account as a `.wxbackup` file, and restoring one |
 | `Wx.Duplicate` | `lib/wx/duplicate.ex` | Duplicate a list |
 | `Wx.Import.Common`, `.Sources`, `.Wunderlist` | `lib/wx/import/` | Importers, all writing through the router |
+| `Wx.Import.Microsoft`, `.MicrosoftAPI`, `.MicrosoftRun` | `lib/wx/import/` | Microsoft To Do: its answers in the importers' shape; signing in and reading; one person's import, a process that holds the access in memory |
 | `Wx.MailIn`, `Wx.Calendar` | `lib/wx/mail_in.ex`, `lib/wx/calendar.ex` | Mail-in to-dos; iCalendar feed |
 | `Wx.LinkPreview` | `lib/wx/link_preview.ex` | Titles and pictures of linked pages |
 | `Wx.Reports`, `Wx.Diagnostics`, `Wx.TipJar` | `lib/wx/reports.ex`, `diagnostics.ex`, `tip_jar.ex` | Reports and diagnostic reports, sent by email; the tip jar |

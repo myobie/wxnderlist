@@ -372,6 +372,7 @@ Put any of these in `.env`, then run `bin/self-host setup --yes`.
 | Email | `MAIL_FROM` (an address your service sends for), and your mail server's settings ([Email](#email)), or `POSTMARK_API_KEY`, or `CLOUDFLARE_EMAIL_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` | sign-in links ([People](#people)) |
 | Push notifications | an APNs key, and apps built with your team ([push.md](push.md)) | reminders still notify on the device |
 | Reports | `SUPPORT_EMAIL`: where reports of people and diagnostic reports go | they're only logged |
+| Importing from Microsoft To Do | `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`: an app you register with Microsoft (Entra ▸ App registrations), for any organization and personal accounts, with the delegated permission `Tasks.Read` and the web redirect address `https://wx.example.com/import/microsoft/callback` (your server's own) | the option isn't shown |
 | Other rate limits | `RATE_LIMITS` ([limits.md](limits.md#rate-limits)) | the defaults |
 | More names | `WX_OTHER_HOSTS`: other names clients use, comma-separated | sockets from other names are refused |
 

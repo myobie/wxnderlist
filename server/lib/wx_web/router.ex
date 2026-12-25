@@ -61,6 +61,24 @@ defmodule WxWeb.Router do
     end
   end
 
+  # Importing from Microsoft To Do (Wx.Import.MicrosoftRun): only where it's set up.
+  pipeline :microsoft_import do
+    plug :browser
+    plug :microsoft_on
+  end
+
+  defp microsoft_on(conn, opts), do: WxWeb.MicrosoftImportController.on(conn, opts)
+
+  scope "/import/microsoft", WxWeb do
+    pipe_through :microsoft_import
+    get "/start", MicrosoftImportController, :start
+    get "/callback", MicrosoftImportController, :callback
+
+    live_session :microsoft_import, on_mount: {WxWeb.Auth, :require_user} do
+      live "/", MicrosoftImportLive
+    end
+  end
+
   # A self-hosted server's people, for its admins (Wx.People). A 404 everywhere else.
   # A live session of its own, so getting here always goes through `server_admin`.
   scope "/app/settings/people", WxWeb do

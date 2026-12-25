@@ -1,0 +1,133 @@
+defmodule Wx.Import.MicrosoftAPI do
+  @moduledoc """
+  Signing in with Microsoft and reading Microsoft To Do (read-only, `Tasks.Read`).
+
+  The sign-in is OAuth's authorization code with PKCE. We ask for no refresh token, so what we
+  get works for about an hour, and it's only ever held in memory (`Wx.Import.MicrosoftRun`).
+
+  Off unless configured (config/runtime.exs reads `MICROSOFT_CLIENT_ID` and
+  `MICROSOFT_CLIENT_SECRET`):
+
+      config :wxnderlist, :microsoft, client_id: "…", client_secret: "…", req_options: []
+  """
+
+  @sign_in "https://login.microsoftonline.com/common/oauth2/v2.0"
+  @graph "https://graph.microsoft.com/v1.0"
+  @scope "https://graph.microsoft.com/Tasks.Read"
+  # Pages of a list we read at most: a hundred to-dos each, over what a list here holds.
+  @max_pages 300
+
+  def on?, do: config()[:client_id] not in [nil, ""] and config()[:client_secret] not in [nil, ""]
+  defp config, do: Application.get_env(:wxnderlist, :microsoft, [])
+
+  @doc "Where the browser goes to sign in. `verifier` is the secret half of PKCE."
+  def sign_in_url(redirect_uri, state, verifier) do
+    challenge = :crypto.hash(:sha256, verifier) |> Base.url_encode64(padding: false)
+
+    @sign_in <>
+      "/authorize?" <>
+      URI.encode_query(client_id: config()[:client_id], response_type: "code", response_mode: "query", redirect_uri: redirect_uri, scope: @scope,
+        state: state, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account")
+  end
+
+  @doc "Trades the code Microsoft sent back for access: `{:ok, token}`."
+  def token(code, redirect_uri, verifier) do
+    form = [client_id: config()[:client_id], client_secret: config()[:client_secret], grant_type: "authorization_code", code: code,
+            redirect_uri: redirect_uri, code_verifier: verifier, scope: @scope]
+
+    case Req.post(@sign_in <> "/token", [form: form, retry: false, receive_timeout: 15_000] ++ options()) do
+      {:ok, %{status: 200, body: %{"access_token" => token}}} when is_binary(token) -> {:ok, token}
+      _ -> {:error, :sign_in}
+    end
+  end
+
+  @doc "Every list: `{:ok, lists}`."
+  def lists(token), do: pages(token, @graph <> "/me/todo/lists")
+
+  @doc "Every to-do in a list, each with its steps and linked items."
+  def tasks(token, list_id) do
+    base = "#{@graph}/me/todo/lists/#{escape(list_id)}/tasks"
+
+    # Their documentation doesn't promise that steps come with the to-dos when asked: when they
+    # don't, or it refuses, each to-do's are read on their own.
+    result =
+      case pages(token, base <> "?$top=100&$expand=checklistItems,linkedResources") do
+        {:error, {:status, 400}} -> pages(token, base)
+        other -> other
+      end
+
+    with {:ok, tasks} <- result do
+      each(tasks, fn task ->
+        Enum.reduce_while(~w(checklistItems linkedResources), {:ok, task}, fn key, {:ok, task} ->
+          with false <- is_list(task[key]),
+               {:ok, items} <- pages(token, "#{base}/#{escape(task["id"])}/#{key}") do
+            {:cont, {:ok, Map.put(task, key, items)}}
+          else
+            true -> {:cont, {:ok, task}}
+            error -> {:halt, error}
+          end
+        end)
+      end)
+    end
+  end
+
+  @doc "A to-do's files, by name and size (not their bytes)."
+  def files(token, list_id, task_id), do: pages(token, files_url(list_id, task_id))
+
+  @doc "Puts a file's bytes at `path`."
+  def file_to(token, list_id, task_id, file_id, path) do
+    case get(token, "#{files_url(list_id, task_id)}/#{escape(file_id)}/$value", into: File.stream!(path), receive_timeout: 60_000) do
+      {:ok, _} -> :ok
+      error -> error
+    end
+  end
+
+  defp files_url(list_id, task_id), do: "#{@graph}/me/todo/lists/#{escape(list_id)}/tasks/#{escape(task_id)}/attachments"
+  defp escape(id), do: URI.encode(to_string(id), &URI.char_unreserved?/1)
+
+  defp each(items, fun) do
+    Enum.reduce_while(items, {:ok, []}, fn item, {:ok, done} ->
+      case fun.(item) do
+        {:ok, item} -> {:cont, {:ok, [item | done]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> then(&with {:ok, done} <- &1, do: {:ok, Enum.reverse(done)})
+  end
+
+  # Every page of an answer. The next page's address comes from Microsoft: followed only at
+  # Microsoft, as our access goes with it.
+  defp pages(token, url, before \\ [], left \\ @max_pages)
+  defp pages(_token, _url, _before, 0), do: {:error, :too_many}
+
+  defp pages(token, url, before, left) do
+    case get(token, url) do
+      {:ok, %{"value" => items} = body} when is_list(items) ->
+        case body["@odata.nextLink"] do
+          nil -> {:ok, Enum.concat(Enum.reverse([items | before]))}
+          @graph <> "/" <> _ = next -> pages(token, next, [items | before], left - 1)
+          _ -> {:error, :unexpected}
+        end
+
+      {:ok, _} ->
+        {:error, :unexpected}
+
+      error ->
+        error
+    end
+  end
+
+  # Req waits as long as Microsoft says (Retry-After) when we're asked to slow down, and tries again.
+  defp get(token, url, opts \\ []) do
+    options = [auth: {:bearer, token}, headers: [prefer: ~s(outlook.timezone="UTC")], retry: :transient, max_retries: 5, retry_log_level: false, receive_timeout: 30_000]
+
+    case Req.get(url, options |> Keyword.merge(opts) |> Keyword.merge(options())) do
+      {:ok, %{status: 200, body: body}} -> {:ok, body}
+      {:ok, %{status: 401}} -> {:error, :signed_out}
+      {:ok, %{status: status}} -> {:error, {:status, status}}
+      {:error, _} -> {:error, :unreachable}
+    end
+  end
+
+  defp options, do: config()[:req_options] || []
+end

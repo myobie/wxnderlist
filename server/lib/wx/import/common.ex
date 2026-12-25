@@ -6,8 +6,14 @@ defmodule Wx.Import.Common do
       %{"lists" => [%{"title" => "Groceries", "inbox" => false, "tasks" => [
         %{"title" => "Milk", "starred" => true, "due_date" => "2026-12-01",
           "recurrence_type" => "week", "recurrence_interval" => 1,
-          "completed" => false, "note" => "…", "checklist" => [{"Oat", false}],
-          "remind_at" => "2026-11-30T09:00:00Z"}]}]}
+          "recurrence_days" => [1, 3], "completed" => false, "note" => "…",
+          "checklist" => [{"Oat", false}], "remind_at" => "2026-11-30T09:00:00Z",
+          "links" => [%{"url" => "https://example.com", "title" => "Recipe"}]}]}]}
+
+  An importer on the server can give a to-do files too, under the atom `:files`, which JSON from
+  a client can't: `%{name: "Label.png", content_type: "image/png", fetch: fun}`, where
+  `fun.(path)` puts the bytes at that path and answers `:ok`. They're fetched one at a time.
+  `:files` can also be a function that gives the list (or `:unknown`), called when the to-do is made.
 
   This shape is also the "generic" import (the Mac sends Apple Reminders
   this way). Everything goes through the API router like any client, so it
@@ -20,14 +26,17 @@ defmodule Wx.Import.Common do
 
   @doc """
   Writes an import. Returns how many came in, and how many to-dos (or their notes and
-  subtasks) didn't (`skipped`): an account has its limits (docs/limits.md).
+  subtasks) didn't (`skipped`): an account has its limits (docs/limits.md). Files that didn't
+  are in `files_skipped`, by name. `progress` is called with the counts after each to-do.
   """
-  def write(user, %{"lists" => lists}) when is_list(lists) do
+  def write(user, data, progress \\ fn _ -> :ok end)
+
+  def write(user, %{"lists" => lists}, progress) when is_list(lists) do
     inbox = Wx.Repo.get_by!(Wx.List, created_by_id: user.id, is_inbox: true)
     now = DateTime.utc_now()
 
     counts =
-      for list <- lists, is_map(list), reduce: %{lists: 0, tasks: 0, notes: 0, reminders: 0, skipped: 0} do
+      for list <- lists, is_map(list), reduce: %{lists: 0, tasks: 0, notes: 0, reminders: 0, links: 0, files: 0, files_skipped: [], skipped: 0} do
         acc ->
           title = list["title"] |> to_string() |> String.trim()
           into_inbox? = list["inbox"] == true or String.downcase(title) == "inbox" or title == ""
@@ -36,17 +45,22 @@ defmodule Wx.Import.Common do
           case if(into_inbox?, do: {:ok, inbox.id}, else: new_list(user, title)) do
             {:ok, list_id} ->
               acc = if into_inbox?, do: acc, else: count(acc, :lists)
-              Enum.reduce(tasks, acc, &write_task(user, list_id, &1, now, &2))
+
+              Enum.reduce(tasks, acc, fn t, acc ->
+                acc = write_task(user, list_id, t, now, acc)
+                progress.(acc)
+                acc
+              end)
 
             :error ->
               count(acc, :skipped, length(tasks))
           end
       end
 
-    {:ok, counts}
+    {:ok, Map.update!(counts, :files_skipped, &Enum.reverse/1)}
   end
 
-  def write(_user, _), do: {:error, 422, %{error: "invalid", message: "Nothing to import."}}
+  def write(_user, _, _), do: {:error, 422, %{error: "invalid", message: "Nothing to import."}}
 
   defp count(acc, key, n \\ 1), do: Map.update!(acc, key, &(&1 + n))
 
@@ -79,7 +93,9 @@ defmodule Wx.Import.Common do
       |> count(:tasks)
       |> add_note(user, id, note_text(t["note"]))
       |> add_subtasks(user, id, t["checklist"])
+      |> add_links(user, id, t["links"])
       |> remind(user, id, t, now)
+      |> add_files(user, id, t[:files])
     else
       true -> acc
       _ -> count(acc, :skipped)
@@ -137,6 +153,51 @@ defmodule Wx.Import.Common do
     |> elem(0)
   end
 
+  defp add_links(acc, user, task_id, links) do
+    for %{"url" => url} = link when is_binary(url) <- List.wrap(links), reduce: acc do
+      acc ->
+        title = link["title"] |> clean() |> String.slice(0, 255)
+
+        case Wx.AgentWork.add_link(user, task_id, String.trim(url), if(title != "", do: title)) do
+          {:ok, _} -> count(acc, :links)
+          _ -> count(acc, :skipped)
+        end
+    end
+  end
+
+  # As a backup's files come back (Wx.Backup): made, stored, then ready. One that can't be
+  # fetched, or is over a limit, is left out by name, and its row goes.
+  defp add_files(acc, user, task_id, files) when is_function(files, 0), do: add_files(acc, user, task_id, files.())
+  defp add_files(acc, _user, _task_id, :unknown), do: Map.update!(acc, :files_skipped, &["A to-do's files" | &1])
+  defp add_files(acc, user, task_id, files), do: files |> List.wrap() |> Enum.reduce(acc, &add_file(user, task_id, &1, &2))
+
+  defp add_file(user, task_id, %{name: name, fetch: fetch} = file, acc) do
+    path = Path.join(System.tmp_dir!(), "wx-import-#{Wx.UUIDv7.generate()}")
+    type = file[:content_type] || "application/octet-stream"
+
+    try do
+      with :ok <- fetch.(path),
+           {:ok, %{size: size}} <- File.stat(path),
+           {:ok, %{object: row}} <-
+             Router.call("POST", "files", %{"id" => Wx.UUIDv7.generate(), "task_id" => task_id, "name" => name, "content_type" => type, "byte_size" => size}, user) do
+        with :ok <- Wx.Storage.upload_from(storage_key(row.id), path, type),
+             {:ok, _} <- Router.call("PUT", "files/#{row.id}", %{"revision" => row.revision, "state" => "ready"}, user) do
+          count(acc, :files)
+        else
+          _ ->
+            Router.call("DELETE", "files/#{row.id}", %{"revision" => row.revision}, user)
+            Map.update!(acc, :files_skipped, &[name | &1])
+        end
+      else
+        _ -> Map.update!(acc, :files_skipped, &[name | &1])
+      end
+    after
+      File.rm(path)
+    end
+  end
+
+  defp storage_key(file_id), do: Wx.Repo.get!(Wx.Attachment, file_id).storage_key
+
   # Only a reminder still to come, on an open to-do.
   defp remind(acc, user, task_id, t, now) do
     with at when is_binary(at) <- t["remind_at"],
@@ -159,9 +220,13 @@ defmodule Wx.Import.Common do
   defp note_text(text), do: (text || "") |> to_string() |> String.replace("\r\n", "\n") |> String.trim()
 
   defp recurrence(%{"recurrence_type" => type} = t) when type in @types,
-    do: %{"recurrence_type" => type, "recurrence_interval" => max(int(t["recurrence_interval"]) || 1, 1)}
+    do: %{"recurrence_type" => type, "recurrence_interval" => max(int(t["recurrence_interval"]) || 1, 1), "recurrence_days" => days(type, t["recurrence_days"])}
 
   defp recurrence(_), do: %{}
+
+  # Weekdays, 1 (Monday) to 7 (Sunday), of a weekly repeat; anything else is as if none were given.
+  defp days("week", days) when is_list(days) and days != [], do: if(Enum.all?(days, &(&1 in 1..7)), do: days)
+  defp days(_, _), do: nil
 
   defp int(n) when is_integer(n), do: n
   defp int(s) when is_binary(s), do: (case Integer.parse(s) do {n, _} -> n; _ -> nil end)

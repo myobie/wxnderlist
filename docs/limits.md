@@ -93,6 +93,7 @@ Nothing holds a whole file in memory, so a 1 GB file doesn't make iOS stop the a
 - **Pictures** in the apps are thumbnails ImageIO reads from the file (`Thumbnail`), never the whole picture.
 - **Backups** are built on disk: each file goes from storage to a temporary folder, then into the zip, and the zip is sent from disk. Restoring writes the upload to disk, unpacks it to a temporary folder (only `account.json` and `files/<id>`), and sends each file to storage from there (`Wx.Backup`). The server needs free disk of about twice a backup while it builds one. 2 GB keeps that small, and the zip well under 4 GB.
 - Imports from other apps (Todoist, TickTick…) are read whole, so they're limited to 500 MB.
+- An import from Microsoft To Do reads up to 30,000 to-dos a list, holds them in memory until the person chooses (half an hour at most), and downloads files one at a time. One import a person at a time.
 
 ## Not limited
 

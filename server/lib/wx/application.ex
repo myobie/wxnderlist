@@ -30,6 +30,8 @@ defmodule Wx.Application do
       # Who has a list open, and which item (Wx.Presence).
       Wx.Presence,
       {Task.Supervisor, name: Wx.RequestSupervisor},
+      # Imports from Microsoft To Do under way, one a person (Wx.Import.MicrosoftRun).
+      {DynamicSupervisor, name: Wx.Import.Runs, strategy: :one_for_one},
       # Who has a socket open right now, on any machine of the cluster (for "email only when offline").
       %{id: Wx.Online, start: {:pg, :start_link, [Wx.Online]}},
       # App copies in front and being used (Wx.Push).

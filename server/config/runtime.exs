@@ -65,6 +65,13 @@ if apple_sign_in_key do
     team_id: System.get_env("APPLE_TEAM_ID") || System.fetch_env!("APNS_TEAM_ID")
 end
 
+# Importing from Microsoft To Do (docs/self-hosting.md): an app registered with Microsoft, its
+# Application (client) ID and a client secret. Unset: the option isn't shown.
+with id when id not in [nil, ""] <- System.get_env("MICROSOFT_CLIENT_ID"),
+     secret when secret not in [nil, ""] <- System.get_env("MICROSOFT_CLIENT_SECRET") do
+  config :wxnderlist, :microsoft, client_id: String.trim(id), client_secret: String.trim(secret)
+end
+
 # Reports of invitations, comments and people (Wx.Reports, docs/features.md, Report and block) are
 # emailed here. Unset: a report is only logged (its kind and ids, never its words).
 if support = System.get_env("SUPPORT_EMAIL") do

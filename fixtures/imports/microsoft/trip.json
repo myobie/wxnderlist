@@ -1,0 +1,22 @@
+{"value": [
+  {"id": "T1", "title": "Pack bags", "status": "notStarted", "importance": "high", "isReminderOn": true, "hasAttachments": true,
+   "categories": ["Red category", "home"],
+   "body": {"content": "Two bags\r\nOne coat", "contentType": "text"},
+   "dueDateTime": {"dateTime": "2099-06-01T15:00:00.0000000", "timeZone": "UTC"},
+   "reminderDateTime": {"dateTime": "2099-06-01T00:30:00.0000000", "timeZone": "UTC"},
+   "recurrence": {"pattern": {"type": "weekly", "interval": 2, "daysOfWeek": ["friday", "monday"], "firstDayOfWeek": "sunday", "index": "first", "month": 0, "dayOfMonth": 0}, "range": {"type": "noEnd", "startDate": "2099-06-02"}},
+   "checklistItems": [
+     {"id": "C2", "displayName": "Socks", "isChecked": true, "createdDateTime": "2026-12-01T10:01:00Z"},
+     {"id": "C1", "displayName": "Passport", "isChecked": false, "createdDateTime": "2026-12-01T10:00:00Z"}],
+   "linkedResources": [{"id": "R1", "webUrl": "https://example.com/hotel", "displayName": "The hotel", "applicationName": "Example"}, {"id": "R2", "displayName": "No address"}]},
+  {"id": "T2", "title": "Book train", "status": "completed", "importance": "normal", "isReminderOn": false, "hasAttachments": false, "categories": [],
+   "body": {"content": "", "contentType": "text"},
+   "completedDateTime": {"dateTime": "2026-11-02T09:30:00.0000000", "timeZone": "UTC"},
+   "recurrence": {"pattern": {"type": "daily", "interval": 1}, "range": {"type": "noEnd"}},
+   "checklistItems": [], "linkedResources": []},
+  {"id": "T3", "title": "Pay the club", "status": "waitingOnOthers", "importance": "low", "isReminderOn": false, "hasAttachments": false, "categories": [],
+   "body": {"content": "<html><head><style>p{}</style></head><body><p>Ask Ben &amp; Ann</p><ul><li>cash</li><li>card</li></ul></body></html>", "contentType": "html"},
+   "dueDateTime": {"dateTime": "2099-06-09T08:00:00.0000000", "timeZone": "UTC"},
+   "recurrence": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["tuesday"], "index": "second"}, "range": {"type": "endDate", "endDate": "2099-12-31"}},
+   "checklistItems": [], "linkedResources": []}
+]}

@@ -1,0 +1,5 @@
+{"value": [
+  {"id": "L-tasks", "displayName": "Tasks", "isOwner": true, "isShared": false, "wellknownListName": "defaultList"},
+  {"id": "L-trip=", "displayName": "Trip", "isOwner": true, "isShared": true, "wellknownListName": "none"},
+  {"id": "L-mail", "displayName": "Flagged Emails", "isOwner": true, "isShared": false, "wellknownListName": "flaggedEmails"}
+]}

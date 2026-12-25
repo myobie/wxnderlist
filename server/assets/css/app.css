@@ -1324,6 +1324,26 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-signin-themed .wx-signin-card button { background: var(--solid-base); color: var(--on-solid); border-radius: 8px; padding: 9px; font-weight: 600; cursor: pointer; }
 .wx-signin-themed .wx-signin-card button:hover { background: var(--solid-hover); }
 .wx-signin-themed .wx-hint { color: var(--fg-secondary); font-size: 13px; }
+/* Importing from Microsoft To Do (WxWeb.MicrosoftImportLive). */
+.wx-signin .wx-import-card { width: min(420px, 94vw); line-height: 1.4; overflow-wrap: anywhere; }
+.wx-import-card h1 { font-size: 22px; line-height: 1.2; }
+.wx-import-card fieldset { min-width: 0; max-height: 45vh; overflow-y: auto; border-block: 1px solid var(--border-subtle); padding: 4px 0; }
+.wx-import-card legend { font-size: 13px; font-weight: 600; color: var(--buttons); padding: 0 0 6px; }
+.wx-import-card label { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; cursor: pointer; }
+.wx-import-card label > span { display: flex; flex-direction: column; min-width: 0; }
+.wx-import-card small { font-size: 13px; color: var(--fg-secondary); }
+.wx-signin-themed .wx-import-card input[type=checkbox] { width: 18px; height: 18px; flex: none; margin: 1px 0 0 1px; padding: 0; accent-color: var(--solid-base); }
+.wx-import-card progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--fill-base); }
+.wx-import-card progress::-webkit-progress-bar { background: var(--fill-base); }
+.wx-import-card progress::-webkit-progress-value { background: var(--solid-base); border-radius: 4px; transition: inline-size .2s; }
+.wx-import-card progress::-moz-progress-bar { background: var(--solid-base); }
+.wx-import-card ul { list-style: disc; padding-left: 18px; font-size: 14px; color: var(--fg-secondary); display: flex; flex-direction: column; gap: 6px; }
+.wx-import-card .wx-main-action { display: block; margin-top: 4px; padding: 10px; border-radius: 8px; background: var(--solid-base); color: var(--on-solid); font-weight: 600; text-align: center; text-decoration: none; }
+.wx-import-card .wx-main-action:hover { background: var(--solid-hover); }
+.wx-import-card :is(.wx-main-action, button, input):focus-visible { outline: 2px solid var(--solid-base); outline-offset: 2px; }
+.wx-signin-themed .wx-import-card button:disabled { opacity: .5; cursor: default; }
+.wx-signin-themed .wx-import-card button.wx-plain { background: transparent; color: var(--fg-secondary); }
+.wx-signin-themed .wx-import-card button.wx-plain:hover { background: var(--fill-base); }
 .wx-signin-themed #agree a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .wx-signin-themed #agree a:hover { color: var(--fg-primary); }
 .wx-signin-themed .wx-apple { border-radius: 8px; }

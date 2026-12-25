@@ -397,6 +397,7 @@ defmodule WxWeb.SettingsPane do
           <.live_file_input upload={@uploads.wunderlist} />
           <button>Import</button>
         </form>
+        <p :if={Wx.Import.MicrosoftAPI.on?()}><a href="/import/microsoft" class="wx-button" id="import-microsoft">Import from Microsoft To Do…</a></p>
       </details>
       <details :if={@blocks != []} id="blocked" phx-mounted={JS.ignore_attributes(["open"])}>
         <summary>Blocked People…</summary>
