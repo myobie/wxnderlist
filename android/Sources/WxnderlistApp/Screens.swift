@@ -1218,6 +1218,17 @@ struct TaskScreen: View {
     @State var subtaskRequest = 0
     /// How many of the comments' rows are drawn now: none, and the newest shows at the bottom.
     @State var commentsInView = 0
+    /// Measured, so the comments start below the fold (WxCore CommentsFold, as on the iPhone): the
+    /// list (to the screen's bottom, under the comment field: nothing of them shows behind it) and
+    /// each row above the comments.
+    @State var listHeight = 0.0
+    @State var aboveHeights: [String: Double] = [:]
+    /// A page row's insets, above and below (`pageRow()`).
+    static let rowInsets = 4.0
+
+    func measured(_ key: String, _ height: Double) {
+        if CommentsFold.moved(aboveHeights[key] ?? .infinity, height) { aboveHeights[key] = height }
+    }
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
@@ -1289,6 +1300,7 @@ struct TaskScreen: View {
                 }
                 .padding(.top, 8)
                 .pageRow()
+                .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { measured("title", $0) }
                 // The whole page: one text field (PageOne), its "/" menu under it.
                 PageOneView(session: session, taskID: task.id, subtaskRequest: subtaskRequest) { item in
                     switch item {
@@ -1298,11 +1310,21 @@ struct TaskScreen: View {
                     }
                 }
                 .pageRow()
+                .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { measured("page", $0) }
                 // Items linked to this one (WxCore relatedItems), under the page as on the iPhone.
-                ForEach(session.related(task.id), id: \.link.id) { entry in
+                let related = session.related(task.id)
+                ForEach(related, id: \.link.id) { entry in
                     RelatedRow(session: session, entry: entry).pageRow()
+                        .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { measured("related:" + entry.link.id, $0) }
                 }
                 if !comments.isEmpty {
+                    // The comments start just below what shows, however short the page: until they're
+                    // scrolled to, only the newest shows, over the comment field.
+                    let keys = Set(["title", "page"] + related.map { "related:" + $0.link.id })
+                    let above = aboveHeights.filter { keys.contains($0.key) }.values.reduce(0, +) + Double(keys.count) * Self.rowInsets
+                    Color.clear
+                        .frame(height: CommentsFold.spacer(visible: listHeight, above: above + Self.rowInsets))
+                        .pageRow()
                     Text("Comments")
                         .font(.subheadline).fontWeight(.semibold)
                         .foregroundStyle(Color(css: colors.fgSecondary))
@@ -1338,6 +1360,7 @@ struct TaskScreen: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Color(css: colors.bgRaised))
+            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { if CommentsFold.moved(listHeight, $0) { listHeight = $0 } }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     // The newest comment while none is in view (the iPhone's LatestCommentBubble): a tap shows them.

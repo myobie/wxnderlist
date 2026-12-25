@@ -276,13 +276,24 @@ def typed_here():
            expect=("Milk", "Bread", "Jam", "Tea"))
 
 
+def comments_below_the_fold():
+    """A to-do with no page: its comments start below what shows, as on the iPhone, so only the
+    newest shows, in its card over the comment field."""
+    def setup(cli):
+        cli("add", "Inbox", "Plumber")
+        cli("comment", "add", "Plumber", "Tuesday works")
+        cli("comment", "add", "Plumber", "Bring the spare key")
+
+    oracle("fold", "task:Plumber", setup=setup, expect=("Plumber", "Bring the spare key"), absent=("Tuesday works",))
+
+
 def wx_titles(cli, place):
     out = cli("tasks", place, "--json")
     return [t["title"] for t in json.loads(out)]
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold]
 
 
 def main():
