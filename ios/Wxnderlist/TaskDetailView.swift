@@ -31,6 +31,8 @@ struct TaskDetailView: View {
     @State private var title = ""
     @State private var titleBase = ""
     @State private var comment = ""
+    /// Where the caret is in the comment: an "@" typed anywhere offers people, not only at the end.
+    @State private var commentSelection: TextSelection?
     /// The keyboard is in the comment field: Back and ⋯ step aside, + is Send, and an × leaves it.
     @FocusState private var writingComment: Bool
     /// Writing the title (its × is here; the page's is in the bar above the keyboard).
@@ -41,6 +43,7 @@ struct TaskDetailView: View {
     /// On screen: not under a to-do opened from this one, whose keyboard isn't this page's.
     @State private var showing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var editingComment: CommentRecord?
     @State private var editedText = ""
     /// + ▸ Subtask: counts up each time (the page starts a subtask line at its end).
@@ -164,6 +167,14 @@ struct TaskDetailView: View {
                         title = task.title
                         titleBase = task.title
                         session.perform { try await $0.markRead(task: task.id) }
+                    }
+                    // A comment that comes in while the to-do is open is seen: the newest thing
+                    // someone else did on it changes once the comment is stored.
+                    .onChange(of: try? session.store.latestActivity(onTask: task.id)) {
+                        if scenePhase == .active { session.perform { try await $0.markRead(task: task.id) } }
+                    }
+                    .onChange(of: scenePhase) { _, phase in
+                        if phase == .active, showing { session.perform { try await $0.markRead(task: task.id) } }
                     }
                     .onChange(of: task.title) { _, stored in
                         // Untouched field: show the new title. Edited: keep the edit (it's written on leaving).
@@ -525,8 +536,8 @@ struct TaskDetailView: View {
     func navigation(_ task: TaskRecord, swatch: Swatch, proxy: ScrollViewProxy) -> some View {
         let listName = session.list(task.listID)?.displayName ?? ""
         let empty = comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        // "@" and some letters at the comment's end: the people it could be, to tap.
-        let typing = writingComment ? Mention.typing(comment, caret: comment.count) : nil
+        // "@" and some letters before the caret: the people it could be, to tap.
+        let typing = writingComment ? Mention.typing(comment, caret: commentCaret) : nil
         let names: [String] = mentionOffers(typing, listID: task.listID)
         return VStack(alignment: .leading, spacing: 8) {
         if let typing, !names.isEmpty {
@@ -564,7 +575,7 @@ struct TaskDetailView: View {
             // stack working it out as a to-do opened (as the list's add bar did; testCustomRepeat).
             AnyView(
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(text: $comment, prompt: Text("Add a comment…").foregroundStyle(swatch.fgSecondary), axis: .vertical) { Text("Comment") }
+                TextField(text: $comment, selection: $commentSelection, prompt: Text("Add a comment…").foregroundStyle(swatch.fgSecondary), axis: .vertical) { Text("Comment") }
                     .font(DetailFont.font(D.fieldText))
                     .foregroundStyle(swatch.fgPrimary)
                     .focused($writingComment)
@@ -633,6 +644,13 @@ struct TaskDetailView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: names)
     }
 
+    /// The caret in the comment, in characters (its end when the field hasn't said).
+    var commentCaret: Int {
+        guard let selection = commentSelection, case .selection(let range) = selection.indices,
+              range.upperBound <= comment.endIndex else { return comment.count }
+        return comment.distance(from: comment.startIndex, to: range.upperBound)
+    }
+
     /// The names to offer for the mention being typed (none: not typing one).
     func mentionOffers(_ typing: Mention.Typing?, listID: String) -> [String] {
         guard let typing else { return [] }
@@ -640,13 +658,17 @@ struct TaskDetailView: View {
         return Mention.offers(typing.query, names: all).map { all[$0] }
     }
 
-    /// The people an "@…" at the comment's end could be, to tap: a tap writes "@Name ".
+    /// The people an "@…" before the caret could be, to tap: a tap writes "@Name ".
     func mentionChips(_ typing: Mention.Typing, names: [String], listID: String, swatch: Swatch) -> some View {
         let members = (try? session.store.mentionMembers(inList: listID, me: session.me)) ?? [:]
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(names, id: \.self) { name in
-                    Button { comment = Mention.complete(comment, typing, name: name).text } label: {
+                    Button {
+                        let done = Mention.complete(comment, typing, name: name)
+                        comment = done.text
+                        commentSelection = TextSelection(insertionPoint: comment.index(comment.startIndex, offsetBy: min(done.caret, comment.count)))
+                    } label: {
                         // An agent: whose it is after its name, dimmer.
                         Text("\(Text("@" + name))\(members[name]?.owner.map { Text(" " + $0).fontWeight(.regular).foregroundStyle(swatch.onButtons.opacity(0.75)) } ?? Text(""))")
                             .font(.subheadline.weight(.medium))

@@ -1336,11 +1336,44 @@ struct CommentField: View {
     let session: Session
     let task: TaskRecord
     @State var newComment = ""
+    /// Set to move the caret (after a name is picked); Skip doesn't say where the caret is.
+    @State var selection: TextSelection?
+    /// Where the caret is, in characters, worked out from each edit (WxCore Mention.caretAfterEdit):
+    /// an "@" typed anywhere offers people, not only at the end.
+    @State var caret = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // An "@…" before the caret: the people it could be, to tap (WxCore Mention). Above the
+            // field, as on the iPhone: below it, the keyboard covers them.
+            if let typing = Mention.typing(newComment, caret: caret) {
+                let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
+                let offers = Mention.offers(typing.query, names: names).map { names[$0] }
+                if !offers.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(offers, id: \.self) { name in
+                                Button("@" + name) {
+                                    let done = Mention.complete(newComment, typing, name: name)
+                                    newComment = done.text
+                                    let at = min(done.caret, newComment.count)
+                                    let index = newComment.index(newComment.startIndex, offsetBy: at)
+                                    #if os(Android)
+                                    selection = TextSelection(insertionPoint: TextSelectionIndex(index, in: newComment))
+                                    #else
+                                    selection = TextSelection(insertionPoint: index)
+                                    #endif
+                                    caret = at
+                                }
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+            }
             HStack(spacing: 10) {
-                TextField("Add a comment…", text: $newComment, axis: .vertical)
+                TextField("Add a comment…", text: $newComment, selection: $selection, axis: .vertical)
+                    .onChange(of: newComment) { old, new in caret = Mention.caretAfterEdit(old: old, new: new) }
                 let empty = newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button { session.comment(task.id, newComment); newComment = "" } label: {
                     Image(systemName: "paperplane.fill")
@@ -1352,21 +1385,6 @@ struct CommentField: View {
                 .buttonStyle(.plain)
                 .disabled(empty)
                 .accessibilityLabel(Text("Send"))
-            }
-            // An "@…" at the comment's end: the people it could be, to tap (WxCore Mention, as on the iPhone).
-            if let typing = Mention.typing(newComment, caret: newComment.count) {
-                let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
-                let offers = Mention.offers(typing.query, names: names).map { names[$0] }
-                if !offers.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
-                            ForEach(offers, id: \.self) { name in
-                                Button("@" + name) { newComment = Mention.complete(newComment, typing, name: name).text }
-                                    .buttonStyle(.bordered)
-                            }
-                        }
-                    }
-                }
             }
         }
     }

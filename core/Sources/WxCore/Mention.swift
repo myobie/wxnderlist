@@ -128,6 +128,18 @@ public enum Mention {
         return nil
     }
 
+    /// Where the caret is after an edit turned `old` into `new`, for a field that doesn't say
+    /// (Android's): just after what changed. Typing "@Be" in the middle of a comment puts it
+    /// after the "e"; deleting puts it where the deleted text was. In characters.
+    public static func caretAfterEdit(old: String, new: String) -> Int {
+        let a = Array(old), b = Array(new)
+        var prefix = 0
+        while prefix < a.count, prefix < b.count, a[prefix] == b[prefix] { prefix += 1 }
+        var suffix = 0
+        while suffix < a.count - prefix, suffix < b.count - prefix, a[a.count - 1 - suffix] == b[b.count - 1 - suffix] { suffix += 1 }
+        return b.count - suffix
+    }
+
     /// The names to offer for `query` (indexes, in order): a name it starts, or (with no
     /// space typed yet) one with a word it starts. Empty: not a mention after all.
     public static func offers(_ query: String, names: [String]) -> [Int] {

@@ -219,6 +219,8 @@ enum Place: Hashable {
     /// The list and to-do this copy shows, as presence was last asked to say.
     @ObservationIgnored private var openList: String?
     @ObservationIgnored private var openTask: String?
+    /// The app is in the background.
+    @ObservationIgnored private var idle = false
     @ObservationIgnored private var observer: StoreObserver?
 
     init(account: Account) throws {
@@ -232,6 +234,7 @@ enum Place: Hashable {
         observer = store.observeChanges { [weak self] _ in
             Task { @MainActor in
                 self?.version += 1
+                self?.markOpenTaskRead()
                 TodayWidget.publishSoon(widgetStore)
                 if let self { Reminders.reconcileSoon(self) }
             }
@@ -542,6 +545,14 @@ enum Place: Hashable {
         }
     }
 
+    /// A comment that comes in while its to-do is open, with the app in front, is seen (as on
+    /// the iPhone); coming back to the app, so is what came while it was away. markRead writes
+    /// only when someone else did something new.
+    private func markOpenTaskRead() {
+        guard !idle, let openTask else { return }
+        markRead(openTask)
+    }
+
     /// That screen went away: nothing is open, unless another screen has said otherwise since.
     func closed(list: String?, task: String?) {
         guard openList == list, openTask == task else { return }
@@ -550,6 +561,8 @@ enum Place: Hashable {
 
     /// The app went to the background (idle) or came back.
     func setIdle(_ idle: Bool) {
+        self.idle = idle
+        markOpenTaskRead()
         let presence = presence
         Task { await presence?.setIdle(idle) }
     }
