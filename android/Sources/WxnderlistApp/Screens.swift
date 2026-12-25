@@ -223,6 +223,8 @@ struct ListsScreen: View {
     @State var dragging: (id: String, items: [String], drag: RowDrag)?
     /// Each Home row's drawn height, for where a dragged list lands.
     @State var heights: [String: Double] = [:]
+    /// Completed to-dos show under their heading only when asked (as on the iPhone).
+    @State var showCompleted = false
 
     var body: some View {
         // Every view that draws from the session reads `version` in its body, so Skip
@@ -230,54 +232,46 @@ struct ListsScreen: View {
         let _ = session.version
         let counts = session.openCounts()
         NavigationStack(path: Binding(get: { session.path }, set: { session.path = $0 })) {
-            List {
-                Section {
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Color(css: session.colors.fgSecondary))
-                        TextField("Search", text: $query)
+            let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+            Group {
+            if searching {
+                // As on the iPhone: what matches, as the lists draw their rows.
+                List {
+                    Text("Items").listHeading(session)
+                    ForEach(session.search(query), id: \.task.id) { hit in
+                        TaskLine(session: session, task: hit.task, showList: true)
                     }
-                    .themedRow(session)
                 }
-                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Section("Results") {
-                        ForEach(session.search(query), id: \.task.id) { hit in
-                            NavigationLink(value: TaskRoute(id: hit.task.id)) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(hit.task.title).strikethrough(hit.task.completed)
-                                    if hit.kind != "task" { Text(hit.snippet.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                                }
-                            }
-                            .themedRow(session)
-                        }
-                    }
-                } else {
+                .listStyle(.plain)
+            } else {
+            List {
                 // Invitations lead the first section: an empty section of their own still takes room in Skip's List.
                 let invitations = session.invitations()
                 Section {
                     ForEach(invitations) { InvitationRow(session: session, invitation: $0).themedRow(session) }
                     if let inbox = session.inbox {
                         NavigationLink(value: Place.list(inbox.id)) {
-                            HomeRow(symbol: "envelope", title: "Inbox", count: counts[inbox.id] ?? 0, tint: Color(css: session.colors.navIcon))
+                            HomeRow(symbol: "tray", title: "Inbox", count: counts[inbox.id] ?? 0, tint: Color(css: session.colors.navIcon))
                         }
                         .themedRow(session)
                     }
                     ForEach(session.smartLists(), id: \.0.rawValue) { kind, count in
                         NavigationLink(value: Place.smart(kind.rawValue)) {
-                            HomeRow(symbol: androidSymbol(kind.symbol), title: kind.title, count: kind == .completed ? 0 : count, tint: Color(css: session.colors.navIcon))
+                            HomeRow(symbol: kind.symbol, title: kind.title, count: kind == .completed ? 0 : count, tint: Color(css: session.colors.navIcon))
                         }
                         .themedRow(session)
                     }
                 }
-                Section("Lists") {
+                Section {
                     let marks = session.shareMarks()
                     let items = session.sidebar()
                     ForEach(homeRows(shown(items)), id: \.id) { row in
                         switch row {
                         case .list(let l):
-                            draggable(ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon)),
+                            draggable(HomeListLink(session: session, list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon)),
                                       id: "list:" + l.id, items: items).themedRow(session)
                         case .child(let l):
-                            ListLink(list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon)).padding(.leading, 20)
+                            HomeListLink(session: session, list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon), inFolder: true).padding(.leading, 20)
                                 .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights["child:" + l.id] = $0 }
                                 .themedRow(session)
                         case .folder(let item, let title):
@@ -286,22 +280,19 @@ struct ListsScreen: View {
                                 .themedRow(session)
                         }
                     }
-                }
-                let tags = session.tags()
-                if !tags.isEmpty {
-                    Section("Tags") {
-                        ForEach(tags, id: \.self) { tag in
-                            NavigationLink(value: TagRoute(tag: tag)) { HomeRow(symbol: "list.bullet", title: "#" + tag, count: 0, tint: Color(css: session.colors.navIcon)) }.themedRow(session)
-                        }
-                    }
-                }
+                } header: {
+                    Text("Lists").font(.subheadline).fontWeight(.semibold).textCase(nil)
+                        .foregroundStyle(Color(css: session.colors.fgSecondary))
                 }
                 if let words = session.syncWords {
                     Section { Text(words).font(.footnote).foregroundStyle(.secondary).themedRow(session) }
                 }
             }
+            }
+            }
             .themed(session)
             .navigationTitle(session.myName)
+            .safeAreaInset(edge: .bottom) { SearchField(session: session, query: $query) }
             .sheet(item: Binding(get: { session.reporting }, set: { session.reporting = $0 })) { item in
                 ReportSheet(session: session, prompt: item.prompt)
             }
@@ -324,20 +315,33 @@ struct ListsScreen: View {
                 SettingsScreen(session: session, signOut: signOut)
             }
             .toolbar {
-                NavigationLink(value: ActivityRoute()) {
-                    Image(systemName: session.unreadActivity > 0 ? "bell.fill" : "bell")
+                // As on the iPhone: your picture on the left (Settings), Activity and + together on the right.
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink(value: SettingsRoute()) { PersonDot(session: session, userID: session.me, size: 40) }
+                        .accessibilityLabel(Text("Settings"))
                 }
-                NavigationLink(value: SettingsRoute()) { PersonDot(session: session, userID: session.me, size: 30) }
-                    .accessibilityLabel(Text("Settings"))
-                Menu {
-                    Button("New List") { naming = .newList }
-                    Button("New Folder") { naming = .newFolder }
-                    Button("New Shared Folder") { naming = .newSharedFolder }
-                    Divider()
-                    Button("Sort Lists A–Z") { session.sortListsAlphabetically() }
-                    Button("Join with Invite Link…") { naming = .join }
-                } label: {
-                    Image(systemName: "plus")
+                ToolbarItem(placement: .primaryAction) {
+                    HStack(spacing: 4) {
+                        NavigationLink(value: ActivityRoute()) {
+                            WxImage(session.unreadActivity > 0 ? "bell.badge.fill" : "bell", size: 24)
+                                .foregroundStyle(Color(css: session.unreadActivity > 0 ? session.colors.solidBase : session.colors.buttons))
+                                .frame(width: 44, height: 40)
+                        }
+                        .accessibilityLabel(Text(session.unreadActivity > 0 ? "Activity, \(session.unreadActivity) new" : "Activity"))
+                        Menu {
+                            Button("New List") { naming = .newList }
+                            Button("New Folder") { naming = .newFolder }
+                            Button("New Shared Folder") { naming = .newSharedFolder }
+                            Divider()
+                            Button("Sort Lists A–Z") { session.sortListsAlphabetically() }
+                            Button("Join with Invite Link…") { naming = .join }
+                        } label: {
+                            WxImage("plus", size: 24).foregroundStyle(Color(css: session.colors.buttons)).frame(width: 44, height: 40)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                    .background(Capsule().fill(Color(css: session.colors.bgRaised)))
+                    .overlay(Capsule().stroke(Color(css: session.colors.borderSubtle), lineWidth: 0.5))
                 }
             }
             .sheet(item: $naming) { what in
@@ -356,6 +360,7 @@ struct ListsScreen: View {
                 Text(joinProblem ?? "")
             }
         }
+        .slidingScreens()
     }
 }
 
@@ -392,26 +397,27 @@ extension ListsScreen {
 
     /// A top-level list on Home: hold, then drag it among the lists and folders (as the list rows do,
     /// WxCore RowDrag). Folders keep their long-press menu; lists in a folder stay where they are.
-    func draggable(_ link: ListLink, id rowID: String, items: [Store.SidebarItem]) -> some View {
+    func draggable(_ link: HomeListLink, id rowID: String, items: [Store.SidebarItem]) -> some View {
         let id = items.first { if case .list(let l, _) = $0 { "list:" + l.id == rowID } else { false } }?.id
         let held = id != nil && dragging?.id == id
+        var link = link
+        link.drag = RowDragHandlers(onStart: {
+            guard let id, let index = items.firstIndex(where: { $0.id == id }) else { return }
+            dragging = (id, items.map(\.id), RowDrag(index: index, distance: 0))
+        }, onMove: { distance in
+            guard let current = dragging, current.id == id else { return }
+            dragging = (current.id, current.items, RowDrag(index: current.drag.index, distance: distance))
+        }, onEnd: { ended in
+            guard let current = dragging, current.id == id else { return }
+            if ended, current.items == items.map(\.id), let move = current.drag.move(heights: items.map(height)),
+               let from = move.from.first {
+                session.moveInSidebar(items, from: from, to: move.to)
+            }
+            dragging = nil
+        })
         return link
             .background(held ? Color(css: session.colors.solidBase).opacity(0.18) : Color.clear)
             .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights[rowID] = $0 }
-            .longPressDrag(onStart: {
-                guard let id, let index = items.firstIndex(where: { $0.id == id }) else { return }
-                dragging = (id, items.map(\.id), RowDrag(index: index, distance: 0))
-            }, onMove: { distance in
-                guard let current = dragging, current.id == id else { return }
-                dragging = (current.id, current.items, RowDrag(index: current.drag.index, distance: distance))
-            }, onEnd: { ended in
-                guard let current = dragging, current.id == id else { return }
-                if ended, current.items == items.map(\.id), let move = current.drag.move(heights: items.map(height)),
-                   let from = move.from.first {
-                    session.moveInSidebar(items, from: from, to: move.to)
-                }
-                dragging = nil
-            })
     }
 
     func homeRows(_ items: [Store.SidebarItem]) -> [SidebarRow] {
@@ -532,7 +538,7 @@ struct FolderRow: View {
                 }
             }
         }
-        .sheet(isPresented: $sharing) {
+        .fullScreenCover(isPresented: $sharing) {
             if case .sharedFolder(let f, _, _) = item { ShareSheet(session: session, target: .folder(f.id)) }
         }
         .alert(confirming == "delete" ? "Delete “\(title)” and every list in it?" : "Leave “\(title)”?",
@@ -561,15 +567,92 @@ struct FolderRow: View {
     }
 }
 
-struct ListLink: View {
+/// A list's row on Home, and its menu when held (the iPhone's: Rename, Duplicate, Move to Folder,
+/// Share, Copy Link, then Delete or Leave).
+struct HomeListLink: View {
+    let session: Session
     let list: ListRecord
     let count: Int
     var shared: ShareMark? = nil
     var tint: Color = .secondary
+    /// In one of my folders (shown under it).
+    var inFolder = false
+    /// Hold and move to drag it (Home's order); hold and let go for its menu.
+    var drag: RowDragHandlers? = nil
+    @State var holding = false
+    @State var movingToFolder = false
+    @State var renaming = false
+    @State var sharing = false
+    @State var confirming: ListLeaving?
 
     var body: some View {
         NavigationLink(value: Place.list(list.id)) {
             HomeRow(symbol: "list.bullet", title: list.sidebarName, count: count, emoji: list.emoji, tint: tint, shared: shared)
+        }
+        .modifier(HoldOrMenu(drag: drag, holding: $holding) { menu(sheet: false) })
+        // A held row that can be dragged: its menu from the bottom (Android has no menu to open from code).
+        .confirmationDialog(list.sidebarName, isPresented: $holding, titleVisibility: .visible) { menu(sheet: true) }
+        .confirmationDialog("Move to Folder", isPresented: $movingToFolder) {
+            ForEach(session.privateFolders(), id: \.id) { f in Button(f.title) { session.moveList(list.id, toFolder: f.id) } }
+            if inFolder { Button("Out of the Folder") { session.moveList(list.id, toFolder: nil) } }
+        }
+        .sheet(isPresented: $renaming) {
+            NameSheet(title: "Rename List", initial: list.title) { session.renameList(list.id, $0) }
+        }
+        .fullScreenCover(isPresented: $sharing) {
+            ShareSheet(session: session, target: .list(list.id))
+        }
+        .confirmationDialog(confirming.map { ListMenu.Item.leave($0).title } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } })) {
+            if let confirming {
+                Button(ListMenu.Item.leave(confirming).title.replacingOccurrences(of: "…", with: ""), role: .destructive) {
+                    session.leave(confirming, list: list.id)
+                }
+            }
+        }
+    }
+
+    /// The iPhone's menu. In a sheet, Move to Folder opens a second one (a sheet has no submenus).
+    @ViewBuilder func menu(sheet: Bool) -> some View {
+        Button("Rename…") { renaming = true }
+        Button("Duplicate") { session.duplicate(list.id) }
+        // A list in a shared folder stays there.
+        let folders = session.privateFolders()
+        if list.sharedFolderID == nil, !folders.isEmpty {
+            if sheet {
+                Button("Move to Folder…") { movingToFolder = true }
+            } else {
+                Menu("Move to Folder") {
+                    ForEach(folders, id: \.id) { f in Button(f.title) { session.moveList(list.id, toFolder: f.id) } }
+                    if inFolder { Button("Out of the Folder") { session.moveList(list.id, toFolder: nil) } }
+                }
+            }
+        }
+        Button("Share…") { sharing = true }
+        Button("Copy Link") { UIPasteboard.general.string = WxCore.ListLink.url(for: list.id).absoluteString }
+        if let leaving = session.leaving(list) {
+            Button(ListMenu.Item.leave(leaving).title, role: .destructive) { confirming = leaving }
+        }
+    }
+}
+
+/// What a held row does: with drag handlers, hold and move drags it and hold and let go sets
+/// `holding` (its menu); without, Android's own menu opens at the row.
+struct RowDragHandlers {
+    let onStart: () -> Void
+    let onMove: (Double) -> Void
+    let onEnd: (Bool) -> Void
+}
+
+struct HoldOrMenu<Items: View>: ViewModifier {
+    let drag: RowDragHandlers?
+    @Binding var holding: Bool
+    @ViewBuilder let items: () -> Items
+
+    func body(content: Content) -> some View {
+        if let drag {
+            content.longPressDrag(onStart: drag.onStart, onMove: drag.onMove, onEnd: drag.onEnd, onHold: { holding = true })
+        } else {
+            content.contextMenu { items() }
         }
     }
 }
@@ -586,8 +669,8 @@ struct HomeRow: View {
 
     var body: some View {
         HStack {
-            if let emoji { Text(emoji).frame(width: 28) } else { Image(systemName: symbol).foregroundStyle(tint).frame(width: 28) }
-            Text(title).padding(.leading, 8)
+            if let emoji { Text(emoji).frame(width: 28) } else { WxImage(symbol, size: 24, smartList: true).foregroundStyle(tint).frame(width: 28) }
+            Text(title).fontWeight(.medium).padding(.leading, 8)
             Spacer()
             if let shared { ShareMarkView(mark: shared) }
             if count > 0 { Text("\(count)").foregroundStyle(.secondary) }
@@ -609,15 +692,6 @@ struct ShareMarkView: View {
 
 /// An SF Symbol Skip has an Android picture for: WxCore names Apple's, and the ones
 /// Android lacks become the nearest it has.
-func androidSymbol(_ name: String) -> String {
-    switch name {
-    case "tray", "tray.full": "list.bullet"
-    case "calendar.day.timeline.right": "calendar"
-    case "star": "star.fill"
-    case "hexagon": "person.crop.circle"
-    default: name
-    }
-}
 
 /// A list's or smart list's to-dos: open ones, then completed ones. Tap the box to complete;
 /// hold a row and drag to move it (where the order is by hand), swipe it for its menu.
@@ -628,6 +702,8 @@ struct ListScreen: View {
     @State var dragging: (id: String, rows: [String], drag: RowDrag)?
     /// Each row's drawn height, for where a dragged row lands.
     @State var heights: [String: Double] = [:]
+    /// Completed to-dos show under their heading only when asked (as on the iPhone).
+    @State var showCompleted = false
 
     var body: some View {
         let _ = session.version
@@ -636,17 +712,15 @@ struct ListScreen: View {
         let isList: Bool = { if case .list = place { true } else { false } }()
         let listID: String? = { if case .list(let id) = place { id } else { nil } }()
         let people = listID.map { session.people(of: $0) } ?? []
+        let colors = session.colors
+        // As on the iPhone: the filter pills over the rows, each row a card of its own, Completed a
+        // heading that shows or hides them, and the add field at the bottom.
         List {
-            // A shared list's people (a green ring for those looking at it now, yellow if idle), the
-            // filter pills and the add field, in one section: a section that's empty, even one behind
-            // an `if`, still takes room in Skip's List.
-            let bar = session.filterBar(place)
-            Section {
-                if !people.isEmpty { PeopleRow(session: session, people: people).themedRow(session) }
-                if let bar { FilterPills(session: session, place: place, bar: bar).themedRow(session) }
-                if !isCompleted {
-                    AddTaskField(session: session, place: place).themedRow(session)
-                }
+            if let bar = session.filterBar(place) {
+                FilterPills(session: session, place: place, bar: bar)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
             }
             let view: GroupedView = { switch place { case .list(let id): .list(id); case .smart(let raw): .smart(Store.SmartList(rawValue: raw) ?? .all) } }()
             let grouping = session.grouping(view)
@@ -654,39 +728,64 @@ struct ListScreen: View {
                 // Within a group, where its order is by position: next to its neighbours there.
                 let movable = session.canReorderInGroups(place, grouping)
                 ForEach(sections, id: \.id) { section in
-                    Section(section.title) {
-                        let rows = section.tasks.map(\.id)
-                        ForEach(shown(section.tasks), id: \.id) { task in
-                            draggable(TaskLine(session: session, task: task, showList: grouping != .list && !isList,
-                                               moving: movable ? (place, rows) : nil), id: task.id, rows: movable ? rows : nil)
-                        }
+                    Text(section.title).listHeading(session)
+                    let rows = section.tasks.map(\.id)
+                    ForEach(shown(section.tasks), id: \.id) { task in
+                        draggable(TaskLine(session: session, task: task, showList: grouping != .list && !isList,
+                                           moving: movable ? (place, rows) : nil), id: task.id, rows: movable ? rows : nil)
                     }
                 }
             } else {
-                Section {
-                    let movable = session.canReorder(place)
-                    let rows = open.map(\.id)
-                    ForEach(shown(open), id: \.id) { task in
-                        draggable(TaskLine(session: session, task: task, showList: !isList, moving: movable ? (place, rows) : nil),
-                                  id: task.id, rows: movable ? rows : nil)
-                    }
+                let movable = session.canReorder(place)
+                let rows = open.map(\.id)
+                ForEach(shown(open), id: \.id) { task in
+                    draggable(TaskLine(session: session, task: task, showList: !isList, moving: movable ? (place, rows) : nil),
+                              id: task.id, rows: movable ? rows : nil)
                 }
             }
-            if !done.isEmpty {
-                Section(isCompleted ? "" : "Completed") {
-                    ForEach(done, id: \.id) { task in
-                        TaskLine(session: session, task: task, showList: !isList)
+            if !done.isEmpty, !isCompleted {
+                Button { showCompleted.toggle() } label: {
+                    HStack(spacing: 3) {
+                        Text("Completed")
+                        WxImage("chevron.right.16", size: 18)
+                            .rotationEffect(.degrees(showCompleted ? 90 : 0))
                     }
+                    .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)
+                    .padding(.top, 5)
+                }
+                .buttonStyle(.plain)
+                .font(.subheadline).fontWeight(.semibold)
+                .foregroundStyle(Color(css: colors.buttons))
+                .accessibilityLabel(Text("Completed"))
+                .accessibilityValue(Text(showCompleted ? "Shown" : "Hidden"))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 16))
+            }
+            if showCompleted || isCompleted {
+                ForEach(done, id: \.id) { task in
+                    TaskLine(session: session, task: task, showList: !isList)
                 }
             }
         }
+        .listStyle(.plain)
         .themed(session)
         .navigationTitle(session.title(place))
         .toolbar {
             if session.canUndo {
-                Button("Undo") { session.undoDelete() }
+                ToolbarItem(placement: .primaryAction) { Button("Undo") { session.undoDelete() } }
             }
-            ListMenuButton(session: session, place: place)
+            // A shared list's people (a green ring for those looking at it now, yellow if idle), beside
+            // the title as on the iPhone.
+            ToolbarItem(placement: .primaryAction) {
+                HStack(spacing: 8) {
+                    if !people.isEmpty { PeopleRow(session: session, people: people, most: 4, size: 26) }
+                    ListMenuButton(session: session, place: place)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if !isCompleted { AddTaskField(session: session, place: place) }
         }
         .onAppear { session.showing(list: listID, task: nil) }
         .onDisappear { session.closed(list: listID, task: nil) }
@@ -759,11 +858,12 @@ struct PersonDot: View {
                     Circle().fill(Color(css: colors.fillBase))
                 }
             } else {
+                // As on the iPhone: white initials on a colour from the name.
                 Text(session.initials(userID))
-                    .font(.system(size: size * 0.38, weight: .semibold))
-                    .foregroundStyle(Color(css: colors.fgPrimary))
+                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .foregroundStyle(Color.white)
                     .frame(width: size, height: size)
-                    .background(Circle().fill(Color(css: colors.fillBase)))
+                    .background(Circle().fill(Color(hue: StableHash.hue(session.name(userID)), saturation: 0.45, brightness: 0.75)))
             }
         }
             .frame(width: size, height: size)
@@ -790,20 +890,21 @@ struct PersonDot: View {
 struct PeopleRow: View {
     let session: Session
     let people: [(userID: String, idle: Bool?)]
+    var most = 8
+    var size: CGFloat = 30
 
     var body: some View {
-        let shown = Array(people.prefix(8))
-        HStack(spacing: 6) {
+        let shown = Array(people.prefix(most))
+        HStack(spacing: -4) {
             ForEach(shown, id: \.userID) { p in
                 // An agent: its colour, as on its rows.
                 if let agent = session.store.agentFace(for: p.userID) {
-                    AgentDot(session: session, color: agent.color, size: 30).accessibilityLabel(Text(agent.label))
+                    AgentDot(session: session, color: agent.color, size: size).accessibilityLabel(Text(agent.label))
                 } else {
-                    PersonDot(session: session, userID: p.userID, idle: p.idle)
+                    PersonDot(session: session, userID: p.userID, idle: p.idle, size: size)
                 }
             }
-            if people.count > shown.count { Text("+\(people.count - shown.count)").font(.caption).foregroundStyle(.secondary) }
-            Spacer()
+            if people.count > shown.count { Text("+\(people.count - shown.count)").font(.caption).foregroundStyle(.secondary).padding(.leading, 8) }
         }
     }
 }
@@ -887,82 +988,113 @@ struct TaskLine: View {
         Button("More") { showingMenu = true }.tint(Color(css: session.colors.fgTertiary))
     }
 
+    /// The iPhone's row (TaskRow): a 44 card of its own, radius 12, 2 from the next; the box, the title
+    /// on one line with the list's name after it, then icons and counts (WxCore RowIndicator), the
+    /// star or ribbon at the right.
     var line: some View {
         let row = session.row(task, showList: showList)
+        let colors = session.colors
+        let struck = row.state.struck
+        let fill = task.completed ? colors.rowDone : colors.bgRaised
+        let lookers = session.lookers(task.id)
+        let shown = RowIndicator.shown(row, here: !lookers.isEmpty)
         return HStack(spacing: 12) {
             if task.kind == .todo {
                 Button {
                     session.setCompleted(task.id, !task.completed)
                 } label: {
-                    CompleteBox(session: session, done: task.completed)
+                    ThemeCheckbox(session: session, checked: row.state.checked)
+                        .frame(width: 28, height: 32)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text(task.completed ? "Mark as Not Done" : "Complete"))
+                .padding(.trailing, -2)
+            } else if task.kind == .link, let address = task.url {
+                LinkThumb(address: address).padding(.trailing, -2)
             } else {
-                // A page, link or file has no box: a small tile says what it is (the iPhone's KindTileView).
-                if task.kind == .link, let address = task.url {
-                    LinkThumb(address: address)
-                } else {
-                    KindTile(kind: task.kind, fileType: ItemFilter.fileType(task, store: session.store))
-                }
+                // A page or file has no box: a small tile says what it is (the iPhone's KindTileView).
+                KindTile(kind: task.kind, fileType: ItemFilter.fileType(task, store: session.store))
+                    .frame(width: 28, height: 32)
+                    .padding(.trailing, -2)
             }
             NavigationLink(value: TaskRoute(id: task.id)) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title)
-                        .strikethrough(row.completed)
-                        .foregroundStyle(row.completed ? .secondary : .primary)
-                    let meta = RowSecondLine(row: row)
-                    if !meta.isEmpty {
-                        HStack(spacing: 8) {
-                            if let list = row.listName { Text(list) }
-                            if let detail = row.detail { Text(detail).lineLimit(1) }
-                            if row.repeats { Text("Repeats") }
-                            if row.subtasksTotal > 0 { Text("\(row.subtasksDone)/\(row.subtasksTotal)") }
-                            if row.comments > 0 {
-                                // New comments (unread here): bold, in the theme's link colour, as on the iPhone.
-                                if row.unreadComments > 0 {
-                                    Text("\(row.comments) comment\(row.comments == 1 ? "" : "s"), \(row.unreadComments) new")
-                                        .fontWeight(.semibold)
-                                        .foregroundStyle(Color(css: session.colors.link))
-                                } else {
-                                    Text("\(row.comments) comment\(row.comments == 1 ? "" : "s")")
-                                }
-                            }
-                            // An agent's work on it: Waiting, then Working (WxCore AgentWorkStatus), in its colour.
-                            if let agent = row.agent, let status = agent.status {
-                                Text(status.label).foregroundStyle(Color(css: agent.color.hex(dark: session.colors.dark)))
-                            }
+                HStack(spacing: 10) {
+                    // The title and details take what the indicators leave (Skip: a weighted frame).
+                    HStack(spacing: 10) {
+                        Text(row.title)
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                            .strikethrough(struck, color: Color(css: colors.fgTertiary))
+                            .foregroundStyle(Color(css: struck ? colors.fgTertiary : colors.fgPrimary))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        let details = [row.listName, row.detail].compactMap { $0 }.joined(separator: " · ")
+                        if !details.isEmpty {
+                            Text(details).font(.footnote).foregroundStyle(Color(css: colors.fgSecondary)).lineLimit(1)
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: RowMeta.gap) {
+                        ForEach(shown, id: \.self) { indicator($0, row: row, lookers: lookers) }
+                    }
+                    .fixedSize()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            // Who else has this to-do open now.
-            let lookers = session.lookers(task.id)
-            if !lookers.isEmpty {
-                HStack(spacing: 2) {
-                    ForEach(lookers.prefix(3), id: \.self) { PersonDot(session: session, userID: $0, idle: false, size: 22) }
-                }
-            }
-            // Who it's assigned to: an agent's colour, or a person's initials.
-            if let agent = row.agent {
-                AgentDot(session: session, color: agent.color, size: 22)
-                    .accessibilityLabel(Text(agent.label))
-            } else if let assignee = task.assigneeID {
-                PersonDot(session: session, userID: assignee, idle: nil, size: 22)
-            }
-            if let due = row.due {
-                Text(due.label).font(.footnote).foregroundStyle(dueColor(due.tone, session.colors))
-            }
+            .buttonStyle(.plain)
+            // Room for the star's column (24, its right edge 8 from the card's).
+            Color.clear.frame(width: RibbonPath.rowWidth - (12 - RibbonPath.rowInset), height: 1)
+        }
+        .padding(.leading, 8).padding(.trailing, 12)
+        .frame(minHeight: 44)
+        .overlay(alignment: .topTrailing) {
             Button { session.setStarred(task.id, !task.starred) } label: {
-                Image(systemName: "star.fill")
-                    .foregroundStyle(Color(css: task.starred ? session.colors.ribbon : session.colors.fillBase))
+                RowStar(session: session, starred: task.starred)
             }
             .buttonStyle(.plain)
+            .padding(.trailing, RibbonPath.rowInset)
             .accessibilityLabel(Text(task.starred ? "Unstar" : "Star"))
         }
-        .themedRow(session)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(css: fill)))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardRow()
+    }
+
+    /// One of the row's indicators, as the iPhone draws it.
+    @ViewBuilder func indicator(_ indicator: RowIndicator, row: TaskRowContent, lookers: [String]) -> some View {
+        let colors = session.colors
+        switch indicator {
+        case .assignee:
+            if let agent = row.agent {
+                AgentDot(session: session, color: agent.color, size: 20, status: agent.status).accessibilityLabel(Text(agent.label))
+            } else if let assignee = task.assigneeID {
+                PersonDot(session: session, userID: assignee, idle: nil, size: 20)
+            }
+        case .date:
+            HStack(spacing: RowMeta.markGap) {
+                if let text = row.dueText { Text(text).font(.footnote) }
+                HStack(spacing: RowMeta.markIconGap) {
+                    ForEach(row.dateMarks, id: \.self) { WxImage($0.symbol, size: 16) }
+                }
+            }
+            .foregroundStyle(Color(css: row.due?.tone == .overdue ? colors.fgDanger : colors.due))
+            .lineLimit(1)
+        case .here:
+            HStack(spacing: -6) {
+                ForEach(lookers.prefix(3), id: \.self) { PersonDot(session: session, userID: $0, idle: false, size: 20) }
+            }
+        case .subtasks:
+            CountChip(symbol: "checklist", text: "\(row.subtasksDone)/\(row.subtasksTotal)", color: Color(css: colors.fgSecondary))
+                .accessibilityLabel(Text("\(row.subtasksDone) of \(row.subtasksTotal) subtasks done"))
+        case .links:
+            CountChip(symbol: "link", text: "\(row.links)", color: Color(css: colors.fgSecondary))
+        case .comments:
+            let unread = row.unreadComments > 0
+            CountChip(symbol: unread ? "bubble.left.fill" : "bubble.left", text: "\(row.comments)",
+                      color: Color(css: unread ? colors.link : colors.fgSecondary),
+                      textColor: unread ? Color(css: colors.unreadCount) : nil, bold: unread)
+                .accessibilityLabel(Text(unread ? "\(row.comments) comments, \(row.unreadComments) new" : "\(row.comments) comments"))
+        }
     }
 
     @ViewBuilder var items: some View {
@@ -1010,12 +1142,6 @@ struct KindTile: View {
     }
 }
 
-/// Whether a row has a second line.
-struct RowSecondLine {
-    let row: TaskRowContent
-    var isEmpty: Bool { row.listName == nil && row.detail == nil && !row.repeats && row.subtasksTotal == 0 && row.comments == 0 && row.agent?.status == nil }
-}
-
 func dueColor(_ tone: DueTone, _ colors: ColorSet.Colors) -> Color {
     switch tone {
     case .overdue: Color(css: colors.fgDanger)
@@ -1054,11 +1180,22 @@ struct AddTaskField: View {
     @FocusState var adding: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "plus").foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 24)
-            TextField("Add a to-do…", text: $text)
+        // At the bottom, a capsule over the list, as on the iPhone.
+        let colors = session.colors
+        let mixed: Bool = { if case .list = place { true } else { false } }()
+        HStack(spacing: 10) {
+            WxImage("plus", size: 24).foregroundStyle(Color(css: colors.fgSecondary))
+            TextField(mixed ? "Add a to-do, page, link, or file" : "Add a to-do…", text: $text)
                 .focused($adding)
         }
+        .padding(.horizontal, 14)
+        .frame(height: 50)
+        .background(Capsule().fill(Color(css: colors.bgRaised)))
+        .overlay(Capsule().stroke(Color(css: colors.borderSubtle), lineWidth: 0.5))
+        .shadow(color: Color.black.opacity(colors.dark ? 0.4 : 0.08), radius: 8, y: 2)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
         .onSubmit {
             session.add(text, to: place)
             text = ""
@@ -1078,196 +1215,209 @@ struct TaskScreen: View {
     let taskID: String
     // The text fields keep their own text, in views of their own: a key typed redraws only its field,
     // not this whole screen (redrawing it on every key fell behind fast typing and lost keys).
-    @State var pickingDate = false
     @State var attaching = false
     @State var linking = false
     @State var picked: URL?
     @State var pickedName: String?
     @State var pickedType: String?
-    @State var day = Date()
     /// A comment being edited.
     @State var editing: Editing?
-    /// Repeat ▸ Custom… picked: its editor shows (it shows anyway for a repeat the menu can't).
-    @State var customRepeat = false
-    @State var pickingReminder = false
-    @State var reminderAt = Date()
-    @State var reminderProblem: String?
+    /// When's sheet: the date, a reminder and a repeat (the iPhone's DuePlanView).
+    @State var planningWhen = false
+    @State var addingLink = false
+    /// Each new value: the page adds an untitled subtask at its end.
+    @State var subtaskRequest = 0
+    /// How many of the comments' rows are drawn now: none, and the newest shows at the bottom.
+    @State var commentsInView = 0
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
         let _ = session.version
         if let task = session.task(taskID) {
+            let colors = session.colors
+            let comments = session.comments(task.id)
+            // As on the iPhone: one page on the card's colour. The title with its box and star, When
+            // and Who, the page, then the comments; at the bottom the newest comment (while the
+            // comments are out of view) over the comment field, whose + adds to the to-do.
+            ScrollViewReader { proxy in
             List {
-                Section {
-                    // The title and its chips in one row: no divider between them.
-                    VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 12) {
-                        Button { session.setCompleted(task.id, !task.completed) } label: { CompleteBox(session: session, done: task.completed, size: 28) }
-                            .buttonStyle(.plain)
-                            .padding(.top, 2)
-                        TitleField(session: session, task: task)
-                        Button { session.setStarred(task.id, !task.starred) } label: {
-                            Image(systemName: "star.fill").foregroundStyle(Color(css: task.starred ? session.colors.ribbon : session.colors.fillBase))
+                        Button { session.setCompleted(task.id, !task.completed) } label: {
+                            ThemeCheckbox(session: session, checked: task.completed, side: 24)
                         }
                         .buttonStyle(.plain)
-                        .padding(.top, 4)
+                        .padding(.top, 5)
+                        .accessibilityLabel(Text(task.completed ? "Mark as Not Done" : "Complete"))
+                        TitleField(session: session, task: task)
+                        Button { session.setStarred(task.id, !task.starred) } label: {
+                            StarShape().fill(Color(css: task.starred ? colors.ribbon : colors.fillBase)).frame(width: 24, height: 24)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 5)
                         .accessibilityLabel(Text(task.starred ? "Unstar" : "Star"))
                     }
-                    // When it's due and who it's for, as chips under the title (as on the iPhone).
+                    // When it's due and who it's for, as chips under the title.
                     HStack(spacing: 8) {
-                        Menu {
-                            let s = When.shortcuts(today: Store.localDate())
-                            Button("Today") { session.setDue(task.id, s.today) }
-                            Button("Tomorrow") { session.setDue(task.id, s.tomorrow) }
-                            Button("Next Week") { session.setDue(task.id, s.nextWeek) }
-                            Button("Pick a Date…") { pickingDate = true }
-                            if task.dueDate != nil { Button("Remove Due Date") { session.setDue(task.id, nil) } }
-                        } label: {
-                            let due = task.dueDate.map { DueLabel.short($0, today: Store.localDate()) }
-                            let tone = session.row(task, showList: false).due?.tone
-                            DetailChip(session: session, symbol: "calendar", label: due ?? "Due", tint: tone.map { dueColor($0, session.colors) })
+                        // The iPhone's pills: set ones in setFill and setText, an overdue date in lateFill and lateText.
+                        let today = Store.localDate()
+                        let overdue = task.dueDate.map { $0 < today && !task.completed } ?? false
+                        let repeats = task.recurrenceType != nil
+                        let when = DueLabel.summary(due: task.dueDate, reminder: nil, repeats: false, today: today)
+                        let set = when != nil || repeats
+                        let whenText = !set ? colors.pills : overdue ? colors.lateText : colors.setText
+                        Button { planningWhen = true } label: {
+                            DetailChip(session: session, label: when ?? "When", text: whenText,
+                                       fill: !set ? colors.fillArea : overdue ? colors.lateFill : colors.setFill) {
+                                WxImage(set ? "calendar.fill" : "calendar", size: 20).foregroundStyle(Color(css: whenText))
+                            }
                         }
+                        .buttonStyle(.plain)
                         let people = session.people(inList: task.listID)
-                        if people.contains(where: { $0 != session.me }) {
-                            Menu {
-                                Button("Nobody") { session.assign(task.id, to: nil) }
-                                ForEach(people, id: \.self) { id in
-                                    Button(id == session.me ? "Me" : session.name(id)) { session.assign(task.id, to: id) }
+                        Menu {
+                            Button("Nobody") { session.assign(task.id, to: nil) }
+                            ForEach(people, id: \.self) { id in
+                                Button(id == session.me ? "Me" : session.name(id)) { session.assign(task.id, to: id) }
+                            }
+                        } label: {
+                            if let who = task.assigneeID {
+                                DetailChip(session: session, label: who == session.me ? "Me" : session.name(who), text: colors.setText, fill: colors.setFill) {
+                                    if let agent = session.store.agentFace(for: who) {
+                                        AgentDot(session: session, color: agent.color, size: 22)
+                                    } else {
+                                        PersonDot(session: session, userID: who, size: 22)
+                                    }
                                 }
-                            } label: {
-                                DetailChip(session: session, symbol: "person", label: task.assigneeID.map { $0 == session.me ? "Me" : session.name($0) } ?? "Who",
-                                           tint: task.assigneeID == nil ? nil : Color(css: session.colors.fgPrimary))
+                            } else {
+                                DetailChip(session: session, label: "Who", text: colors.pills, fill: colors.fillArea) {
+                                    WxImage("person", size: 20).foregroundStyle(Color(css: colors.pills))
+                                }
                             }
                         }
                         Spacer()
                     }
-                    .padding(.leading, 40)
-                    }
-                    if pickingDate {
-                        DatePicker("Date", selection: $day, displayedComponents: .date)
-                        Button("Set Due Date") {
-                            session.setDue(task.id, Store.localDate(day))
-                            pickingDate = false
-                        }
+                    .padding(.leading, 36)
+                }
+                .padding(.top, 8)
+                .pageRow()
+                // The whole page: one text field (PageOne), its "/" menu under it.
+                PageOneView(session: session, taskID: task.id, subtaskRequest: subtaskRequest) { item in
+                    switch item {
+                    case .link: addingLink = true
+                    case .photo, .file: attaching = true
+                    default: break
                     }
                 }
-                .themedRow(session)
-                // Reminders and repeats belong to a due date: shown once it has one.
-                if task.dueDate != nil {
-                    Section {
-                        RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
-                        let repeating = When.Repeat(task)
-                        Menu {
-                            ForEach(When.repeatChoices, id: \.label) { choice in
-                                Button(choice.label) { customRepeat = false; session.setRepeat(task.id, choice) }
-                            }
-                            Button("Custom…") {
-                                customRepeat = true
-                                let started = repeating.started(due: task.dueDate, today: Store.localDate())
-                                if started != repeating { session.setRepeat(task.id, started) }
-                            }
-                        } label: {
-                            LabeledContent("Repeat", value: repeating.label)
-                        }
-                        if customRepeat || repeating.needsEditor {
-                            CustomRepeat(session: session, task: task, repeating: repeating)
-                        }
-                    }
-                    .themedRow(session)
+                .pageRow()
+                // Items linked to this one (WxCore relatedItems), under the page as on the iPhone.
+                ForEach(session.related(task.id), id: \.link.id) { entry in
+                    RelatedRow(session: session, entry: entry).pageRow()
                 }
-                Section("Page") {
-                    // The whole page: one text field (PageOne).
-                    PageOneView(session: session, taskID: task.id)
-                    // Items linked to this one (WxCore relatedItems), under the page as on the iPhone: open
-                    // one, or Unlink. Here, not a section of their own: an empty one still takes room.
-                    ForEach(session.related(task.id), id: \.link.id) { entry in
-                        RelatedRow(session: session, entry: entry)
-                    }
-                    // An empty box in front, lined up with the subtasks above.
-                    HStack(spacing: 12) {
-                        CompleteBox(session: session, done: false, size: 24).opacity(0.5)
-                        AddSubtaskField(session: session, taskID: task.id)
-                    }
-                    Button("Link an Item…") { linking = true }
-                        .sheet(isPresented: $linking) { LinkItemSheet(session: session, taskID: task.id) }
-                    Button("Attach a File…") { attaching = true }
-                        // Skip's document picker: Android's own, which hands back a copy with its name and
-                        // type. On the button itself: on the section it stopped opening once the page's rows
-                        // had sheets of their own.
-                        .withDocumentPicker(isPresented: $attaching, allowedContentTypes: [.item], selectedDocumentURL: $picked,
-                                            selectedFilename: $pickedName, selectedFileMimeType: $pickedType)
-                        .onChange(of: picked) { _, url in
-                            guard let url else { return }
-                            session.attach(url, name: pickedName, type: pickedType, to: task.id)
-                            picked = nil
-                        }
+                if !comments.isEmpty {
+                    Text("Comments")
+                        .font(.subheadline).fontWeight(.semibold)
+                        .foregroundStyle(Color(css: colors.fgSecondary))
+                        .padding(.top, 16)
+                        .pageRow()
+                        .id("comments")
+                        .onAppear { commentsInView += 1 }
+                        .onDisappear { commentsInView -= 1 }
                 }
-                .themedRow(session)
-                Section("Comments") {
-                    ForEach(session.comments(task.id), id: \.id) { c in
-                        // As on the iPhone: their picture, the words, then who and when.
-                        HStack(alignment: .top, spacing: 10) {
-                            PersonDot(session: session, userID: c.authorID, size: 32)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(c.text)
-                                Text(session.name(c.authorID) + (commentTime(c.createdAt).map { " · " + $0 } ?? ""))
-                                    .font(.caption)
-                                    .foregroundStyle(Color(css: session.colors.fgSecondary))
-                            }
-                        }
-                        .contextMenu {
-                            if c.authorID == session.me { Button("Edit…") { editing = Editing(id: c.id, title: "Edit Comment", text: c.text, what: .comment) } }
-                            if let prompt = session.reportPrompt(c) {
-                                Button(prompt.menuTitle) { session.report(prompt) }
-                            }
-                        }
-                    }
-                    CommentField(session: session, task: task)
-                }
-                .themedRow(session)
-                // Who made it, and who ticked it (as the iPhone's ⋯ and the web say).
-                if task.createdByID != nil || (task.completed && task.completedByID != nil) {
-                    Section {
+                ForEach(comments, id: \.id) { c in
+                    // As on the iPhone: their picture, the words, then who and when.
+                    HStack(alignment: .top, spacing: 10) {
+                        PersonDot(session: session, userID: c.authorID, size: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            if let creator = task.createdByID { Text("Created by \(session.name(creator))") }
-                            if task.completed, let finisher = task.completedByID { Text("Completed by \(session.name(finisher))") }
+                            Text(c.text)
+                            Text(session.name(c.authorID) + (commentTime(c.createdAt).map { " · " + $0 } ?? ""))
+                                .font(.caption)
+                                .foregroundStyle(Color(css: colors.fgSecondary))
                         }
-                        .font(.footnote)
-                        .foregroundStyle(Color(css: session.colors.fgSecondary))
-                        .listRowBackground(Color(css: session.colors.bgBase))
                     }
+                    .padding(.vertical, 4)
+                    .contextMenu {
+                        if c.authorID == session.me { Button("Edit…") { editing = Editing(id: c.id, title: "Edit Comment", text: c.text, what: .comment) } }
+                        if let prompt = session.reportPrompt(c) {
+                            Button(prompt.menuTitle) { session.report(prompt) }
+                        }
+                    }
+                    .pageRow()
+                    .onAppear { commentsInView += 1 }
+                    .onDisappear { commentsInView -= 1 }
                 }
             }
-            .themed(session)
-            .navigationTitle(session.list(task.listID)?.sidebarName ?? "")
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color(css: colors.bgRaised))
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    // The newest comment while none is in view (the iPhone's LatestCommentBubble): a tap shows them.
+                    if commentsInView <= 0, let latest = comments.last {
+                        LatestComment(session: session, latest: latest, count: comments.count, time: commentTime(latest.createdAt)) {
+                            withAnimation { proxy.scrollTo("comments", anchor: .top) }
+                        }
+                    }
+                    CommentField(session: session, task: task, plus: { plusMenu(task) })
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+            }
+            }
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(css: colors.bgRaised), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 // What the iPhone's ⋯ has.
                 Menu {
-                    Menu("Move to List") {
-                        ForEach(session.lists(), id: \.id) { l in
-                            Button(l.sidebarName) { session.move(task.id, to: l.id) }
+                    if task.createdByID != nil || (task.completed && task.completedByID != nil) {
+                        Section {
+                            if let creator = task.createdByID { Text("Created by \(session.name(creator))") }
+                            if task.completed, let finisher = task.completedByID { Text("Completed by \(session.name(finisher))") }
                         }
                     }
-                    Button("History") { session.path.append(Session.HistorySubject.task(task.id)) }
-                    Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
-                    let markdown = session.pageMarkdown(task.id)
-                    if !markdown.isEmpty { Button("Copy Page as Markdown") { UIPasteboard.general.string = markdown } }
+                    Button(task.starred ? "Remove Star" : "Star") { session.setStarred(task.id, !task.starred) }
                     if task.kind != .todo {
                         Button("Turn Into To-Do") { session.setKind(task.id, .todo) }
                     } else if !task.completed {
                         Button("Turn Into Page") { session.setKind(task.id, .page) }
                     }
+                    Menu("Move to List…") {
+                        ForEach(session.lists().filter { $0.id != task.listID }, id: \.id) { l in
+                            Button(l.sidebarName) { session.move(task.id, to: l.id) }
+                        }
+                    }
+                    Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
+                    let markdown = session.pageMarkdown(task.id)
+                    if !markdown.isEmpty { Button("Copy Page as Markdown") { UIPasteboard.general.string = markdown } }
+                    Button("History…") { session.path.append(Session.HistorySubject.task(task.id)) }
                     Divider()
                     Button("Delete To-Do", role: .destructive) {
                         session.delete(task.id)
                         dismiss()
                     }
                 } label: {
-                    Image(systemName: "ellipsis").accessibilityLabel(Text("More"))
+                    WxImage("ellipsis", size: 24).accessibilityLabel(Text("More"))
                 }
+            }
+            .sheet(isPresented: $planningWhen) {
+                WhenSheet(session: session, task: task)
             }
             .sheet(item: $editing) { e in
                 NameSheet(title: e.title, initial: e.text) { session.editComment(e.id, $0) }
+            }
+            .sheet(isPresented: $linking) { LinkItemSheet(session: session, taskID: task.id) }
+            .sheet(isPresented: $addingLink) {
+                NameSheet(title: "Add Link", initial: "", placeholder: "A web page, an email or any address") { session.addLink(task.id, $0) }
+            }
+            // Skip's document picker: Android's own, which hands back a copy with its name and type.
+            .withDocumentPicker(isPresented: $attaching, allowedContentTypes: [.item], selectedDocumentURL: $picked,
+                                selectedFilename: $pickedName, selectedFileMimeType: $pickedType)
+            .onChange(of: picked) { _, url in
+                guard let url else { return }
+                session.attach(url, name: pickedName, type: pickedType, to: task.id)
+                picked = nil
             }
             .onAppear {
                 session.showing(list: task.listID, task: task.id)
@@ -1278,6 +1428,16 @@ struct TaskScreen: View {
             }
         } else {
             Text("This to-do was deleted.").foregroundStyle(.secondary)
+        }
+    }
+
+    /// The comment field's +, as on the iPhone: what can be added to the to-do.
+    @ViewBuilder func plusMenu(_ task: TaskRecord) -> some View {
+        Button("Subtask") { subtaskRequest += 1 }
+        Button("Photo or File") { attaching = true }
+        Button("Add Link") { addingLink = true }
+        if !session.linkCandidates(task.id, "", otherLists: true).items.isEmpty {
+            Button("Link an Item") { linking = true }
         }
     }
 
@@ -1332,9 +1492,11 @@ struct AddSubtaskField: View {
 }
 
 /// The comment being written, sent with the paper plane, with the people an "@…" could be.
-struct CommentField: View {
+struct CommentField<Plus: View>: View {
     let session: Session
     let task: TaskRecord
+    /// The + menu's choices (shown while there's nothing written).
+    @ViewBuilder let plus: () -> Plus
     @State var newComment = ""
     /// Set to move the caret (after a name is picked); Skip doesn't say where the caret is.
     @State var selection: TextSelection?
@@ -1353,7 +1515,7 @@ struct CommentField: View {
                     ScrollView(.horizontal) {
                         HStack(spacing: 8) {
                             ForEach(offers, id: \.self) { name in
-                                Button("@" + name) {
+                                Button {
                                     let done = Mention.complete(newComment, typing, name: name)
                                     newComment = done.text
                                     let at = min(done.caret, newComment.count)
@@ -1364,52 +1526,76 @@ struct CommentField: View {
                                     selection = TextSelection(insertionPoint: index)
                                     #endif
                                     caret = at
+                                } label: {
+                                    Text("@" + name)
+                                        .font(.subheadline).fontWeight(.medium)
+                                        .foregroundStyle(Color(css: session.colors.onButtons))
+                                        .padding(.horizontal, 16)
+                                        .frame(height: 32)
+                                        .background(Capsule().fill(Color(css: session.colors.buttons)))
                                 }
-                                    .buttonStyle(.bordered)
+                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
             }
-            HStack(spacing: 10) {
+            // As on the iPhone: a capsule; + adds to the to-do until something's written, then ↑ sends it.
+            let colors = session.colors
+            HStack(alignment: .bottom, spacing: 8) {
                 TextField("Add a comment…", text: $newComment, selection: $selection, axis: .vertical)
+                    .lineLimit(6)
+                    .padding(.vertical, 13)
                     .onChange(of: newComment) { old, new in caret = Mention.caretAfterEdit(old: old, new: new) }
                 let empty = newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                Button { session.comment(task.id, newComment); newComment = "" } label: {
-                    Image(systemName: "paperplane.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color(css: empty ? session.colors.fgTertiary : session.colors.onSolid))
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(Color(css: empty ? session.colors.fillBase : session.colors.solidBase)))
+                if empty {
+                    Menu { plus() } label: {
+                        WxImage("plus", size: 24)
+                            .foregroundStyle(Color(css: colors.buttons))
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(Color(css: colors.fillArea)))
+                    }
+                    .padding(.bottom, 8)
+                    .accessibilityLabel(Text("Add to this to-do"))
+                } else {
+                    Button { session.comment(task.id, newComment); newComment = "" } label: {
+                        WxImage("arrow.up", size: 24)
+                            .foregroundStyle(Color(css: colors.onSolid))
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(Color(css: colors.solidBase)))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 8)
+                    .accessibilityLabel(Text("Send"))
                 }
-                .buttonStyle(.plain)
-                .disabled(empty)
-                .accessibilityLabel(Text("Send"))
             }
+            .padding(.leading, 18)
+            .padding(.trailing, 8)
+            .frame(minHeight: 50)
+            .background(RoundedRectangle(cornerRadius: 25).fill(Color(css: colors.bgRaised)))
+            .overlay(RoundedRectangle(cornerRadius: 25).stroke(Color(css: colors.borderSubtle), lineWidth: 0.5))
+            .shadow(color: Color.black.opacity(colors.dark ? 0.4 : 0.08), radius: 8, y: 2)
         }
     }
 }
 
 /// A chip under a to-do's title (the iPhone's DetailChip): an icon and words, tinted when set.
-struct DetailChip: View {
+struct DetailChip<Icon: View>: View {
     let session: Session
-    let symbol: String
     let label: String
-    /// Set (a date, someone): drawn in this colour on a wash of it; nil, in the secondary colour.
-    var tint: Color?
+    let text: String
+    let fill: String
+    @ViewBuilder let icon: () -> Icon
 
     var body: some View {
-        let colors = session.colors
         HStack(spacing: 6) {
-            Image(systemName: symbol).font(.footnote)
-            Text(label)
+            icon()
+            Text(label).font(.subheadline).fontWeight(.medium).foregroundStyle(Color(css: text))
         }
-        .font(.subheadline.weight(.medium))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .foregroundStyle(tint ?? Color(css: colors.fgSecondary))
-        .background(tint.map { $0.opacity(0.14) } ?? Color(css: colors.fillBase))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .padding(.leading, 8)
+        .padding(.trailing, 12)
+        .frame(height: 34)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(css: fill)))
     }
 }
 
@@ -1567,14 +1753,14 @@ struct FileTile: View {
     /// Save to…: a copy under the file's own name, while Android's Save dialog shows.
     @State var saving: URL?
     @State var showingSave = false
-    /// A photo shown full screen, in the app (as the iPhone's Quick Look), instead of a browser download.
+    /// The file shown full screen, in the app (as the iPhone's Quick Look).
     @State var viewing = false
 
     var body: some View {
         let _ = session.version
         let size = file.state == "pending" ? "Uploading…" : ByteCountFormatter.string(fromByteCount: Int64(file.byteSize), countStyle: .file)
         let isPhoto = file.contentType.hasPrefix("image/")
-        Button { if isPhoto && photo != nil { viewing = true } else { session.openFile(file) } } label: {
+        Button { viewing = true } label: {
             if isPhoto {
                 VStack(alignment: .leading, spacing: 6) {
                     ZStack {
@@ -1602,11 +1788,11 @@ struct FileTile: View {
                 if moves.up { Button("Move Up") { moves.move(true) } }
                 if moves.down { Button("Move Down") { moves.move(false) } }
             }
-            Button("Open") { if isPhoto && photo != nil { viewing = true } else { session.openFile(file) } }
+            Button("Open") { viewing = true }
             if file.state == "ready" { Button("Save to…") { Task { await save() } } }
         }
-        .sheet(isPresented: $viewing) {
-            PhotoViewer(url: photo, name: file.name, save: { viewing = false; Task { await save() } })
+        .fullScreenCover(isPresented: $viewing) {
+            FileViewer(session: session, file: file)
         }
         // Download, as the iPhone's: Android's own Save dialog, for this one file.
         .withDocumentExporter(isPresented: $showingSave, contentType: .data, documentURL: saving) { _ in
@@ -1635,30 +1821,127 @@ struct FileTile: View {
     }
 }
 
-/// A photo on a black ground, fitted to the screen, with its name, Save to… and Done.
-struct PhotoViewer: View {
-    let url: URL?
-    let name: String
-    let save: () -> Void
+/// An attached file full screen, in the app (as the iPhone's Quick Look): a photo on black, a PDF's
+/// pages, text as text, anything else by its name and size. ✕ closes it; Share hands it to another app.
+struct FileViewer: View {
+    let session: Session
+    let file: FileRecord
+    @State var local: URL?
+    @State var pages: [String]?
+    @State var text: String?
+    @State var failed = false
     @Environment(\.dismiss) var dismiss
 
+    var kind: FileViewKind { FileViewKind(type: file.contentType, name: file.name) }
+
     var body: some View {
-        ZStack {
-            Color.black
-            if let url {
-                AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
+        let colors = session.colors
+        let dark = kind == .photo || colors.dark
+        let fg = kind == .photo ? Color.white : Color(css: colors.fgPrimary)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button { dismiss() } label: {
+                    WxImage("xmark", size: 24).foregroundStyle(fg).frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Close"))
+                Text(file.name).font(.headline).foregroundStyle(fg).lineLimit(1).frame(maxWidth: .infinity)
+                Button { share() } label: {
+                    WxImage("square.and.arrow.up", size: 24).foregroundStyle(fg).frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .disabled(local == nil)
+                .accessibilityLabel(Text("Share"))
             }
-            VStack {
-                HStack {
-                    Text(name).font(.subheadline).foregroundStyle(.white).lineLimit(1)
-                    Spacer()
-                    Button("Save to…") { save() }.foregroundStyle(.white)
-                    Button("Done") { dismiss() }.foregroundStyle(.white).padding(.leading, 12)
+            .padding(.horizontal, 8)
+            content(colors)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(kind == .photo ? Color.black : Color(css: colors.bgBase))
+        .preferredColorScheme(dark ? .dark : .light)
+        .task(id: file.id) { await load() }
+    }
+
+    @ViewBuilder func content(_ colors: ColorSet.Colors) -> some View {
+        if failed {
+            Text("This file couldn't be downloaded.").foregroundStyle(Color(css: colors.fgSecondary))
+        } else if local == nil {
+            ProgressView()
+        } else if kind == .photo, let local {
+            AsyncImage(url: local) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
+        } else if let pages {
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    ForEach(pages, id: \.self) { page in
+                        AsyncImage(url: URL(fileURLWithPath: page)) { image in image.resizable().scaledToFit() } placeholder: {
+                            Rectangle().fill(Color.white).aspectRatio(0.77, contentMode: .fit)
+                        }
+                        .shadow(color: Color.black.opacity(0.15), radius: 4, y: 1)
+                    }
                 }
                 .padding(16)
-                Spacer()
             }
+        } else if let text {
+            ScrollView {
+                Text(text).font(.system(size: 14, design: .monospaced)).foregroundStyle(Color(css: colors.fgPrimary))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            }
+        } else {
+            VStack(spacing: 12) {
+                WxImage("doc", size: 24).scaleEffect(2.5).foregroundStyle(Color(css: colors.fgSecondary)).frame(height: 72)
+                Text(file.name).font(.headline).foregroundStyle(Color(css: colors.fgPrimary)).multilineTextAlignment(.center)
+                Text(ByteCountFormatter.string(fromByteCount: Int64(file.byteSize), countStyle: .file))
+                    .font(.subheadline).foregroundStyle(Color(css: colors.fgSecondary))
+                Button("Open in Another App…") { share() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(css: colors.buttons))
+                    .padding(.top, 8)
+            }
+            .padding(32)
         }
+    }
+
+    func load() async {
+        guard let url = try? await FileCache.shared.file(file, engine: session.engine) else { failed = true; return }
+        switch kind {
+        case .pdf:
+            #if os(Android)
+            if let pdf = try? AnyDynamicObject(forStaticsOfClassName: "wxnderlist.app.FileShare"),
+               let json: String = try? pdf.pdfPages(url.path, 1440),
+               let list = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String], !list.isEmpty {
+                pages = list
+            }
+            #endif
+        case .text:
+            if let data = try? Data(contentsOf: url), data.count <= 1_000_000 { text = String(decoding: data, as: UTF8.self) }
+        default: break
+        }
+        local = url
+    }
+
+    func share() {
+        guard let local else { return }
+        #if os(Android)
+        do {
+            let files = try AnyDynamicObject(forStaticsOfClassName: "wxnderlist.app.FileShare")
+            try files.share(local.path, file.contentType, file.name) as Void
+        } catch {
+            print("share: \(error)")
+        }
+        #endif
+    }
+}
+
+/// How the viewer shows a file, from its type (or, for a vague type, its name).
+enum FileViewKind: Equatable {
+    case photo, pdf, text, other
+
+    init(type: String, name: String) {
+        let type = type.lowercased(), ext = (name as NSString).pathExtension.lowercased()
+        if type.hasPrefix("image/") { self = .photo }
+        else if type == "application/pdf" || ext == "pdf" { self = .pdf }
+        else if type.hasPrefix("text/") || type == "application/json" || ["txt", "md", "csv", "json", "log"].contains(ext) { self = .text }
+        else { self = .other }
     }
 }
 
@@ -1703,7 +1986,7 @@ struct ListMenuButton: View {
             .sheet(isPresented: $renaming) {
                 if let list { NameSheet(title: "Rename List", initial: list.title) { session.renameList(list.id, $0) } }
             }
-            .sheet(isPresented: $sharing) {
+            .fullScreenCover(isPresented: $sharing) {
                 if let list { ShareSheet(session: session, target: .list(list.id)) }
             }
             .navigationDestination(isPresented: $showingHistory) {
@@ -2015,6 +2298,9 @@ struct ActivityScreen: View {
         let _ = session.version
         FeedList(session: session, feed: ActivityFeed.build(session.activity()))
             .navigationTitle("Activity")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(css: session.colors.bgBase), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .onDisappear { session.markActivityRead() }
     }
 }
@@ -2055,7 +2341,10 @@ struct HistoryScreen: View {
     }
 }
 
-/// The feed's days, events and lines, one flat list (Skip doesn't draw nested ForEach rows).
+/// The feed drawn as the iPhone's: a day's name, then each event: the person's picture, "Name verb
+/// place" and the time; a card per to-do (or, for a comment, the to-do and the comment in a bubble
+/// under it, an elbow between them, then "N comments ›"); a line joins an event to the next.
+/// In a history, holding a card offers to put it back.
 struct FeedList: View {
     let session: Session
     let feed: ActivityFeed.Feed
@@ -2063,48 +2352,199 @@ struct FeedList: View {
     var restore: ((HistoryEntry) -> Void)? = nil
     var restoreList: ((HistoryEntry) -> Void)? = nil
 
+    // The iPhone's sizes (Extras.swift's ActivityView.A).
+    static let margin: CGFloat = 20, avatar: CGFloat = 24, textX: CGFloat = 56, cardHeight: CGFloat = 44, box: CGFloat = 18
+    static let referenceX: CGFloat = 85, bubblePadding: CGFloat = 11
+
     var body: some View {
-        let rows = ActivityRow.rows(feed)
-        // A section a day, its title as the header, as Settings' sections are.
-        var days: [(id: String, title: String, rows: [ActivityRow])] = []
-        for row in rows {
-            if case .day(_, let title) = row { days.append((row.id, title, [])) }
-            else if days.isEmpty { days.append(("", "", [row])) }
-            else { days[days.count - 1].rows.append(row) }
-        }
-        return List {
-            if rows.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary).themedRow(session) }
-            ForEach(days, id: \.id) { day in
-                Section(day.title) {
-                    ForEach(day.rows, id: \.id) { row in
-                        rowView(row)
+        let colors = session.colors
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if feed.days.isEmpty {
+                    Text("Nothing yet.").foregroundStyle(Color(css: colors.fgSecondary))
+                        .frame(maxWidth: .infinity).padding(.top, 60)
+                }
+                ForEach(Array(feed.days.enumerated()), id: \.element.id) { n, day in
+                    Text(dayTitle(day))
+                        .font(.subheadline).fontWeight(.semibold)
+                        .foregroundStyle(Color(css: colors.fgSecondary))
+                        .padding(.leading, Self.margin)
+                        .padding(.top, n == 0 ? 15 : 3)
+                        .padding(.bottom, 10)
+                    ForEach(Array(day.events.enumerated()), id: \.element.id) { i, event in
+                        eventView(event, joined: i < day.events.count - 1)
                     }
                 }
-                .themedRow(session)
             }
+            .padding(.bottom, 20)
         }
-        .themed(session)
+        .background(Color(css: colors.bgBase))
     }
 
-    @ViewBuilder func rowView(_ row: ActivityRow) -> some View {
-        switch row {
-        case .day:
-            EmptyView()
-        case .event(let e):
-            HStack(alignment: .firstTextBaseline) {
-                if e.unread { Circle().fill(Color(css: session.colors.solidBase)).frame(width: 8, height: 8) }
-                Text("\(actor(e)) \(e.verb) \(e.place)").fontWeight(.semibold)
-                Spacer()
-                if case .relative(let t) = e.time { Text(t).font(.caption).foregroundStyle(.secondary) }
+    func dayTitle(_ day: ActivityFeed.Day) -> String {
+        switch day.label {
+        case .today: "Today"
+        case .yesterday: "Yesterday"
+        case .date: day.start.formatted(date: .complete, time: .omitted)
+        }
+    }
+
+    func eventView(_ e: ActivityFeed.Event, joined: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            opener(task: e.taskID) { header(e) }
+            switch e.kind {
+            case .commented, .mentioned: comment(e)
+            case .created, .completed, .assigned, .deleted, .changed: cards(e)
+            case .joined, .invited: EmptyView()
             }
-        case .line(let line):
-            lineRow(line)
-                .contextMenu {
-                    if let entry = entries.first(where: { $0.id == line.historyID }) {
-                        if let restore { Button("Restore This Change") { restore(entry) } }
-                        if let restoreList { Button("Restore the List to Here…") { restoreList(entry) } }
+        }
+        .padding(.bottom, 13)
+        .background(alignment: .topLeading) {
+            if joined {
+                Rectangle().fill(Color(css: session.colors.borderSubtle)).frame(width: 1)
+                    .padding(.top, Self.avatar + 8).padding(.bottom, 5)
+                    .padding(.leading, Self.margin + Self.avatar / 2 - 0.5)
+            }
+        }
+    }
+
+    /// A to-do opens from its event or card (not in a history: the history is the to-do's own).
+    @ViewBuilder func opener<Label: View>(task: String?, @ViewBuilder label: () -> Label) -> some View {
+        if let task, entries.isEmpty {
+            NavigationLink(value: TaskRoute(id: task)) { label() }.buttonStyle(.plain)
+        } else {
+            label()
+        }
+    }
+
+    func header(_ e: ActivityFeed.Event) -> some View {
+        let colors = session.colors
+        let place = [.commented, .mentioned].contains(e.kind) ? "" : e.place
+        return HStack(alignment: .top, spacing: 0) {
+            if let actor = e.actorID { PersonDot(session: session, userID: actor, size: Self.avatar) }
+            else { Circle().fill(Color(css: colors.fillBase)).frame(width: Self.avatar, height: Self.avatar) }
+            HStack(spacing: 0) {
+                Text(actor(e)).fontWeight(.semibold).foregroundStyle(Color(css: colors.fgPrimary)).lineLimit(1)
+                Text(" " + e.verb).foregroundStyle(Color(css: colors.fgSecondary)).lineLimit(1)
+                if !place.isEmpty { Text(" " + place).foregroundStyle(Color(css: colors.fgPrimary)).lineLimit(1) }
+            }
+            .font(.system(size: 14))
+            .padding(.leading, Self.textX - Self.margin - Self.avatar)
+            .padding(.top, 3)
+            Spacer(minLength: 8)
+            if case .relative(let t) = e.time {
+                Text(t).font(.system(size: 14)).foregroundStyle(Color(css: colors.fgSecondary)).padding(.top, 3)
+            }
+        }
+        .padding(.horizontal, Self.margin)
+        .frame(height: Self.avatar, alignment: .top)
+    }
+
+    func cards(_ e: ActivityFeed.Event) -> some View {
+        let open = session.activityExpanded.contains(e.id)
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(open ? e.allLines : e.lines, id: \.id) { line in
+                opener(task: line.taskID) { card(line) }
+                    .contextMenu { historyMenu(line) }
+            }
+            if e.more > 0 {
+                Button {
+                    if open { session.activityExpanded.remove(e.id) } else { session.activityExpanded.insert(e.id) }
+                } label: {
+                    note(open ? "Show less" : "Show \(e.more) more", lead: open ? "chevron.up" : "chevron.down", trailing: nil)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 11)
+                .padding(.top, 4)
+            }
+        }
+        .padding(.leading, Self.textX)
+        .padding(.trailing, Self.margin)
+        .padding(.top, 5)
+    }
+
+    /// A to-do: its box, the title on one line; done ones faded, checked and struck through.
+    func card(_ line: ActivityFeed.Line) -> some View {
+        let colors = session.colors
+        return HStack(spacing: 8) {
+            if line.taskID != nil || line.historyID == nil { box(line.done) }
+            Text(line.text)
+                .font(.system(size: 15))
+                .foregroundStyle(Color(css: line.done ? colors.fgSecondary : colors.fgPrimary))
+                .strikethrough(line.done)
+                .lineLimit(1)
+            if let detail = line.detail, !detail.isEmpty {
+                Text(detail).font(.system(size: 14)).foregroundStyle(Color(css: colors.fgSecondary)).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .frame(height: Self.cardHeight)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(css: colors.bgRaised)).opacity(line.done ? 0.6 : 1))
+    }
+
+    @ViewBuilder func box(_ checked: Bool) -> some View {
+        if checked {
+            ThemeCheckbox(session: session, checked: true, side: Self.box)
+        } else {
+            RoundedRectangle(cornerRadius: Self.box * 7 / 24).fill(Color(css: session.colors.fillBase))
+                .frame(width: Self.box, height: Self.box)
+        }
+    }
+
+    /// A comment: its to-do (box and title), the comment in a bubble under it with an elbow from the
+    /// box, then "N comments ›".
+    func comment(_ e: ActivityFeed.Event) -> some View {
+        let colors = session.colors
+        let line = e.lines.first
+        return VStack(alignment: .leading, spacing: 0) {
+            opener(task: e.taskID) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: Self.referenceX - Self.textX - Self.box - 1) {
+                        box(line?.done ?? false).padding(.leading, 1).padding(.top, 1)
+                        Text(e.place).font(.system(size: 14)).foregroundStyle(Color(css: colors.fgPrimary)).lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack(alignment: .top, spacing: 0) {
+                        Elbow()
+                            .stroke(Color(css: colors.borderSubtle), lineWidth: 1)
+                            .frame(width: Self.referenceX - Self.textX, height: 32)
+                            .offset(y: -6)
+                        Text(line.map { CommentText.plain($0.text) } ?? "")
+                            .font(.system(size: 15)).foregroundStyle(Color(css: colors.fgPrimary)).lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(Self.bubblePadding)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color(css: colors.bgRaised)))
                     }
                 }
+            }
+            .contextMenu { historyMenu(line) }
+            if e.comments > 0 {
+                opener(task: e.taskID) { note(e.comments == 1 ? "1 comment" : "\(e.comments) comments") }
+                    .padding(.leading, Self.referenceX - Self.textX + Self.bubblePadding)
+                    .padding(.top, 6)
+            }
+        }
+        .padding(.leading, Self.textX)
+        .padding(.trailing, Self.margin)
+        .padding(.top, 5)
+    }
+
+    /// "2 comments ›" and "Show 5 more": footnotes with small symbols, in grey.
+    func note(_ text: String, lead: String = "bubble.left", trailing: String? = "chevron.right") -> some View {
+        HStack(spacing: 4) {
+            WxImage(lead, size: 16)
+            Text(text).font(.system(size: 13))
+            if let trailing { WxImage(trailing, size: 16) }
+        }
+        .foregroundStyle(Color(css: session.colors.fgSecondary))
+    }
+
+    /// In a history: put this change back, or the whole list to this moment.
+    @ViewBuilder func historyMenu(_ line: ActivityFeed.Line?) -> some View {
+        if let line, let entry = entries.first(where: { $0.id == line.historyID }) {
+            if let restore { Button("Restore This Change") { restore(entry) } }
+            if let restoreList { Button("Restore the List to Here…") { restoreList(entry) } }
         }
     }
 
@@ -2114,55 +2554,18 @@ struct FeedList: View {
         if known != "Someone" { return known }
         return entries.first(where: { $0.id == e.items.first?.id })?.actor ?? known
     }
-
-    @ViewBuilder func lineRow(_ line: ActivityFeed.Line) -> some View {
-        if let taskID = line.taskID, entries.isEmpty {
-            NavigationLink(value: TaskRoute(id: taskID)) { lineText(line) }
-        } else {
-            lineText(line)
-        }
-    }
-
-    func lineText(_ line: ActivityFeed.Line) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(line.text).strikethrough(line.done).foregroundStyle(line.done ? .secondary : .primary)
-            if let detail = line.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
-        }
-        .padding(.leading, 16)
-    }
 }
 
-/// The activity feed as one flat list of rows (Skip doesn't draw nested ForEach rows).
-enum ActivityRow: Identifiable {
-    case day(Date, String)
-    case event(ActivityFeed.Event)
-    case line(ActivityFeed.Line)
-
-    var id: String {
-        switch self {
-        case .day(let d, _): "day:\(d.timeIntervalSince1970)"
-        case .event(let e): "event:" + e.id
-        case .line(let l): "line:" + l.id
-        }
-    }
-
-    static func rows(_ feed: ActivityFeed.Feed) -> [ActivityRow] {
-        var rows: [ActivityRow] = []
-        for day in feed.days {
-            let title: String
-            switch day.label {
-            case .today: title = "Today"
-            case .yesterday: title = "Yesterday"
-            case .date: title = day.start.formatted(date: .complete, time: .omitted)
-            }
-            rows.append(.day(day.start, title))
-            for event in day.events {
-                rows.append(.event(event))
-                rows += event.lines.map { .line($0) }
-                if event.more > 0 { rows += event.allLines.dropFirst(event.lines.count).map { .line($0) } }
-            }
-        }
-        return rows
+/// From the to-do's box down, then right into the comment's bubble (the iPhone's elbow).
+struct Elbow: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let x: CGFloat = 10
+        p.move(to: CGPoint(x: x, y: 0))
+        p.addLine(to: CGPoint(x: x, y: rect.height - 12))
+        p.addQuadCurve(to: CGPoint(x: x + 8, y: rect.height - 4), control: CGPoint(x: x, y: rect.height - 4))
+        p.addLine(to: CGPoint(x: rect.width - 4, y: rect.height - 4))
+        return p
     }
 }
 
@@ -2518,6 +2921,75 @@ struct CustomRepeat: View {
                         .background(Capsule().fill(on ? Color(css: session.colors.buttons) : Color.secondary.opacity(0.12)))
                         .accessibilityLabel(Text(When.weekdayShort[day - 1]))
                 }
+            }
+        }
+    }
+}
+
+/// When a to-do is due, with its reminder and repeat: the When chip's sheet (the iPhone's DuePlanView).
+struct WhenSheet: View {
+    let session: Session
+    let task: TaskRecord
+    @State var day = Date()
+    @State var pickingDate = false
+    /// Repeat ▸ Custom… picked: its editor shows (it shows anyway for a repeat the menu can't).
+    @State var customRepeat = false
+    @State var pickingReminder = false
+    @State var reminderAt = Date()
+    @State var reminderProblem: String?
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        let _ = session.version
+        let task = session.task(self.task.id) ?? self.task
+        NavigationStack {
+            Form {
+                Section {
+                    let s = When.shortcuts(today: Store.localDate())
+                    Button("Today") { session.setDue(task.id, s.today) }
+                    Button("Tomorrow") { session.setDue(task.id, s.tomorrow) }
+                    Button("Next Week") { session.setDue(task.id, s.nextWeek) }
+                    Button("Pick a Date…") { pickingDate.toggle() }
+                    if pickingDate {
+                        DatePicker("Date", selection: $day, displayedComponents: .date)
+                        Button("Set Due Date") {
+                            session.setDue(task.id, Store.localDate(day))
+                            pickingDate = false
+                        }
+                    }
+                    if task.dueDate != nil {
+                        Button("Remove Due Date", role: .destructive) { session.setDue(task.id, nil) }
+                    }
+                } header: {
+                    Text(task.dueDate.map { DueLabel.long($0, today: Store.localDate()) } ?? "No Due Date").textCase(nil)
+                }
+                // Reminders and repeats belong to a due date: shown once it has one.
+                if task.dueDate != nil {
+                    Section {
+                        RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
+                        let repeating = When.Repeat(task)
+                        Menu {
+                            ForEach(When.repeatChoices, id: \.label) { choice in
+                                Button(choice.label) { customRepeat = false; session.setRepeat(task.id, choice) }
+                            }
+                            Button("Custom…") {
+                                customRepeat = true
+                                let started = repeating.started(due: task.dueDate, today: Store.localDate())
+                                if started != repeating { session.setRepeat(task.id, started) }
+                            }
+                        } label: {
+                            LabeledContent("Repeat", value: repeating.label)
+                        }
+                        if customRepeat || repeating.needsEditor {
+                            CustomRepeat(session: session, task: task, repeating: repeating)
+                        }
+                    }
+                }
+            }
+            .settingsPage(session)
+            .navigationTitle("When")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.settingsButton(session) }
             }
         }
     }

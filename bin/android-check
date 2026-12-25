@@ -170,7 +170,7 @@ def rename_from_another_device():
 
 def complete_from_another_device():
     oracle("complete", "list:Inbox", setup=lambda cli: (cli("add", "Inbox", "Milk"), cli("add", "Inbox", "Bread")),
-           remote=lambda cli: cli("done", "Milk"), expect=("Bread", "COMPLETED"))
+           remote=lambda cli: cli("done", "Milk"), expect=("Bread", "Completed"))
 
 
 def starred_from_another_device():
@@ -184,7 +184,7 @@ def list_from_another_device():
 
 def changes_here():
     oracle("here", "list:Inbox", setup=lambda cli: (cli("add", "Inbox", "Milk"), cli("add", "Inbox", "Eggs")),
-           actions="add-to:Inbox=Bread; star:Bread; complete:Milk", expect=("Bread", "Eggs", "COMPLETED"))
+           actions="add-to:Inbox=Bread; star:Bread; complete:Milk", expect=("Bread", "Eggs", "Completed"))
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,

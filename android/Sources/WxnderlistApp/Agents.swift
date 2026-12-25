@@ -93,17 +93,32 @@ struct AgentLabel: View {
 }
 
 /// An agent's colour (its hexagon on the iPhone), as a dot.
+/// An agent's face, as on the other apps (WxCore AgentAvatar): a rounded hexagon in its colour with
+/// two eyes, on a 20 grid. `status`: its work on the to-do this is for (the eyes' shape). The eyes
+/// stay still here.
 struct AgentDot: View {
     let session: Session
     let color: AgentColor
     var size: CGFloat = 24
     var chosen = false
+    var status: AgentWorkStatus? = nil
 
     var body: some View {
-        Circle()
-            .fill(Color(css: color.hex(dark: session.colors.dark)))
-            .frame(width: size, height: size)
-            .overlay(Circle().stroke(chosen ? Color(css: session.colors.fgPrimary) : Color.clear, lineWidth: 2.5).padding(-3))
+        let dark = session.colors.dark
+        let s = size / 20
+        ZStack(alignment: .topLeading) {
+            AgentHexagon().fill(Color(css: color.hex(dark: dark)))
+                .frame(width: size, height: size)
+            ForEach(Array(AgentAvatar.stillEyes(status).enumerated()), id: \.offset) { _, eye in
+                let r = eye.rect
+                RoundedRectangle(cornerRadius: eye.radius * s)
+                    .fill(Color(css: AgentColor.eyesHex(dark: dark)))
+                    .frame(width: r.width * s, height: r.height * s)
+                    .offset(x: r.x * s, y: r.y * s)
+            }
+        }
+        .frame(width: size, height: size)
+        .overlay(AgentHexagon().stroke(chosen ? Color(css: session.colors.fgPrimary) : Color.clear, lineWidth: 2.5).padding(-3))
     }
 }
 

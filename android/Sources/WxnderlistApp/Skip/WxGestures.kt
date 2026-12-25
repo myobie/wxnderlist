@@ -18,29 +18,38 @@ import androidx.compose.ui.layout.onGloballyPositioned
 /// whether it ended (true) or was cancelled (false). Moving before the hold lets the list scroll.
 /// The distance is measured on the screen, not in the row: the row changes places as it's dragged,
 /// and a row that moves under the finger would otherwise count its own move as the finger's.
-fun Modifier.wxLongPressDrag(onStart: () -> Unit, onMove: (Double) -> Unit, onEnd: (Boolean) -> Unit): Modifier = composed {
+/// Held and let go without moving (less than 8 dp): the drag is cancelled and `onHold` is called
+/// (the row's menu, as the iPhone's hold shows it).
+fun Modifier.wxLongPressDrag(onStart: () -> Unit, onMove: (Double) -> Unit, onEnd: (Boolean) -> Unit, onHold: () -> Unit = {}): Modifier = composed {
     val start = rememberUpdatedState(onStart)
     val move = rememberUpdatedState(onMove)
     val end = rememberUpdatedState(onEnd)
+    val hold = rememberUpdatedState(onHold)
     val haptics = LocalHapticFeedback.current
     val where = remember { mutableStateOf<LayoutCoordinates?>(null) }
     this
         .onGloballyPositioned { where.value = it }
         .pointerInput(Unit) {
             var from = 0f
+            var farthest = 0f
             fun screenY(local: androidx.compose.ui.geometry.Offset): Float =
                 where.value?.takeIf { it.isAttached }?.localToRoot(local)?.y ?: local.y
             detectDragGesturesAfterLongPress(
                 onDragStart = { at ->
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     from = screenY(at)
+                    farthest = 0f
                     start.value()
                 },
-                onDragEnd = { end.value(true) },
+                onDragEnd = {
+                    if (farthest < 8f) { end.value(false); hold.value() } else end.value(true)
+                },
                 onDragCancel = { end.value(false) },
                 onDrag = { pointer, _ ->
                     pointer.consume()
-                    move.value(((screenY(pointer.position) - from) / density).toDouble())
+                    val moved = (screenY(pointer.position) - from) / density
+                    farthest = maxOf(farthest, kotlin.math.abs(moved))
+                    move.value(moved.toDouble())
                 }
             )
         }

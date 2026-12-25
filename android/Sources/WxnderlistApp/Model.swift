@@ -209,6 +209,8 @@ enum Place: Hashable {
     /// What's open above the lists (home's NavigationStack). A link to a to-do (the widget's, a
     /// wx:// link) goes on top of whatever is showing.
     var path = NavigationPath()
+    /// Activity events opened to show all their lines ("Show 3 more").
+    var activityExpanded: Set<String> = []
     /// The signed-in session, for the widget's tick (WxnderlistAppAppDelegate.completeFromWidget).
     static weak var current: Session?
     /// The filter pill picked in each list (session state, as on the iPhone).
@@ -440,14 +442,6 @@ enum Place: Hashable {
         perform { engine in
             defer { try? FileManager.default.removeItem(at: folder) }
             _ = try await engine.attachFile(to: taskID, path: copy.path, contentType: type)
-        }
-    }
-
-    /// A file opened from its signed address.
-    func openFile(_ file: FileRecord) {
-        let engine = self.engine
-        Task { @MainActor in
-            if let url = try? await engine.downloadURL(file: file.id) { opener?(url) }
         }
     }
 
@@ -708,6 +702,18 @@ enum Place: Hashable {
     func write(_ taskID: String, _ text: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         perform { _ = try await $0.writeAtEndOfPage(taskID: taskID, text: text) }
+    }
+
+    /// A link on a to-do (a bare "example.com" gets https://); its title and description are read from the page.
+    func addLink(_ taskID: String, _ text: String) {
+        var address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty else { return }
+        if !LinkRecord.isAddress(address), address.contains("."), !address.contains(" ") { address = "https://" + address }
+        let url = address
+        perform { engine in
+            let link = try await engine.addLink(to: taskID, url: url)
+            await engine.describeFromPage(link.id)
+        }
     }
 
     func addSubtask(_ taskID: String, _ title: String) {

@@ -10,10 +10,16 @@ import androidx.compose.runtime.Composable
 /// The page in the to-do: one text field, with a link's or file's menu and a photo full screen.
 struct PageOneView: View {
     let session: Session
+    /// Each new value: an untitled subtask at the end (the to-do's + menu).
+    var subtaskRequest = 0
+    /// Link, Photo or File chosen from the "/" menu: the to-do opens its picker.
+    var chose: (PageSlashItem) -> Void = { _ in }
     @State var page: PageOne
 
-    init(session: Session, taskID: String) {
+    init(session: Session, taskID: String, subtaskRequest: Int = 0, chose: @escaping (PageSlashItem) -> Void = { _ in }) {
         self.session = session
+        self.subtaskRequest = subtaskRequest
+        self.chose = chose
         _page = State(initialValue: PageOne(session: session, taskID: taskID))
     }
 
@@ -25,15 +31,25 @@ struct PageOneView: View {
         let _ = page.photos
         let colors = session.colors
         let palette = [colors.fgPrimary, colors.fgSecondary, colors.fgTertiary, colors.solidBase, colors.borderBase, colors.fillBase, colors.onSolid].joined(separator: "|")
-        PageEditorView(page: page, palette: palette)
+        VStack(alignment: .leading, spacing: 6) {
+            PageEditorView(page: page, palette: palette)
+            // The "/" menu, under the page as on the iPhone (its items: WxCore PageSlashItem).
+            if let command = page.slash {
+                SlashMenu(session: session, items: PageSlashItem.matching(command.query)) { item in
+                    page.chooseSlash(item)
+                    if item.shortcut == nil { chose(item) }
+                }
+            }
+        }
+            .onChange(of: subtaskRequest) { _, _ in page.subtaskAtEnd() }
             .onChange(of: session.version) { _, _ in page.storeChanged() }
             .onDisappear { page.flush() }
             .confirmationDialog(menuTitle, isPresented: Binding(get: { page.menu != nil }, set: { if !$0 { page.menu = nil } })) {
                 if let line = page.menu { menuItems(line) }
             }
-            .sheet(isPresented: Binding(get: { page.viewing != nil }, set: { if !$0 { page.viewing = nil } })) {
+            .fullScreenCover(isPresented: Binding(get: { page.viewing != nil }, set: { if !$0 { page.viewing = nil } })) {
                 if let file = page.viewing {
-                    PhotoViewer(url: page.photos[file.id.lowercased()].map { URL(fileURLWithPath: $0) }, name: file.name, save: { page.viewing = nil })
+                    FileViewer(session: session, file: file)
                 }
             }
     }
@@ -54,6 +70,35 @@ struct PageOneView: View {
     }
 }
 
+/// The "/" menu's choices, each with the iPhone's icon.
+struct SlashMenu: View {
+    let session: Session
+    let items: [PageSlashItem]
+    let choose: (PageSlashItem) -> Void
+
+    var body: some View {
+        let colors = session.colors
+        VStack(alignment: .leading, spacing: 0) {
+            if items.isEmpty {
+                Text("No matches").foregroundStyle(Color(css: colors.fgSecondary)).padding(10)
+            }
+            ForEach(items, id: \.self) { item in
+                Button { choose(item) } label: {
+                    HStack(spacing: 10) {
+                        WxImage(item.symbol, size: 24).foregroundStyle(Color(css: colors.fgSecondary))
+                        Text(item.title).foregroundStyle(Color(css: colors.fgPrimary))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 40)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(css: colors.bgBase)))
+    }
+}
+
 /// The Kotlin page field (`Skip/WxPageEditor.kt`), drawn from the page's lines.
 struct PageEditorView: View {
     let page: PageOne
@@ -63,7 +108,7 @@ struct PageEditorView: View {
         #if os(Android)
         ComposeView {
             PageEditorComposer(text: page.text, kinds: page.kinds, labels: page.labels, photos: page.photoPaths, drawn: page.drawn,
-                               palette: palette, edit: { a, b, put, back in page.edit(a, b, put, back: back) },
+                               caret: page.caretAt, focusAsks: page.focusAsks, palette: palette, edit: { a, b, put, back in page.edit(a, b, put, back: back) },
                                tap: { line, spot in page.tap(line, more: spot == 1) })
         }
         #else
@@ -79,25 +124,29 @@ struct PageEditorComposer: ContentComposer {
     let labels: String
     let photos: String
     let drawn: Int
+    let caret: Int
+    let focusAsks: Int
     let palette: String
     let edit: (Int, Int, String, Bool) -> String
     let tap: (Int, Int) -> Void
 
     // Escaping, spelled out: Skip's generated bridge needs it.
-    init(text: String, kinds: String, labels: String, photos: String, drawn: Int, palette: String,
+    init(text: String, kinds: String, labels: String, photos: String, drawn: Int, caret: Int, focusAsks: Int, palette: String,
          edit: @escaping (Int, Int, String, Bool) -> String, tap: @escaping (Int, Int) -> Void) {
         self.text = text
         self.kinds = kinds
         self.labels = labels
         self.photos = photos
         self.drawn = drawn
+        self.caret = caret
+        self.focusAsks = focusAsks
         self.palette = palette
         self.edit = edit
         self.tap = tap
     }
 
     @Composable func Compose(context: ComposeContext) {
-        WxPageEditor(text, kinds, labels, photos, drawn, palette, edit, tap, context.modifier.fillMaxWidth())
+        WxPageEditor(text, kinds, labels, photos, drawn, caret, focusAsks, palette, edit, tap, context.modifier.fillMaxWidth())
     }
 }
 #endif
@@ -121,6 +170,12 @@ struct PageEditorComposer: ContentComposer {
     var menu: Int?
     /// A photo open full screen.
     var viewing: FileRecord?
+    /// The "/" command the caret ends (WxCore PageSlashLines): the menu under the page shows.
+    private(set) var slash: PageSlashCommand?
+    /// Where the field puts its caret when the page draws again (-1: where it was).
+    private(set) var caretAt = -1
+    /// Counts the times the page asked for the keyboard (the + menu's Subtask).
+    private(set) var focusAsks = 0
 
     @ObservationIgnored private(set) var lines: [PageKeys.Line] = []
     /// The lines last written: the next write is what changed since.
@@ -236,7 +291,7 @@ struct PageEditorComposer: ContentComposer {
         guard s.lines != written else { return }
         written = s.lines
         lines = withTrailing(s.lines)
-        drawn += 1
+        redraw()
     }
 
     private func withTrailing(_ lines: [PageKeys.Line]) -> [PageKeys.Line] {
@@ -269,6 +324,10 @@ struct PageEditorComposer: ContentComposer {
             : PageFlat.replace(NSRange(location: start, length: max(0, end - start)), with: put, in: state)
         let next = withTrailing(e.state.lines)
         lines = next
+        // Set only when it changes: a key typed draws nothing again here.
+        if caretAt != -1 { caretAt = -1 }
+        let found = PageSlashLines.find(in: next, caret: e.state.caret).map { PageSlashCommand(line: $0.line, query: $0.query) }
+        if found != slash { slash = found }
         // The keyboard capitalizes a line's first letter: "Https://…" is written "https://…".
         links.merge(e.links.mapValues(Self.lowercasingScheme)) { _, new in new }
         dirty = true
@@ -276,6 +335,37 @@ struct PageEditorComposer: ContentComposer {
         if e.plain && next.count == e.state.lines.count { return "" }
         styled += 1
         return "\(PageFlat.index(of: e.state.caret, in: next))\u{1}\(PageFlat.string(next))"
+    }
+
+    /// The page drawn again from `lines`, the caret where it was (or at `caret`).
+    private func redraw(caret: Int = -1) {
+        caretAt = caret
+        drawn += 1
+    }
+
+    /// A choice from the "/" menu: the line becomes it (WxCore PageSlashLines). Link, Photo and
+    /// File are the to-do's to open.
+    func chooseSlash(_ item: PageSlashItem) {
+        guard let command = slash else { return }
+        slash = nil
+        apply(PageSlashLines.choose(item, line: command.line, in: lines))
+    }
+
+    /// The + menu's Subtask: an untitled subtask at the end of the page, the caret in it.
+    func subtaskAtEnd() {
+        var all = lines
+        if let last = all.last, last.isWriting, last.text.isEmpty, last.style == nil {} else {
+            all.append(.text("", block: UUIDv7.generate()))
+        }
+        apply(PageSlashLines.choose(.subtask, line: all.count - 1, in: all))
+        focusAsks += 1
+    }
+
+    private func apply(_ state: PageKeys.State) {
+        lines = withTrailing(state.lines)
+        dirty = true
+        redraw(caret: PageFlat.index(of: state.caret, in: lines))
+        scheduleSave()
     }
 
     static func lowercasingScheme(_ url: String) -> String {
@@ -292,7 +382,7 @@ struct PageEditorComposer: ContentComposer {
             lines[line].done.toggle()
             if lines[line].done { session.playCompletionSound() }
             dirty = true
-            drawn += 1
+            redraw()
             flush()
         case .link, .file:
             if more { menu = line; return }
@@ -316,7 +406,7 @@ struct PageEditorComposer: ContentComposer {
         if let link = link(line), let url = URL(string: link.url) {
             session.opener?(url)
         } else if let file = file(line) {
-            if file.contentType.hasPrefix("image/") && photos[file.id.lowercased()] != nil { viewing = file } else { session.openFile(file) }
+            viewing = file
         }
     }
 
@@ -326,7 +416,7 @@ struct PageEditorComposer: ContentComposer {
         lines.remove(at: line)
         lines = withTrailing(lines)
         dirty = true
-        drawn += 1
+        redraw()
         flush()
     }
 
@@ -422,4 +512,10 @@ struct PageEditorComposer: ContentComposer {
             if self?.saves == 0 { self?.storeChanged() }
         }
     }
+}
+
+/// A "/" command in the page: its line, and what's typed after the "/".
+struct PageSlashCommand: Equatable {
+    let line: Int
+    let query: String
 }

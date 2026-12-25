@@ -463,59 +463,14 @@ struct PageSlash: Equatable {
     let start: Int
     let query: String
 
-    enum Item: CaseIterable, Hashable {
-        case subtask, link, photo, file, heading, subheading, bullet, number, quote, divider
-
-        var title: String {
-            switch self {
-            case .subtask: String(localized: "Subtask")
-            case .link: String(localized: "Link")
-            case .photo: String(localized: "Photo")
-            case .file: String(localized: "File")
-            case .heading: String(localized: "Heading")
-            case .subheading: String(localized: "Subheading")
-            case .bullet: String(localized: "Bulleted List")
-            case .number: String(localized: "Numbered List")
-            case .quote: String(localized: "Quote")
-            case .divider: String(localized: "Divider")
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .subtask: "checklist"
-            case .link: "link"
-            case .photo: "photo"
-            case .file: "doc"
-            case .heading: "textformat.size.larger"
-            case .subheading: "textformat.size"
-            case .bullet: "list.bullet"
-            case .number: "list.number"
-            case .quote: "text.quote"
-            case .divider: "minus"
-            }
-        }
-
-        var style: PageBlock.Style? {
-            switch self {
-            case .heading: .heading
-            case .subheading: .subheading
-            case .bullet: .bullet
-            case .number: .number
-            case .quote: .quote
-            default: nil
-            }
-        }
-    }
+    /// What the menu offers (WxCore, shared with Android).
+    typealias Item = PageSlashItem
 
     /// What the keyboard's bar and the selection menu offer for the line the caret is in (not the
     /// divider: it takes the place of the line's words).
     static let barItems: [Item] = [.subtask, .heading, .subheading, .bullet, .number, .quote, .link, .photo, .file]
 
-    static func items(matching query: String) -> [Item] {
-        let q = query.lowercased()
-        return Item.allCases.filter { q.isEmpty || $0.title.lowercased().contains(q) }
-    }
+    static func items(matching query: String) -> [Item] { PageSlashItem.matching(query) }
 }
 
 // MARK: - Editing

@@ -28,3 +28,6 @@ core/.build-linux/
 core/.build-android/
 /.build/
 core/.release-linux/
+
+# Copied from apple/Icons.xcassets by bin/android build.
+android/Sources/WxnderlistApp/Resources/Module.xcassets/Icons/

@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -67,7 +69,8 @@ private const val SEP = '\u001F'
 /// s subtask, S subtask done, d divider, l link, f file, p photo. `labels`: per line, a number's
 /// "1.", a link's title and address (split by \u001E), a file's name and size. `photos`: per line,
 /// a downloaded photo's path. `drawn` counts the times Swift drew the page again (its text replaces
-/// what's shown). `palette`: text, secondary, tertiary, accent, border, fill, on-accent (CSS).
+/// what's shown, the caret at `caret`, or where it was when that's -1). Each new `focusAsks` takes
+/// the keyboard. `palette`: text, secondary, tertiary, accent, border, fill, on-accent (CSS).
 ///
 /// The field owns its text: each change goes to `edit` (start, end, the text put there, whether it
 /// was Backspace), which applies the page's rules and answers "" (keep the field's own change) or
@@ -75,7 +78,7 @@ private const val SEP = '\u001F'
 /// `tap(line, 1)` its ⋯.
 @Composable
 fun WxPageEditor(
-    text: String, kinds: String, labels: String, photos: String, drawn: Int, palette: String,
+    text: String, kinds: String, labels: String, photos: String, drawn: Int, caret: Int, focusAsks: Int, palette: String,
     edit: (Int, Int, String, Boolean) -> String, tap: (Int, Int) -> Unit, modifier: Modifier
 ) {
     val density = LocalDensity.current
@@ -85,11 +88,15 @@ fun WxPageEditor(
     var shownDrawn by remember { mutableStateOf(drawn) }
     if (drawn != shownDrawn) {
         shownDrawn = drawn
-        if (value.text != text) {
+        if (caret >= 0) {
+            value = TextFieldValue(text, TextRange(minOf(caret, text.length)))
+        } else if (value.text != text) {
             val at = minOf(value.selection.start, text.length)
             value = TextFieldValue(text, TextRange(at))
         }
     }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focusAsks) { if (focusAsks > 0) focus.requestFocus() }
     val labelList = remember(labels) { labels.split(SEP) }
     val photoList = remember(photos) { photos.split(SEP) }
     val bitmaps = remember { mutableStateMapOf<String, ImageBitmap>() }
@@ -150,6 +157,7 @@ fun WxPageEditor(
             }
         },
         modifier = modifier
+            .focusRequester(focus)
             .testTag("page-text")
             .pointerInput(kinds) {
                 awaitEachGesture {
@@ -194,19 +202,15 @@ fun WxPageEditor(
                         }
                         'q' -> drawRect(color(4), topLeft = Offset(2f * d, top + 2f * d), size = Size(3f * d, bottom - top - 4f * d))
                         's', 'S' -> {
+                            // The iPhone's ThemeCheckbox: a soft square in the fill, the accent with the icon's X when ticked.
                             val side = 20f * d
-                            val corner = CornerRadius(5f * d)
+                            val corner = CornerRadius(side * 7f / 24f)
                             val at = Offset(0f, mid - side / 2)
                             if (kind == 'S') {
                                 drawRoundRect(color(3), topLeft = at, size = Size(side, side), cornerRadius = corner)
-                                val path = Path().apply {
-                                    moveTo(at.x + side * 0.25f, at.y + side * 0.52f)
-                                    lineTo(at.x + side * 0.43f, at.y + side * 0.7f)
-                                    lineTo(at.x + side * 0.76f, at.y + side * 0.32f)
-                                }
-                                drawPath(path, color(6), style = Stroke(width = 2.2f * d, cap = StrokeCap.Round))
+                                drawPath(xMark(at, side), color(6))
                             } else {
-                                drawRoundRect(color(2), topLeft = at, size = Size(side, side), cornerRadius = corner, style = Stroke(width = 1.6f * d))
+                                drawRoundRect(color(5), topLeft = at, size = Size(side, side), cornerRadius = corner)
                             }
                         }
                         'd' -> drawLine(color(4), Offset(0f, mid), Offset(size.width, mid), strokeWidth = 1f * d)
@@ -364,4 +368,24 @@ private fun cssColor(css: String): Color {
     val parts = inside.split(',').mapNotNull { it.trim().toFloatOrNull() }
     if (parts.size >= 3) return Color(parts[0] / 255f, parts[1] / 255f, parts[2] / 255f, parts.getOrElse(3) { 1f })
     return Color.Gray
+}
+
+/// The icon's X on a 24 grid (the iPhone's ThemeCheckbox.XMark): a line to a point, or a curve through a control to it.
+private val xSteps: List<FloatArray> = listOf(
+    floatArrayOf(15.15f, 6.59f), floatArrayOf(15.47f, 6.27f, 15.79f, 6.59f), floatArrayOf(17.41f, 8.21f), floatArrayOf(17.73f, 8.53f, 17.41f, 8.85f), floatArrayOf(14.26f, 12f),
+    floatArrayOf(17.41f, 15.15f), floatArrayOf(17.73f, 15.47f, 17.41f, 15.79f), floatArrayOf(15.79f, 17.41f), floatArrayOf(15.47f, 17.73f, 15.15f, 17.41f), floatArrayOf(12f, 14.26f),
+    floatArrayOf(8.85f, 17.41f), floatArrayOf(8.53f, 17.73f, 8.21f, 17.41f), floatArrayOf(6.59f, 15.79f), floatArrayOf(6.27f, 15.47f, 6.59f, 15.15f), floatArrayOf(9.74f, 12f),
+    floatArrayOf(6.59f, 8.85f), floatArrayOf(6.27f, 8.53f, 6.59f, 8.21f), floatArrayOf(8.21f, 6.59f), floatArrayOf(8.53f, 6.27f, 8.85f, 6.59f), floatArrayOf(12f, 9.74f),
+)
+
+private fun xMark(at: Offset, side: Float): Path {
+    val s = side / 24f
+    return Path().apply {
+        xSteps.forEachIndexed { i, p ->
+            if (i == 0) moveTo(at.x + p[0] * s, at.y + p[1] * s)
+            else if (p.size == 4) quadraticTo(at.x + p[0] * s, at.y + p[1] * s, at.x + p[2] * s, at.y + p[3] * s)
+            else lineTo(at.x + p[0] * s, at.y + p[1] * s)
+        }
+        close()
+    }
 }

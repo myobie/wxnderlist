@@ -100,6 +100,9 @@ case "${1:-}" in
   build|run)
     deps
     cd "$root/android"
+    # Our own icons: the iPhone's drawings (apple/Icons.xcassets), copied into the app's catalog,
+    # where Skip draws them (Rows.swift WxImage). The copy is gitignored.
+    rsync -a --delete "$root/apple/Icons.xcassets/Icons/" Sources/WxnderlistApp/Resources/Module.xcassets/Icons/
     log="$out/gradle.log"
     # The app's id: the iPhone's (WX_BUNDLE_ID in the gitignored Signing.local.xcconfig), else Skip.env's placeholder.
     id=$(sed -n 's/^ *WX_BUNDLE_ID *= *//p' "$root/Signing.local.xcconfig" 2>/dev/null | tr -d ' ')
