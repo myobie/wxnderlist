@@ -209,7 +209,7 @@ struct AgentScreen: View {
                     HStack(spacing: 12) {
                         AgentDot(session: session, color: agent.color, size: 40)
                         VStack(alignment: .leading, spacing: 2) {
-                            TextField("Name", text: $name).font(.headline).onSubmit { rename(agent) }
+                            TextField("Name", text: $name).font(.headline).submits { rename(agent) }
                             Text("Agent · \(d.used(agent))").font(.caption).foregroundStyle(.secondary)
                         }
                     }

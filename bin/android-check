@@ -128,7 +128,65 @@ def settled(name, expect=(), absent=(), timeout=30):
         time.sleep(1)
 
 
-def oracle(name, route, setup=None, remote=None, actions="", expect=(), absent=(), fresh_route=None):
+def tap(label, timeout=15):
+    """Taps the first thing on screen whose text or description is `label`."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for t, l, b, r, text, desc, _ in screen():
+            if label in (text, desc):
+                adb("shell", "input", "tap", str((l + r) // 2), str((t + b) // 2))
+                return
+        time.sleep(0.5)
+    failures.append(f"nothing on screen says {label!r}")
+
+
+def keyboard_shown():
+    return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
+
+
+def press_key(desc, timeout=10):
+    """Taps the on-screen keyboard's key described as `desc` ("Done" is its action key), as a finger
+    does: the keyboard's action goes to the field another way than a hardware Enter does."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        adb("shell", "uiautomator", "dump", "--windows", "/sdcard/keys.xml")
+        found = re.search(rf'content-desc="{re.escape(desc)}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+                          adb("shell", "cat", "/sdcard/keys.xml"))
+        if found:
+            l, t, r, b = map(int, found.groups())
+            x, y = str((l + r) // 2), str((t + b) // 2)
+            adb("shell", "input", "swipe", x, y, x, y, "100")
+            return True
+        time.sleep(0.5)
+    failures.append(f"the keyboard has no {desc!r} key")
+    return False
+
+
+def type_and_done(words):
+    """Types `words`, then taps the keyboard's action key. On the emulator, Gboard now and then takes
+    an injected press on that key as a "b" (the field shows "Breadb"): then the "b" is deleted and
+    the key pressed again. An app that ignores the key leaves the words as typed, so it still fails."""
+    adb("shell", "input", "text", words.replace(" ", "%s"))
+    time.sleep(1)
+    for _ in range(3):
+        if not press_key("Done"):
+            return
+        time.sleep(1.5)
+        if not any(text == words + "b" for *_, text, _desc, _c in screen()):
+            return
+        adb("shell", "input", "keyevent", "67")
+        time.sleep(1)
+    failures.append(f"typed: the keyboard's action key kept typing a letter after {words!r}")
+
+
+def hide_keyboard():
+    # Back with no keyboard up would leave the screen.
+    if keyboard_shown():
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(1)
+
+
+def oracle(name, route, setup=None, remote=None, actions="", expect=(), absent=(), fresh_route=None, touch=None, check=None):
     """Live: the app on `route`, after `actions` there and `remote` from another device. Fresh: a
     relaunch straight to `route` (or `fresh_route`, where the change renamed what it names). The
     two screens must be the same."""
@@ -139,12 +197,17 @@ def oracle(name, route, setup=None, remote=None, actions="", expect=(), absent=(
     if setup:
         setup(cli)
     launch(route, actions, email=email)
+    if touch:
+        settled(f"{name} (opened)")
+        touch()
     before = settled(f"{name} (before)", expect=() if remote else expect, absent=() if remote else absent)
     if remote:
         remote(cli)
     live = settled(f"{name} (live)", expect, absent) if remote else before
     launch(fresh_route or route)
     fresh = settled(f"{name} (fresh)", expect, absent)
+    if check:
+        check(cli)
     for kind, shown in (("live", live), ("fresh", fresh)):
         json.dump(shown, open(os.path.join(OUT, f"{name}-{kind}.json"), "w"), indent=1)
     if live != fresh:
@@ -187,8 +250,39 @@ def changes_here():
            actions="add-to:Inbox=Bread; star:Bread; complete:Milk", expect=("Bread", "Eggs", "Completed"))
 
 
+def typed_here():
+    """The add field as a person uses it: type, tap the keyboard's ✓, and type the next one (the
+    field keeps the keyboard); a hardware keyboard's Enter adds too. All reach the server."""
+    def touch():
+        # The first launch after an install takes a while to sign in.
+        tap("Add a to-do, page, link, or file", timeout=60)
+        time.sleep(1)
+        type_and_done("Bread")
+        if not keyboard_shown():
+            failures.append("typed: the keyboard went down after adding a to-do")
+        type_and_done("Jam")
+        adb("shell", "input", "text", "Tea")
+        adb("shell", "input", "keyevent", "66")
+        time.sleep(1)
+        hide_keyboard()
+
+    def check(cli):
+        titles = wx_titles(cli, "Inbox")
+        for want in ("Bread", "Jam", "Tea"):
+            if want not in titles:
+                failures.append(f"typed: {want!r} isn't on the server (it has {titles})")
+
+    oracle("typed", "list:Inbox", setup=lambda cli: cli("add", "Inbox", "Milk"), touch=touch, check=check,
+           expect=("Milk", "Bread", "Jam", "Tea"))
+
+
+def wx_titles(cli, place):
+    out = cli("tasks", place, "--json")
+    return [t["title"] for t in json.loads(out)]
+
+
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here]
 
 
 def main():

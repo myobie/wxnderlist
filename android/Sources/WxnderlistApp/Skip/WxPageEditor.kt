@@ -358,7 +358,7 @@ private fun decodePhoto(path: String): ImageBitmap? {
 }
 
 /// A theme colour: "#rrggbb" or "rgba(r,g,b,a)".
-private fun cssColor(css: String): Color {
+internal fun cssColor(css: String): Color {
     val s = css.trim()
     if (s.startsWith("#") && s.length >= 7) {
         val v = s.substring(1, 7).toLong(16)

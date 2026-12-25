@@ -268,7 +268,7 @@ struct AccountSettings: View {
                         .multilineTextAlignment(.center)
                         .font(.title3)
                         .fontWeight(.semibold)
-                        .onSubmit { saveName() }
+                        .submits { saveName() }
                     if !session.isGuest {
                         Text(session.account.email).font(.footnote).foregroundStyle(.secondary)
                     }

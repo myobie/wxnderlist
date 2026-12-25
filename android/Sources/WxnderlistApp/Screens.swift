@@ -467,7 +467,7 @@ struct NameSheet: View {
             Form {
                 TextField(placeholder, text: $name)
                     .focused($focused)
-                    .onSubmit { finish() }
+                    .submits { finish() }
             }
             .navigationTitle(title)
             .toolbar {
@@ -1176,8 +1176,6 @@ struct CompleteBox: View {
 struct AddTaskField: View {
     let session: Session
     let place: Place
-    @State var text = ""
-    @FocusState var adding: Bool
 
     var body: some View {
         // At the bottom, a capsule over the list, as on the iPhone.
@@ -1185,8 +1183,8 @@ struct AddTaskField: View {
         let mixed: Bool = { if case .list = place { true } else { false } }()
         HStack(spacing: 10) {
             WxImage("plus", size: 24).foregroundStyle(Color(css: colors.fgSecondary))
-            TextField(mixed ? "Add a to-do, page, link, or file" : "Add a to-do…", text: $text)
-                .focused($adding)
+            AddField(placeholder: mixed ? "Add a to-do, page, link, or file" : "Add a to-do…",
+                     colors: [colors.fgPrimary, colors.fgTertiary, colors.solidBase]) { session.add($0, to: place) }
         }
         .padding(.horizontal, 14)
         .frame(height: 50)
@@ -1196,15 +1194,6 @@ struct AddTaskField: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
-        .onSubmit {
-            session.add(text, to: place)
-            text = ""
-            // Android drops focus on Return: take it back, to keep adding.
-            Task {
-                try? await Task.sleep(nanoseconds: 150_000_000)
-                adding = true
-            }
-        }
     }
 }
 
@@ -1463,7 +1452,7 @@ struct TitleField: View {
     var body: some View {
         TextField("Title", text: $title, axis: .vertical)
             .font(.title2.bold())
-            .onSubmit { save() }
+            .submits { save() }
             .onAppear { if titleBefore == nil { title = task.title; titleBefore = task.title } }
             .onDisappear { save() }
             // Someone else's new title shows, unless you've changed the field.
@@ -1476,18 +1465,6 @@ struct TitleField: View {
         guard let titleBefore, title != titleBefore else { return }
         session.rename(task.id, title)
         self.titleBefore = title
-    }
-}
-
-/// "Add a subtask": Return adds it.
-struct AddSubtaskField: View {
-    let session: Session
-    let taskID: String
-    @State var text = ""
-
-    var body: some View {
-        TextField("Add a subtask", text: $text)
-            .onSubmit { session.addSubtask(taskID, text); text = "" }
     }
 }
 
@@ -1641,7 +1618,7 @@ struct LinkItemSheet: View {
             List {
                 Section {
                     TextField(found.everywhere ? "Search your lists" : "Search this list", text: $query)
-                        .onSubmit { if let first = found.items.first { link(first.item.id) } }
+                        .submits { if let first = found.items.first { link(first.item.id) } }
                 }
                 .themedRow(session)
                 Section {
