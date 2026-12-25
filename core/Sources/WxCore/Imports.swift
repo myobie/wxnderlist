@@ -24,6 +24,27 @@ public struct ImportSource: Sendable, Identifiable, Equatable {
     public static let explanation = "Notes (on the to-do's page), subtasks, dates, repeats and upcoming reminders come along where the app exports them. Importing twice makes two copies."
 }
 
+/// Importing from Microsoft To Do: on the web, where people sign in with Microsoft. The apps
+/// open that page in the browser.
+public enum MicrosoftImport {
+    public static let title = "Microsoft To Do"
+    public static let button = "Import from Microsoft To Do…"
+
+    /// The page on the server this account is on.
+    public static func page(server: String) -> URL? {
+        guard let url = URL(string: server), url.host != nil else { return nil }
+        return url.appendingPathComponent("import").appendingPathComponent("microsoft")
+    }
+}
+
+extension SyncEngine {
+    /// The page to open, or nil when this server doesn't offer it (or can't say: offline, or an older one).
+    public func microsoftImport(server: String) async -> URL? {
+        guard let reply = try? await transport.request("GET", "/import", [:]), reply["microsoft"]?.boolValue == true else { return nil }
+        return MicrosoftImport.page(server: server)
+    }
+}
+
 /// What an import brought in, in the same words on every client.
 public enum ImportResult: Equatable, Sendable {
     case imported(lists: Int, tasks: Int)

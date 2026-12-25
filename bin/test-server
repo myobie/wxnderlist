@@ -96,6 +96,8 @@ start() {
   export MIX_ENV=dev PORT="$(port)" WX_DEV_DB="$DB" PUBLIC_URL="$(url)" WX_GIT_SHA="$sha"
   # The tip jar is on; the apps still show it only where there are tips to buy (docs/tip-jar.md).
   export TIP_JAR=on
+  # Importing from Microsoft To Do is offered; signing in there needs a real registration.
+  export MICROSOFT_CLIENT_ID="${MICROSOFT_CLIENT_ID:-test}" MICROSOFT_CLIENT_SECRET="${MICROSOFT_CLIENT_SECRET:-test}"
   mix deps.get > "$LOG" 2>&1
   # The asset tools, downloaded once per checkout. macOS kills the downloaded Tailwind binary
   # at launch (exit 137) until it has an ad-hoc signature, and the pages come up unstyled

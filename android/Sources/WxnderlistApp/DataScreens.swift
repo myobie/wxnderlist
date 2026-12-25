@@ -15,6 +15,9 @@ struct ImportScreen: View {
     @State var types: [String] = []
     /// What the last import brought in, or why it didn't work.
     @State var result: String?
+    /// Microsoft To Do's page on the web, when the server offers it.
+    @State var microsoft: URL?
+    @Environment(\.openURL) var openURL
 
     var source: ImportSource { ImportSource.all.first { $0.id == sourceID } ?? ImportSource.all[0] }
 
@@ -30,6 +33,7 @@ struct ImportScreen: View {
                     Button(source.multiple ? "Choose Files…" : "Choose File…") { result = nil; choosing = true }
                 }
                 if let result { Text(result) }
+                if let microsoft { Button(MicrosoftImport.button) { openURL(microsoft) } }
             } footer: {
                 Text(ImportSource.explanation)
             }
@@ -37,6 +41,7 @@ struct ImportScreen: View {
         }
         .settingsPage(session)
         .navigationTitle("Import")
+        .task { microsoft = await session.engine.microsoftImport(server: session.account.server) }
         .withDocumentPicker(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: source.multiple,
                             selectedDocumentURLs: $picked, selectedFilenames: $names, selectedFileMimeTypes: $types)
         .onChange(of: picked) { _, urls in

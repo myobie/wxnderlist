@@ -734,7 +734,7 @@ struct ListScreen: View {
                         draggable(TaskLine(session: session, task: task, showList: grouping != .list && !isList,
                                            moving: movable ? (place, line.rows) : nil), id: task.id, rows: movable ? line.rows : nil)
                     } else {
-                        groupHeading(line) { session.foldSection(view, grouping, section: line.section) }
+                        groupHeading(line) { withAnimation { session.foldSection(view, grouping, section: line.section) } }
                     }
                 }
             } else {
@@ -746,7 +746,7 @@ struct ListScreen: View {
                 }
             }
             if !done.isEmpty, !isCompleted {
-                Button { showCompleted.toggle() } label: {
+                Button { withAnimation { showCompleted.toggle() } } label: {
                     HStack(spacing: 3) {
                         Text("Completed")
                         WxImage("chevron.right.16", size: 18)

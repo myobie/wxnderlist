@@ -1,0 +1,16 @@
+# What Android compiles ahead of time, instead of interpreting it the first times it runs: our
+# screens, Skip and Compose. Without it a new install scrolls roughly until Android has
+# watched it for a day. Whole packages, so it doesn't go stale when the code changes.
+# H: often run, S: at launch, P: just after launch.
+HSPLwxnderlist/**->**(**)**
+HSPLskip/**->**(**)**
+HSPLandroidx/compose/runtime/**->**(**)**
+HSPLandroidx/compose/ui/**->**(**)**
+HSPLandroidx/compose/foundation/**->**(**)**
+HSPLandroidx/compose/animation/**->**(**)**
+HSPLandroidx/compose/material3/**->**(**)**
+HSPLandroidx/navigation/**->**(**)**
+HSPLandroidx/collection/**->**(**)**
+HSPLandroidx/lifecycle/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlin/**->**(**)**

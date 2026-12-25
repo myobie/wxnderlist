@@ -17,8 +17,8 @@ public enum DueLabel {
         if due == today { return "Today" }
         if due == shift(today, 1) { return "Tomorrow" }
         if due == shift(today, -1) { return "Yesterday" }
-        guard let date = parse(due), let now = parse(today) else { return due }
-        let days = Calendar.current.dateComponents([.day], from: now, to: date).day ?? 0
+        guard let a = numbers(due), let b = numbers(today), let date = parse(due), let now = parse(today) else { return due }
+        let days = dayNumber(a.0, a.1, a.2) - dayNumber(b.0, b.1, b.2)
         let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
         return template(date, days > 1 && days < 7 ? "EEEE" : (sameYear ? "EEE MMM d" : "MMM d yyyy"))
     }
@@ -53,26 +53,78 @@ public enum DueLabel {
     }
 
     static func template(_ date: Date, _ template: String) -> String {
-        let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate(template)
-        return f.string(from: date)
+        formatters.formatter(template).string(from: date)
+    }
+
+    /// One formatter for each format, made again when the device's language, region or time zone
+    /// changes. Making one takes longer than drawing the rest of a row does.
+    private static let formatters = Formatters()
+
+    private final class Formatters: @unchecked Sendable {
+        private let lock = NSLock()
+        private var made: [String: DateFormatter] = [:]
+        private var madeFor = ""
+
+        func formatter(_ template: String) -> DateFormatter {
+            let locale = Locale.current, zone = TimeZone.current
+            let now = locale.identifier + " " + zone.identifier
+            lock.lock()
+            defer { lock.unlock() }
+            if now != madeFor { made = [:]; madeFor = now }
+            if let f = made[template] { return f }
+            let f = DateFormatter()
+            f.locale = locale
+            f.timeZone = zone
+            f.setLocalizedDateFormatFromTemplate(template)
+            made[template] = f
+            return f
+        }
     }
 
     public static func tone(_ due: String, today: String) -> DueTone {
         due < today ? .overdue : (due == today ? .today : .later)
     }
 
+    /// The day `days` after (or before) a day, both YYYY-MM-DD: arithmetic on the date's numbers.
     static func shift(_ day: String, _ days: Int) -> String {
-        guard let date = parse(day), let moved = Calendar.current.date(byAdding: .day, value: days, to: date) else { return day }
-        return Store.localDate(moved)
+        guard let (y, m, d) = numbers(day) else { return day }
+        let moved = civil(dayNumber(y, m, d) + days)
+        return String(format: "%04d-%02d-%02d", moved.0, moved.1, moved.2)
     }
 
+    /// The start of a day (YYYY-MM-DD) here, or nil when it isn't one.
     static func parse(_ day: String) -> Date? {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.date(from: day)
+        guard let (y, m, d) = numbers(day) else { return nil }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(year: y, month: m, day: d))
+    }
+
+    /// A day's year, month and day, or nil when there's no such day.
+    static func numbers(_ day: String) -> (Int, Int, Int)? {
+        let parts = day.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
+              (1...12).contains(m), (1...31).contains(d), civil(dayNumber(y, m, d)) == (y, m, d) else { return nil }
+        return (y, m, d)
+    }
+
+    /// Days since 1970-01-01 in the Gregorian calendar, and back (years count from March, so
+    /// a leap day is the year's last).
+    static func dayNumber(_ y: Int, _ m: Int, _ d: Int) -> Int {
+        let y = m <= 2 ? y - 1 : y
+        let era = (y >= 0 ? y : y - 399) / 400
+        let ofEra = y - era * 400
+        let ofYear = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1
+        return era * 146_097 + ofEra * 365 + ofEra / 4 - ofEra / 100 + ofYear - 719_468
+    }
+
+    static func civil(_ days: Int) -> (Int, Int, Int) {
+        let z = days + 719_468
+        let era = (z >= 0 ? z : z - 146_096) / 146_097
+        let ofEra = z - era * 146_097
+        let year = (ofEra - ofEra / 1460 + ofEra / 36_524 - ofEra / 146_096) / 365
+        let ofYear = ofEra - (365 * year + year / 4 - year / 100)
+        let mp = (5 * ofYear + 2) / 153
+        let m = mp + (mp < 10 ? 3 : -9)
+        return (year + era * 400 + (m <= 2 ? 1 : 0), m, ofYear - (153 * mp + 2) / 5 + 1)
     }
 
 }

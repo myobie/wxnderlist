@@ -901,6 +901,22 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.buttons["Save"].firstMatch.waitForExistence(timeout: 30) || app.buttons["Move"].firstMatch.exists, "nowhere to save the backup:\n\(app.debugDescription)")
     }
 
+    /// Settings ▸ Account ▸ Import offers Microsoft To Do when the server does (bin/test-server does).
+    @MainActor func testImportOffersMicrosoftToDoWhereTheServerDoes() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["WX_SERVER_URL": Self.server, "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+                                 "WX_ROUTE": "settings:account"]
+        app.launch()
+        XCTAssert(app.navigationBars["Account"].waitForExistence(timeout: 60), "Settings ▸ Account didn't open")
+        let button = app.buttons["Import"].firstMatch
+        for _ in 0..<12 { guard !(button.exists && button.isHittable) else { break }; app.swipeUp() }
+        button.tap()
+        XCTAssert(app.buttons["Import from Microsoft To Do…"].firstMatch.waitForExistence(timeout: 15), "it isn't offered:\n\(app.debugDescription)")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     @MainActor func testTheDetailsNavigationAtTheBottom() {
         let app = launch()
         app.buttons["stamps"].firstMatch.tap()

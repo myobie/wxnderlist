@@ -13,6 +13,8 @@
         android:supportsRtl="true"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher">
+        <!-- adb can sample where a release build spends its time (docs/android.md, Speed). -->
+        <profileable android:shell="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

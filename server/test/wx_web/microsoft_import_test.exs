@@ -197,12 +197,15 @@ defmodule WxWeb.MicrosoftImportTest do
     refute Process.alive?(pid)
   end
 
-  test "without Microsoft set up there's no such page and no button; signed out, signing in comes back here", %{conn: conn} do
+  test "without Microsoft set up there's no such page and no button; signed out, signing in comes back here", %{conn: conn, ann: ann} do
     Application.delete_env(:wxnderlist, :microsoft)
+    # The apps ask before offering it.
+    assert {:ok, %{microsoft: false}} = Wx.Api.Router.call("GET", "import", %{}, ann)
     for path <- ["", "/start", "/callback"], do: assert(conn |> get(@page <> path) |> response(404))
     refute conn |> get("/app/settings/account") |> html_response(200) =~ "import-microsoft"
 
     microsoft()
+    assert {:ok, %{microsoft: true}} = Wx.Api.Router.call("GET", "import", %{}, ann)
     assert conn |> get("/app/settings/account") |> html_response(200) =~ "import-microsoft"
     out = get(build_conn(), @page)
     assert redirected_to(out) == "/sign_in" and get_session(out, :connect_to) == @page

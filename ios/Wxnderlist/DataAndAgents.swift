@@ -16,6 +16,9 @@ struct ImportSection: View {
     @State private var importing = false
     /// What the last import brought in, or why it didn't work.
     @State private var result: String?
+    /// Microsoft To Do's page on the web, when the server offers it.
+    @State private var microsoft: URL?
+    @Environment(\.openURL) private var openURL
 
     var source: ImportSource { ImportSource.all.first { $0.id == sourceID } ?? ImportSource.all[0] }
 
@@ -33,9 +36,11 @@ struct ImportSection: View {
                 Button(source.multiple ? "Choose Files…" : "Choose File…") { choosing = true }
             }
             if let result { Text(result) }
+            if let microsoft { Button(MicrosoftImport.button) { openURL(microsoft) } }
         } footer: {
             Text(ImportSource.explanation)
         }
+        .task { microsoft = await session.engine.microsoftImport(server: session.account.server) }
         .fileImporter(isPresented: $choosing,
                       allowedContentTypes: source.fileExtensions.compactMap { UTType(filenameExtension: $0) },
                       allowsMultipleSelection: source.multiple) { picked in

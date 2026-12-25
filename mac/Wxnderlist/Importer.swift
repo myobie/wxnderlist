@@ -23,9 +23,15 @@ enum Importer {
             // Another app's export is the usual reason; a backup is there too.
             popup.selectItem(at: sources.firstIndex { $0.id == "todoist" } ?? 0)
             alert.accessoryView = popup
-            alert.addButton(withTitle: String(localized: "Choose File…"))
+            let microsoft = MicrosoftOffer(popup) { await model.engine.microsoftImport(server: model.account.server) }
+            defer { microsoft.asking?.cancel() }
+            alert.addButton(withTitle: String(localized: "Continue"))
             alert.addButton(withTitle: String(localized: "Cancel"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
+            if popup.indexOfSelectedItem >= sources.count {
+                if let page = microsoft.page { NSWorkspace.shared.open(page) }
+                return
+            }
             picked = sources[popup.indexOfSelectedItem]
         }
         guard let source = picked, let server = URL(string: model.account.server) else { return }
@@ -139,5 +145,20 @@ enum Importer {
 
     static func done(_ model: AppModel, _ result: ImportResult) {
         NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": result.summary])
+    }
+}
+
+/// Microsoft To Do comes in on the web, when the server offers it: the last choice in the Import
+/// dialog, added once the server has said so (the dialog is open by then).
+@MainActor final class MicrosoftOffer {
+    private(set) var page: URL?
+    private(set) var asking: Task<Void, Never>?
+
+    init(_ popup: NSPopUpButton, ask: @escaping @MainActor () async -> URL?) {
+        asking = Task { [weak self] in
+            guard let page = await ask(), !Task.isCancelled else { return }
+            self?.page = page
+            popup.addItem(withTitle: MicrosoftImport.title)
+        }
     }
 }

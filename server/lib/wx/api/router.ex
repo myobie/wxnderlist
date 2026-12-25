@@ -297,6 +297,8 @@ defmodule Wx.Api.Router do
     end
   end
 
+  # What else this server imports, by signing in on the web: the apps open /import/microsoft.
+  defp route("GET", ["import"], _params, _user), do: {:ok, %{microsoft: Wx.Import.MicrosoftAPI.on?()}}
   defp route("POST", ["import", "wunderlist"], params, user), do: Wx.Import.Wunderlist.run(user, params)
   defp route("POST", ["import", source], params, user), do: Wx.Import.Sources.run(user, source, params)
 
