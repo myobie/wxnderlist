@@ -133,6 +133,9 @@ final class AvatarView: NSView {
     @objc private func tick() {
         // Its window over: the clock stops and the eyes are drawn still.
         if !AgentWorkState.isLive(agentLiveUntil, at: Date()) { return updateClock() }
+#if DEBUG
+        Snapshot.agentEyeFrames?.append([Date().timeIntervalSince1970, window == nil ? 0 : 1])
+#endif
         needsDisplay = true
     }
 

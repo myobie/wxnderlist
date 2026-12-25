@@ -155,6 +155,8 @@ enum Snapshot {
     /// the first eye's white's height, its pupil's x],
     /// so a check can see it grow in and shrink away rather than only where it settles.
     nonisolated(unsafe) static var capsuleFrames: [[Double]]? = ProcessInfo.processInfo.environment["WX_SNAPSHOT"] == nil ? nil : []
+    /// Under a check: each agent face's eyes drawn while its clock runs, [time, its window on screen].
+    nonisolated(unsafe) static var agentEyeFrames: [[Double]]? = ProcessInfo.processInfo.environment["WX_SNAPSHOT"] == nil ? nil : []
     /// Each "dropInGroup" step: the row the drop lands under, or "refused".
     nonisolated(unsafe) static var groupDrops: [String] = []
     /// The rows ringed each time a "rowMenu" step opened the row menu.
@@ -1653,7 +1655,7 @@ enum Snapshot {
                                                                    "unsettled_steps": Snapshot.unsettled,
                                                                    "group_drops": Snapshot.groupDrops,
                                                                    "list_switch": Snapshot.listSwitch,
-                                                                   "capsule_frames": Snapshot.capsuleFrames ?? [],
+                                                                   "capsule_frames": Snapshot.capsuleFrames ?? [], "agent_eye_frames": Snapshot.agentEyeFrames ?? [],
                                                                    "alerts_or_sheets": SnapshotDialogs.visibleAlertsOrSheets(),
                                                                    "alerts_or_sheets_seen": SnapshotDialogs.alertsOrSheetsSeen,
                                                                    "agents_pane": Self.agentsPane(),
