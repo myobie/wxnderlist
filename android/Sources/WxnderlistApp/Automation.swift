@@ -73,6 +73,11 @@ enum Automation {
         case "star":
             guard let task = await task(rest, session) else { return logger.info("automation: no to-do \(rest)") }
             session.setStarred(task.id, true)
+        case "group":
+            // Group By picked in a list's menu ("group:Inbox=tag").
+            let (name, by) = split(rest, at: "=")
+            guard let list = await list(name, session), let grouping = Grouping(rawValue: by) else { return logger.info("automation: can't group \(rest)") }
+            session.setGrouping(.list(list.id), grouping)
         case "wait":
             try? await Task.sleep(nanoseconds: UInt64(Int(rest) ?? 0) * 1_000_000)
         default:

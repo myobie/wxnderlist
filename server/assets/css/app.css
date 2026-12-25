@@ -419,7 +419,9 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-tasks:not(:has(> li)) + .wx-show-completed { margin-top: -10px; }
 /* It turns around its centre: 11 wide and 6 from the word when it points down, a little further when it points right. */
 .wx-app .wx-show-completed-chevron { flex: none; width: 16.75px; height: 16.75px; margin: -2px 0 -2px 3px; }
-.wx-app .wx-show-completed[aria-expanded=true] .wx-show-completed-chevron { transform: rotate(90deg); }
+.wx-app :is(.wx-show-completed, .wx-fold)[aria-expanded=true] .wx-show-completed-chevron { transform: rotate(90deg); }
+/* A group's heading folds as Completed does: the whole line is the button, in the heading's own type. */
+.wx-app .wx-fold { display: flex; align-items: center; width: 100%; margin: 0; padding: 0; background: transparent; font: inherit; color: inherit; text-align: left; }
 @media (prefers-reduced-motion: no-preference) { .wx-app .wx-show-completed-chevron { transition: transform .2s ease-in-out; } }
 .wx-nav.wx-active, .wx-nav.wx-drop-target { background: var(--nav-fill); color: var(--nav-text); }
 .wx-nav.wx-active .wx-count { color: var(--nav-count); }

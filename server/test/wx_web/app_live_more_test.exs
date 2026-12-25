@@ -222,7 +222,7 @@ defmodule WxWeb.AppLiveMoreTest do
     refute html =~ "/app/smart/week"
 
     {:ok, _view, html} = live(sign_in(build_conn(), ann), "/app/smart/starred")
-    assert html =~ ~s(<h2 class="wx-group">Trip</h2>)
+    assert html =~ ~s(<span class="wx-fold-name">Trip</span>)
 
     {:ok, _view, html} = live(sign_in(build_conn(), ann), "/app?q=%23family")
     assert html =~ "call mom"

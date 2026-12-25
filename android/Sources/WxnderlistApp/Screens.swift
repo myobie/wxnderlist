@@ -727,12 +727,14 @@ struct ListScreen: View {
             if let sections = session.sections(open, by: grouping) {
                 // Within a group, where its order is by position: next to its neighbours there.
                 let movable = session.canReorderInGroups(place, grouping)
-                ForEach(sections, id: \.id) { section in
-                    Text(section.title).listHeading(session)
-                    let rows = section.tasks.map(\.id)
-                    ForEach(shown(section.tasks), id: \.id) { task in
+                // One flat list of headings and rows, as on the iPhone: Skip reads how to lay out a ForEach
+                // within a ForEach from the first one, so with the first group folded (empty) no group's rows showed.
+                ForEach(groupedLines(sections, view, grouping), id: \.id) { line in
+                    if let task = line.task {
                         draggable(TaskLine(session: session, task: task, showList: grouping != .list && !isList,
-                                           moving: movable ? (place, rows) : nil), id: task.id, rows: movable ? rows : nil)
+                                           moving: movable ? (place, line.rows) : nil), id: task.id, rows: movable ? line.rows : nil)
+                    } else {
+                        groupHeading(line) { session.foldSection(view, grouping, section: line.section) }
                     }
                 }
             } else {
@@ -800,6 +802,52 @@ extension ListScreen {
         var moved = tasks
         moved.move(fromOffsets: move.from, toOffset: move.to)
         return moved
+    }
+
+    /// A line of a grouped list: a group's heading (`task` nil), or a to-do in it among `rows`.
+    struct GroupedLine: Identifiable {
+        let id: String
+        let section: String
+        let title: String
+        let folded: Bool
+        let task: TaskRecord?
+        let rows: [String]
+    }
+
+    /// Each group's heading and its rows; a folded group (SectionFolds) only as its heading.
+    func groupedLines(_ sections: [(id: String, title: String, tasks: [TaskRecord])], _ view: GroupedView, _ grouping: Grouping) -> [GroupedLine] {
+        var lines: [GroupedLine] = []
+        for section in sections {
+            let folded = session.folded(view, grouping, section: section.id)
+            lines.append(GroupedLine(id: "heading " + section.id, section: section.id, title: section.title, folded: folded, task: nil, rows: []))
+            if folded { continue }
+            let rows = section.tasks.map(\.id)
+            for task in shown(section.tasks) {
+                lines.append(GroupedLine(id: section.id + " " + task.id, section: section.id, title: section.title, folded: false, task: task, rows: rows))
+            }
+        }
+        return lines
+    }
+
+    /// A group's heading folds as Completed does: its chevron turns, and only the heading stays.
+    func groupHeading(_ line: GroupedLine, fold: @escaping () -> Void) -> some View {
+        Button(action: fold) {
+            HStack(spacing: 3) {
+                Text(line.title)
+                WxImage("chevron.right.16", size: 18)
+                    .rotationEffect(.degrees(line.folded ? 0 : 90))
+            }
+            .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)
+            .padding(.top, 5)
+        }
+        .buttonStyle(.plain)
+        .font(.subheadline).fontWeight(.semibold)
+        .foregroundStyle(Color(css: session.colors.buttons))
+        .accessibilityLabel(Text(line.title))
+        .accessibilityValue(Text(line.folded ? "Hidden" : "Shown"))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 16))
     }
 
     /// A row that a hold then a drag moves among `rows` (nil: it can't move). Held, it's raised and

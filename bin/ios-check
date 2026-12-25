@@ -1090,6 +1090,19 @@ def state_grouped_from_another_device():
     expect("# Overdue" in live["row_lines"], f"not grouped by date: {live['row_lines']}")
 
 
+def groups_fold():
+    # Grouped by tag, a tap on #home's heading folds it as Completed folds: only its heading shows,
+    # it stays folded after a relaunch (this phone's choice), and a second tap opens it.
+    email = f"ioscheck-groups-fold-{TAG}@example.com"
+    r = launch("groups-fold", route="list:Inbox", email=email, fresh=True,
+               actions="add:Sweep #home; add:Email Ann #work; wait:1500; route:list:Inbox; group:Inbox=tag; fold:Inbox=#home; wait:1200")
+    expect(r["row_lines"] == ["# #home (folded)", "# #work", "Email Ann #work"], f"#home didn't fold: {r['row_lines']}")
+    r = launch("groups-fold-relaunched", route="list:Inbox", email=email, actions="wait:2500; route:list:Inbox; wait:300")
+    expect(r["row_lines"] == ["# #home (folded)", "# #work", "Email Ann #work"], f"#home isn't folded after a relaunch: {r['row_lines']}")
+    r = launch("groups-unfold", route="list:Inbox", email=email, actions="wait:2500; route:list:Inbox; fold:Inbox=#home; wait:1200")
+    expect(r["row_lines"] == ["# #home", "Sweep #home", "# #work", "Email Ann #work"], f"a second tap didn't open #home: {r['row_lines']}")
+
+
 def grouping_is_kept():
     # What you group a list and a smart list by is still there after a relaunch, and on another device
     # (signed out, which empties the phone, and in again). Starred is by list by itself: None picked stays None.
@@ -1638,7 +1651,7 @@ def background_refresh():
         expect(ok, f"{message}{why()}")
 
 
-SCENARIOS = ORACLES + [today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, settings_round_trip, agents_settings_inline, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
+SCENARIOS = ORACLES + [today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, settings_round_trip, agents_settings_inline, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
                                try_without_an_account, restored_server, diagnostic_report, delete_account, background_refresh]
 
 if __name__ == "__main__":

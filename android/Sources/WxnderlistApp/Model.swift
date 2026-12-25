@@ -203,6 +203,8 @@ enum Place: Hashable {
     let engine: SyncEngine
     let coordinator: SyncCoordinator
     var version = 0
+    /// Groups folded shut on this phone (WxCore SectionFolds): per view and grouping, not synced.
+    private(set) var sectionFolds = Session.storedFolds()
     var status: SyncCoordinator.Status?
     /// The Report or Block sheet, open over every screen (home presents it).
     var reporting: Reporting?
@@ -912,6 +914,21 @@ enum Place: Hashable {
 
     func setGrouping(_ view: GroupedView, _ grouping: Grouping) {
         perform { try await $0.setGrouping(view, grouping) }
+    }
+
+    /// Whether a group is folded shut on this phone (WxCore SectionFolds), as Completed folds.
+    func folded(_ view: GroupedView, _ grouping: Grouping, section: String) -> Bool {
+        sectionFolds.folded(view, grouping, section: section)
+    }
+
+    func foldSection(_ view: GroupedView, _ grouping: Grouping, section: String) {
+        sectionFolds.toggle(view, grouping, section: section)
+        try? JSONEncoder().encode(sectionFolds.keys.sorted()).write(to: Session.foldsFile, options: [.atomic])
+    }
+
+    static var foldsFile: URL { Account.directory.appendingPathComponent("folds.json") }
+    static func storedFolds() -> SectionFolds {
+        SectionFolds(keys: Set((try? JSONDecoder().decode([String].self, from: Data(contentsOf: foldsFile))) ?? []))
     }
 
     /// Open to-dos in sections, when grouped.

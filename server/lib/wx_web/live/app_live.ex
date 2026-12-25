@@ -32,7 +32,7 @@ defmodule WxWeb.AppLive do
      # The When popover's session state: the month browsed (nil: the due month or this one),
      # and a refused reminder time's message.
      |> assign(when_month: nil, when_problem: nil, when_custom: false)
-     |> assign(tz_offset: offset * 60, show_completed: false, error: nil, sharing: nil, renaming: nil, refresh_queued: false)
+     |> assign(tz_offset: offset * 60, show_completed: false, folds: MapSet.new(), error: nil, sharing: nil, renaming: nil, refresh_queued: false)
      |> assign(folder_sharing: nil, moving: nil, page_pending: MapSet.new(), inviting: nil, invite_problems: [], invite_not_here: [])
      # Report or block (WxWeb.Reporting): what's being reported, nil when the dialog is closed.
      |> assign(reporting: nil)
@@ -356,8 +356,18 @@ defmodule WxWeb.AppLive do
 
   # The open rows in the order they're drawn: grouped, section by section (a to-do under two
   # tags counts where it first shows), so j and k go down the screen.
-  defp drawn_ids(%{groups: groups}) when is_list(groups), do: groups |> Enum.flat_map(fn g -> Enum.map(elem(g, 1), & &1.id) end) |> Enum.uniq()
+  # A folded section's rows aren't drawn.
+  defp drawn_ids(%{groups: groups} = assigns) when is_list(groups) do
+    groups |> Enum.reject(&folded?(assigns, elem(&1, 2))) |> Enum.flat_map(fn g -> Enum.map(elem(g, 1), & &1.id) end) |> Enum.uniq()
+  end
+
   defp drawn_ids(assigns), do: Enum.map(assigns.open, & &1.id)
+
+  # Groups fold where Group by makes them; a search's headings (its lists) don't.
+  defp foldable?({:search, _}), do: false
+  defp foldable?(_), do: true
+  defp fold_key(assigns, section), do: {assigns.view, assigns.group_by, section}
+  defp folded?(assigns, section), do: MapSet.member?(assigns.folds, fold_key(assigns, section))
 
   # What the drop changes, or nil. Only someone its list offers can be assigned a to-do (Web.task_detail's assignable).
   defp group_change(user, id, by, from, to, today) do
@@ -1525,6 +1535,20 @@ defmodule WxWeb.AppLive do
   end
 
   def handle_event("close", _, socket), do: {:noreply, push_patch(socket, to: app_path(socket, task: nil))}
+  # A click on a group's heading hides its rows, or shows them again, as Completed's does (WxCore
+  # SectionFolds: per view and grouping). Only a section drawn now, so the set can't grow past them.
+  def handle_event("fold_section", %{"section" => section}, socket) do
+    key = fold_key(socket.assigns, section)
+    folds = socket.assigns.folds
+    drawn = Enum.any?(socket.assigns.groups || [], &(elem(&1, 2) == section))
+
+    cond do
+      MapSet.member?(folds, key) -> {:noreply, assign(socket, folds: MapSet.delete(folds, key))}
+      drawn and foldable?(socket.assigns.view) -> {:noreply, assign(socket, folds: MapSet.put(folds, key))}
+      true -> {:noreply, socket}
+    end
+  end
+
   def handle_event("toggle_completed_list", _, socket), do: {:noreply, assign(socket, show_completed: not socket.assigns.show_completed)}
 
   def handle_event("search", %{"q" => q}, socket) do
@@ -3599,9 +3623,15 @@ defmodule WxWeb.AppLive do
         <div id="rows" phx-hook="Rows" data-reorder-in-group={to_string(reorders_in_group?(@view, @sort, @group_by))} data-reorder={to_string(@group_by in [nil, "none"] and ((match?({:list, _}, @view) and @sort in ~w(shared manual)) or @view in [{:smart, "today"}, {:smart, "tomorrow"}]))}>
           <%= if @groups do %>
             <section :for={{{heading, tasks, section}, n} <- Enum.with_index(@groups)} data-section={section} data-drops={to_string(Wx.Grouping.takes_drops?(section))}>
-              <h2 class="wx-group"><%= if m = section_member(@users, section) do %><.member m={m} /><% else %>{heading}<% end %></h2>
+              <h2 :if={not foldable?(@view)} class="wx-group">{heading}</h2>
+              <h2 :if={foldable?(@view)} class="wx-group">
+                <button type="button" class="wx-fold" phx-click="fold_section" phx-value-section={section} aria-expanded={to_string(not folded?(assigns, section))}>
+                  <span class="wx-fold-name"><%= if m = section_member(@users, section) do %><.member m={m} /><% else %>{heading}<% end %></span><.icon name="icon-chevron-right-16" class="wx-show-completed-chevron" />
+                </button>
+              </h2>
+              <%!-- Folded, the list stays, empty: a row can still be dropped on the section. --%>
               <ul class="wx-tasks">
-                <li :for={t <- tasks} id={row_dom_id(n, t.id)} data-id={t.id} draggable="true" class={["wx-task", @task_id == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>
+                <li :for={t <- if(folded?(assigns, section), do: [], else: tasks)} id={row_dom_id(n, t.id)} data-id={t.id} draggable="true" class={["wx-task", @task_id == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>
                   <.task_row task={t} lists={@lists} view={@view} meta={@row_meta[t.id]} today={@today} epoch={@epoch} file_type={@file_types[t.id]} mark={@link_marks[t.id]} here={@here.capsules[t.id]} here_now={@here_now} names={names(@users)} users={@users} grouped={@group_by in [nil, "list"]} key={"#{n}-#{t.id}"} />
                 </li>
               </ul>

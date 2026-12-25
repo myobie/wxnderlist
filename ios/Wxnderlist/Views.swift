@@ -1749,13 +1749,33 @@ struct TasksView: View {
     @ViewBuilder func openRows(_ open: [TaskRecord]) -> some View {
         if let groups = groups(open) {
             // Headings are rows that stay put (as on the Mac): a to-do dragged under another one changes so it belongs there.
-            let lines = groups.flatMap { g in [GroupedLine.heading(g)] + g.rows.map { .row($0, section: g.id, drawn: session.refusedDrops[$0.task.id] ?? 0) } }
+            // A folded group shows only its heading (SectionFolds, as Completed folds).
+            let view = selection.groupedView, folds = session.sectionFolds, grouping = grouping
+            let lines = groups.flatMap { g in
+                [GroupedLine.heading(g)] + (folds.folded(view, grouping, section: g.id) ? [] : g.rows.map { .row($0, section: g.id, drawn: session.refusedDrops[$0.task.id] ?? 0) })
+            }
             ForEach(lines) { line in
                 switch line {
                 case .heading(let group):
-                    header(group.title, owner: group.owner)
-                        .accessibilityAddTraits(.isHeader)
+                    let shown = !folds.folded(view, grouping, section: group.id)
+                    // As Completed: plain, across the whole row, with the chevron after the words.
+                    Button { withAnimation { session.foldSection(view, grouping, section: group.id) } } label: {
+                        HStack(spacing: 0) {
+                            header(group.title, owner: group.owner)
+                            WxImage("chevron.right.16", size: 18.3)
+                                .rotationEffect(.degrees(shown ? 90 : 0))
+                                .padding(.leading, 3.3)
+                                .accessibilityHidden(true)
+                        }
                         .headingRoom()
+                        .contentShape(Rectangle())
+                    }
+                        .buttonStyle(.plain)
+                        .headingStyle(session.swatch)
+                        .accessibilityLabel(group.owner.map { "\(group.title), \($0)'s agent" } ?? group.title)
+                        .accessibilityValue(shown ? "Shown" : "Hidden")
+                        .accessibilityIdentifier("section-toggle")
+                        .accessibilityAddTraits(.isHeader)
                         .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .moveDisabled(true)

@@ -128,11 +128,11 @@ def settled(name, expect=(), absent=(), timeout=30):
         time.sleep(1)
 
 
-def tap(label, timeout=15):
-    """Taps the first thing on screen whose text or description is `label`."""
+def tap(label, timeout=15, last=False):
+    """Taps the first (or `last`) thing on screen whose text or description is `label`."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        for t, l, b, r, text, desc, _ in screen():
+        for t, l, b, r, text, desc, _ in sorted(screen(), key=lambda e: e[0], reverse=last):
             if label in (text, desc):
                 adb("shell", "input", "tap", str((l + r) // 2), str((t + b) // 2))
                 return
@@ -276,6 +276,23 @@ def typed_here():
            expect=("Milk", "Bread", "Jam", "Tea"))
 
 
+def groups_fold():
+    """A tap on a group's heading folds it, as Completed folds; a fresh launch keeps it folded."""
+    def setup(cli):
+        cli("add", "Inbox", "Sweep #home")
+        cli("add", "Inbox", "Post the letter #work")
+
+    def touch():
+        # The heading, not the filter pill above it: grouped, both say "#home".
+        deadline = time.time() + 60
+        while time.time() < deadline and sum("#home" in (e[4], e[5]) for e in screen()) < 2:
+            time.sleep(0.5)
+        tap("#home", last=True)
+
+    oracle("groups", "list:Inbox", setup=setup, actions="group:Inbox=tag", touch=touch,
+           expect=("#home", "Post the letter #work"), absent=("Sweep #home",))
+
+
 def comments_below_the_fold():
     """A to-do with no page: its comments start below what shows, as on the iPhone, so only the
     newest shows, in its card over the comment field."""
@@ -293,7 +310,7 @@ def wx_titles(cli, place):
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold]
 
 
 def main():

@@ -605,6 +605,14 @@ final class Session {
         return true
     }
 
+    /// Groups folded shut on this device (WxCore SectionFolds), as Completed folds: per view and grouping.
+    private(set) var sectionFolds = SectionFolds(keys: Set(UserDefaults.standard.stringArray(forKey: "foldedSections") ?? []))
+
+    func foldSection(_ view: GroupedView, _ grouping: Grouping, section: String) {
+        sectionFolds.toggle(view, grouping, section: section)
+        UserDefaults.standard.set(sectionFolds.keys.sorted(), forKey: "foldedSections")
+    }
+
     /// Drops of a to-do that nothing took, by id: its grouped row is drawn anew each time (Views' GroupedLine).
     private(set) var refusedDrops: [String: Int] = [:]
     func refuseDrop(_ id: String) { refusedDrops[id, default: 0] += 1 }

@@ -212,17 +212,17 @@ defmodule WxWeb.StateOracleTest do
       api!(ann, "PUT", "tasks/#{milk.id}", %{"revision" => Repo.get!(Wx.Task, milk.id).revision, "due_date" => Date.to_iso8601(today)})
       replay(view, [{"group", %{"by" => "date"}}])
       html = assert_fresh(view, conn, path)
-      assert picked_grouping(html) == "date" and html =~ ~s(<h2 class="wx-group">Today</h2>)
+      assert picked_grouping(html) == "date" and html =~ ~s(<span class="wx-fold-name">Today</span>)
       # Another device adds one with no date, and one tagged: a No date section, as a fresh load grouped by date shows.
       task!(ann, list, "Bread #shop")
       html = assert_fresh(view, conn, path)
-      assert html =~ ~s(<h2 class="wx-group">No date</h2>)
+      assert html =~ ~s(<span class="wx-fold-name">No date</span>)
       # A tag to filter by: the row of pills, with what it's grouped by at its end.
       assert html =~ ~s(id="group-by") and html =~ "By date" and html =~ ~s(phx-click="filter")
       # By tag: #shop, then No tag.
       replay(view, [{"group", %{"by" => "tag"}}])
       html = assert_fresh(view, conn, path)
-      assert html =~ "By tag" and html =~ ~s(<h2 class="wx-group">#shop</h2>) and html =~ ~s(<h2 class="wx-group">No tag</h2>)
+      assert html =~ "By tag" and html =~ ~s(<span class="wx-fold-name">#shop</span>) and html =~ ~s(<span class="wx-fold-name">No tag</span>)
       # Grouped, rows don't reorder by dragging (it would mean another section).
       assert html =~ ~s(data-reorder="false")
     end
@@ -234,7 +234,7 @@ defmodule WxWeb.StateOracleTest do
       {:ok, view, _} = live(conn, path)
       replay(view, [{"group", %{"by" => "tag"}}])
       html = assert_fresh(view, conn, path)
-      heads = Regex.scan(~r{<h2 class="wx-group">([^<]+)</h2>}, html, capture: :all_but_first) |> List.flatten()
+      heads = Regex.scan(~r{<span class="wx-fold-name">([^<]+)</span>}, html, capture: :all_but_first) |> List.flatten()
       assert heads == ["#shop", "#weekend", "No tag"]
       # Eggs twice (under #shop and #weekend), each row and its checkbox and avatar ids its own.
       assert length(Regex.scan(~r{data-id="#{eggs.id}"}, html)) == 2
@@ -256,7 +256,7 @@ defmodule WxWeb.StateOracleTest do
       # Completed (another device): gone from both sections, and #weekend with it.
       api!(ann, "PUT", "tasks/#{eggs.id}", %{"revision" => Repo.get!(Wx.Task, eggs.id).revision, "completed" => true})
       html = assert_fresh(view, conn, path)
-      refute html =~ ~s(<h2 class="wx-group">#weekend</h2>)
+      refute html =~ ~s(<span class="wx-fold-name">#weekend</span>)
       refute html =~ ~s(<li id="t-) <> "0-#{eggs.id}"
     end
 
@@ -265,7 +265,7 @@ defmodule WxWeb.StateOracleTest do
       starred = "/app/smart/starred"
       {:ok, view, _} = live(conn, starred)
       html = assert_fresh(view, conn, starred)
-      assert picked_grouping(html) == "list" and html =~ ~s(<h2 class="wx-group">#{list.title}</h2>)
+      assert picked_grouping(html) == "list" and html =~ ~s(<span class="wx-fold-name">#{list.title}</span>)
       replay(view, [{"group", %{"by" => "none"}}])
       html = assert_fresh(view, conn, starred)
       assert picked_grouping(html) == "none"
@@ -294,6 +294,35 @@ defmodule WxWeb.StateOracleTest do
       refute assert_fresh(view, conn, starred) =~ ~s(class="wx-group")
     end
 
+    test "a click on a group's heading folds it, another opens it; the list's other groupings stay open",
+         %{conn: conn, ann: ann, milk: milk, path: path} do
+      {:ok, view, _} = live(conn, path)
+      row = ~s(#rows section li[data-id="#{milk.id}"])
+      replay(view, [{"group", %{"by" => "date"}}])
+      assert has_element?(view, row)
+      [section] = Regex.run(~r/<section[^>]*data-section="([^"]+)"(?:(?!<\/section>).)*data-id="#{milk.id}"/s, render(view), capture: :all_but_first)
+      heading = ~s(#rows section[data-section="#{section}"] .wx-fold)
+
+      view |> element(heading) |> render_click()
+      refute has_element?(view, row)
+      assert has_element?(view, heading <> "[aria-expanded=false]")
+      # Another grouping of the same list isn't folded, and back in this one it still is.
+      replay(view, [{"group", %{"by" => "person"}}])
+      assert has_element?(view, row)
+      replay(view, [{"group", %{"by" => "date"}}])
+      refute has_element?(view, row)
+      # A change from another device leaves it folded.
+      api!(ann, "PUT", "tasks/#{milk.id}", %{"revision" => Repo.get!(Wx.Task, milk.id).revision, "title" => "Oat milk"})
+      settle(view)
+      refute has_element?(view, row)
+
+      view |> element(heading) |> render_click()
+      assert has_element?(view, row, "Oat milk")
+      # Only a section that's drawn folds.
+      replay(view, [{"fold_section", %{"section" => "made-up"}}])
+      assert has_element?(view, row)
+    end
+
     test "a value the view doesn't offer changes nothing", %{conn: conn, ann: ann, list: list, path: path} do
       {:ok, view, _} = live(conn, path)
       replay(view, [{"group", %{"by" => "list"}}, {"group", %{"by" => "sideways"}}])
@@ -317,18 +346,18 @@ defmodule WxWeb.StateOracleTest do
       path = "/app/smart/agents"
       {:ok, view, _} = live(conn, path)
       html = assert_fresh(view, conn, path)
-      assert html =~ ~s(id="agents-mine") and html =~ "By agent status" and html =~ ~s(<h2 class="wx-group">Queued</h2>) and html =~ ">Milk<"
+      assert html =~ ~s(id="agents-mine") and html =~ "By agent status" and html =~ ~s(<span class="wx-fold-name">Queued</span>) and html =~ ">Milk<"
       refute html =~ ">Bread<"
       # Claude answers on Milk (another device): Working.
       api!(claude, "POST", "comments", %{"id" => Wx.UUIDv7.generate(), "task_id" => milk.id, "text" => "On it"})
       html = assert_fresh(view, conn, path)
-      assert html =~ ~s(<h2 class="wx-group">Working</h2>)
-      refute html =~ ~s(<h2 class="wx-group">Queued</h2>)
+      assert html =~ ~s(<span class="wx-fold-name">Working</span>)
+      refute html =~ ~s(<span class="wx-fold-name">Queued</span>)
       # Everyone's: Bob's Helper's Bread too, still waiting.
       ui = [{"agents_scope", %{"scope" => "everyone"}}]
       replay(view, ui)
       html = assert_fresh(view, conn, path, ui)
-      assert html =~ ">Bread<" and html =~ ~s(<h2 class="wx-group">Queued</h2>) and html =~ ~s(<h2 class="wx-group">Working</h2>)
+      assert html =~ ">Bread<" and html =~ ~s(<span class="wx-fold-name">Queued</span>) and html =~ ~s(<span class="wx-fold-name">Working</span>)
       # Handed back to a person: not an agent's any more, so not here.
       assign.(ann, milk, ann)
       html = assert_fresh(view, conn, path, ui)
@@ -338,7 +367,7 @@ defmodule WxWeb.StateOracleTest do
       replay(view, ui)
       # Its heading: the agent's name, then whose it is (dimmer; said as "Helper, bob's agent").
       assert assert_fresh(view, conn, path, ui) =~
-               ~r(<h2 class="wx-group">\s*<span class="wx-member">Helper<span class="wx-owner" aria-hidden="true"> bob</span>\s*<span class="wx-sr">, bob&#39;s agent</span>\s*</span>\s*</h2>)
+               ~r(<span class="wx-fold-name">\s*<span class="wx-member">Helper<span class="wx-owner" aria-hidden="true"> bob</span>\s*<span class="wx-sr">, bob&#39;s agent</span>\s*</span>\s*</span>)
     end
   end
 

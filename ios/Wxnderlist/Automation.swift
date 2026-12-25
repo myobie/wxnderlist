@@ -337,6 +337,13 @@ enum Automation {
             case "agents-scope":
                 // The Agents smart list's switcher (mine, everyone).
                 session.agentsScope = AgentsList.Scope(rawValue: arg) ?? .mine; session.version += 1
+            case "fold":
+                // A tap on a group's heading (fold:Chores=#home): its rows hide, or show again.
+                if let l = list(named: target, session), let groups = session.groupedRows(((try? session.store.tasks(inList: l.id)) ?? []).filter { !$0.completed },
+                                                                                          by: session.grouping(.list(l.id)), isList: true, smart: nil),
+                   let g = groups.first(where: { $0.title == value }) {
+                    session.foldSection(.list(l.id), session.grouping(.list(l.id)), section: g.id)
+                } else { problems.append("\(step): no such list or group") }
             case "group":
                 // Group by picked in the pill's menu ("group:Trip=date", "group:smart:starred=none").
                 let view: GroupedView? = target.hasPrefix("smart:") ? Store.SmartList(rawValue: String(target.dropFirst(6))).map(GroupedView.smart)
@@ -866,7 +873,14 @@ enum Automation {
         }
         let by = session.grouping(view.view)
         guard let groups = session.groupedRows(view.open, by: by, isList: view.smart == nil, smart: view.smart) else { return view.open.map(\.title) }
-        return groups.flatMap { ["# " + $0.title + ($0.owner.map { " " + $0 } ?? "")] + $0.rows.map(\.task.title) }
+        // As the list draws them: a folded group (SectionFolds) only as its heading, marked.
+        return groups.flatMap { g in
+            let folded: Bool = session.sectionFolds.folded(view.view, by, section: g.id)
+            let owner: String = g.owner.map { " " + $0 } ?? ""
+            let heading: String = "# " + g.title + owner + (folded ? " (folded)" : "")
+            let titles: [String] = folded ? [] : g.rows.map(\.task.title)
+            return [heading] + titles
+        }
     }
 
     /// What each row shows after its title, as the list draws it ("list: Trip", "assignee", "date: Today"):
