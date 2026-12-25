@@ -442,6 +442,16 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
         return true
     }
 
+    /// UIKit draws the text in strips, and skips a strip with no glyphs in it: an empty last line
+    /// has none, so its bullet, number or quote bar was missing until a letter was typed. While
+    /// drawing, a strip that holds only that line has the last glyph (the line break before it).
+    override func glyphRange(forBoundingRect bounds: CGRect, in container: NSTextContainer) -> NSRange {
+        let range = super.glyphRange(forBoundingRect: bounds, in: container)
+        guard range.length == 0, numberOfGlyphs > 0, UIGraphicsGetCurrentContext() != nil,
+              extraLineFragmentRect.intersects(bounds) else { return range }
+        return NSRange(location: numberOfGlyphs - 1, length: 1)
+    }
+
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         nonisolated(unsafe) let me = editor

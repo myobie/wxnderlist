@@ -191,6 +191,45 @@ import WxCore
         XCTAssert(failures.isEmpty, "\n" + failures.joined(separator: "\n"))
     }
 
+    /// A list's new empty line has its whole bullet, number or quote bar at once, however far
+    /// down the page it is: a bullet or number is the same once the first letter is typed, and a
+    /// quote's bar runs the whole line. (UIKit draws the text in strips 128 points tall, and an
+    /// empty last line has no glyphs, so a strip with only that line in it drew no mark.)
+    func testANewEmptyLineHasItsMarkFarDownThePage() async throws {
+        let (session, list) = try await Self.offline()
+        var failures: [String] = []
+        func check(_ page: Page, _ name: String) async {
+            page.fit()
+            let empty = page.marks(), line = page.lastLine
+            if !Page.inked(page.marks(in: line)) { failures.append("\(name): no mark beside the empty line at \(Int(line.minY))") }
+            let quote = page.editor.lines.last?.style == .quote
+            if quote, let y = page.gap(in: line) { failures.append("\(name): the bar of the empty line at \(Int(line.minY)) stops at \(y)") }
+            await page.type(["x"])
+            page.fit()
+            // (A quote's bar is as tall as its line, which grows a little with a letter in it.)
+            if !quote, page.marks() != empty { failures.append("\(name): the marks change when the empty line at \(Int(line.minY)) gets a letter") }
+        }
+        for (name, start) in [("bullets", "- "), ("numbers", "1. "), ("quotes", "> ")] {
+            let task = try await session.engine.createTask(listID: list, title: name)
+            let page = Page(session: session, taskID: task.id)
+            await page.type([start, "x"])
+            for n in 2...22 {
+                await page.type(["\n"])
+                await check(page, "\(name), line \(n)")
+            }
+            XCTAssertGreaterThan(page.view.bounds.height, 4 * 128, "the page is too short, so this checks nothing")
+        }
+        // Return twice ends the list; Bulleted List from the bar starts one again on that line.
+        let task = try await session.engine.createTask(listID: list, title: "again")
+        let page = Page(session: session, taskID: task.id)
+        await page.type(["- ", "x"])
+        for n in 2...14 {
+            await page.type(["\n", "\n", "bar:bullet"])
+            await check(page, "a list again, line \(n)")
+        }
+        XCTAssert(failures.isEmpty, "\n" + failures.joined(separator: "\n"))
+    }
+
     /// A session for a made-up person, with its store in a new folder and a list to put to-dos
     /// in. Its server is nowhere: what the page writes stays in the store, as when offline.
     static func offline() async throws -> (Session, String) {
@@ -242,18 +281,39 @@ import WxCore
 
         /// The column beside the lines (bullets, numbers, quotes' bars) as it's on screen: what the
         /// view last drew, plus what it has marked to draw again, never a whole new drawing.
-        func marks() -> [UInt8] {
+        func marks() -> [UInt8] { marks(in: CGRect(x: 0, y: 0, width: 26, height: min(view.bounds.height, 1000))) }
+
+        /// The same, of one part of the column.
+        func marks(in part: CGRect) -> [UInt8] {
             display()
-            let width = 26, height = Int(min(view.bounds.height, 600))
+            let width = 26, height = Int(part.height)
             var pixels = [UInt8](repeating: 0, count: width * height * 4)
             pixels.withUnsafeMutableBytes { raw in
                 let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
                 context.translateBy(x: 0, y: CGFloat(height))
                 context.scaleBy(x: 1, y: -1)
+                context.translateBy(x: 0, y: -part.minY)
                 view.layer.render(in: context)
             }
             return pixels
+        }
+
+        /// The view as tall as its page, as SwiftUI makes it (PageOneView.sizeThatFits).
+        func fit() {
+            view.frame.size.height = editor.height(for: view.bounds.width)
+            display()
+        }
+
+        /// The last line's place, when it's empty.
+        var lastLine: CGRect {
+            editor.layoutManager.extraLineFragmentRect.offsetBy(dx: 0, dy: view.textContainerInset.top).integral
+        }
+
+        /// Where a quote's bar beside this line isn't drawn (its round ends left out); nil when it's whole.
+        func gap(in line: CGRect) -> Int? {
+            let row = 26 * 4, pixels = marks(in: line)
+            return (2..<Int(line.height) - 2).first { !Self.inked(Array(pixels[$0 * row..<($0 + 1) * row])) }.map { Int(line.minY) + $0 }
         }
 
         /// What SwiftUI does after a change (PageOneView.updateUIView): the page drawn from the
