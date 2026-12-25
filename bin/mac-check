@@ -1492,9 +1492,14 @@ def check_file_item_page():
 
 
 def check_new_page_and_row_menu():
-    # + ▸ Page makes a page item from what's typed; Remove Due Date shows only when there's one.
+    # File ▸ New Page makes a page item from what's typed; Remove Due Date shows only when there's one.
     r, _ = launch("new-page", "newPage:Packing ideas; wait:1500")
     expect(r["kinds"].get("Packing ideas") == "page" and r["selected"] == ["Packing ideas"], f"no page item selected: {r['kinds']} {r['selected']}")
+    # + ▸ Page (and "/" ▸ Page) only puts "/page " before what's typed, as on the iPhone; Return makes it.
+    r, _ = launch("plus-page", "plusPage:Packing; wait:1200")
+    expect(r["add_field"] == "/page Packing" and "Packing" not in r["kinds"], f"+ ▸ Page made something before Return: {r['add_field']!r} {r['kinds']}")
+    r, _ = launch("plus-page-added", "plusPage:Beach list; wait:300; addTyped; wait:1500")
+    expect(r["kinds"].get("Beach list") == "page", f"Return after + ▸ Page didn't make a page item: {r['kinds']}")
     # Every item opens as its page; a page item's text is its page; only to-dos complete.
     r, _ = launch("page-item", lambda cli: f"{PAGE}; {cli('item', 'add', 'Inbox', 'page: Trip ideas' + BS + 'nSocks and a hat')}; wait:2000; select:Trip ideas; wait:800")
     page = page_of(r)

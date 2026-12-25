@@ -638,8 +638,15 @@ enum Snapshot {
                         SharingWindowController.show(model: model, target: .list(list))
                     }
                 case "search": model.selection = .search(arg)
+                case "addTyped":
+                    // Return in the add field: adds what's in it.
+                    controller.tasks.addTask()
+                case "plusPage":
+                    // The add field's + ▸ Page (or "/" ▸ Page), with arg typed: it only fills the field.
+                    controller.tasks.addField.stringValue = arg
+                    controller.tasks.typePage(nil)
                 case "newPage":
-                    // The add field's + ▸ Page, with what's typed (arg) as its title.
+                    // File ▸ New Page, with what's typed (arg) as its title.
                     controller.tasks.addField.stringValue = arg
                     controller.tasks.newPage(nil)
                 case "newFolder": controller.sidebar.newFolder(nil)

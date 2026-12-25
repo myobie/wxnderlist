@@ -2403,7 +2403,7 @@ extension TaskListViewController {
         let menu = NSMenu()
         menu.addItem(withTitle: String(localized: "To-Do"), action: #selector(focusAddField), keyEquivalent: "").target = self
         if model.currentMixedList != nil {
-            menu.addItem(withTitle: String(localized: "Page"), action: #selector(newPage(_:)), keyEquivalent: "").target = self
+            menu.addItem(withTitle: String(localized: "Page"), action: #selector(typePage(_:)), keyEquivalent: "").target = self
         }
         menu.addItem(withTitle: String(localized: "Choose File…"), action: #selector(pickFilesToAdd(_:)), keyEquivalent: "").target = self
         // Continuity Camera: AppKit fills this with "Take Photo" and "Scan Documents"
@@ -2464,7 +2464,17 @@ extension TaskListViewController {
 
     @objc func focusAddField() { view.window?.makeFirstResponder(addField) }
 
-    /// File ▸ New Page (and the add field's + ▸ Page): a page item from what's typed
+    /// The add field's + ▸ Page (and "/" ▸ Page): "/page " goes first in the field, as on the iPhone, and
+    /// nothing is made until Return adds what's typed (MixedAdd: a page item with that title).
+    @objc func typePage(_ sender: Any?) {
+        let rest = addField.stringValue.replacingOccurrences(of: #"^/page\s*"#, with: "", options: [.regularExpression, .caseInsensitive])
+        addField.stringValue = "/page " + rest
+        view.window?.makeFirstResponder(addField)
+        addField.currentEditor()?.selectedRange = NSRange(location: (addField.stringValue as NSString).length, length: 0)
+        drawAddChips()
+    }
+
+    /// File ▸ New Page: a page item from what's typed
     /// (or "Untitled page"), selected with its title ready to change. What's typed is
     /// its title, unless a ";" or a new line splits it: then what's after is its page.
     @objc func newPage(_ sender: Any?) {
