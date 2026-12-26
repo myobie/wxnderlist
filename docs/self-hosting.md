@@ -445,9 +445,14 @@ Settings ▸ People ▸ This Server shows whether the provider answers.
 
 #### With Pocket ID
 
-1. In Pocket ID, choose OIDC Clients ▸ Add OIDC Client. Enter a name and the callback URL, and turn on PKCE.
-2. Copy the client ID and the client secret to `.env`. `OIDC_ISSUER` is Pocket ID's own address, with no `/` at the end.
-3. For `OIDC_ALLOWED_GROUP`, make a group under User Groups and add people to it. The setting is the group's name, not its friendly name.
+These steps are for Pocket ID 3.
+
+1. Choose Clients ▸ **Add client**. Enter a name, choose Confidential, and enter the callback URL.
+2. On the client's **Access** tab, choose who can sign in. A new client lets nobody in until you do.
+3. On its **Credentials** tab, choose **Generate secret**. Copy the secret to `OIDC_CLIENT_SECRET`.
+4. On its **General** tab, copy the Client ID to `OIDC_CLIENT_ID` and the Issuer to `OIDC_ISSUER`.
+5. For `OIDC_ALLOWED_GROUP`, make a group under Groups and add people to it. The setting is the group's Name, not its friendly name.
+6. Each person's email address has to be verified: an admin can tick "Email address is verified" on the person's page under Users.
 
 ## On a Synology
 
