@@ -266,11 +266,15 @@ defmodule WxWeb.SessionController do
   defp blank_to_nil(v), do: v
 
   def render_form(conn, assigns) do
+    importing = WxWeb.MicrosoftImportController.signing_in?(conn)
+    conn = if importing, do: assign(conn, :preview, WxWeb.MicrosoftImportController.preview()), else: conn
+
     conn
+    |> assign(:page_title, if(importing, do: conn.assigns.preview.title))
     |> put_layout(false)
     |> put_root_layout(html: {WxWeb.Layouts, :root})
     |> put_view(html: WxWeb.SessionHTML)
-    |> render(:new, Map.merge(%{connecting: WxWeb.Auth.pending_mcp_request(conn), allowing: get_session(conn, :connect_to) != nil, error: nil, email: "", dev_code: nil, sent: true, name: "", next: "/app"}, assigns))
+    |> render(:new, Map.merge(%{connecting: WxWeb.Auth.pending_mcp_request(conn), importing: importing, allowing: not importing and get_session(conn, :connect_to) != nil, error: nil, email: "", dev_code: nil, sent: true, name: "", next: "/app"}, assigns))
   end
 end
 
@@ -285,6 +289,7 @@ defmodule WxWeb.SessionHTML do
       <div class="wx-signin-card">
         <h1>Wxnderlist</h1>
         <p :if={@step == :email} class="wx-tagline">{Wx.SignInText.text("tagline")}</p>
+        <p :if={@importing}>Sign in to import from Microsoft To Do.</p>
         <p :if={@allowing}>Sign in to let wx sign in as one of your agents.</p>
         <p :if={@connecting}>Sign in to connect <bdi>{@connecting.client_name}</bdi> to Wxnderlist.</p>
         <p :if={@error} class="wx-error">{@error}</p>

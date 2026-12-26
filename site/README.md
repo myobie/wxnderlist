@@ -14,7 +14,7 @@ The app screenshots are in `public/shots/`, as WebP, each in light and dark (`pr
 - Mac windows at 2448 wide (2×, lossless: it looks sharper than lossy on a Retina screen, and is smaller for app screens) and 1000 wide at quality 80 for phones.
 - iPhone screens at 660 wide, quality 80.
 
-`public/og-home.png`, the link preview, uses the homepage with `public/og-home.css`. Run `bin/site-screenshots og` with Chrome and pngquant to refresh it.
+`public/og-home.png`, the link preview, uses the homepage with `public/og-home.css`. Run `bin/site-screenshots og` with Chrome and pngquant to refresh it. `bin/site-screenshots og-import` makes the Microsoft To Do import's from the same page and `og-import.css`; the server serves that one (`server/priv/static/images`).
 
 `bin/site-screenshots` remakes all of them, with a made-up person's account (Robin Hale) on the test server. `bin/site-screenshots iphone` redoes the iPhone's (run `bin/app-store-screenshots` and `make ios` first), and `bin/site-screenshots web` only the web files and the preview. Without a test server, give it the app's pictures: `WX_SITE_SHOTS_OUT=<folder> WX_SERVER_URL=http://localhost:1`.
 

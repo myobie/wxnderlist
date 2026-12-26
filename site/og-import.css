@@ -1,0 +1,14 @@
+/* On top of og-home.css: the preview of the Microsoft To Do import (bin/site-screenshots og-import).
+   The same list twice: plain, then in Wxnderlist, with an arrow between. */
+#top .opening { gap: 40px; }
+#top h1 { font-size: 80px; line-height: 1.06; }
+#pile { display: flex; align-items: center; justify-content: center; gap: 30px; width: 1010px; height: auto; zoom: 1.12; }
+#pile .mini { position: relative; inset: auto; flex: none; width: 356px; margin: 0; }
+#pile .mini.before { transform: rotate(-4deg); background: #e4e4e4; box-shadow: none; color: #6b6964; }
+#pile .mini.before .pick { color: #6b6964; font-weight: 500; }
+#pile .mini.before .pick > span:not(.pick-emoji) { margin-left: -28px; }
+#pile .mini.before :is(.pick-emoji, .faces, .plain-star, .ribbon, .star, .face, img) { display: none; }
+#pile .mini.before .todo { background: #f3f3f3; box-shadow: none; border-radius: 4px; }
+#pile .mini.before .check { background: none; border: 2px solid #b5b3ae; border-radius: 50%; box-sizing: border-box; }
+#pile .mini.after { transform: rotate(3deg); }
+#pile .arrow { flex: none; width: 150px; height: 90px; fill: none; stroke: var(--solid-base); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }

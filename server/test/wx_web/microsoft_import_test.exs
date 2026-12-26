@@ -258,14 +258,32 @@ defmodule WxWeb.MicrosoftImportTest do
     assert {:ok, %{microsoft: true}} = Wx.Api.Router.call("GET", "import", %{}, ann)
     assert conn |> get("/app/settings/account") |> html_response(200) =~ "import-microsoft"
     out = get(build_conn(), @page)
-    assert redirected_to(out) == "/sign_in" and get_session(out, :connect_to) == @page
+    assert redirected_to(out) == "/sign_in?for=microsoft-import" and get_session(out, :connect_to) == @page
+    assert out |> get("/sign_in") |> html_response(200) =~ "Sign in to import from Microsoft To Do."
+  end
+
+  test "a shared link says what it's for: its title and picture, without a session", _ do
+    page = &(build_conn() |> get(&1) |> html_response(200))
+    refute page.("/sign_in?for=microsoft-import") =~ "Microsoft"
+
+    microsoft()
+    html = page.(build_conn() |> get(@page) |> redirected_to())
+    assert html =~ "Sign in to import from Microsoft To Do."
+    refute html =~ "one of your agents"
+    assert html =~ ~s(<meta property="og:title" content="Import from Microsoft To Do")
+    assert [_, image] = Regex.run(~r{<meta property="og:image" content="(http[^"]+)"}, html)
+    assert %URI{host: host, path: "/images/import-microsoft" <> _ = path} = URI.parse(image)
+    assert is_binary(host)
+    assert <<0x89, "PNG", _::binary-size(12), 1200::32, 630::32, _::binary>> = build_conn() |> get(path) |> response(200)
+
+    refute page.("/sign_in") =~ "og:title"
   end
 
   test "on a self-hosted server it makes no account: a stranger is sent to sign in", _ do
     self_host()
     microsoft()
     people = Repo.aggregate(Wx.User, :count)
-    for path <- ["", "/start", "/callback?code=CODE&state=x"], do: assert(build_conn() |> get(@page <> path) |> redirected_to() == "/sign_in")
+    for path <- ["", "/start", "/callback?code=CODE&state=x"], do: assert(build_conn() |> get(@page <> path) |> redirected_to() == "/sign_in?for=microsoft-import")
     assert Repo.aggregate(Wx.User, :count) == people
     refute_received {:asked, _, _, _}
   end

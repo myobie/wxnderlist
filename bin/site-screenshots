@@ -15,13 +15,14 @@ appearance set to dark, the simulator too), into OUT: the App Store's own pictur
     bin/site-screenshots mac       only the Mac windows (already seeded)
     bin/site-screenshots iphone    only the iPhone's Agents picture and the dark iPhone screens (already seeded)
     bin/site-screenshots og        only the homepage link preview
+    bin/site-screenshots og-import only the Microsoft To Do import's link preview (server/priv/static/images)
     bin/site-screenshots web       only the web files from the pictures already made (no app)
 
 Needs: bin/test-server start, make mac, make ios (for iphone), bin/swift build --product wx; cwebp and
 magick (Homebrew: webp, imagemagick); Google Chrome and pngquant for the link preview.
 The Mac app's own pictures (before the corners and shadow) go to <bin/test-server out>/site-screenshots.
 """
-import importlib.machinery, importlib.util, os, shutil, subprocess, sys, tempfile
+import importlib.machinery, importlib.util, os, re, shutil, subprocess, sys, tempfile, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "mac/.build/Build/Products/Debug/Wxnderlist.app/Contents/MacOS/Wxnderlist")
@@ -36,11 +37,25 @@ def run(*args, **kw):
     return r.stdout
 
 
-def og():
-    """Render the homepage hero at 1200 × 630 without a running server."""
+# The home page's hero as the import's preview: the headline, and one list before and after.
+IMPORT_HEADLINE = "Bring your lists from<br>"
+IMPORT_CARDS = """<script defer src="data:text/javascript,%s"></script>"""
+IMPORT_JS = """
+const pile = document.getElementById('pile'), after = pile.children[1], before = after.cloneNode(true)
+before.classList.add('before'); after.classList.add('after')
+pile.replaceChildren(before, after)
+before.insertAdjacentHTML('afterend', '<svg class="arrow" viewBox="0 0 150 90"><path d="M8 58C44 30 92 26 138 44M112 20L139 44L108 64"/></svg>')
+"""
+
+
+def og(which="home"):
+    """Render the homepage hero at 1200 × 630 without a running server: the homepage's preview, or
+    ("import") the Microsoft To Do import's, which the server itself serves."""
     chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     public = os.path.join(ROOT, "site/public")
-    dest = os.path.join(public, "og-home.png")
+    importing = which == "import"
+    dest = os.path.join(ROOT, "server/priv/static/images/import-microsoft.png") if importing else os.path.join(public, "og-home.png")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         # Keep file URLs relative in the temporary copy, including the avatars in story.js.
         shutil.copytree(os.path.join(public, "home"), os.path.join(tmp, "home"))
@@ -48,8 +63,14 @@ def og():
             os.symlink(os.path.join(public, name), os.path.join(tmp, name))
         with open(os.path.join(public, "index.html")) as f:
             html = f.read().replace('="/', '="./')
+        head = '<link rel="stylesheet" href="og-home.css">'
+        if importing:
+            shutil.copy(os.path.join(ROOT, "site/og-import.css"), tmp)
+            head += '<link rel="stylesheet" href="og-import.css">' + IMPORT_CARDS % urllib.parse.quote(IMPORT_JS)
+            headline = re.search(r"<h1>A <span>home(<svg.*?</svg>)</span> for<br>all your lists\.</h1>", html)
+            html = html.replace(headline[0], f"<h1>{IMPORT_HEADLINE}<span>Microsoft To Do{headline[1]}</span></h1>")
         with open(os.path.join(tmp, "index.html"), "w") as f:
-            f.write(html.replace("</head>", '<link rel="stylesheet" href="og-home.css"></head>'))
+            f.write(html.replace("</head>", head + "</head>"))
         for name in ("story.js", "films.js"):
             path = os.path.join(tmp, "home", name)
             with open(path) as f:
@@ -61,12 +82,12 @@ def og():
             "--window-size=1200,630", "--force-prefers-color-scheme=light", f"--screenshot={raw}",
             "file://" + os.path.join(tmp, "index.html"))
         run("pngquant", "--force", "--quality", "70-92", "--speed", "1", "--output", dest, raw)
-    print(f"  og-home.png ({os.path.getsize(dest) // 1024} KB)")
+    print(f"  {os.path.basename(dest)} ({os.path.getsize(dest) // 1024} KB)")
 
 
 # The preview needs no app fixtures or test server.
-if __name__ == "__main__" and sys.argv[1:] == ["og"]:
-    og()
+if __name__ == "__main__" and sys.argv[1:] in (["og"], ["og-import"]):
+    og("import" if sys.argv[1] == "og-import" else "home")
     sys.exit(0)
 
 # The App Store script: its demo account (seed) and its wx CLI profiles.

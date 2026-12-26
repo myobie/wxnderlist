@@ -20,8 +20,24 @@ defmodule WxWeb.MicrosoftImportController do
     cond do
       not MicrosoftAPI.on?() -> raise Phoenix.Router.NoRouteError, conn: conn, router: WxWeb.Router
       conn.assigns[:current_user] -> delete_session(conn, :connect_to)
-      true -> conn |> put_session(:connect_to, @page) |> redirect(to: "/sign_in") |> halt()
+      true -> conn |> put_session(:connect_to, @page) |> redirect(to: "/sign_in?for=microsoft-import") |> halt()
     end
+  end
+
+  @doc """
+  Whether this sign-in is on the way to the import: this browser was sent from there, or the address
+  says so (`for`, for whatever makes a link's preview: it follows the redirect without the session).
+  """
+  def signing_in?(conn), do: MicrosoftAPI.on?() and (get_session(conn, :connect_to) == @page or conn.params["for"] == "microsoft-import")
+
+  @doc "What a link to the import looks like where it's shared."
+  def preview do
+    %{
+      title: "Import from Microsoft To Do",
+      description: "Bring your lists, to-dos and files from Microsoft To Do into Wxnderlist.",
+      image: WxWeb.Endpoint.url() <> WxWeb.Endpoint.static_path("/images/import-microsoft.png"),
+      image_alt: "Bring your lists from Microsoft To Do. An arrow goes from a plain list to the same list in Wxnderlist."
+    }
   end
 
   def start(conn, params) do
