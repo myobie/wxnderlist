@@ -286,6 +286,16 @@ extension Store {
         return (try memberCounts()[listID] ?? 1) <= 1
     }
 
+    /// Whether `linkCandidates` in every list would find anything, without reading them all.
+    public func hasLinkCandidates(for taskID: String) throws -> Bool {
+        guard let task = try fetch(TaskRecord.self, id: taskID) else { return false }
+        let linked = Set(try relatedItems(to: taskID).compactMap { $0.item?.id }).union([taskID])
+        let lists = Set(try lists().map(\.id)).union([task.listID])
+        return try read { db in
+            try TaskRecord.filter(lists.contains(Column("list_id")) && Column("completed") == false && !linked.contains(Column("id"))).limit(1).fetchOne(db) != nil
+        }
+    }
+
     /// What a to-do can be linked to ("Link an Item"): open items that aren't it
     /// and aren't linked to it yet. Its own list's items, then (when its list is
     /// yours alone, or `otherLists`) the open items in every other list you can

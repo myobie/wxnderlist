@@ -378,7 +378,7 @@ private val xSteps: List<FloatArray> = listOf(
     floatArrayOf(6.59f, 8.85f), floatArrayOf(6.27f, 8.53f, 6.59f, 8.21f), floatArrayOf(8.21f, 6.59f), floatArrayOf(8.53f, 6.27f, 8.85f, 6.59f), floatArrayOf(12f, 9.74f),
 )
 
-private fun xMark(at: Offset, side: Float): Path {
+internal fun xMark(at: Offset, side: Float): Path {
     val s = side / 24f
     return Path().apply {
         xSteps.forEachIndexed { i, p ->

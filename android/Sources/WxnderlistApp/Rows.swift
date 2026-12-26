@@ -1,5 +1,8 @@
 import SwiftUI
 import WxCore
+#if SKIP
+import androidx.compose.runtime.Composable
+#endif
 
 // The iPhone's row pieces, drawn the same way: our own icons (the iPhone's SVGs, copied into the
 // app's asset catalog by `bin/android build`), the checkbox with its X, the star and the ribbon.
@@ -135,6 +138,113 @@ struct RowStar: View {
         }
     }
 }
+
+/// A to-do's row as the Kotlin that draws it reads it (`Skip/WxTaskRow.kt` says how).
+@MainActor enum TaskRowSpec {
+    static let part = "\u{1E}", field = "\u{1F}"
+
+    static let shapes = [RibbonPath.svg(RibbonPath.rowOutline), svg(RibbonPath.starGrid), AgentAvatar.hexagonPath].joined(separator: "|")
+
+    static func svg(_ points: [(Double, Double)]) -> String {
+        points.enumerated().map { i, p in (i == 0 ? "M" : "L") + "\(p.0) \(p.1)" }.joined() + "Z"
+    }
+
+    static func palette(_ colors: ColorSet.Colors, done: Bool) -> String {
+        [colors.solidBase, colors.fillBase, colors.onSolid, colors.fgPrimary, colors.fgTertiary, colors.fgSecondary,
+         done ? colors.rowDone : colors.bgRaised, colors.ribbon, colors.onRibbon, colors.fillBase].joined(separator: "|")
+    }
+
+    static func make(_ session: Session, _ task: TaskRecord, _ row: TaskRowContent) -> String {
+        let colors = session.colors
+        let lookers = session.lookers(task.id)
+        var parts = [[row.state.checked ? "1" : "0", row.state.struck ? "1" : "0", task.starred ? "1" : "0", row.title,
+                      [row.listName, row.detail].compactMap { $0 }.joined(separator: " · ")]]
+        func icon(_ symbol: String) -> String { (WxIcon.asset(symbol, side: 16) ?? symbol).replacingOccurrences(of: "Icons/", with: "") }
+        func count(_ symbol: String, _ text: String, _ color: String, _ label: String, textColor: String? = nil, bold: Bool = false) {
+            parts.append(["c", icon(symbol), text, color, textColor ?? color, bold ? "1" : "0", label])
+        }
+        for indicator in RowIndicator.shown(row, here: !lookers.isEmpty) {
+            switch indicator {
+            case .assignee:
+                if let agent = row.agent {
+                    let eyes = AgentAvatar.stillEyes(agent.status).map { eye in
+                        let r = eye.rect
+                        return [r.x, r.y, r.width, r.height, eye.radius].map { "\($0)" }.joined(separator: ",")
+                    }
+                    parts.append(["a", agent.color.hex(dark: colors.dark), AgentColor.eyesHex(dark: colors.dark), eyes.joined(separator: ";"), agent.label])
+                } else if let assignee = task.assigneeID {
+                    parts.append(["p"] + person(session, assignee, idle: nil))
+                }
+            case .date:
+                parts.append(["d", row.dueText ?? "", row.dateMarks.map { icon($0.symbol) }.joined(separator: ","),
+                              row.due?.tone == .overdue ? colors.fgDanger : colors.due])
+            case .here:
+                parts.append(["p"] + lookers.prefix(3).flatMap { person(session, $0, idle: false) })
+            case .subtasks:
+                count("checklist", "\(row.subtasksDone)/\(row.subtasksTotal)", colors.fgSecondary, "\(row.subtasksDone) of \(row.subtasksTotal) subtasks done")
+            case .links:
+                count("link", "\(row.links)", colors.fgSecondary, "")
+            case .comments:
+                let unread = row.unreadComments > 0
+                count(unread ? "bubble.left.fill" : "bubble.left", "\(row.comments)", unread ? colors.link : colors.fgSecondary,
+                      unread ? "\(row.comments) comments, \(row.unreadComments) new" : "\(row.comments) comments",
+                      textColor: unread ? colors.unreadCount : nil, bold: unread)
+            }
+        }
+        return parts.map { $0.joined(separator: field) }.joined(separator: part)
+    }
+
+    private static func person(_ session: Session, _ id: String, idle: Bool?) -> [String] {
+        let name = session.name(id)
+        return [session.initials(id), css(hue: StableHash.hue(name)), session.picture(id) ?? "",
+                idle.map { $0 ? "#FFCC00" : "#34C759" } ?? "", name + (idle == nil ? "" : (idle! ? ", idle" : ", here"))]
+    }
+
+    /// PersonDot's colour for a name (saturation 0.45, brightness 0.75), as CSS.
+    private static func css(hue: Double) -> String {
+        func channel(_ n: Double) -> Int {
+            let k = (n + hue * 6).truncatingRemainder(dividingBy: 6)
+            return Int(((0.75 - 0.75 * 0.45 * max(0, min(k, 4 - k, 1))) * 255).rounded())
+        }
+        return "rgba(\(channel(5)),\(channel(3)),\(channel(1)),1)"
+    }
+}
+
+/// The Kotlin row (`Skip/WxTaskRow.kt`).
+struct TaskRowView: View {
+    let spec: String
+    let palette: String
+    let act: (String) -> Void
+
+    var body: some View {
+        #if os(Android)
+        ComposeView { TaskRowComposer(spec: spec, palette: palette, shapes: TaskRowSpec.shapes, act: act) }
+        #else
+        Text(spec)
+        #endif
+    }
+}
+
+#if SKIP
+struct TaskRowComposer: ContentComposer {
+    let spec: String
+    let palette: String
+    let shapes: String
+    let act: (String) -> Void
+
+    // Escaping, spelled out: Skip's generated bridge needs it.
+    init(spec: String, palette: String, shapes: String, act: @escaping (String) -> Void) {
+        self.spec = spec
+        self.palette = palette
+        self.shapes = shapes
+        self.act = act
+    }
+
+    @Composable func Compose(context: ComposeContext) {
+        WxTaskRow(spec, palette, shapes, act, context.modifier)
+    }
+}
+#endif
 
 /// An icon and a count, as the iPhone's CountChipView: the icon 16, 4 from its number.
 struct CountChip: View {

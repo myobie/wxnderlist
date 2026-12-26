@@ -293,6 +293,59 @@ def groups_fold():
            expect=("#home", "Post the letter #work"), absent=("Sweep #home",))
 
 
+def spot(label, timeout=30):
+    """The middle of the first thing on screen that says `label`."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for t, l, b, r, text, desc, _ in screen():
+            if label in (text, desc):
+                return (l + r) // 2, (t + b) // 2
+        time.sleep(0.5)
+    failures.append(f"nothing on screen says {label!r}")
+    return 0, 0
+
+
+def wx_task(cli, title):
+    return next((t for t in json.loads(cli("tasks", "Inbox", "--all", "--json")) if t["title"] == title), {})
+
+
+def row_touched():
+    """A row by touch: its star, its box, a hold and drag to another place, and a tap that opens it."""
+    def touch():
+        tap("Star")  # Milk's: the newest is the first row
+        settled("rows (starred)", expect=("Unstar",))
+        (x, y), (_, below) = spot("Milk"), spot("Eggs")
+        adb("shell", "input", "draganddrop", str(x), str(y), str(x), str(below + 20), "1500")
+        time.sleep(1)
+        tap("Eggs")
+        settled("rows (opened)", expect=("Add a comment",))
+        adb("shell", "input", "keyevent", "4")
+        settled("rows (back)", expect=("Milk", "Eggs"), absent=("Add a comment",))
+        # Eggs is first now.
+        tap("Complete")
+
+    def check(cli):
+        if not wx_task(cli, "Milk").get("starred"):
+            failures.append("rows: Milk's star isn't on the server")
+        if wx_titles(cli, "Inbox") != ["Milk", "Bread"]:
+            failures.append(f"rows: after dragging Milk below Eggs and completing Eggs, the server has {wx_titles(cli, 'Inbox')}")
+
+    oracle("rows", "list:Inbox", setup=lambda cli: [cli("add", "Inbox", t) for t in ("Bread", "Eggs", "Milk")], touch=touch, check=check,
+           expect=("Milk", "Unstar", "Completed"), absent=("Eggs",))
+
+
+def row_held():
+    """Holding a row without moving it opens its menu, and doesn't open the to-do."""
+    def touch():
+        settled("held (opened)", expect=("Milk",), timeout=60)
+        x, y = spot("Milk")
+        adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "900")
+        tap("Due Tomorrow")
+
+    oracle("held", "smart:starred", setup=lambda cli: (cli("add", "Inbox", "Milk"), cli("edit", "Milk", "--star")), touch=touch,
+           expect=("Milk", "Tomorrow"), absent=("Add a comment", "Due Tomorrow"))
+
+
 def comments_below_the_fold():
     """A to-do with no page: its comments start below what shows, as on the iPhone, so only the
     newest shows, in its card over the comment field."""
@@ -310,7 +363,7 @@ def wx_titles(cli, place):
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held]
 
 
 def main():

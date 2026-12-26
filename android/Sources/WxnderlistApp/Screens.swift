@@ -222,7 +222,7 @@ struct ListsScreen: View {
     /// A list held and dragged among the top-level lists and folders (their ids), and how far it's gone.
     @State var dragging: (id: String, items: [String], drag: RowDrag)?
     /// Each Home row's drawn height, for where a dragged list lands.
-    @State var heights: [String: Double] = [:]
+    @State var heights = RowHeights()
     /// Completed to-dos show under their heading only when asked (as on the iPhone).
     @State var showCompleted = false
 
@@ -272,11 +272,11 @@ struct ListsScreen: View {
                                       id: "list:" + l.id, items: items).themedRow(session)
                         case .child(let l):
                             HomeListLink(session: session, list: l, count: counts[l.id] ?? 0, shared: marks[l.id], tint: Color(css: session.colors.navIcon), inFolder: true).padding(.leading, 20)
-                                .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights["child:" + l.id] = $0 }
+                                .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights.of["child:" + l.id] = $0 }
                                 .themedRow(session)
                         case .folder(let item, let title):
                             FolderRow(session: session, item: item, title: title, closed: $closed)
-                                .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights[item.id] = $0 }
+                                .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights.of[item.id] = $0 }
                                 .themedRow(session)
                         }
                     }
@@ -383,7 +383,7 @@ enum SidebarRow: Identifiable {
 extension ListsScreen {
     /// How tall a top-level item is drawn: a folder with the lists open under it.
     func height(_ item: Store.SidebarItem) -> Double {
-        homeRows([item]).map { heights[$0.id] ?? 52 }.reduce(0, +)
+        homeRows([item]).map { heights.of[$0.id] ?? 52 }.reduce(0, +)
     }
 
     /// The top-level items in the order a drag shows them: the held list where it would land.
@@ -417,7 +417,7 @@ extension ListsScreen {
         })
         return link
             .background(held ? Color(css: session.colors.solidBase).opacity(0.18) : Color.clear)
-            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights[rowID] = $0 }
+            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights.of[rowID] = $0 }
     }
 
     func homeRows(_ items: [Store.SidebarItem]) -> [SidebarRow] {
@@ -700,8 +700,10 @@ struct ListScreen: View {
     let place: Place
     /// The row held and being dragged: its id, the rows it moves among, and how far it's gone (WxCore RowDrag).
     @State var dragging: (id: String, rows: [String], drag: RowDrag)?
+    /// The row held and let go where it was: its menu shows.
+    @State var asked: String?
     /// Each row's drawn height, for where a dragged row lands.
-    @State var heights: [String: Double] = [:]
+    @State var heights = RowHeights()
     /// Completed to-dos show under their heading only when asked (as on the iPhone).
     @State var showCompleted = false
 
@@ -732,7 +734,7 @@ struct ListScreen: View {
                 ForEach(groupedLines(sections, view, grouping), id: \.id) { line in
                     if let task = line.task {
                         draggable(TaskLine(session: session, task: task, showList: grouping != .list && !isList,
-                                           moving: movable ? (place, line.rows) : nil), id: task.id, rows: movable ? line.rows : nil)
+                                           moving: movable ? (place, line.rows) : nil, asked: $asked), id: task.id, rows: movable ? line.rows : nil)
                     } else {
                         groupHeading(line) { withAnimation { session.foldSection(view, grouping, section: line.section) } }
                     }
@@ -741,7 +743,7 @@ struct ListScreen: View {
                 let movable = session.canReorder(place)
                 let rows = open.map(\.id)
                 ForEach(shown(open), id: \.id) { task in
-                    draggable(TaskLine(session: session, task: task, showList: !isList, moving: movable ? (place, rows) : nil),
+                    draggable(TaskLine(session: session, task: task, showList: !isList, moving: movable ? (place, rows) : nil, asked: $asked),
                               id: task.id, rows: movable ? rows : nil)
                 }
             }
@@ -798,7 +800,7 @@ extension ListScreen {
     /// The rows in the order a drag shows them: the held row where it would land (WxCore RowDrag).
     func shown(_ tasks: [TaskRecord]) -> [TaskRecord] {
         guard let dragging, dragging.rows == tasks.map(\.id),
-              let move = dragging.drag.move(heights: dragging.rows.map { heights[$0] ?? 56 }) else { return tasks }
+              let move = dragging.drag.move(heights: dragging.rows.map { heights.of[$0] ?? 56 }) else { return tasks }
         var moved = tasks
         moved.move(fromOffsets: move.from, toOffset: move.to)
         return moved
@@ -858,20 +860,24 @@ extension ListScreen {
         let held = dragging?.id == id
         return line
             .background(held ? Color(css: session.colors.solidBase).opacity(0.18) : Color.clear)
-            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights[id] = $0 }
+            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { heights.of[id] = $0 }
             .longPressDrag(onStart: {
                 guard let rows, let index = rows.firstIndex(of: id) else { return }
+                session.holding = true
                 dragging = (id, rows, RowDrag(index: index, distance: 0))
             }, onMove: { distance in
                 guard let current = dragging, current.id == id else { return }
                 dragging = (id, current.rows, RowDrag(index: current.drag.index, distance: distance))
             }, onEnd: { ended in
+                session.holding = false
                 guard let current = dragging, current.id == id else { return }
                 // The move first, so the rows don't flick back to where they were for a frame.
-                if ended, let move = current.drag.move(heights: current.rows.map { heights[$0] ?? 56 }) {
+                if ended, let move = current.drag.move(heights: current.rows.map { heights.of[$0] ?? 56 }) {
                     session.reorder(place, rows: current.rows, from: move.from, to: move.to)
                 }
                 dragging = nil
+            }, onHold: {
+                if rows != nil { asked = id }
             })
     }
 }
@@ -1006,6 +1012,11 @@ struct TaskRoute: Hashable {
     let id: String
 }
 
+/// Rows' drawn heights, for where a dragged one lands. Not observed: measuring a row draws nothing again.
+@MainActor final class RowHeights {
+    var of: [String: Double] = [:]
+}
+
 /// A to-do's row, from WxCore's TaskRowContent as on the iPhone: the circle, the title,
 /// then the list's name (in smart lists), the due date, subtasks done, comments and the star.
 /// Tap the circle to complete, the row to open it; hold it for its menu.
@@ -1014,8 +1025,10 @@ struct TaskLine: View {
     let task: TaskRecord
     var showList = false
     /// Where it can be dragged: the place and the ids it moves among, in their drawn order. A long
-    /// press drags it there, so its menu comes from a swipe instead (and has Move Up and Move Down).
+    /// press drags it there; let go without moving, or swiped, it shows its menu (which has Move Up and Move Down).
     var moving: (place: Place, rows: [String])? = nil
+    /// The row whose menu a hold asked for.
+    var asked: Binding<String?>? = nil
     @State var showingMenu = false
     @Environment(\.openURL) var openURL
 
@@ -1027,7 +1040,8 @@ struct TaskLine: View {
                 .confirmationDialog(task.title, isPresented: $showingMenu) { items }
         } else {
             line.swipeActions(edge: .trailing, allowsFullSwipe: false) { swipeButtons }
-                .confirmationDialog(task.title, isPresented: $showingMenu) { items }
+                .confirmationDialog(task.title, isPresented: Binding(get: { showingMenu || asked?.wrappedValue == task.id },
+                                                                     set: { if !$0 { showingMenu = false; asked?.wrappedValue = nil } })) { items }
         }
     }
 
@@ -1039,7 +1053,26 @@ struct TaskLine: View {
     /// The iPhone's row (TaskRow): a 44 card of its own, radius 12, 2 from the next; the box, the title
     /// on one line with the list's name after it, then icons and counts (WxCore RowIndicator), the
     /// star or ribbon at the right.
-    var line: some View {
+    /// A to-do's is drawn in Kotlin in one go; a page's, link's or file's, with its own tile, here.
+    @ViewBuilder var line: some View {
+        if task.kind == .todo {
+            let row = session.row(task, showList: showList)
+            TaskRowView(spec: TaskRowSpec.make(session, task, row), palette: TaskRowSpec.palette(session.colors, done: task.completed)) { what in
+                // The finger that held the row let go: that's its menu, or its new place.
+                if session.holding { return }
+                switch what {
+                case "box": session.setCompleted(task.id, !task.completed)
+                case "star": session.setStarred(task.id, !task.starred)
+                default: session.open(TaskRoute(id: task.id))
+                }
+            }
+            .cardRow()
+        } else {
+            itemLine
+        }
+    }
+
+    var itemLine: some View {
         let row = session.row(task, showList: showList)
         let colors = session.colors
         let struck = row.state.struck
@@ -1047,17 +1080,7 @@ struct TaskLine: View {
         let lookers = session.lookers(task.id)
         let shown = RowIndicator.shown(row, here: !lookers.isEmpty)
         return HStack(spacing: 12) {
-            if task.kind == .todo {
-                Button {
-                    session.setCompleted(task.id, !task.completed)
-                } label: {
-                    ThemeCheckbox(session: session, checked: row.state.checked)
-                        .frame(width: 28, height: 32)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(task.completed ? "Mark as Not Done" : "Complete"))
-                .padding(.trailing, -2)
-            } else if task.kind == .link, let address = task.url {
+            if task.kind == .link, let address = task.url {
                 LinkThumb(address: address).padding(.trailing, -2)
             } else {
                 // A page or file has no box: a small tile says what it is (the iPhone's KindTileView).
@@ -1245,6 +1268,25 @@ struct AddTaskField: View {
     }
 }
 
+/// How tall a to-do's list is, and each row above its comments.
+@MainActor @Observable final class FoldHeights {
+    var list = 0.0
+    var above: [String: Double] = [:]
+}
+
+/// The space that puts a to-do's comments below the fold (WxCore CommentsFold), under the rows `keys`.
+struct FoldSpace: View {
+    let fold: FoldHeights
+    let keys: Set<String>
+    /// A page row's insets, above and below (`pageRow()`).
+    static let rowInsets = 4.0
+
+    var body: some View {
+        let above = fold.above.filter { keys.contains($0.key) }.values.reduce(0, +) + Double(keys.count) * Self.rowInsets
+        Color.clear.frame(height: CommentsFold.spacer(visible: fold.list, above: above + Self.rowInsets))
+    }
+}
+
 /// A to-do: its title, star, when it's due and repeats, its list, its page (writing,
 /// subtasks, links and files where the page places them) and its comments.
 struct TaskScreen: View {
@@ -1269,13 +1311,11 @@ struct TaskScreen: View {
     /// Measured, so the comments start below the fold (WxCore CommentsFold, as on the iPhone): the
     /// list (to the screen's bottom, under the comment field: nothing of them shows behind it) and
     /// each row above the comments.
-    @State var listHeight = 0.0
-    @State var aboveHeights: [String: Double] = [:]
-    /// A page row's insets, above and below (`pageRow()`).
-    static let rowInsets = 4.0
+    /// Read only by the space above the comments (`FoldSpace`), so measuring doesn't draw the screen again.
+    @State var fold = FoldHeights()
 
     func measured(_ key: String, _ height: Double) {
-        if CommentsFold.moved(aboveHeights[key] ?? .infinity, height) { aboveHeights[key] = height }
+        if CommentsFold.moved(fold.above[key] ?? .infinity, height) { fold.above[key] = height }
     }
     @Environment(\.dismiss) var dismiss
 
@@ -1369,10 +1409,7 @@ struct TaskScreen: View {
                     // The comments start just below what shows, however short the page: until they're
                     // scrolled to, only the newest shows, over the comment field.
                     let keys = Set(["title", "page"] + related.map { "related:" + $0.link.id })
-                    let above = aboveHeights.filter { keys.contains($0.key) }.values.reduce(0, +) + Double(keys.count) * Self.rowInsets
-                    Color.clear
-                        .frame(height: CommentsFold.spacer(visible: listHeight, above: above + Self.rowInsets))
-                        .pageRow()
+                    FoldSpace(fold: fold, keys: keys).pageRow()
                     Text("Comments")
                         .font(.subheadline).fontWeight(.semibold)
                         .foregroundStyle(Color(css: colors.fgSecondary))
@@ -1408,7 +1445,7 @@ struct TaskScreen: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Color(css: colors.bgRaised))
-            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { if CommentsFold.moved(listHeight, $0) { listHeight = $0 } }
+            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { if CommentsFold.moved(fold.list, $0) { fold.list = $0 } }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     // The newest comment while none is in view (the iPhone's LatestCommentBubble): a tap shows them.
@@ -1496,7 +1533,7 @@ struct TaskScreen: View {
         Button("Subtask") { subtaskRequest += 1 }
         Button("Photo or File") { attaching = true }
         Button("Add Link") { addingLink = true }
-        if !session.linkCandidates(task.id, "", otherLists: true).items.isEmpty {
+        if session.canLink(task.id) {
             Button("Link an Item") { linking = true }
         }
     }

@@ -262,9 +262,22 @@ enum Place: Hashable {
         }
     }
 
+    /// What `read` answered since the store last changed. A screen slid over another draws both again,
+    /// and each asks for most things several times: only the first reads the database. Every write goes
+    /// to the store, which raises `version`, so nothing older than the screen is shown.
+    private func once<T>(_ key: String, _ read: () -> T) -> T {
+        if answers.version != version { answers = (version, [:]) }
+        if let known = answers.known[key] as? Answer<T> { return known.value }
+        let value = read()
+        answers.known[key] = Answer(value: value)
+        return value
+    }
+    private struct Answer<T> { let value: T }
+    @ObservationIgnored private var answers: (version: Int, known: [String: Any]) = (-1, [:])
+
     func lists() -> [ListRecord] {
         _ = version
-        return (try? store.lists()) ?? []
+        return once("lists") { (try? store.lists()) ?? [] }
     }
 
     func list(_ id: String) -> ListRecord? { lists().first { $0.id == id } }
@@ -274,18 +287,18 @@ enum Place: Hashable {
     /// The smart lists the settings show, each with its count (WxCore's rule, as on the iPhone).
     func smartLists() -> [(Store.SmartList, Int)] {
         _ = version
-        return (try? store.visibleSmartLists()) ?? []
+        return once("smart lists " + Store.localDate()) { (try? store.visibleSmartLists()) ?? [] }
     }
 
     /// The lists and folders under "Lists", in the sidebar's order (the Inbox has its own row).
     func sidebar() -> [Store.SidebarItem] {
         _ = version
-        return ((try? store.sidebar()) ?? []).filter { if case .list(let l, _) = $0 { !l.isInbox } else { true } }
+        return once("sidebar") { ((try? store.sidebar()) ?? []).filter { if case .list(let l, _) = $0 { !l.isInbox } else { true } } }
     }
 
     func openCounts() -> [String: Int] {
         _ = version
-        return (try? store.openCounts()) ?? [:]
+        return once("open counts") { (try? store.openCounts()) ?? [:] }
     }
 
     /// What a screen of to-dos shows: open ones, then completed ones.
@@ -302,10 +315,10 @@ enum Place: Hashable {
     /// Everything a place shows, before a pill filters it.
     private func unfiltered(_ place: Place) -> [TaskRecord] {
         switch place {
-        case .list(let id): return (try? store.sortedTasks(inList: id)) ?? []
+        case .list(let id): return once("to-dos " + id) { (try? store.sortedTasks(inList: id)) ?? [] }
         case .smart(let raw):
             guard let kind = Store.SmartList(rawValue: raw) else { return [] }
-            return (try? store.smartList(kind)) ?? []
+            return once("smart list \(raw) \(Store.localDate())") { (try? store.smartList(kind)) ?? [] }
         }
     }
 
@@ -323,8 +336,11 @@ enum Place: Hashable {
     func filterBar(_ place: Place) -> ItemFilter.Bar? {
         _ = version
         guard ItemFilter.filters(smart: smartKind(place)) else { return nil }
-        let bar = ItemFilter.bar(for: unfiltered(place), chosen: itemFilters[place] ?? .all, store: store)
-        return bar.pills.isEmpty ? nil : bar
+        let all = unfiltered(place), chosen = itemFilters[place] ?? .all
+        return once("pills \(place) \(chosen.id) \(Store.localDate())") {
+            let bar = ItemFilter.bar(for: all, chosen: chosen, store: store)
+            return bar.pills.isEmpty ? nil : bar
+        }
     }
 
     func pick(_ filter: ItemFilter, in place: Place) {
@@ -407,7 +423,7 @@ enum Place: Hashable {
 
     func user(_ id: String) -> UserRecord? {
         _ = version
-        return (try? store.fetch(UserRecord.self, id: id)) ?? nil
+        return once("user " + id) { (try? store.fetch(UserRecord.self, id: id)) ?? nil }
     }
 
     /// Change Picture: uploads the picked image as the profile picture (WxCore setAvatar).
@@ -480,17 +496,17 @@ enum Place: Hashable {
 
     func page(_ taskID: String) -> [PageDrawn] {
         _ = version
-        return (try? store.drawPage(taskID: taskID)) ?? []
+        return once("page " + taskID) { (try? store.drawPage(taskID: taskID)) ?? [] }
     }
 
     func comments(_ taskID: String) -> [CommentRecord] {
         _ = version
-        return (try? store.comments(forTask: taskID)) ?? []
+        return once("comments " + taskID) { (try? store.comments(forTask: taskID)) ?? [] }
     }
 
     func name(_ userID: String) -> String {
         if userID == me { return "You" }
-        return ((try? store.fetch(UserRecord.self, id: userID)) ?? nil)?.name ?? "Someone"
+        return user(userID)?.name ?? "Someone"
     }
 
     var me: String { account.userID }
@@ -502,13 +518,19 @@ enum Place: Hashable {
     /// The other people in each shared list and shared folder (WxCore shareMarks).
     func shareMarks() -> [String: ShareMark] {
         _ = version
-        return (try? store.shareMarks()) ?? [:]
+        return once("share marks") { (try? store.shareMarks()) ?? [:] }
     }
 
     /// Items linked to a to-do (WxCore relatedItems).
     func related(_ taskID: String) -> [RelatedItem] {
         _ = version
-        return (try? store.relatedItems(to: taskID)) ?? []
+        return once("related " + taskID) { (try? store.relatedItems(to: taskID)) ?? [] }
+    }
+
+    /// Whether there's anything to link a to-do to (the + menu's "Link an Item").
+    func canLink(_ taskID: String) -> Bool {
+        _ = version
+        return once("can link " + taskID) { (try? store.hasLinkCandidates(for: taskID)) ?? false }
     }
 
     func linkCandidates(_ taskID: String, _ query: String, otherLists: Bool) -> LinkCandidates {
@@ -526,9 +548,45 @@ enum Place: Hashable {
     }
 
     /// Opening a to-do reads its comments (WxCore markRead), as on the iPhone.
+    /// Once the to-do has slid in: what it changes draws the screens underneath again, which would
+    /// hold up the slide.
     func markRead(_ taskID: String) {
-        perform { try await $0.markRead(task: taskID) }
+        perform {
+            try await Task.sleep(nanoseconds: 500_000_000)
+            try await $0.markRead(task: taskID)
+        }
     }
+
+    /// Opens a row's to-do. A second tap while the first slides in does nothing.
+    func open(_ route: TaskRoute) {
+        guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
+        openedAt = Date()
+        path.append(route)
+    }
+    @ObservationIgnored private var openedAt = Date.distantPast
+    /// A row is held (to drag it, or for its menu): letting go isn't a tap on it.
+    @ObservationIgnored var holding = false
+
+    /// Where a person's picture is on this device. Not here yet, it's fetched, and the rows draw again.
+    func picture(_ userID: String) -> String? {
+        guard let user = user(userID), let key = user.avatarKey else { return nil }
+        if let path = pictures[key] { return path }
+        if picturesAsked[key] != version {
+            picturesAsked[key] = version
+            Task { @MainActor in
+                do {
+                    if let url = try await FileCache.shared.avatar(user, engine: engine) { pictures[key] = url.path }
+                } catch {
+                    logger.error("couldn't load a picture: \(error)")
+                }
+            }
+        }
+        return nil
+    }
+    private var pictures: [String: String] = [:]
+    /// Pictures asked for, and at which version: each change tries again (one set here reaches the
+    /// server a moment later).
+    @ObservationIgnored private var picturesAsked: [String: Int] = [:]
 
     func showing(list: String?, task: String?) {
         openList = list
@@ -594,7 +652,7 @@ enum Place: Hashable {
 
     /// Initials for a picture: a person's own name, not "You".
     func initials(_ userID: String) -> String {
-        Initials.of(((try? store.fetch(UserRecord.self, id: userID)) ?? nil)?.name ?? "?")
+        Initials.of(user(userID)?.name ?? "?")
     }
 
     func rename(_ id: String, _ title: String) {
@@ -1027,7 +1085,7 @@ enum Place: Hashable {
 
     var myName: String {
         _ = version
-        return ((try? store.fetch(UserRecord.self, id: me)) ?? nil)?.name ?? ""
+        return user(me)?.name ?? ""
     }
 
     func renameMe(_ name: String) {
@@ -1130,6 +1188,10 @@ enum Place: Hashable {
 
     func invitations() -> [Invitation] {
         _ = version
+        return once("invitations") { readInvitations() }
+    }
+
+    private func readInvitations() -> [Invitation] {
         let lists = ((try? store.myMemberships()) ?? []).filter { !$0.isAccepted }.map {
             Invitation(id: $0.id, kind: .list, title: list($0.listID)?.title ?? "A shared list", invitedBy: $0.invitedByID, role: $0.role)
         }
@@ -1223,7 +1285,7 @@ enum Place: Hashable {
     /// Who a to-do on this list can be given to (you first, as on the iPhone).
     func people(inList listID: String) -> [String] {
         _ = version
-        return (try? store.people(inList: listID)) ?? []
+        return once("people " + listID) { (try? store.people(inList: listID)) ?? [] }
     }
 
     func assign(_ taskID: String, to userID: String?) {

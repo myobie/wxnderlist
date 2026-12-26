@@ -32,6 +32,7 @@ fun Modifier.wxLongPressDrag(onStart: () -> Unit, onMove: (Double) -> Unit, onEn
         .pointerInput(Unit) {
             var from = 0f
             var farthest = 0f
+            var held = false
             fun screenY(local: androidx.compose.ui.geometry.Offset): Float =
                 where.value?.takeIf { it.isAttached }?.localToRoot(local)?.y ?: local.y
             detectDragGesturesAfterLongPress(
@@ -39,12 +40,20 @@ fun Modifier.wxLongPressDrag(onStart: () -> Unit, onMove: (Double) -> Unit, onEn
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     from = screenY(at)
                     farthest = 0f
+                    held = true
                     start.value()
                 },
                 onDragEnd = {
+                    held = false
                     if (farthest < 8f) { end.value(false); hold.value() } else end.value(true)
                 },
-                onDragCancel = { end.value(false) },
+                // The row's own tap takes the finger's release, and Compose calls that cancelled. It
+                // says so too when the row goes away (a tap opened it), with nothing held.
+                onDragCancel = {
+                    end.value(false)
+                    if (held && farthest < 8f) hold.value()
+                    held = false
+                },
                 onDrag = { pointer, _ ->
                     pointer.consume()
                     val moved = (screenY(pointer.position) - from) / density

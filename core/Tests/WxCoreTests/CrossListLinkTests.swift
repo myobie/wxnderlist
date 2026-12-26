@@ -140,6 +140,10 @@ struct CrossListLinkTests {
         // What's linked already isn't offered again.
         _ = try await w.engine.linkItems(grout.id, pesto.id)
         #expect(try w.store.linkCandidates(for: grout.id, otherLists: true).items.map(\.item.id) == [tiles.id])
+        #expect(try w.store.hasLinkCandidates(for: grout.id))
+        try await w.engine.completeTask(tiles.id)
+        #expect(try w.store.linkCandidates(for: grout.id, otherLists: true).items.isEmpty)
+        #expect(try !w.store.hasLinkCandidates(for: grout.id))
     }
 
     @Test func linksSavedBeforeOtherListIdReadAsSameList() throws {
