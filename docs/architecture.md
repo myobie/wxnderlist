@@ -340,7 +340,7 @@ Unread state for comments.
 | Field | Notes |
 |---|---|
 | `user_id`, `task_id` | |
-| `read_through_id` | Last comment id seen. Unread = comments with a greater id (UUIDv7 sorts by time). |
+| `read_through_id` | Last comment id seen. Unread = comments with a greater id (UUIDv7 sorts by time) that are also newer than the `activity_read_at` setting. |
 
 ### Activity feed
 Not an entity. Each client builds it locally from fields it already has: `created_by_id`, `completed_by_id`, `assigned_by_id`, comment authors, `invited_by_id`, plus timestamps. Unread = newer than the `activity_read_at` setting, unless you joined the list or opened the to-do since (`ActivityFeed`, `Wx.ActivityFeed`).

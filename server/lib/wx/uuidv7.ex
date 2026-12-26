@@ -34,6 +34,9 @@ defmodule Wx.UUIDv7 do
     end
   end
 
+  @doc "The lowest id later than `time` (to the millisecond): rows made after it have this id or a higher one."
+  def after_time(%DateTime{} = time), do: Ecto.UUID.load!(<<DateTime.to_unix(time, :millisecond) + 1::48, 7::4, 0::12, 2::2, 0::62>>)
+
   @doc "True when the string is a well-formed UUID (any version)."
   def valid?(value) when is_binary(value), do: match?({:ok, _}, Ecto.UUID.cast(value))
   def valid?(_), do: false

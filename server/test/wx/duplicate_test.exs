@@ -37,6 +37,26 @@ defmodule Wx.DuplicateTest do
     assert uid == bob.id
   end
 
+  test "pages and links in the list stay pages and links; files aren't copied" do
+    ann = user!("ann")
+    list = list!(ann, "Trip")
+    page = task!(ann, list, "Notes", %{"kind" => "page", "starred" => true})
+    {:ok, _} = Wx.Pages.create(ann, page.id, [Wx.PageBlocks.text_block("Bring cash")])
+    task!(ann, list, "The hotel", %{"kind" => "link", "url" => "https://example.com/hotel"})
+    task!(ann, list, "ticket.pdf", %{"kind" => "file"})
+    task!(ann, list, "pack")
+    new_id = Wx.UUIDv7.generate()
+    {:ok, %{tasks: 3}} = Router.call("POST", "lists/#{list.id}/duplicate", %{"id" => new_id}, ann)
+
+    copies = Wx.Web.tasks(ann, {:list, new_id})
+    assert Enum.map(copies, &{&1.title, &1.kind, &1.url, &1.starred}) == [
+             {"Notes", "page", nil, true},
+             {"The hotel", "link", "https://example.com/hotel", false},
+             {"pack", "todo", nil, false}
+           ]
+    assert [%{"text" => "Bring cash"}] = Wx.Pages.blocks(Wx.Pages.for_task(ann, hd(copies).id))
+  end
+
   test "you can only duplicate lists you can see" do
     ann = user!("ann")
     eve = user!("eve")

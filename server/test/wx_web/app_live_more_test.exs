@@ -281,6 +281,24 @@ defmodule WxWeb.AppLiveMoreTest do
     assert has_element?(view, ".wx-act-more", "Show 1 more")
   end
 
+  test "activity: a comment seen there isn't unread on its to-do", %{conn: conn, ann: ann} do
+    bob = user!("bob")
+    trip = list!(bob, "Trip")
+    share!(bob, trip, ann)
+    tent = task!(bob, trip, "tent")
+    comment = fn text -> {:ok, _} = Wx.Api.Router.call("POST", "comments", %{"id" => Wx.UUIDv7.generate(), "task_id" => tent.id, "text" => text}, bob) end
+    comment.("big one")
+    {:ok, view, _} = live(conn, "/app/lists/#{trip.id}")
+    assert has_element?(view, ".wx-count.wx-unread[title=Comments]")
+    render_click(view, "open_activity")
+    render_click(view, "close_activity")
+    assert has_element?(view, ".wx-count[title=Comments]")
+    refute has_element?(view, ".wx-count.wx-unread[title=Comments]")
+    Process.sleep(2)
+    comment.("and pegs")
+    assert Wx.Web.unread_comments(ann, [tent.id]) == %{tent.id => 1}
+  end
+
   test "activity: what was there before you joined isn't news; opening a to-do marks everything about it seen", %{conn: conn, ann: ann} do
     bob = user!("bob")
     trip = list!(bob, "Trip")

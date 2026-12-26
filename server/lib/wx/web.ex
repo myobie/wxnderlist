@@ -761,7 +761,8 @@ defmodule Wx.Web do
 
   @doc """
   Comments I haven't read, per to-do (WxCore `unreadCount`): someone else's,
-  newer than my read marker for the to-do (opening it moves the marker).
+  newer than my read marker for the to-do (opening it moves the marker) and than
+  the last time I saw the activity, which shows comments too (`activity_read_at`).
   """
   def unread_comments(nil, _ids), do: %{}
   def unread_comments(_user, []), do: %{}
@@ -771,6 +772,7 @@ defmodule Wx.Web do
       left_join: m in Wx.ReadMarker, on: m.task_id == c.task_id and m.user_id == ^user.id and is_nil(m.deleted_at),
       where: c.task_id in ^ids and is_nil(c.deleted_at) and c.author_id != ^user.id,
       where: is_nil(m.id) or c.id > m.read_through_id,
+      where: c.id >= ^Wx.UUIDv7.after_time(activity_read_at(user)),
       group_by: c.task_id,
       select: {c.task_id, count(c.id)}
     )
@@ -939,12 +941,6 @@ defmodule Wx.Web do
   # older than opening the activity list (`activity_read_at`), from before you
   # joined the list, or about a to-do you've opened since (your read marker).
   defp seen(user) do
-    read_at =
-      case DateTime.from_iso8601(setting(user, "activity_read_at", "")) do
-        {:ok, at, _} -> at
-        _ -> ~U[2000-01-01 00:00:00Z]
-      end
-
     joined = Map.new(Reads.memberships_for_user(user), &{&1.list_id, uuid_time(&1.id)})
 
     joined =
@@ -954,7 +950,14 @@ defmodule Wx.Web do
           do: (acc -> Map.put_new(acc, l.id, uuid_time(fm.id)))
 
     opened = Map.new(Wx.UserItems.list(user, :read_marker), &{&1.task_id, uuid_time(&1.read_through_id)})
-    %{read_at: read_at, joined: joined, opened: opened}
+    %{read_at: activity_read_at(user), joined: joined, opened: opened}
+  end
+
+  defp activity_read_at(user) do
+    case DateTime.from_iso8601(setting(user, "activity_read_at", "")) do
+      {:ok, at, _} -> at
+      _ -> ~U[2000-01-01 00:00:00Z]
+    end
   end
 
   defp unread?(item, seen) do
