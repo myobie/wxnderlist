@@ -357,13 +357,41 @@ def comments_below_the_fold():
     oracle("fold", "task:Plumber", setup=setup, expect=("Plumber", "Bring the spare key"), absent=("Tuesday works",))
 
 
+def move_to_folders(name="movefolders"):
+    """⋯ ▸ Move to List… has the lists as the sidebar does: Garden set in under its folder, Home."""
+    def setup(cli):
+        cli("add", "Inbox", "Plumber")
+        cli("folder", "add", "Home")
+        cli("list", "add", "--folder", "Home", "Garden")
+        cli("list", "add", "Books")
+
+    def touch():
+        tap("More")
+        tap("Move to List…")
+        shown = settled(f"{name} (the menu)", expect=("Home", "Garden", "Books"))
+        left = {text: l for _, l, _, _, text, _, _ in shown}
+        order = [t for t in texts(shown) if t in ("Home", "Garden", "Books")]
+        if order != ["Home", "Garden", "Books"] or not left["Garden"] > left["Home"] == left["Books"]:
+            failures.append(f"{name}: the lists aren't in their folders: {order} at {left}")
+        with open(os.path.join(OUT, f"{name}-menu.png"), "wb") as f:
+            f.write(subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+        tap("Garden")
+        settled(f"{name} (moved)", absent=("Books",))
+
+    def moved(cli):
+        if wx_titles(cli, "Garden") != ["Plumber"]:
+            failures.append(f"{name}: the to-do isn't in Garden")
+
+    oracle(name, "task:Plumber", setup=setup, touch=touch, expect=("Plumber",), check=moved)
+
+
 def wx_titles(cli, place):
     out = cli("tasks", place, "--json")
     return [t["title"] for t in json.loads(out)]
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders]
 
 
 def main():

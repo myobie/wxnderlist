@@ -118,6 +118,31 @@ defmodule WxWeb.AppLiveSidebarTest do
     assert_patch(view, "/app/smart/completed")
   end
 
+  test "Move to has the lists in their folders, as the sidebar does", %{conn: conn, ann: ann, list: list, path: path} do
+    home = private_folder!(ann, "Home")
+    garden = list!(ann, "Garden")
+    file!(ann, garden, home)
+    [a, b] = for title <- ["Tent", "Map"], do: task!(ann, list, title)
+
+    {:ok, view, _} = live(conn, path)
+    render_click(view, "row_click", %{"id" => a.id})
+    render_click(view, "key", %{"key" => "command_bar"})
+    render_click(view, "cmd_run", %{"id" => "command:drill:move"})
+    assert has_element?(view, ".wx-command-bar .wx-cmd-in-folder .wx-cmd-folder", "Home")
+    assert has_element?(view, ".wx-command-bar .wx-cmd-in-folder .wx-cmd", "Garden")
+    refute has_element?(view, ".wx-command-bar .wx-cmd-in-folder .wx-cmd", "Inbox")
+    # ↓ and ↩ go by the order drawn: the Inbox, then Home's Garden.
+    render_keydown(view, "cmd_key", %{"key" => "ArrowDown"})
+    render_submit(view, "cmd_run", %{})
+    assert Repo.get!(Wx.Task, a.id).list_id == garden.id
+
+    c = task!(ann, list, "Rope")
+    {:ok, view, _} = live(conn, path)
+    for t <- [b, c], do: render_click(view, "row_click", %{"id" => t.id, "meta" => true})
+    assert has_element?(view, ~s(.wx-bulk optgroup[label="Home"] option), "Garden")
+    assert has_element?(view, ".wx-bulk select > option", "Trip")
+  end
+
   test "someone else's list: Leave List (your membership goes) instead of Delete", %{ann: ann, list: list, path: path} do
     bob = user!("bob")
     share!(ann, list, bob)

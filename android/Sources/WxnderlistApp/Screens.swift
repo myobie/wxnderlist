@@ -1481,8 +1481,15 @@ struct TaskScreen: View {
                         Button("Turn Into Page") { session.setKind(task.id, .page) }
                     }
                     Menu("Move to List…") {
-                        ForEach(session.lists().filter { $0.id != task.listID }, id: \.id) { l in
-                            Button(l.sidebarName) { session.move(task.id, to: l.id) }
+                        // As the sidebar has them: a folder's name (not a choice), its lists set in under it.
+                        // (Not a Section: Skip draws a line after each, also the last.)
+                        ForEach(session.listGroups(without: task.listID), id: \.id) { group in
+                            if let folder = group.folder { Button(folder.title) {}.disabled(true) } // faint; a Text looks like a choice
+                            ForEach(group.lists, id: \.id) { l in
+                                Button { session.move(task.id, to: l.id) } label: {
+                                    Text(l.sidebarName).padding(.leading, group.folder == nil ? 0 : 16)
+                                }
+                            }
                         }
                     }
                     Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }

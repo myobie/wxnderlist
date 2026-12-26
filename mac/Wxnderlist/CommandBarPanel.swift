@@ -24,7 +24,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
     var clickMonitor: Any?
 
     /// A table row: a section's title, or one of `shown`.
-    enum Row: Equatable { case header(String), result(Int) }
+    enum Row: Equatable { case header(String), folder(String), result(Int, inFolder: Bool) }
     /// What the bar offers, in the order drawn (sections flattened); `chosen` indexes it.
     private(set) var shown: [CommandSearch.Result] = []
     private(set) var rows: [Row] = []
@@ -64,6 +64,8 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
     /// Every icon in the panel, the magnifier too.
     static let iconSide: CGFloat = 20
     static let textX: CGFloat = 38
+    /// How far a folder's lists are set in: their icons under its name.
+    static let folderInset: CGFloat = 28
 
     /// What was run or opened here lately (`CommandSearch.Result` ids: command:…, list:…,
     /// item:…; newest first), kept beside this Mac's copy of the account (not in the app's
@@ -260,6 +262,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
         default: nil
         }
         return CommandBar.Context(selected: selected, lists: (try? model.store.lists()) ?? [],
+                                  groups: (try? model.store.listGroups()) ?? [],
                                   soundOn: (try? model.store.setting("sounds")) != "false",
                                   sidebarHidden: controller.split.splitViewItems.first?.isCollapsed ?? false,
                                   here: here, clipboardURL: Self.clipboardURL(), recentLists: Self.openedLists,
@@ -281,7 +284,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
     }
 
     /// The table row of one of `shown`.
-    func tableRow(_ index: Int) -> Int? { rows.firstIndex(of: .result(index)) }
+    func tableRow(_ index: Int) -> Int? { rows.firstIndex { if case .result(index, _) = $0 { true } else { false } } }
 
     /// Draws the matches for what's typed, from state.
     func redraw() {
@@ -307,9 +310,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
         let sections: [CommandBarSections.Section]
         if let drill {
             // Inside a drill-in: its choices, filtered by what's typed, under its title.
-            let choices = CommandBar.matches(query, in: CommandBar.drill(drill, context), limit: 100).map(CommandSearch.Result.command)
-            let title = drill == "add-to" ? String(localized: "Add “\(adding ?? "")” to") : CommandBar.drillTitle(drill)
-            sections = choices.isEmpty ? [] : [.init(title: title, results: choices)]
+            sections = CommandBar.drillSections(drill, query: query, title: drill == "add-to" ? String(localized: "Add “\(adding ?? "")” to") : nil, context)
         } else {
             let hits = CommandSearch.searchWords(query) == nil ? [] : model.store.commandHits(query)
             let results = CommandSearch.results(query, commands: commands, defaults: CommandBar.defaults(context), lists: lists, hits: hits)
@@ -326,8 +327,8 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
         var i = 0
         for section in sections {
             // The quick add row has no title.
-            if !section.title.isEmpty { rows.append(.header(section.title)) }
-            for _ in section.results { rows.append(.result(i)); i += 1 }
+            if !section.title.isEmpty { rows.append(section.isFolder ? .folder(section.title) : .header(section.title)) }
+            for _ in section.results { rows.append(.result(i, inFolder: section.isFolder)); i += 1 }
         }
         table.reloadData()
         empty.isHidden = !shown.isEmpty
@@ -389,7 +390,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
     }
 
     @objc func clicked() {
-        guard rows.indices.contains(table.clickedRow), case .result(let i) = rows[table.clickedRow] else { return }
+        guard rows.indices.contains(table.clickedRow), case .result(let i, _) = rows[table.clickedRow] else { return }
         run(i)
     }
 
@@ -456,13 +457,36 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
                 label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -5),
             ])
             return cell
-        case .result(let index):
-            return resultCell(shown[index], on: index == chosen, palette: palette)
+        case .folder(let title):
+            // As the sidebar draws a folder over its lists; not a choice.
+            let icon = NSImageView()
+            icon.image = NSImage.icon("folder", side: Self.iconSide)
+            icon.contentTintColor = palette.fgSecondary
+            let label = NSTextField(labelWithString: title)
+            label.font = palette.font(14)
+            label.textColor = palette.fgSecondary
+            label.lineBreakMode = .byTruncatingTail
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            let cell = NSView()
+            for v in [icon, label] as [NSView] {
+                v.translatesAutoresizingMaskIntoConstraints = false
+                cell.addSubview(v)
+            }
+            NSLayoutConstraint.activate([
+                icon.centerXAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.iconX + 9),
+                icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.textX),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -8),
+                label.firstBaselineAnchor.constraint(equalTo: cell.centerYAnchor, constant: SidebarCell.baseline(palette.font(14))),
+            ])
+            return cell
+        case .result(let index, let inFolder):
+            return resultCell(shown[index], on: index == chosen, inset: inFolder ? Self.folderInset : 0, palette: palette)
         }
     }
 
     /// One result: icon · label, and the shortcut's keys, a switch or a detail at the end.
-    func resultCell(_ result: CommandSearch.Result, on: Bool, palette: Palette) -> NSView {
+    func resultCell(_ result: CommandSearch.Result, on: Bool, inset: CGFloat = 0, palette: Palette) -> NSView {
         // The chosen row is a soft fill (bg.base), so text and icons keep their colours on it.
         let ink = palette.fgPrimary
         let quiet = palette.fgSecondary
@@ -531,9 +555,9 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
             cell.addSubview(v)
         }
         NSLayoutConstraint.activate([
-            icon.centerXAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.iconX + 9),
+            icon.centerXAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.iconX + 9 + inset),
             icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.textX),
+            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.textX + inset),
             // The capitals sit on the row's middle, as the icon does and as in the sidebar.
             label.firstBaselineAnchor.constraint(equalTo: cell.centerYAnchor, constant: SidebarCell.baseline(palette.font(14))),
             end.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 12),
@@ -587,7 +611,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
 
     /// A click on a row chooses it.
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard rows.indices.contains(table.selectedRow), case .result(let i) = rows[table.selectedRow], i != chosen else { return }
+        guard rows.indices.contains(table.selectedRow), case .result(let i, _) = rows[table.selectedRow], i != chosen else { return }
         chosen = i
     }
 }

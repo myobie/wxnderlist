@@ -16,8 +16,7 @@ struct CommandBarView: View {
 
     var sections: [CommandBarSections.Section] {
         if let drill {
-            let choices = CommandBar.matches(query, in: session.drillChoices(drill), limit: 100).map(CommandSearch.Result.command)
-            return choices.isEmpty ? [] : [.init(title: CommandBar.drillTitle(drill), results: choices)]
+            return session.drillSections(drill, query)
         }
         return CommandBarSections.sections(query: query, results: session.commandResults(query), recent: [], context: session.commandContext)
     }
@@ -28,7 +27,7 @@ struct CommandBarView: View {
         let sections = self.sections
         NavigationStack {
             List {
-                ForEach(sections, id: \.title) { section in
+                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                     Section {
                         ForEach(section.results, id: \.id) { result in
                             Button { run(result) } label: { row(result, swatch: swatch) }
@@ -40,7 +39,7 @@ struct CommandBarView: View {
                 if sections.isEmpty { Text("No matching command").foregroundStyle(swatch.fgSecondary) }
             }
             // A field of its own, not .searchable: with that one focused, Done's first tap was often lost.
-            .safeAreaInset(edge: .top, spacing: 0) { field(first: sections.first?.results.first, swatch: swatch) }
+            .safeAreaInset(edge: .top, spacing: 0) { field(first: sections.lazy.flatMap(\.results).first, swatch: swatch) }
             .navigationTitle(drill.map(CommandBar.drillTitle) ?? "Commands")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -144,7 +143,7 @@ extension Session {
         case .smart(let kind)?: "smart:" + kind.rawValue
         default: nil
         }
-        return CommandBar.Context(selected: commandTarget, lists: (try? store.lists()) ?? [], soundOn: appearance.soundOn, here: here,
+        return CommandBar.Context(selected: commandTarget, lists: (try? store.lists()) ?? [], groups: (try? store.listGroups()) ?? [], soundOn: appearance.soundOn, here: here,
                                   appearance: appearance.mode.rawValue, font: appearance.fontChoice)
     }
 
@@ -156,8 +155,14 @@ extension Session {
         CommandBar.defaults(commandContext).filter { if case .command(let c) = $0 { !Self.notOnPhone.contains(c.id) } else { true } }
     }
 
-    /// A drill-in's choices.
-    func drillChoices(_ id: String) -> [Command] { CommandBar.drill(id, commandContext).filter { !Self.notOnPhone.contains($0.id) } }
+    /// A drill-in's choices as drawn: lists under their folders, nothing left out of a section it empties.
+    func drillSections(_ id: String, _ query: String) -> [CommandBarSections.Section] {
+        CommandBar.drillSections(id, query: query, commandContext).compactMap { section in
+            var section = section
+            section.results.removeAll { if case .command(let c) = $0 { Self.notOnPhone.contains(c.id) } else { false } }
+            return section.results.isEmpty ? nil : section
+        }
+    }
 
     /// What the bar shows for a query (WxCore CommandSearch).
     func commandResults(_ query: String) -> [CommandSearch.Result] {

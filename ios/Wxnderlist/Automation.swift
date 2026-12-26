@@ -113,6 +113,10 @@ enum Automation {
                 if ((try? session.store.fetchAll(PrivateFolderRecord.self)) ?? []).contains(where: { $0.title == arg }) == false {
                     _ = try? await engine.createPrivateFolder(title: arg)
                 }
+            case "file-list":
+                // "file-list:Home=Garden": the list goes in the private folder.
+                if let folder = ((try? session.store.fetchAll(PrivateFolderRecord.self)) ?? []).first(where: { $0.title == target }),
+                   let l = list(named: value, session) { try? await engine.dropList(l.id, in: .privateFolder(folder.id), .bottom) }
             case "add-to":
                 if let l = list(named: target, session) { _ = try? await engine.createTask(listID: l.id, title: value) }
             case "add-numbered":

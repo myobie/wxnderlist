@@ -23,6 +23,8 @@ public enum CommandBar {
         public var selected: TaskRecord?
         /// Every list (moves skip the selected item's own).
         public var lists: [ListRecord]
+        /// The same lists as the sidebar has them, in their folders: the choices of Move to and Add to.
+        public var groups: [ListGroup]
         public var themes: [String]
         public var soundOn: Bool
         public var sidebarHidden: Bool
@@ -36,11 +38,12 @@ public enum CommandBar {
         public var appearance: String
         public var font: String
 
-        public init(selected: TaskRecord?, lists: [ListRecord], themes: [String] = Theme.all.map(\.name), soundOn: Bool,
+        public init(selected: TaskRecord?, lists: [ListRecord], groups: [ListGroup]? = nil, themes: [String] = Theme.all.map(\.name), soundOn: Bool,
                     sidebarHidden: Bool = false, here: String? = nil, clipboardURL: String? = nil, recentLists: [String] = [],
                     appearance: String = "system", font: String = "theme") {
             self.selected = selected
             self.lists = lists
+            self.groups = groups ?? [ListGroup(lists: lists)]
             self.themes = themes
             self.soundOn = soundOn
             self.sidebarHidden = sidebarHidden
@@ -163,11 +166,11 @@ public enum CommandBar {
             return dueCommands(sel).map { Command($0.id, short[$0.id] ?? $0.label, $0.glyph) }
         case "move":
             guard let sel = c.selected else { return [] }
-            return c.lists.filter { $0.id != sel.listID }.map { Command("move:\($0.id)", name($0), "→") }
+            return c.groups.flatMap(\.lists).filter { $0.id != sel.listID }.map { Command("move:\($0.id)", name($0), "→") }
         case "theme":
             return c.themes.map { Command("theme:\($0)", $0, "◐") }
         case "add-to":
-            return c.lists.map { Command("addto:\($0.id)", name($0), "≡") }
+            return c.groups.flatMap(\.lists).map { Command("addto:\($0.id)", name($0), "≡") }
         case "appearance":
             return appearances.map { Command("appearance:\($0.value)", $0.label, "◑", c.appearance == $0.value ? "✓" : "") }
         case "font":
@@ -175,6 +178,29 @@ public enum CommandBar {
         default:
             return []
         }
+    }
+
+    /// A drill-in as it's drawn, filtered by what's typed: its title (`title`, or its own), then
+    /// for lists each folder's under the folder's name, as in the sidebar.
+    public static func drillSections(_ id: String, query: String = "", title: String? = nil, _ c: Context) -> [CommandBarSections.Section] {
+        let title = title ?? drillTitle(id)
+        let choices = matches(query, in: drill(id, c), limit: 100)
+        guard !choices.isEmpty else { return [] }
+        guard id == "move" || id == "add-to" else { return [.init(title: title, results: choices.map(CommandSearch.Result.command))] }
+        var out = [CommandBarSections.Section(title: title, results: [])]
+        for group in c.groups {
+            let ids = Set(group.lists.map(\.id))
+            let results = choices.filter { ids.contains(String($0.id.split(separator: ":", maxSplits: 1)[1])) }.map(CommandSearch.Result.command)
+            if results.isEmpty { continue }
+            if let folder = group.folder {
+                out.append(.init(title: folder.title, results: results, isFolder: true))
+            } else if out[out.count - 1].isFolder {
+                out.append(.init(title: "", results: results))
+            } else {
+                out[out.count - 1].results += results
+            }
+        }
+        return out
     }
 
     /// The `appearance` setting's choices.

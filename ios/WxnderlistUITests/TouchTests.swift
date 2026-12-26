@@ -451,6 +451,23 @@ final class TouchTests: XCTestCase {
         XCTAssert(element(app, "listTitleField").exists, "the menu opened the to-do:\n\(app.debugDescription)")
     }
 
+    /// Long-press ▸ Move to… has the lists as the sidebar does: Garden under its folder, Home, which isn't
+    /// a choice; not the to-do's own list. Garden takes the to-do.
+    @MainActor func testMoveToShowsFolders() {
+        let app = launch(animations: false, then: "new-folder:Home; new-list:Garden; file-list:Home=Garden; new-list:Books")
+        app.buttons["stamps"].firstMatch.press(forDuration: 1.2)
+        let move = app.buttons["Move to…"].firstMatch
+        XCTAssert(move.waitForExistence(timeout: 5), "no Move to… in the menu:\n\(app.debugDescription)")
+        move.tap()
+        let garden = app.buttons["Garden"].firstMatch
+        XCTAssert(garden.waitForExistence(timeout: 5), "no Garden to move to:\n\(app.debugDescription)")
+        XCTAssert(app.staticTexts["Home"].exists && !app.buttons["Home"].exists, "Home isn't the name over its lists:\n\(app.debugDescription)")
+        XCTAssert(app.buttons["Books"].exists && app.buttons["Inbox"].exists, "a list outside folders is missing:\n\(app.debugDescription)")
+        Thread.sleep(forTimeInterval: hold)
+        garden.tap()
+        XCTAssert(app.buttons["stamps"].firstMatch.waitForNonExistence(timeout: 5), "the to-do didn't move:\n\(app.debugDescription)")
+    }
+
     /// Long-press ▸ Due Date… opens When over the list; a day picked there is the to-do's, and the list stays.
     @MainActor func testLongPressSetsAnyDueDate() {
         let app = launch(animations: false)

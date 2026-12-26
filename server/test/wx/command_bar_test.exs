@@ -42,6 +42,16 @@ defmodule Wx.CommandBarTest do
     end
   end
 
+  test "drill-ins as drawn, lists in their folders, as in the shared fixture" do
+    groups = for [folder, ids] <- @fixture["groups"], do: {folder && %{title: folder}, Enum.map(ids, fn id -> Enum.find(@lists, &(&1.id == id)) end)}
+
+    for d <- @fixture["drill_sections"] do
+      shown = Wx.CommandBar.drill_sections(d["drill"], d["query"], context(d, %{groups: groups}))
+      got = for {title, folder?, results} <- shown, do: [title, folder?, Enum.map(results, fn {:command, c} -> elem(c, 0) end)]
+      assert got == d["sections"], "#{d["drill"]} #{d["query"]}"
+    end
+  end
+
   @search Path.expand("../../../fixtures/command_search.json", __DIR__) |> File.read!() |> Jason.decode!()
 
   test "commands and search together, with their sections, as in the shared fixture" do

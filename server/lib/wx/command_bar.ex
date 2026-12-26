@@ -7,7 +7,8 @@ defmodule Wx.CommandBar do
 
   A context is a map: `:selected` (a task or nil, with `:title`, `:kind`,
   `:completed`, `:starred`, `:list_id`, `:due_date`), `:lists` (maps with `:id`,
-  `:title`, `:is_inbox`), `:themes`, `:sound_on`, `:sidebar_hidden`, `:here`
+  `:title`, `:is_inbox`), `:groups` (the same lists in their folders, from
+  `Wx.ListGroups`), `:themes`, `:sound_on`, `:sidebar_hidden`, `:here`
   ("list:<id>" | "smart:<kind>" | nil), `:clipboard` (an address or nil) and
   `:recent_lists` (ids, newest first).
   """
@@ -29,7 +30,8 @@ defmodule Wx.CommandBar do
   @add_commands ~w(new-todo new-page add-link add-link-clipboard add-file new-list)
 
   defp context(c) do
-    Map.merge(%{selected: nil, lists: [], themes: [], sound_on: true, sidebar_hidden: false, here: nil, clipboard: nil, recent_lists: [], appearance: "system", font: "theme"}, c)
+    c = Map.merge(%{selected: nil, lists: [], themes: [], sound_on: true, sidebar_hidden: false, here: nil, clipboard: nil, recent_lists: [], appearance: "system", font: "theme"}, c)
+    Map.put_new(c, :groups, [{nil, c.lists}])
   end
 
   @doc "A list's name in a command (\"Inbox\" for the Inbox)."
@@ -181,15 +183,47 @@ defmodule Wx.CommandBar do
 
     case c.selected do
       nil -> []
-      sel -> for l <- c.lists, l.id != sel.list_id, do: {"move:" <> l.id, name(l), "→", ""}
+      sel -> for {_, lists} <- c.groups, l <- lists, l.id != sel.list_id, do: {"move:" <> l.id, name(l), "→", ""}
     end
   end
 
   def drill("theme", c), do: for(t <- context(c).themes, do: {"theme:" <> t, t, "◐", ""})
   def drill("appearance", c), do: for({v, l} <- @appearances, do: {"appearance:" <> v, l, "◑", mark(context(c).appearance == v)})
   def drill("font", c), do: for({v, l} <- @fonts, do: {"font:" <> v, l, "Aa", mark(context(c).font == v)})
-  def drill("add-to", c), do: for(l <- context(c).lists, do: {"addto:" <> l.id, name(l), "≡", ""})
+  def drill("add-to", c), do: for({_, lists} <- context(c).groups, l <- lists, do: {"addto:" <> l.id, name(l), "≡", ""})
   def drill(_, _), do: []
+
+  @doc """
+  A drill-in as it's drawn, filtered by what's typed: `[{title, folder?, results}]`. Its own title,
+  then for lists each folder's under the folder's name, as in the sidebar.
+  """
+  def drill_sections(id, query, c) do
+    choices = matches(query, drill(id, c), 100)
+
+    cond do
+      choices == [] -> []
+      id in ["move", "add-to"] -> in_folders(choices, id, context(c).groups)
+      true -> [{drill_title(id), false, commands_of(choices)}]
+    end
+  end
+
+  defp in_folders(choices, id, groups) do
+    groups
+    |> Enum.reduce([{drill_title(id), false, []}], fn {folder, lists}, [{title, folder?, before} | rest] = out ->
+      ids = MapSet.new(lists, & &1.id)
+      results = choices |> Enum.filter(fn {command, _, _, _} -> MapSet.member?(ids, command |> String.split(":", parts: 2) |> List.last()) end) |> commands_of()
+
+      cond do
+        results == [] -> out
+        folder -> [{folder.title, true, results} | out]
+        folder? -> [{"", false, results} | out]
+        true -> [{title, false, before ++ results} | rest]
+      end
+    end)
+    |> Enum.reverse()
+  end
+
+  defp commands_of(choices), do: Enum.map(choices, &{:command, &1})
 
   @doc "A drill-in's title."
   def drill_title("due"), do: "Due"

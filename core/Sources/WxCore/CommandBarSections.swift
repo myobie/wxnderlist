@@ -10,9 +10,12 @@ public enum CommandBarSections {
     public struct Section: Equatable, Sendable {
         public var title: String
         public var results: [CommandSearch.Result]
-        public init(title: String, results: [CommandSearch.Result]) {
+        /// A folder of the sidebar: its lists are drawn inside it.
+        public var isFolder: Bool
+        public init(title: String, results: [CommandSearch.Result], isFolder: Bool = false) {
             self.title = title
             self.results = results
+            self.isFolder = isFolder
         }
     }
 

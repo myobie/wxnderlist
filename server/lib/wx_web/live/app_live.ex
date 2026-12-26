@@ -248,7 +248,7 @@ defmodule WxWeb.AppLive do
       move_change: move_change,
       activity: activity_open && Wx.Web.activity_feed(user),
       history: reload_history(socket.assigns.history, user),
-      cmd: command_matches(socket.assigns, detail, lists, user),
+      cmd: command_matches(socket.assigns, detail, lists, sidebar, user),
       # Others with this list open (and what they have open): the header and row pills.
       present: present(socket.assigns.presence_topic, user)
     )
@@ -287,7 +287,7 @@ defmodule WxWeb.AppLive do
       link_candidates: detail && Web.link_candidates(user, detail, socket.assigns.link_others == detail.task.id),
       row_meta: Web.row_meta(socket.assigns.open ++ socket.assigns.done, user, local_date(socket)),
       list_text: (list && Wx.ListText.for_tasks(list.title, socket.assigns.all_tasks)) || nil,
-      cmd: command_matches(socket.assigns, detail, lists, user)
+      cmd: command_matches(socket.assigns, detail, lists, socket.assigns.sidebar, user)
     )
     |> split_cmd()
     |> then(&if(opened, do: assign(&1, unread_activity: Web.unread_activity(user)), else: &1))
@@ -2803,7 +2803,7 @@ defmodule WxWeb.AppLive do
   # command_search.json, shared with WxCore): nothing typed, the selection's main
   # commands, Add to and Go to; typed, commands, lists, items, "Show all results"
   # and the quick add row; inside a drill-in, its choices.
-  defp command_matches(%{cmd_open: true} = assigns, detail, lists, user) do
+  defp command_matches(%{cmd_open: true} = assigns, detail, lists, sidebar, user) do
     selected = detail && detail.task
     sound_on = Web.setting(user, "sounds", "true") == "true"
 
@@ -2814,7 +2814,7 @@ defmodule WxWeb.AppLive do
         _ -> nil
       end
 
-    context = %{selected: selected, lists: lists, themes: Wx.Theme.names(), sound_on: sound_on, sidebar_hidden: assigns.sidebar_hidden, here: here,
+    context = %{selected: selected, lists: lists, groups: Wx.ListGroups.groups(sidebar), themes: Wx.Theme.names(), sound_on: sound_on, sidebar_hidden: assigns.sidebar_hidden, here: here,
       appearance: Web.setting(user, "appearance", Wx.Theme.default_appearance(Web.setting(user, "theme", nil))), font: Web.setting(user, "font", "theme")}
     share = can_share?(%{view: assigns.view, lists: Map.new(lists, &{&1.id, &1})})
     commands = Wx.CommandBar.commands(context) ++ Wx.CommandBar.web_commands(assigns.show_completed, share)
@@ -2831,15 +2831,15 @@ defmodule WxWeb.AppLive do
       end
 
     if drill = assigns.cmd_drill do
-      shown = for c <- Wx.CommandBar.matches(q, Wx.CommandBar.drill(drill, context), 100), do: {:command, c}
-      {shown, [{Wx.CommandBar.drill_title(drill), shown}]}
+      sections = Wx.CommandBar.drill_sections(drill, q, context)
+      {Enum.flat_map(sections, &elem(&1, 2)), sections}
     else
       results = Wx.CommandBar.results(assigns.cmd_query, commands, Wx.CommandBar.defaults(context), Enum.map(lists, &{&1.id, titles[&1.id]}), hits)
-      {results, Wx.CommandBar.sections(assigns.cmd_query, results, [], context)}
+      {results, for({title, rows} <- Wx.CommandBar.sections(assigns.cmd_query, results, [], context), do: {title, false, rows})}
     end
   end
 
-  defp command_matches(_assigns, _detail, _lists, _user), do: {[], []}
+  defp command_matches(_assigns, _detail, _lists, _sidebar, _user), do: {[], []}
 
   # ⌘K's quick add: the add field's add, its dates read from the words, to `list_id` (nil: where the add field adds).
   defp quick_add(socket, text, list_id) do
@@ -2849,7 +2849,7 @@ defmodule WxWeb.AppLive do
 
   # Each section with the index of its first row.
   defp cmd_numbered(sections) do
-    {out, _} = Enum.map_reduce(sections, 0, fn {title, rows}, n -> {{title, rows, n}, n + length(rows)} end)
+    {out, _} = Enum.map_reduce(sections, 0, fn {title, folder?, rows}, n -> {{title, folder?, rows, n}, n + length(rows)} end)
     out
   end
 
@@ -3419,8 +3419,9 @@ defmodule WxWeb.AppLive do
         </form>
         <div role="listbox" aria-label="Commands">
           <%!-- Titled sections (Wx.CommandBar.sections); the index runs on across them, as ↑↓ does. --%>
-          <div :for={{title, rows, first} <- cmd_numbered(@cmd_sections)} role="group" aria-label={title != "" && title}>
-            <h3 :if={title != ""} class="wx-cmd-section">{title}</h3>
+          <div :for={{title, folder?, rows, first} <- cmd_numbered(@cmd_sections)} role="group" aria-label={title != "" && title} class={folder? && "wx-cmd-in-folder"}>
+            <h3 :if={title != "" and not folder?} class="wx-cmd-section">{title}</h3>
+            <h3 :if={folder?} class="wx-cmd-folder"><.icon name="icon-folder" class="wx-cmd-icon" /><span class="wx-grow">{title}</span></h3>
             <button :for={{r, i} <- Enum.with_index(rows, first)} role="option" aria-selected={to_string(i == @cmd_index)} class={["wx-cmd", i == @cmd_index && "wx-on"]} phx-click="cmd_run" phx-value-id={Wx.CommandBar.result_id(r)}>
               <% {icon, label, hint} = cmd_parts(r, @detail && @detail.task.completed) %>
               <.icon name={icon} class="wx-cmd-icon" /><span class="wx-grow">{label}</span><span class="wx-quiet"><%= case hint do %><% {:keys, ""} -> %><% {:keys, words} -> %><.keys words={words} /><% words -> %>{words}<% end %></span>
@@ -3616,7 +3617,7 @@ defmodule WxWeb.AppLive do
           <button phx-click="bulk" phx-value-action="star">Star</button>
           <button phx-click="bulk" phx-value-action="today">Due today</button>
           <form phx-change="bulk_move" class="wx-inline">
-            <select name="list_id"><option value="">Move to…</option><option :for={{id, l} <- Enum.sort_by(@lists, fn {_, l} -> {not l.is_inbox, l.title} end)} value={id}>{if l.is_inbox, do: "Inbox", else: l.title}</option></select>
+            <select name="list_id"><option value="">Move to…</option><%= for {folder, lists} <- Wx.ListGroups.groups(@sidebar) do %><optgroup :if={folder} label={folder.title}><option :for={l <- lists} value={l.id}>{l.title}</option></optgroup><option :for={l <- lists} :if={!folder} value={l.id}>{Wx.CommandBar.name(l)}</option><% end %></select>
           </form>
           <button phx-click="bulk" phx-value-action="delete">Delete</button>
           <button phx-click="clear_selection" class="wx-quiet"><.icon name="icon-hero-x-mark" /></button>

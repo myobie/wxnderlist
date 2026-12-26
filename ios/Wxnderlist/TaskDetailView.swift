@@ -740,11 +740,7 @@ struct TaskDetailView: View {
             } else if TaskRowState(task: task, pending: session.pendingCompletions).canTurnIntoPage {
                 Button { session.perform { try await $0.setKind(task.id, .page) } } label: { Label("Turn Into Page", icon: "doc.text") }
             }
-            Menu {
-                ForEach(((try? session.store.lists()) ?? []).filter { $0.id != task.listID }, id: \.id) { l in
-                    Button(l.displayName) { session.perform { try await $0.moveTask(task.id, toList: l.id) } }
-                }
-            } label: { Label("Move to List…", icon: "arrow.right") }
+            MoveToListMenu(taskID: task.id, listID: task.listID, title: "Move to List…")
             ShareLink(item: task.url.map { "\(task.title)\n\($0)" } ?? task.title) { Label("Share…", icon: "square.and.arrow.up") }
             Button { session.copyLink(task) } label: { Label("Copy Link", icon: "link") }
             // The page's writing, subtasks and links as Markdown (PageText.markdown): pasted on a page, the same blocks again.
