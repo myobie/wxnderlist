@@ -10,6 +10,13 @@ public enum UUIDv7 {
         return Date(timeIntervalSince1970: Double(ms) / 1000)
     }
 
+    /// Where the ids made at a time (to the millisecond) or later start, for comparing ids.
+    static func floor(_ date: Date) -> String {
+        let hex = String(UInt64(max(0, date.timeIntervalSince1970 * 1000)), radix: 16)
+        let ms = String(repeating: "0", count: max(0, 12 - hex.count)) + hex
+        return ms.prefix(8) + "-" + ms.dropFirst(8)
+    }
+
     /// The last millisecond and 12-bit counter handed out, so ids made in the
     /// same millisecond still sort in the order they were made (RFC 9562,
     /// method 1: the counter lives in rand_a). Things copied one after another

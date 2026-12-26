@@ -1083,8 +1083,12 @@ enum Place: Hashable {
 
     var unreadActivity: Int {
         _ = version
-        return (try? store.unreadActivityCount()) ?? 0
+        if unreadCache.version != version { unreadCache = (version, (try? store.unreadActivityCount()) ?? 0) }
+        return unreadCache.count
     }
+
+    /// The home screen asks each time it's drawn; the number changes only with the store.
+    @ObservationIgnored private var unreadCache = (version: -1, count: 0)
 
     func markActivityRead() {
         setSetting("activity_read_at", ISO8601DateFormatter().string(from: Date()))

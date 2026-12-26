@@ -55,9 +55,17 @@ extension Store {
     ///   doesn't bring in everything that was there as news), or
     /// - it's about a to-do you've opened since (your read marker for it).
     public func activity(limit: Int = 50) throws -> [ActivityItem] {
-        var items = try activityItems(limit: limit)
+        try marked(try activityItems(limit: limit), readAt: activityReadAt())
+    }
+
+    private func activityReadAt() throws -> Date { ISOTime.date(try setting("activity_read_at")) ?? .distantPast }
+
+    /// The items, with which are unread.
+    private func marked(_ items: [ActivityItem], readAt: Date) throws -> [ActivityItem] {
+        guard !items.isEmpty else { return [] }
+        var items = items
         let me = try currentUserID() ?? ""
-        let readAt = ISO8601DateFormatter().date(from: try setting("activity_read_at")) ?? .distantPast
+        let about = Set(items.compactMap(\.taskID))
         let (joined, seen) = try read { db -> ([String: Date], [String: Date]) in
             var joined: [String: Date] = [:]
             for m in try MembershipRecord.filter(Column("user_id") == me).fetchAll(db) {
@@ -72,7 +80,7 @@ extension Store {
                 }
             }
             var seen: [String: Date] = [:]
-            for r in try ReadMarkerRecord.filter(Column("user_id") == me).fetchAll(db) {
+            for r in try ReadMarkerRecord.filter(Column("user_id") == me && about.contains(Column("task_id"))).fetchAll(db) {
                 if let at = UUIDv7.date(of: r.readThroughID) { seen[r.taskID] = at }
             }
             return (joined, seen)
@@ -86,29 +94,34 @@ extension Store {
         return items
     }
 
-    private func activityItems(limit: Int) throws -> [ActivityItem] {
+    /// The newest `limit` items. With `after`, only those later than that, and without their words
+    /// (`words: false`): what the unread count needs. It reads the newest rows of each kind, not
+    /// every to-do and comment: the count is worked out again at every change.
+    private func activityItems(limit: Int, after: Date? = nil, words: Bool = true) throws -> [ActivityItem] {
         let me = try currentUserID() ?? ""
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        func date(_ s: String?) -> Date? { s.flatMap { iso.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) } }
-
         // Only lists I've accepted: an invitation's list is downloaded but hidden.
         let open = Set(try lists().map(\.id))
+        // Ids sort by time. Written times do too, to the second; a day's room for one with an offset.
+        let afterID = after.map(UUIDv7.floor) ?? ""
+        let afterTime = after.map { ISOTime.day($0.addingTimeInterval(-86_400)) } ?? ""
         return try read { db in
             var items: [ActivityItem] = []
-            var titles: [String: String] = [:]
-            var done: Set<String> = []
-            for t in try TaskRecord.fetchAll(db) where open.contains(t.listID) {
-                titles[t.id] = t.title
-                if t.completed { done.insert(t.id) }
-                if let by = t.createdByID, by != me, let at = UUIDv7.date(of: t.id) {
+            let tasks = TaskRecord.filter(open.contains(Column("list_id")))
+            for t in try tasks.filter(Column("created_by_id") != me && Column("id") >= afterID).order(Column("id").desc).limit(limit).fetchAll(db) {
+                if let by = t.createdByID, let at = UUIDv7.date(of: t.id) {
                     items.append(ActivityItem(kind: .created, actorID: by, at: at, taskID: t.id, listID: t.listID, text: t.title, via: t.createdVia))
                 }
-                if t.completed, let by = t.completedByID, by != me, let at = date(t.completedAt) {
+            }
+            for t in try tasks.filter(Column("completed") == true && Column("completed_by_id") != me && Column("completed_at") >= afterTime)
+                .order(Column("completed_at").desc).limit(limit).fetchAll(db) {
+                if let by = t.completedByID, let at = ISOTime.date(t.completedAt) {
                     items.append(ActivityItem(kind: .completed, actorID: by, at: at, taskID: t.id, listID: t.listID, text: t.title, via: t.completedVia))
                 }
-                // Assigned to me by someone else (the latest assignment; rows from before v16 have no time).
-                if t.assigneeID == me, let by = t.assignedByID, by != me, let at = date(t.assignedAt) {
+            }
+            // Assigned to me by someone else (the latest assignment; rows from before v16 have no time).
+            for t in try tasks.filter(Column("assignee_id") == me && Column("assigned_by_id") != me && Column("assigned_at") >= afterTime)
+                .order(Column("assigned_at").desc).limit(limit).fetchAll(db) {
+                if let by = t.assignedByID, let at = ISOTime.date(t.assignedAt) {
                     items.append(ActivityItem(kind: .assigned, actorID: by, at: at, taskID: t.id, listID: t.listID, text: t.title, via: t.assignedVia))
                 }
             }
@@ -120,11 +133,9 @@ extension Store {
                     items.append(ActivityItem(kind: .joined, actorID: m.userID, at: at, taskID: nil, listID: m.listID, text: ""))
                 }
             }
-            let myName = try UserRecord.fetchOne(db, key: me)?.name ?? ""
-            var comments: [String: Int] = [:]
-            for c in try CommentRecord.fetchAll(db) where open.contains(c.listID) {
-                comments[c.taskID, default: 0] += 1
-                guard c.authorID != me else { continue }
+            let myName = words ? try UserRecord.fetchOne(db, key: me)?.name ?? "" : ""
+            for c in try CommentRecord.filter(open.contains(Column("list_id")) && Column("author_id") != me && Column("id") >= afterID)
+                .order(Column("id").desc).limit(limit).fetchAll(db) {
                 if let at = UUIDv7.date(of: c.id) {
                     // "@John" in a comment tells John: it shows as "mentioned you", not "commented".
                     let mentionsMe = !myName.isEmpty && !Mention.inComment(c.text, names: [myName]).isEmpty
@@ -147,6 +158,21 @@ extension Store {
                     items.append(item)
                 }
             }
+            if let after { items.removeAll { $0.at <= after } }
+            items = Array(items.sorted { $0.at > $1.at }.prefix(limit))
+            guard words else { return items }
+            var titles: [String: String] = [:]
+            var done: Set<String> = []
+            let ids = Set(items.compactMap(\.taskID))
+            for t in try TaskRecord.filter(ids.contains(Column("id")) && open.contains(Column("list_id"))).fetchAll(db) {
+                titles[t.id] = t.title
+                if t.completed { done.insert(t.id) }
+            }
+            var comments: [String: Int] = [:]
+            for row in try Row.fetchAll(db, CommentRecord.filter(ids.contains(Column("task_id")) && open.contains(Column("list_id")))
+                .select(Column("task_id"), count(Column("id")).forKey("n")).group(Column("task_id"))) {
+                comments[row["task_id"]] = row["n"]
+            }
             var listTitles: [String: String] = [:]
             for l in try ListRecord.fetchAll(db) { listTitles[l.id] = l.isInbox ? "Inbox" : l.title }
             for i in items.indices {
@@ -155,27 +181,25 @@ extension Store {
                 items[i].taskComments = items[i].taskID.flatMap { comments[$0] } ?? 0
                 items[i].listTitle = items[i].kind == .invited ? items[i].text : items[i].listID.flatMap { listTitles[$0] }
             }
-            return Array(items.sorted { $0.at > $1.at }.prefix(limit))
+            return items
         }
     }
 
     /// Activity not seen yet (the rule is on `activity()`).
     public func unreadActivityCount() throws -> Int {
-        try activity(limit: 500).filter(\.unread).count
+        let readAt = try activityReadAt()
+        return try marked(activityItems(limit: 500, after: readAt, words: false), readAt: readAt).filter(\.unread).count
     }
 
     /// The newest thing someone else did on a to-do (added, completed or
     /// commented on it): opening the to-do after that has something to mark seen.
     public func latestActivity(onTask taskID: String) throws -> Date? {
         let me = try currentUserID() ?? ""
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return try read { db in
             var dates: [Date] = []
             if let t = try TaskRecord.fetchOne(db, key: taskID) {
                 if t.createdByID != nil, t.createdByID != me, let at = UUIDv7.date(of: t.id) { dates.append(at) }
-                if t.completed, t.completedByID != nil, t.completedByID != me, let s = t.completedAt,
-                   let at = iso.date(from: s) ?? ISO8601DateFormatter().date(from: s) { dates.append(at) }
+                if t.completed, t.completedByID != nil, t.completedByID != me, let at = ISOTime.date(t.completedAt) { dates.append(at) }
             }
             for c in try CommentRecord.filter(Column("task_id") == taskID).fetchAll(db) where c.authorID != me {
                 if let at = UUIDv7.date(of: c.id) { dates.append(at) }
