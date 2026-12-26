@@ -50,7 +50,44 @@ defmodule Wx.Backup do
   never quietly leaves a file out. Files go from storage to disk to the zip,
   never whole into memory.
   """
-  def export(%User{} = user) do
+  def export(%User{} = user), do: alone(user, fn -> make(user) end)
+
+  @doc "Runs `fun` unless a backup of this person's is being made or restored already, on any of the machines."
+  def alone(%User{id: id}, fun) do
+    sweep_leftovers()
+    lock = {{__MODULE__, id}, self()}
+    nodes = [node() | Node.list()]
+
+    if :global.set_lock(lock, nodes, 0) do
+      try do
+        fun.()
+      after
+        :global.del_lock(lock, nodes)
+      end
+    else
+      {:error, 429, %{error: "busy", message: "A backup of yours is already being made or restored. Try again when it's done."}}
+    end
+  end
+
+  # A server that stopped halfway leaves its temporary files. Six hours is longer than any backup takes.
+  @leftover_seconds 6 * 3600
+  @doc "Deletes the temporary files of backups that never finished (when the server starts, and before each backup)."
+  def sweep_leftovers do
+    old = System.os_time(:second) - @leftover_seconds
+
+    for path <- Path.wildcard(Path.join(System.tmp_dir!(), "wx-{backup,restore,upload}-*")),
+        {:ok, %{mtime: at}} <- [File.stat(path, time: :posix)],
+        at < old,
+        do: File.rm_rf(path)
+
+    :ok
+  end
+
+  # The most account.json may be: it's read whole into memory to restore it.
+  @max_account 256_000_000
+  defp max_account, do: Application.get_env(:wxnderlist, :max_backup_account_bytes, @max_account)
+
+  defp make(user) do
     data = account(user)
     max = Application.get_env(:wxnderlist, :max_backup_bytes, @max_export)
 
@@ -72,9 +109,16 @@ defmodule Wx.Backup do
       else
         missing = for {file, :missing} <- fetched, do: file.name
         files = for {file, :ok} <- fetched, do: ~c"files/#{file.id}"
-        File.write!(Path.join(dir, "account.json"), Jason.encode!(Map.put(data, :missing_files, missing)))
-        {:ok, _} = :zip.create(String.to_charlist(zip), [~c"account.json" | files], cwd: String.to_charlist(dir))
-        {:ok, zip, missing}
+        json = Path.join(dir, "account.json")
+        File.write!(json, Jason.encode_to_iodata!(Map.put(data, :missing_files, missing)))
+
+        # One that couldn't be restored isn't a backup.
+        if File.stat!(json).size > max_account() do
+          {:error, 413, %{error: "too_large", message: "Your lists and their history are too big for one backup (#{size_text(max_account())}). Export as JSON instead."}}
+        else
+          {:ok, _} = :zip.create(String.to_charlist(zip), [~c"account.json" | files], cwd: String.to_charlist(dir))
+          {:ok, zip, missing}
+        end
       end
     after
       File.rm_rf(dir)
@@ -172,7 +216,9 @@ defmodule Wx.Backup do
   isn't a backup. The zip is unpacked to a temporary folder and each file goes
   from there to storage, never whole into memory.
   """
-  def restore(%User{} = user, zip) when is_binary(zip) do
+  def restore(%User{} = user, zip) when is_binary(zip), do: alone(user, fn -> unpack(user, zip) end)
+
+  defp unpack(user, zip) do
     dir = temp_path("wx-restore")
 
     try do
@@ -212,6 +258,7 @@ defmodule Wx.Backup do
       {:ok, names}
     else
       :too_big -> {:error, 413, %{error: "too_large", message: "That backup unpacks to more than #{size_text(max)}."}}
+      :account_too_big -> {:error, 413, %{error: "too_large", message: "That backup's account.json is over #{size_text(max_account())}."}}
       _ -> not_a_backup
     end
   end
@@ -221,9 +268,13 @@ defmodule Wx.Backup do
     {:ok, file} = :file.open(zip, [:read, :raw, :binary])
 
     try do
-      Enum.reduce_while(entries, 0, fn {_name, _size, offset, packed}, total ->
-        case unpacked(file, offset, packed, max - total) do
+      Enum.reduce_while(entries, 0, fn {name, _size, offset, packed}, total ->
+        account? = name == ~c"account.json"
+        left = max - total
+
+        case unpacked(file, offset, packed, if(account?, do: min(left, max_account()), else: left)) do
           n when is_integer(n) -> {:cont, total + n}
+          :too_big when account? and left > 0 -> {:halt, :account_too_big}
           problem -> {:halt, problem}
         end
       end)

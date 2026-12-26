@@ -174,7 +174,7 @@ The apps are in English.
 | Add a device | Mac · iPhone · web | Settings ▸ Account: a QR code and a link that sign in on another device, and a code for one without a camera. They can be used once and expire after 15 minutes. |
 | Without an account | Mac · iPhone | Try it first, add an email later, when the server allows it ([guests.md](guests.md)). |
 | People on your own server | web | Settings ▸ People, for the admins of a [self-hosted server](self-hosting.md#people): add and remove people, make sign-in links, choose who's an admin. Settings ▸ This Server says how the server is doing. |
-| Profile | Mac · iPhone · web | Name, picture, and up to ten emails, each of which signs in and receives invitations. Link an Apple ID from Settings. |
+| Profile | Mac · iPhone · web | Name, picture, and up to ten emails, each of which signs in and receives invitations. Link an Apple ID from Settings in the apps; unlink it on the web. |
 | Offline | Mac · iPhone · `wx` | Everything works offline and syncs later. Other people's changes arrive live. The web needs a connection. |
 | Export | Mac · iPhone · web | All your data as JSON. |
 | Backup | Mac · iPhone · web · `wx` | Everything, files included, as a `.wxbackup` file. Restore it on any Wxnderlist server with Import. |

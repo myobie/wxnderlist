@@ -74,4 +74,56 @@ defmodule Wx.UserEmailsTest do
     UserEmails.delete_all(ann.id)
     assert Wx.Accounts.get_user_by_email("ann@work.example") == nil
   end
+
+  describe "a way to sign in added or removed is logged, and emailed" do
+    defp log(user), do: user |> Wx.Security.events() |> Enum.map(&Wx.Security.describe/1)
+
+    # Who's been told since last asked, by what it says first.
+    defp told(said \\ []) do
+      receive do
+        {:email, %{subject: "A way to sign in" <> _, to: [{_, to}], text_body: text}} -> told([{to, text |> String.split("\n") |> hd()} | said])
+        {:email, _} -> told(said)
+      after
+        0 -> Enum.sort(said)
+      end
+    end
+
+    test "an email: the main one hears; one that's removed hears too, also when it was the main one", %{ann: ann} do
+      add!(ann, "ann@work.example")
+      assert told() == [{ann.email, "Added the email ann@work.example."}]
+      # Confirming again says nothing twice.
+      {:ok, %{link: "/account/emails/" <> token}} = UserEmails.start(ann, "ann@home.example")
+      for _ <- 1..2, do: {:ok, _, _} = UserEmails.confirm(ann, token)
+      assert told() == [{ann.email, "Added the email ann@home.example."}]
+
+      {:ok, _} = UserEmails.remove(ann, "ann@home.example")
+      assert told() == Enum.sort([{ann.email, "Removed the email ann@home.example."}, {"ann@home.example", "Removed the email ann@home.example."}])
+
+      {:ok, _} = UserEmails.remove(ann, ann.email)
+      said = "Removed the email #{ann.email}."
+      assert told() == Enum.sort([{ann.email, said}, {"ann@work.example", said}])
+      assert log(ann) == [said, "Removed the email ann@home.example", "Added the email ann@home.example", "Added the email ann@work.example"] |> Enum.map(&String.trim_trailing(&1, "."))
+
+      # Refused: nothing happened, so nothing's said.
+      {:error, _} = UserEmails.remove(Repo.get!(Wx.User, ann.id), "ann@work.example")
+      assert told() == []
+    end
+
+    test "unlinking an Apple ID, unless its hidden address is the main email", %{ann: ann} do
+      link = &(&1 |> Ecto.Changeset.change(apple_sub: "apple-#{&1.id}") |> Repo.update!())
+      ann = link.(ann)
+      assert {:ok, %{apple: false}} = Router.call("DELETE", "users/#{ann.id}/apple_link", %{}, ann)
+      assert Repo.get!(Wx.User, ann.id).apple_sub == nil
+      assert told() == [{ann.email, "Unlinked the Apple ID."}]
+      assert log(ann) == ["Unlinked the Apple ID"]
+
+      # Not linked: nothing to do, or to say.
+      assert {:ok, %{apple: false}} = UserEmails.unlink_apple(Repo.get!(Wx.User, ann.id))
+      assert told() == []
+
+      hidden = link.(user!("pat")) |> Ecto.Changeset.change(email: "x1@privaterelay.appleid.com") |> Repo.update!()
+      assert {:error, {:invalid, "Your primary email is one Apple hides" <> _}} = UserEmails.unlink_apple(hidden)
+      assert Repo.get!(Wx.User, hidden.id).apple_sub
+    end
+  end
 end

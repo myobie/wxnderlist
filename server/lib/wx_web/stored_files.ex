@@ -96,7 +96,7 @@ defmodule WxWeb.StoredFiles do
     conn
     |> merge_resp_headers([
       {"content-type", type(path)},
-      {"content-disposition", disposition(filename)},
+      {"content-disposition", Wx.Storage.disposition(filename)},
       {"x-content-type-options", "nosniff"},
       {"content-security-policy", "sandbox; default-src 'none'"},
       {"cache-control", "private, max-age=3000"}
@@ -115,11 +115,5 @@ defmodule WxWeb.StoredFiles do
       {:ok, <<"RIFF", _::32, "WEBP", _::binary>>} -> "image/webp"
       _ -> "application/octet-stream"
     end
-  end
-
-  # The name as it is (RFC 6266), and in plain letters for what doesn't read that.
-  defp disposition(filename) do
-    plain = String.replace(filename, ~r/[^A-Za-z0-9 ._()-]/u, "_")
-    ~s(attachment; filename="#{plain}"; filename*=UTF-8''#{URI.encode(filename, &URI.char_unreserved?/1)})
   end
 end

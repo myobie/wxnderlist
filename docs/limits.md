@@ -6,7 +6,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 
 | What | At most |
 |---|---|
-| To-dos in a list (done ones count) | 10,000 |
+| To-dos in a list (done ones count) | 10,000. Completing a repeating to-do needs room for its next one. |
 | Lists a person has | 1,000 |
 | Lists in a shared folder | 500 |
 | Folders a person has | 200 |
@@ -30,12 +30,12 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | A person's or agent's name (`name_length`) | 255 characters |
 | A position key (`position_length`; fractional index, docs/architecture.md) | 2,000 bytes (Postgres can't index much past 2.7 KB; nothing ordered by hand gets near) |
 | A comment | 10,000 characters |
-| A note or page | 2 MB |
+| A note or page | 2 MB, and 2 MB of plain text |
 | A file | 1 GB (its `byte_size` a whole number; its upload URL takes exactly that many bytes, for 15 minutes) |
 | A file's name, and its type | 1,000 characters; 255 |
 | A profile picture | 10 MB (the same kind of upload URL; a new one sends the old one's bytes to be deleted) |
 | All of a person's files | 5 GB |
-| A backup | 2 GB of files (restoring: 2.1 GB uploaded, 3 GB unpacked) |
+| A backup | 2 GB of files, and 256 MB of everything else (`account.json`); restoring: 2.1 GB uploaded, 3 GB unpacked. One at a time for each person, made or restored. |
 | Settings in one write (`PUT /settings` with a list) | one for each setting there is (fixtures/settings.json), each key once |
 | Ids one request asks for (`?ids=`) | 1,000 (the apps ask for 100 at a time); more is a 422 |
 | Requests waiting on one connection | 1,000 |
@@ -68,7 +68,7 @@ These stop abuse, and are far above what anyone does by hand. These are the defa
 | An assistant's token requests (`oauth_token`; everyone on Claude.ai comes from a few addresses) | – | 3,000 a minute |
 | `wx login --agent` asking to be allowed (`agent_sign_in`) | – | 100 an hour |
 | Opening the page that allows it (`agent_sign_in_code`) | 100 an hour | – |
-| Sign-in links opened in an app or with `wx login --link`: asking whose it is, and signing in (`sign_in_link`) | – | 100 an hour |
+| Sign-in links opened on the web, in an app or with `wx login --link`: asking whose it is, and signing in (`sign_in_link`) | – | 100 an hour |
 | Sign-in codes typed in, right or wrong (`sign_in_code`) | – | 200 an hour |
 | Add a Device: a code for another device (`device_code`) | 5 an hour | – |
 | Trying it without an account (`guest`; also 2,000 a day from everyone) | – | 5 a day |

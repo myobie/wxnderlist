@@ -5,7 +5,7 @@ defmodule Wx.Mailer do
   @doc "Whether this server sends email (without a provider, mail only goes to the log)."
   def on?, do: Application.get_env(:wxnderlist, __MODULE__)[:adapter] != Swoosh.Adapters.Logger
 
-  @kinds ~w(sign_in new_sign_in add_email delete_account invitation notification reminder report diagnostic alert test)
+  @kinds ~w(sign_in new_sign_in ways_in_changed add_email delete_account invitation notification reminder report diagnostic alert test)
 
   @doc "The kinds of email `send/2` counts (`wx_emails_count` in Wx.Metrics)."
   def kinds, do: @kinds
@@ -474,6 +474,17 @@ defmodule Wx.Emails do
     Someone signed in to your Wxnderlist account on #{device || "a new device"}#{if method == "email", do: "", else: " with #{String.capitalize(method)}"}.
 
     If that was you, there's nothing to do. If not, sign that device out in Settings ▸ Account (#{url("/app/settings/account")}).
+    """)
+  end
+
+  def ways_in_changed(user, said) do
+    new()
+    |> to_user(user)
+    |> subject("A way to sign in to your Wxnderlist account changed")
+    |> text_body("""
+    #{said}.
+
+    If that was you, there's nothing to do. If not, someone else is signed in to your account: sign out the devices you don't know, and check your emails, in Settings ▸ Account (#{url("/app/settings/account")}).
     """)
   end
 

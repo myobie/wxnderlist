@@ -219,6 +219,16 @@ defmodule WxWeb.SettingsPane do
     end
   end
 
+  def handle_event("unlink_apple", _, socket) do
+    user = Wx.Repo.get!(Wx.User, socket.assigns.user.id)
+
+    case Wx.Api.Router.call("DELETE", "users/#{user.id}/apple_link", %{}, user) do
+      {:ok, _} -> {:noreply, socket |> assign(email_note: "Your Apple ID is unlinked.", email_link: nil) |> load()}
+      {:error, _, %{message: message}} -> {:noreply, assign(socket, email_note: message, email_link: nil)}
+      {:error, _, _} -> {:noreply, assign(socket, email_note: "Couldn't unlink your Apple ID. Try again.", email_link: nil)}
+    end
+  end
+
   # Add a device: a link (as a QR code, and to copy) and a code, made when asked.
   def handle_event("add_device", _, socket) do
     # The same route the apps use (Wx.Api.Router, users/:id/sign_in_code).
@@ -340,8 +350,12 @@ defmodule WxWeb.SettingsPane do
       </form>
       <p :if={@email_note} role="status" id="email-note">{@email_note}</p>
       <p :if={@email_link}>This server doesn't send email: <a href={@email_link} class="wx-link">open the link here</a>.</p>
-      <%!-- Linked in the apps (Settings ▸ Account): the web only says so. --%>
-      <SettingsPage.setting :if={@user.apple_sub} label="Apple ID" id="apple-id"><span class="wx-quiet">Linked</span></SettingsPage.setting>
+      <%!-- Linked in the apps (Settings ▸ Account). --%>
+      <SettingsPage.setting :if={@user.apple_sub} label="Apple ID" id="apple-id">
+        <span class="wx-quiet">Linked</span>
+        <button type="button" phx-click="unlink_apple" phx-target="#settings-pane" id="unlink-apple"
+          data-confirm="Unlink your Apple ID? Sign in with your email from then on.">Unlink…</button>
+      </SettingsPage.setting>
     </section>
 
     <section id="devices">

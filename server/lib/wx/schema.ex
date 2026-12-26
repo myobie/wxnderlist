@@ -63,7 +63,9 @@ defmodule Wx.User do
     |> validate_required([:name, :email])
     |> Wx.Limits.validate_text(:name, :name_length)
     |> validate_change(:avatar_key, fn :avatar_key, key ->
-      if is_nil(key) or String.starts_with?(key, "avatars/#{user.id}/"), do: [], else: [avatar_key: "must be one of your uploads"]
+      # Exactly as Wx.Accounts.avatar_upload/4 makes them.
+      made? = is_binary(key) and String.starts_with?(key, "avatars/#{user.id}/") and String.replace_prefix(key, "avatars/#{user.id}/", "") =~ ~r/\A[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/
+      if is_nil(key) or made?, do: [], else: [avatar_key: "must be one of your uploads"]
     end)
     |> validate_format(:email, ~r/^[^\s@]+@[^\s@]+$/)
     |> unique_constraint(:email, name: :users_email_index)
@@ -234,6 +236,7 @@ defmodule Wx.Task do
     # the title changes, so an older, longer title can still be completed or moved.
     |> validate_length(:title, max: @max_title)
     |> validate_length(:url, max: 4000)
+    |> Wx.Schema.Validations.validate_not_script(:url)
     |> only_todos_complete()
     |> Wx.Schema.Validations.validate_position(:position)
   end
@@ -274,6 +277,13 @@ defmodule Wx.Schema.Validations do
   end
 
   def drop_nulls(attrs, _keys), do: attrs
+
+  @doc "An address can't be a script, or a file on one computer. Browsers skip spaces and control characters in a scheme, so they don't count."
+  def validate_not_script(changeset, field) do
+    validate_change(changeset, field, fn ^field, value ->
+      if String.replace(value, ~r/[\x00-\x20]/, "") =~ ~r/\A(javascript|data|vbscript|file):/i, do: [{field, "can't be a script or a file on one computer"}], else: []
+    end)
+  end
 
   def validate_position(changeset, field) do
     validate_change(changeset, field, fn ^field, value ->

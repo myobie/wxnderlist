@@ -3,7 +3,7 @@ defmodule Wx.Security do
   The security log and devices.
 
   - The log records what happened to an account: sign-ins (with the device),
-    sign-outs, revoked devices, secret URLs created, first used or revoked,
+    sign-outs, revoked devices, emails and Apple IDs added or removed, secret URLs created, first used or revoked,
     agents, exports. Only the account's owner sees it.
   - Devices are the account's tokens (one per signed-in app or CLI profile).
     A token that hasn't been used for 90 days stops working; any device can
@@ -66,6 +66,10 @@ defmodule Wx.Security do
     case kind do
       # A browser's name has its own "on": "Safari on iPhone".
       "signed_in" -> "Signed in #{if WxWeb.Browser.name?(device), do: "with", else: "on"} #{device}" <> if(d["method"] in [nil, "email"], do: "", else: ", with #{String.capitalize(d["method"])}")
+      "email_added" -> "Added the email #{d["email"]}"
+      "email_removed" -> "Removed the email #{d["email"]}"
+      "apple_linked" -> "Linked an Apple ID"
+      "apple_unlinked" -> "Unlinked the Apple ID"
       "account_kept" -> "Added an email to this account"
       "signed_out" -> "Signed out #{if WxWeb.Browser.name?(device), do: "in", else: "on"} #{device}"
       "device_revoked" -> "Signed out #{device} from another device"
@@ -155,6 +159,20 @@ defmodule Wx.Security do
     unless new_user? or user.kind == "agent" do
       user |> Wx.Emails.new_sign_in(device, method) |> Wx.Mailer.send("new_sign_in")
     end
+
+    :ok
+  end
+
+  @doc """
+  A way to sign in was added or removed: logs it, and emails the person at `addresses` (their
+  main one; one that was just removed too, since whoever removed it may not be them).
+  """
+  def ways_in_changed(%User{} = user, kind, detail, addresses) do
+    record(user, kind, detail)
+    said = describe(%Event{kind: to_string(kind), detail: Map.new(detail, fn {k, v} -> {to_string(k), v} end)})
+
+    for address <- Enum.uniq(addresses), is_binary(address), not String.ends_with?(address, ".invalid"),
+        do: %{user | email: address} |> Wx.Emails.ways_in_changed(said) |> Wx.Mailer.send("ways_in_changed")
 
     :ok
   end

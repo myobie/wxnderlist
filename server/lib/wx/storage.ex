@@ -8,6 +8,12 @@ defmodule Wx.Storage do
   own disk, with `FILES_DIR`) and `Wx.Storage.Memory` (tests).
   """
 
+  @doc "The header that saves a download under its name: as it is (RFC 6266), and in plain letters for what doesn't read that."
+  def disposition(filename) do
+    plain = String.replace(filename, ~r/[^A-Za-z0-9 ._()-]/u, "_")
+    ~s(attachment; filename="#{plain}"; filename*=UTF-8''#{URI.encode(filename, &URI.char_unreserved?/1)})
+  end
+
   @callback upload_url(key :: String.t(), content_type :: String.t(), byte_size :: non_neg_integer) :: {:ok, String.t()} | {:error, term}
   @callback download_url(key :: String.t(), filename :: String.t()) :: {:ok, String.t()} | {:error, term}
   @callback exists?(key :: String.t()) :: boolean
@@ -97,12 +103,10 @@ defmodule Wx.Storage.S3 do
 
   @impl true
   def download_url(key, filename) do
-    disposition = "attachment; filename=\"#{String.replace(filename, "\"", "")}\""
-
     url_config()
     |> ExAws.S3.presigned_url(:get, Wx.Storage.bucket(), key,
       expires_in: @expires_in,
-      query_params: [{"response-content-disposition", disposition}]
+      query_params: [{"response-content-disposition", Wx.Storage.disposition(filename)}]
     )
   end
 

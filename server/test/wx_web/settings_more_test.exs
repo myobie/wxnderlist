@@ -143,4 +143,14 @@ defmodule WxWeb.SettingsMoreTest do
     assert Wx.Repo.get!(Wx.User, ann.id).email == "ann@work.example"
     refute html =~ ~s(phx-value-email="ann@work.example")
   end
+
+  test "an Apple ID can be unlinked in Settings", %{conn: conn} do
+    ann = user!("ann") |> Ecto.Changeset.change(apple_sub: "ann-apple") |> Wx.Repo.update!()
+    {:ok, view, _} = live(sign_in(conn, ann), "/app/settings/account")
+    html = view |> element("#unlink-apple") |> render_click()
+    assert html =~ "Your Apple ID is unlinked."
+    refute has_element?(view, "#apple-id")
+    assert Wx.Repo.get!(Wx.User, ann.id).apple_sub == nil
+    assert render(view) =~ "Unlinked the Apple ID"
+  end
 end

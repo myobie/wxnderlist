@@ -353,6 +353,12 @@ defmodule Wx.SecurityReviewTest do
     for {path, params} <- [{"emails", %{"email" => "x@example.com"}}, {"apple_link", %{"identity_token" => "x"}}, {"sign_in_code", %{}}, {"email_code", %{"email" => "x@example.com"}}] do
       assert {:error, 403, _} = Router.call("POST", "users/#{agent.id}/#{path}", params, agent)
     end
+
+    assert {:error, 403, _} = Router.call("DELETE", "users/#{agent.id}/apple_link", %{}, agent)
+    # Nor anyone someone else's.
+    ann = user!("ann") |> Ecto.Changeset.change(apple_sub: "ann-apple") |> Wx.Repo.update!()
+    assert {:error, _, _} = Router.call("DELETE", "users/#{ann.id}/apple_link", %{}, user!("bob"))
+    assert Wx.Repo.get!(Wx.User, ann.id).apple_sub
   end
 
   test "a list's history doesn't follow a to-do to a list its reader can't see" do

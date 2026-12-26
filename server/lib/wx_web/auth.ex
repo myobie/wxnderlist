@@ -174,7 +174,7 @@ defmodule WxWeb.SessionController do
   Where the app runs, the first button opens it and signs in there (`Wx.SignIn.app_link/1`).
   """
   def link(conn, %{"token" => link} = params) do
-    case Wx.SignIn.peek(link) do
+    case with(:ok <- link_rate(conn), do: Wx.SignIn.peek(link)) do
       {:ok, email} ->
         app = if open_in_app?(conn), do: Wx.SignIn.app_link(link)
 
@@ -192,10 +192,16 @@ defmodule WxWeb.SessionController do
           fields: if(is_binary(params["return_to"]), do: [{"return_to", params["return_to"]}], else: [])
         )
 
+      {:error, {:rate_limited, action, wait}} ->
+        render_form(conn, %{step: :email, error: Wx.Rates.message(action, wait)})
+
       {:error, :expired} ->
         render_form(conn, %{step: :email, error: "That link has expired or was already used."})
     end
   end
+
+  # As for the apps (WxWeb.ApiController): one count for both, so nobody tries links by the thousand.
+  defp link_rate(conn), do: Wx.Rates.check(:sign_in_link, network: WxWeb.ClientIP.from_conn(conn))
 
   # On an iPhone, iPad or Mac, unless this browser is in the middle of something that signing in
   # here finishes (connecting an assistant, allowing `wx`, joining a list, adding an email).
@@ -214,9 +220,10 @@ defmodule WxWeb.SessionController do
   defp who(email), do: if(String.ends_with?(email, ".invalid"), do: "the account it was made in", else: email)
 
   def use_link(conn, %{"token" => link} = params) do
-    case Wx.SignIn.finish_link(link, device: WxWeb.Browser.name(conn)) do
+    case with(:ok <- link_rate(conn), do: Wx.SignIn.finish_link(link, device: WxWeb.Browser.name(conn))) do
       {:ok, %{token: token, new_account: new?, new_user: new_user?}} -> WxWeb.Auth.sign_in(conn, token, params["return_to"], new_account: new?, new_user: new_user?)
       {:error, :closed} -> render_form(conn, %{step: :email, error: Wx.SelfHosted.ask()})
+      {:error, {:rate_limited, action, wait}} -> render_form(conn, %{step: :email, error: Wx.Rates.message(action, wait)})
       {:error, _} -> render_form(conn, %{step: :email, error: "That link has expired or was already used."})
     end
   end

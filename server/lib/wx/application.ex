@@ -9,6 +9,8 @@ defmodule Wx.Application do
   def start(_type, _args) do
     Wx.Rates.configure()
 
+    Wx.Backup.sweep_leftovers()
+
     children = [
       # Recent errors in memory (GET /_status), first so it hears everything after.
       Wx.Errors,

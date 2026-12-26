@@ -169,6 +169,7 @@ defmodule Wx.UserEmails do
         length(list(user)) >= @max -> {:error, {:invalid, "An account can have #{@max} emails at most."}}
         true ->
           %UserEmail{id: UUIDv7.generate(), user_id: user.id, email: email, inserted_at: DateTime.utc_now()} |> Repo.insert!()
+          Wx.Security.ways_in_changed(user, :email_added, [email: email], [user.email])
           {:ok, user, email}
       end
     else
@@ -194,8 +195,10 @@ defmodule Wx.UserEmails do
           row = Repo.get!(User, user.id)
           %Result{value: row, changes: [row], users: users}
         end)
+        |> tap(fn result -> if match?({:ok, _}, result), do: Wx.Security.ways_in_changed(user, :email_removed, [email: email], [next, email]) end)
       true ->
         Repo.delete_all(from e in UserEmail, where: e.user_id == ^user.id and fragment("lower(?)", e.email) == ^email)
+        Wx.Security.ways_in_changed(user, :email_removed, [email: email], [user.email, email])
         {:ok, %{removed: email}}
     end
   end
@@ -209,10 +212,30 @@ defmodule Wx.UserEmails do
         nil ->
           Repo.update_all(where(User, id: ^user.id), set: [apple_sub: sub])
           Wx.AppleTokens.keep(user, code, Wx.AppleAuth.client_id(claims))
+          Wx.Security.ways_in_changed(user, :apple_linked, [], [user.email])
           {:ok, %{apple: true}}
       end
     else
       other -> {:error, {:invalid, Wx.AppleAuth.unchecked_message(other)}}
+    end
+  end
+
+  @doc """
+  Unlinks the Apple ID: Sign in with Apple doesn't find this account by it any more, and Apple is
+  told (Wx.AppleTokens.revoke/1). Then Apple stops passing on mail to a hidden address of theirs,
+  so while that's the main email it can't be unlinked.
+  """
+  def unlink_apple(%User{} = user) do
+    cond do
+      is_nil(user.apple_sub) -> {:ok, %{apple: false}}
+      Wx.Guests.guest?(user) or is_nil(user.email) -> {:error, {:invalid, "Add an email first: the Apple ID is your only way to sign in."}}
+      String.ends_with?(String.downcase(user.email), "@privaterelay.appleid.com") ->
+        {:error, {:invalid, "Your primary email is one Apple hides for you, and it stops working without the Apple ID. Add another email and remove that one first."}}
+      true ->
+        Repo.update_all(where(User, id: ^user.id), set: [apple_sub: nil])
+        Wx.AppleTokens.revoke(user)
+        Wx.Security.ways_in_changed(user, :apple_unlinked, [], [user.email])
+        {:ok, %{apple: false}}
     end
   end
 

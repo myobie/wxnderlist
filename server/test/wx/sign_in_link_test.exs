@@ -193,6 +193,9 @@ defmodule Wx.SignInLinkTest do
                  build_conn() |> from.() |> post(path, %{token: good}) |> json_response(429)
       end
 
+      # The web page counts with them: neither opening a link nor its button gets past.
+      assert build_conn() |> from.() |> get("/sign_in/#{good}") |> html_response(200) =~ "Too many sign-in links"
+      assert build_conn() |> from.() |> post("/sign_in/#{good}") |> html_response(200) =~ "Too many sign-in links"
       assert SignIn.link_live?(good)
     end
 

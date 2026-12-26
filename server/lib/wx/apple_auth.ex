@@ -91,6 +91,8 @@ defmodule Wx.AppleAuth do
 
           by_email && is_nil(by_email.deleted_at) ->
             Repo.update_all(where(User, id: ^by_email.id), set: [apple_sub: sub])
+            # (The email about the new sign-in says it was with Apple.)
+            Wx.Security.record(by_email, :apple_linked)
             {by_email, false, false}
 
           email ->

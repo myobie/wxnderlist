@@ -24,7 +24,7 @@ defmodule Wx.Note do
   def create_changeset(note, attrs), do: changeset(note, attrs)
 
   def changeset(note, attrs) do
-    note |> cast(attrs, @fields) |> validate_required([:body]) |> Wx.Limits.validate_bytes(:body, :document_bytes)
+    note |> cast(attrs, @fields) |> validate_required([:body]) |> Wx.Limits.validate_bytes(:body, :document_bytes) |> Wx.Limits.validate_bytes(:plain_text, :document_bytes)
   end
 end
 
@@ -56,6 +56,7 @@ defmodule Wx.Page do
     changeset
     |> validate_required([:body])
     |> Wx.Limits.validate_bytes(:body, :document_bytes)
+    |> Wx.Limits.validate_bytes(:plain_text, :document_bytes)
     |> then(&if get_field(&1, :plain_text) == nil, do: put_change(&1, :plain_text, ""), else: &1)
   end
 end
@@ -151,7 +152,7 @@ defmodule Wx.Link do
     |> update_change(:url, &(&1 && String.trim(&1)))
     |> validate_required([:url, :position])
     |> validate_format(:url, @scheme, message: "must be an address with a scheme (https:, message:, mailto:…)")
-    |> validate_format(:url, ~r/^(?!javascript:|data:|vbscript:|file:)/i, message: "can't be a script or a file on one computer")
+    |> Wx.Schema.Validations.validate_not_script(:url)
     |> validate_length(:url, max: 4000)
     |> validate_length(:title, max: 1000)
     |> validate_length(:description, max: 4000)
@@ -223,6 +224,7 @@ defmodule Wx.Attachment do
     file
     |> cast(attrs, [:name, :state])
     |> validate_required([:name])
+    |> validate_length(:name, max: 1000)
     |> validate_inclusion(:state, ["pending", "ready"])
     |> validate_change(:state, fn :state, state -> if file.state == "ready" and state != "ready", do: [state: "can't go back to pending"], else: [] end)
   end

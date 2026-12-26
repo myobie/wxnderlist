@@ -369,6 +369,7 @@ defmodule Wx.Api.Router do
   end
 
   defp route("POST", ["users", id, "apple_link"], params, %{id: id} = user), do: plain(Wx.UserEmails.link_apple(user, params["identity_token"], params["nonce_secret"], params["authorization_code"]))
+  defp route("DELETE", ["users", id, "apple_link"], _params, %{id: id} = user), do: plain(Wx.UserEmails.unlink_apple(user))
 
   # A guest adding an email or Apple ID (Wx.Guests).
   defp route("POST", ["users", id, "email_code"], params, %{id: id} = user) do

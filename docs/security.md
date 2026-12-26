@@ -16,11 +16,12 @@ How people's data is protected. The connection to the server is encrypted when i
 - Device tokens expire after 90 days unused. Settings lists your devices and revokes any of them.
 - Signing in again in the Mac or iPhone app replaces its last sign-in there, which stops working. The app recognises itself by a random id it made, not by anything about the hardware: the iPhone app keeps it in the Keychain (it outlasts deleting the app), the Mac app in its own folder. The id signs nobody in, and only replaces sign-ins of the account being signed in to. A sign-in without one (a browser, an older app, `wx`) stays until it's signed out or expires.
 - The session cookie is `Secure`, and HSTS is sent, when the server's address is https (`PHX_SCHEME`).
-- Each account has a security log in Settings: sign-ins, new devices, revoked tokens, agents, exports. A new device signing in also sends an email.
+- Each account has a security log in Settings: sign-ins, new devices, revoked tokens, emails and Apple IDs added or removed, agents, exports. A new device signing in also sends an email, and so does adding or removing an email or Apple ID (a removed address is told too).
 
 ## People on a self-hosted server
 
 - `Wx.Accounts.create_user/2` makes every account. With the setting on, it refuses anything that isn't an admin adding someone, the server's command line, or a person making an agent.
+- With `compose.yaml`, the server runs as an ordinary user with no extra rights, and can write nowhere but `/tmp`.
 - Someone without an account hears the same thing everywhere: "Ask whoever runs this server to add you." Asking for a code looks the same for an address that's here and one that isn't. Only the one that's here gets an email.
 - People on the server can tell whether an address is on it, by inviting it to a list. Invitations are [rate limited](limits.md#rate-limits).
 - Managing people needs an admin signed in on the web. An app's token, an assistant or an agent can't do it, whoever it acts as. An admin's app can't make a code for another device either, because that code could sign in on the web.
@@ -34,7 +35,7 @@ How people's data is protected. The connection to the server is encrypted when i
 - Attachment links are signed and short-lived. Upload URLs take exactly the declared size (Content-Length is signed) and last 15 minutes; profile pictures too (10 MB at most). A server that keeps files in a folder answers those addresses itself: each works for one file, and only to upload or only to download. Files are always sent as downloads, never shown as a page, because they come from people and the address is the app's own (`WxWeb.StoredFiles`).
 - Files people attach are marked as downloaded on the Mac, so macOS checks them before they open.
 - Apple's own sign-in button only shows for our servers. The token it gives carries the name of the server it was asked for, so it doesn't work at another one. Tokens from older apps have no name in them and are still taken.
-- Signing in with Apple sends Apple's one-time code along. The server trades it for Apple's refresh token and keeps that encrypted on the account. Deleting the account revokes it at Apple, so the app no longer shows as using that Apple ID (`Wx.AppleTokens`). Accounts that signed in before this have no token to revoke. It needs a Sign in with Apple key (`APPLE_SIGN_IN_KEY`, `APPLE_SIGN_IN_KEY_ID`, `APPLE_TEAM_ID`); without one nothing is kept or revoked.
+- Signing in with Apple sends Apple's one-time code along. The server trades it for Apple's refresh token and keeps that encrypted on the account. Deleting the account, or unlinking the Apple ID in the web app's Settings, revokes it at Apple, so the app no longer shows as using that Apple ID (`Wx.AppleTokens`). Accounts that signed in before this have no token to revoke. It needs a Sign in with Apple key (`APPLE_SIGN_IN_KEY`, `APPLE_SIGN_IN_KEY_ID`, `APPLE_TEAM_ID`); without one nothing is kept or revoked.
 - A push token is hex only and belongs to one sign-in. Registering it again moves it to the new sign-in, so when someone else signs in on the same phone, the last person's notifications stop there.
 
 ## Assistants and agents

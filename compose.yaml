@@ -68,11 +68,24 @@ services:
       interval: 5s
       start_period: 120s
       retries: 20
+    # Runs as the image's own user from the start, with no extra rights, and can only write to
+    # /tmp: a disk of its own, for backups being made and restored.
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /tmp
+    # Every app's connection is an open file.
+    ulimits:
+      nofile: ${WX_OPEN_FILES:-262144}
     # Anything else in .env reaches the server too: the optional settings in docs/self-hosting.md.
     env_file: .env
     environment:
       # An admin adds people; nobody signs up (docs/self-hosting.md, People).
       SELF_HOSTED: "on"
+      HOME: /tmp
+      RELEASE_TMP: /tmp
       DATABASE_URL: ecto://wx:${POSTGRES_PASSWORD}@db/wxnderlist
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env (openssl rand -base64 48)}
       PHX_HOST: ${WX_HOST:?set WX_HOST in .env (the name clients use to reach this machine)}
