@@ -23,10 +23,10 @@ defmodule Wx.Limits do
     if count + adding <= get(name), do: :ok, else: {:error, {:invalid, "#{message} (at most #{get(name)})."}}
   end
 
-  def task(list_id), do: tasks_counted(count(from t in Task, where: t.list_id == ^list_id and is_nil(t.deleted_at)))
+  def task(list_id, adding \\ 1), do: tasks_counted(count(from t in Task, where: t.list_id == ^list_id and is_nil(t.deleted_at)), adding)
 
   @doc "The to-do limit for a list holding this many (when they were counted with something else)."
-  def tasks_counted(n), do: check(:tasks_per_list, n, "This list is full")
+  def tasks_counted(n, adding \\ 1), do: check(:tasks_per_list, n, "This list is full", adding)
 
   def list(%User{id: id}) do
     own = count(from m in ListMembership, where: m.user_id == ^id and m.status == "accepted" and is_nil(m.deleted_at))

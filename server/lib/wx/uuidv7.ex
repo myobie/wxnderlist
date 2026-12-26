@@ -16,6 +16,16 @@ defmodule Wx.UUIDv7 do
     Ecto.UUID.load!(<<ms::48, 7::4, within::12, 2::2, random::62>>)
   end
 
+  @doc """
+  The same id every time for `name` within `id`, with `id`'s time: for rows the server makes from
+  a request that can come twice.
+  """
+  def derive(id, name) do
+    {:ok, <<ms::48, _::bitstring>>} = Ecto.UUID.dump(id)
+    <<a::12, b::62, _::bitstring>> = :crypto.hash(:sha256, [String.downcase(id), 0, name])
+    Ecto.UUID.load!(<<ms::48, 7::4, a::12, 2::2, b::62>>)
+  end
+
   @doc "The time in a UUIDv7 (its first 48 bits, milliseconds); the epoch for anything else."
   def timestamp(id) do
     case Ecto.UUID.dump(id) do

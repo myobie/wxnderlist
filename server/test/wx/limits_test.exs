@@ -166,4 +166,23 @@ defmodule Wx.LimitsTest do
     assert {:error, 422, %{message: _}} = Wx.Api.Router.call("POST", "lists/#{c.task.list_id}/duplicate", %{"id" => id}, c.ann)
     assert %{deleted_at: %DateTime{}} = Wx.Repo.get!(Wx.List, id)
   end
+
+  test "completing a repeating to-do in a full list is refused: the next one has no room", c do
+    list = list!(c.ann, "Chores")
+    plants = task!(c.ann, list, "water plants", %{"recurrence_type" => "week", "recurrence_interval" => 1, "due_date" => "2026-12-26"})
+    once = task!(c.ann, list, "fix the tap")
+    limit(%{tasks_per_list: 2})
+    complete = fn task -> Router.call("PUT", "tasks/#{task.id}", %{"revision" => reload(task).revision, "completed" => true}, c.ann) end
+
+    assert {:error, 422, %{message: "This list is full" <> _}} = complete.(plants)
+    refute reload(plants).completed
+    # One that doesn't repeat makes nothing new.
+    assert {:ok, _} = complete.(once)
+
+    limit(%{tasks_per_list: 3})
+    assert {:ok, _} = complete.(plants)
+    # Done again after being undone: its next one is there already, so it needs no room.
+    {:ok, _} = Router.call("PUT", "tasks/#{plants.id}", %{"revision" => reload(plants).revision, "completed" => false}, c.ann)
+    assert {:ok, _} = complete.(plants)
+  end
 end

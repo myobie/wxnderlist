@@ -374,7 +374,11 @@ defmodule Wx.History do
     end
   end
 
-  @doc "Puts a list back the way it was at a moment: to-dos made since are deleted, deleted ones come back, changes are undone."
+  @doc """
+  Puts a list back the way it was at a moment: to-dos made since are deleted, deleted ones come
+  back, ones that moved away since come back too, changes are undone. A to-do that wasn't in the
+  list then and isn't now is another list's: it's left as it is.
+  """
   def restore_list(%User{} = user, list_id, %DateTime{} = at) do
     if Wx.UUIDv7.valid?(list_id) and Wx.Sync.Reads.readable_list?(user, list_id) do
       # The latest snapshot of each thing at or before the moment, and the things made after it.
@@ -383,9 +387,13 @@ defmodule Wx.History do
       # To-dos made since go first: a full list has room for the ones coming back.
       results =
         for {id, entity} <- Enum.sort_by(entities, fn {id, _} -> made_before?(id, at) end), entity in ["task", "list", "note"] do
-          case Repo.one(from e in Entry, where: e.entity_id == ^id and e.created_at <= ^at, order_by: [desc: e.id], limit: 1) do
-            nil -> if entity == "task", do: delete_task(user, id), else: :ok
-            %Entry{data: data} -> apply_snapshot(user, entity, id, data)
+          then = Repo.one(from e in Entry, where: e.entity_id == ^id and e.created_at <= ^at, order_by: [desc: e.id], limit: 1)
+
+          cond do
+            entity != "list" and (is_nil(then) or then.list_id != list_id) and list_now(entity, id) != list_id -> :ok
+            then -> apply_snapshot(user, entity, id, then.data)
+            entity == "task" -> delete_task(user, id)
+            true -> :ok
           end
         end
 
@@ -394,6 +402,9 @@ defmodule Wx.History do
       {:error, :not_found}
     end
   end
+
+  defp list_now("task", id), do: Repo.one(from t in Task, where: t.id == ^id, select: t.list_id)
+  defp list_now("note", id), do: Repo.one(from n in Wx.Note, where: n.id == ^id, select: n.list_id)
 
   defp made_before?(id, at), do: Repo.exists?(from e in Entry, where: e.entity_id == ^id and e.created_at <= ^at)
 

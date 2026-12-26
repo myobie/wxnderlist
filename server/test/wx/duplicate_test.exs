@@ -43,4 +43,58 @@ defmodule Wx.DuplicateTest do
     list = list!(ann, "Secret")
     assert {:error, 404, _} = Router.call("POST", "lists/#{list.id}/duplicate", %{"id" => Wx.UUIDv7.generate(), "title" => "Mine now"}, eve)
   end
+
+  describe "the same request again (its answer was lost)" do
+    setup do
+      ann = user!("ann")
+      list = list!(ann, "Packing")
+      task = task!(ann, list, "passport")
+      task!(ann, list, "socks")
+      {:ok, %{object: sub}} = Router.call("POST", "subtasks", %{"id" => Wx.UUIDv7.generate(), "task_id" => task.id, "title" => "check expiry", "position" => "a0"}, ann)
+      {:ok, _} = Router.call("POST", "links", %{"id" => Wx.UUIDv7.generate(), "task_id" => task.id, "url" => "https://example.com", "position" => "a1"}, ann)
+      {:ok, _} = Wx.Pages.create(ann, task.id, [Wx.PageBlocks.text_block("Take both"), Wx.PageBlocks.block("subtask", sub.id)])
+      copy_id = Wx.UUIDv7.generate()
+      {:ok, ann: ann, list: list, copy_id: copy_id, again: fn -> Router.call("POST", "lists/#{list.id}/duplicate", %{"id" => copy_id}, ann) end}
+    end
+
+    defp copied(user, list_id) do
+      for t <- Wx.Web.tasks(user, {:list, list_id}) do
+        count = &Wx.Repo.aggregate(from(r in &1, where: r.task_id == ^t.id and is_nil(r.deleted_at)), :count)
+        {t.title, count.(Wx.Subtask), count.(Wx.Link), length(Wx.Pages.blocks(Wx.Pages.for_task(user, t.id)))}
+      end
+    end
+
+    @whole [{"passport", 1, 1, 2}, {"socks", 0, 0, 0}]
+
+    test "makes no second copies", c do
+      assert {:ok, %{tasks: 2}} = c.again.()
+      assert copied(c.ann, c.copy_id) == @whole
+      assert {:ok, %{tasks: 2}} = c.again.()
+      assert copied(c.ann, c.copy_id) == @whole
+    end
+
+    test "finishes a copy that stopped halfway", c do
+      {:ok, _} = c.again.()
+      # As if the server had stopped after the first to-do's subtask: the rest was never made.
+      [passport, socks] = Wx.Web.tasks(c.ann, {:list, c.copy_id})
+      for schema <- [Wx.Link, Wx.Page], do: Wx.Repo.delete_all(from r in schema, where: r.task_id == ^passport.id)
+      Wx.Repo.delete_all(from t in Wx.Task, where: t.id == ^socks.id)
+      {:ok, _} = c.again.()
+      assert copied(c.ann, c.copy_id) == @whole
+    end
+
+    test "leaves alone what you did with the copy meanwhile", c do
+      {:ok, _} = c.again.()
+      [passport, socks] = Wx.Web.tasks(c.ann, {:list, c.copy_id})
+      {:ok, _} = Router.call("PUT", "tasks/#{passport.id}", %{"revision" => reload(passport).revision, "title" => "both passports"}, c.ann)
+      {:ok, _} = Router.call("DELETE", "tasks/#{socks.id}", %{"revision" => reload(socks).revision}, c.ann)
+      {:ok, _} = c.again.()
+      assert copied(c.ann, c.copy_id) == [{"both passports", 1, 1, 2}]
+    end
+
+    test "sent twice at once, makes one copy", c do
+      assert [{:ok, {:ok, %{tasks: 2}}}, {:ok, {:ok, %{tasks: 2}}}] = Task.async_stream(1..2, fn _ -> c.again.() end) |> Enum.to_list()
+      assert copied(c.ann, c.copy_id) == @whole
+    end
+  end
 end
