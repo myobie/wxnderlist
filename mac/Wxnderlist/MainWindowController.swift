@@ -352,9 +352,9 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
 
     @objc func updateActivityBadge() {
         // While the activity list is open you're looking at it: the bell waits
-        // (changing it re-lays out its toolbar item, which would close the list). Torn off into
-        // its own window it's still open, and what's new shows there: the bell catches up when it closes.
-        guard !activityPopover.isShown, activityWindow?.isVisible != true else { return }
+        // (changing it re-lays out its toolbar item, which would close the list). Torn off into its
+        // own window there's nothing to close, so the bell follows.
+        guard !activityPopover.isShown else { return }
         let unread = (try? model.store.unreadActivityCount()) ?? 0
         // Only when it changes: re-setting the image re-lays out the toolbar item,
         // which closes a popover pointing at it (the open activity list).

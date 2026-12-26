@@ -61,4 +61,25 @@ struct ActivitySeenTests {
         }
         #expect(try unread(store) == [])
     }
+
+    @Test func markingItSeenLeavesNothingBehind() throws {
+        for (name, now) in [("in the same second", now.addingTimeInterval(-29.999)), ("a clock behind the others", now.addingTimeInterval(-300))] {
+            let store = try store()
+            let seen = try store.activitySeenTime(now: now)
+            try store.write { db in
+                try SettingRecord(id: UUIDv7.generate(), revision: 1, userID: "john", key: "activity_read_at", value: seen).insert(db)
+            }
+            #expect(try store.unreadActivityCount() == 0, "\(name)")
+        }
+        // Someone's clock a year ahead doesn't hide everything until then.
+        let store = try store()
+        try store.write { db in
+            var odd = TaskRecord(id: UUIDv7.generate(now: now.addingTimeInterval(365 * 86_400)), revision: 1, listID: "trip", title: "From the future", position: "a2")
+            odd.createdByID = "ann"
+            try odd.insert(db)
+        }
+        let seen = try #require(ISOTime.date(try store.activitySeenTime(now: now)))
+        #expect(seen < now.addingTimeInterval(3601))
+    }
+
 }

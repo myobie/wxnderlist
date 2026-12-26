@@ -5,7 +5,7 @@ import WxCore
 
 /// The activity popover: what others did on your lists, as events (WxCore's
 /// `ActivityFeed`), under days; invitations pinned above. Drawn from the store
-/// on every change. Closing it marks everything read.
+/// on every change. Closing it marks everything read; in a window of its own, so does looking at it.
 ///
 /// `ActivityLayout` holds its numbers. An
 /// event is a sentence (avatar, who, what, where, when) with what it's about
@@ -60,9 +60,16 @@ final class ActivityViewController: NSViewController, NSTableViewDataSource, NST
         super.init(nibName: nil, bundle: nil)
         // While open, it follows the store.
         NotificationCenter.default.addObserver(self, selector: #selector(reloadIfOpen), name: .storeDidChange, object: model)
+        for name in [NSApplication.didBecomeActiveNotification, NSWindow.didChangeOcclusionStateNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(markSeenInWindow), name: name, object: nil)
+        }
     }
 
-    @objc func reloadIfOpen() { if isViewLoaded, view.window != nil { reload() } }
+    @objc func reloadIfOpen() {
+        guard isViewLoaded, view.window != nil else { return }
+        reload()
+        markSeenInWindow()
+    }
 
     required init?(coder: NSCoder) { fatalError() }
 
@@ -150,8 +157,26 @@ final class ActivityViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     @objc func markAllRead() {
-        let now = ISO8601DateFormatter().string(from: Date())
-        model.perform { try await $0.setSetting("activity_read_at", now) }
+        model.perform { try await $0.markActivityRead() }
+    }
+
+    // MARK: In a window of its own
+
+    /// Whether someone is looking at it: its window shows on the screen, and Wx is the app in front.
+    lazy var isLookedAt: () -> Bool = { [weak self] in
+        NSApp.isActive && self?.view.window?.occlusionState.contains(.visible) == true
+    }
+    /// The newest thing when it was last marked, so nothing is marked twice.
+    private var markedThrough: String?
+
+    /// A window stays open, so what arrives while you look at it is seen then
+    /// (the popover marks everything when it closes).
+    @objc func markSeenInWindow() {
+        guard history == nil, staysOpen, isViewLoaded, view.window != nil, isLookedAt(),
+              ((try? model.store.unreadActivityCount()) ?? 0) > 0,
+              let newest = try? model.store.activity(limit: 1).first?.id, newest != markedThrough else { return }
+        markedThrough = newest
+        markAllRead()
     }
 
     @objc func showMenu() {
@@ -383,6 +408,8 @@ final class ActivityViewController: NSViewController, NSTableViewDataSource, NST
 
     func openAndClose(list: String?, task: String?) {
         guard let list, model.list(list) != nil else { return }
+        // In a window of its own, the main window can be closed or behind others: it comes forward.
+        if staysOpen, let app = NSApp.delegate as? AppDelegate { return app.show(list: list, task: task, near: model) }
         model.selection = .list(list)
         if let task { model.selectedTaskIDs = [task] }
         if !staysOpen { view.window?.performClose(nil) }

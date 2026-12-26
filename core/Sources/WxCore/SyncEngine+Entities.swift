@@ -88,6 +88,11 @@ extension SyncEngine {
         try setSettings([(key, value)])
     }
 
+    /// All the activity has been seen (the bell's number goes).
+    public func markActivityRead(now: Date = Date()) throws {
+        try setSetting("activity_read_at", store.activitySeenTime(now: now))
+    }
+
     /// Sets several preferences as one change: stored together in one transaction, and sent to
     /// the server together (`sendSettings`), so they're kept or refused together.
     public func setSettings(_ pairs: [(key: String, value: String)]) throws {

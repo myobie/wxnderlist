@@ -620,8 +620,7 @@ struct ActivityView: View {
     }
 
     func markAllRead() {
-        let now = ISO8601DateFormatter().string(from: Date())
-        session.perform { try await $0.setSetting("activity_read_at", now) }
+        session.perform { try await $0.markActivityRead() }
     }
 
     func openSettings() {

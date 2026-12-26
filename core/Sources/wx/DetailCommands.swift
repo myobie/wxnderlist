@@ -176,7 +176,7 @@ struct Activity: AsyncParsableCommand {
                     }
                 print("\(item.unread ? "•" : " ") \(ago(item.at))  \(who) \(what)")
             }
-            try await s.engine.setSetting("activity_read_at", ISO8601DateFormatter().string(from: Date()))
+            try await s.engine.markActivityRead()
             try await s.sync(common)
         }
     }

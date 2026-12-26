@@ -191,6 +191,16 @@ extension Store {
         return try marked(activityItems(limit: 500, after: readAt, words: false), readAt: readAt).filter(\.unread).count
     }
 
+    /// When all of it now has been seen: now, or just after the newest of it. A time kept in whole
+    /// seconds left out what came in the same second; another device's clock can be a little ahead
+    /// (never more than an hour's worth: a wrong clock mustn't hide what comes later).
+    func activitySeenTime(now: Date) throws -> String {
+        let newest = try activity(limit: 1).first?.at ?? now
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: max(now, min(newest, now.addingTimeInterval(3600))).addingTimeInterval(0.001))
+    }
+
     /// The newest thing someone else did on a to-do (added, completed or
     /// commented on it): opening the to-do after that has something to mark seen.
     public func latestActivity(onTask taskID: String) throws -> Date? {

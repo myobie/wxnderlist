@@ -132,6 +132,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watchClose(controller)
     }
 
+    /// Shows a list, or a to-do in it, in the window `model` belongs to, in front (opened again if it
+    /// was closed or in the Dock); when that window is gone, in the main one.
+    func show(list: String, task: String?, near model: AppModel) {
+        let windows = [mainWindow].compactMap { $0 } + otherWindows.compactMap { $0 as? MainWindowController }
+        guard let controller = windows.first(where: { $0.model === model }) ?? mainWindow else { return }
+        controller.model.selection = .list(list)
+        if let task { controller.model.selectedTaskIDs = [task] }
+        if controller.window?.isMiniaturized == true { controller.window?.deminiaturize(nil) }
+        controller.showWindow(nil)
+    }
+
     private func watchClose(_ controller: NSWindowController) {
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: controller.window, queue: .main) { [weak self, weak controller] _ in
             MainActor.assumeIsolated {
