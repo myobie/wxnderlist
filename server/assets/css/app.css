@@ -612,6 +612,15 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
   padding: 16px 18px 18px; background: var(--bg-raised, white); color: var(--fg-primary, #222); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 .wx-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
 .wx-dialog::backdrop { background: rgba(0,0,0,.45); }
+/* "Sign in on your phone or computer" (Wx.OIDC.device_card?/1): the card in the sidebar, and its dialog. */
+.wx-app .wx-device-card { border-radius: 10px; padding: 12px; gap: 8px; line-height: 1.35; background: var(--bg-raised); }
+.wx-device-card > div { margin-bottom: 2px; color: var(--fg-secondary); font-size: 14px; } .wx-device-card strong { color: var(--fg-primary); font-size: 15px; font-weight: 600; } .wx-device-card a { text-decoration: underline; text-underline-offset: 2px; }
+:is(.wx-device-card, .wx-device) button:not(.wx-dialog-close) { padding: 5px 11px; border-radius: 8px; font-size: 14px; font-weight: 500; background: var(--fill-base); color: var(--fg-primary); }
+:is(.wx-device-card, .wx-device) button:not(.wx-dialog-close):hover { background: var(--bg-selected); }
+.wx-app .wx-device-card button { padding: 5px 8px; }
+.wx-app .wx-device-card #device-card-open { background: var(--solid-base); color: var(--on-solid); } .wx-app .wx-device-card #device-card-open:hover { background: var(--solid-hover); }
+.wx-device .wx-device-link { border-top: 0; padding: 0; } .wx-device .wx-device-link p { margin: 0; }
+.wx-device .wx-qr { align-self: center; box-sizing: border-box; width: 216px; max-width: 100%; padding: 14px; background: white; border-radius: 8px; }
 .wx-dialog.wx-history { width: min(560px, calc(100vw - 32px)); }
 .wx-dialog-head { display: flex; align-items: center; gap: 8px; }
 .wx-dialog-head h2 { flex: 1; margin: 0; font-size: 17px; }
@@ -1349,6 +1358,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-signin-themed .wx-apple { border-radius: 8px; }
 .wx-signin-themed .wx-oidc { display: flex; align-items: center; justify-content: center; background: var(--solid-base); color: var(--on-solid); border-radius: 8px; padding: 9px; font-weight: 600; text-decoration: none; }
 .wx-signin-themed .wx-oidc:hover { background: var(--solid-hover); }
+/* Beside it, the emailed code is the second choice. */
+.wx-signin-themed .wx-oidc ~ form button { background: var(--fill-base); color: var(--fg-primary); } .wx-signin-themed .wx-oidc ~ form button:hover { background: var(--bg-selected); }
 .wx-signin-themed .wx-skip { align-self: center; padding: 6px 12px; font-size: 14px; color: var(--fg-secondary); text-decoration: none; }
 .wx-signin-themed .wx-skip:hover { color: var(--fg-primary); text-decoration: underline; }
 .wx-signin-themed .wx-error { background: transparent; color: var(--fg-danger); padding: 0; }

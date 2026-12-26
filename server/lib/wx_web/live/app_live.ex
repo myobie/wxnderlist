@@ -3375,7 +3375,7 @@ defmodule WxWeb.AppLive do
         <div :if={@device_card} class="wx-invite wx-device-card" id="device-card">
           <div><strong>Sign in on your phone or computer</strong><br />Get the app at <a href="https://wxnderlist.app" target="_blank" rel="noopener">wxnderlist.app</a>, then sign it in from here.</div>
           <button type="button" phx-click="open_device" id="device-card-open">Show QR Code</button>
-          <button type="button" phx-click="close_device_card" class="wx-quiet" id="device-card-close">Not Now</button>
+          <button type="button" phx-click="close_device_card" id="device-card-close">Not Now</button>
         </div>
         <.nav_list :if={@sidebar.inbox} list={elem(@sidebar.inbox, 0)} count={elem(@sidebar.inbox, 1)} title="Inbox" view={@view} icon="icon-tray" />
         <%!-- Drop to-dos on Starred to star them, on Today or Tomorrow to make them due that day, on Assigned to me to take them. --%>
