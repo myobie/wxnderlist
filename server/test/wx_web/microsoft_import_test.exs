@@ -262,6 +262,13 @@ defmodule WxWeb.MicrosoftImportTest do
     assert out |> get("/sign_in") |> html_response(200) =~ "Sign in to import from Microsoft To Do."
   end
 
+  test "before signing in with Microsoft, it says what comes over and what doesn't", %{conn: conn} do
+    microsoft()
+    {:ok, view, _} = live(conn, @page)
+    assert view |> element("#comes-over") |> render() =~ "Categories become #tags"
+    for left <- ["flagged emails", "My Day", "list groups", "your own order", "formatting", "shared with", "assigned to"], do: assert(view |> element("#stays-behind") |> render() =~ left)
+  end
+
   test "a shared link says what it's for: its title and picture, without a session", _ do
     page = &(build_conn() |> get(&1) |> html_response(200))
     refute page.("/sign_in?for=microsoft-import") =~ "Microsoft"

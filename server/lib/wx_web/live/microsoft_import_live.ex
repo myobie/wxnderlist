@@ -106,7 +106,9 @@ defmodule WxWeb.MicrosoftImportLive do
 
   defp phase(assigns) do
     ~H"""
-    <p>Sign in with Microsoft, then choose the lists to bring over: to-dos, steps, notes, dates, reminders, repeats and files.</p>
+    <p>Sign in with Microsoft, then choose the lists to bring over.</p>
+    <p id="comes-over"><strong>What comes over:</strong> your lists, to-dos, steps, notes, due dates, reminders, repeats, stars, links and files. Categories become #tags.</p>
+    <p id="stays-behind"><strong>What doesn't:</strong> flagged emails, My Day, list groups, colours and icons, your own order, formatting in notes, and who lists are shared with or to-dos are assigned to.</p>
     <p>We can only read your to-dos, and only for this import. We don't keep your Microsoft sign-in.</p>
     <.sign_in />
     """
