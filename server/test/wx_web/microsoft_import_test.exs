@@ -176,6 +176,56 @@ defmodule WxWeb.MicrosoftImportTest do
     assert render(view) =~ "Files left out: Ticket.txt."
   end
 
+  test "a list Microsoft won't give us is named, and the others come over; with none at all, it says why", %{conn: conn, ann: ann} do
+    microsoft(%{"GET /v1.0/me/todo/lists/L-tasks/tasks" => status(403)})
+    sign_in(conn)
+    assert %{lists: [%{title: "Trip"}], unread: ["Tasks"]} = at(ann, :ready)
+    {:ok, view, _} = live(conn, @page)
+    assert render(view) =~ "let us read: Tasks."
+    assert :ok = MicrosoftRun.import(ann.id, ["L-trip="], true)
+    assert %{counts: %{tasks: 3}} = at(ann, :done)
+
+    microsoft(%{"GET /v1.0/me/todo/lists/L-tasks/tasks" => status(403), "GET /v1.0/me/todo/lists/L-trip%3D/tasks" => status(403)})
+    sign_in(conn)
+    assert at(ann, :failed).message =~ "administrator"
+  end
+
+  test "many to-dos whose steps are read on their own keep their order, steps past the first page too", %{conn: conn, ann: ann} do
+    steps = fn names -> %{"value" => for(n <- names, do: %{"displayName" => n, "isChecked" => false})} end
+    todos = for n <- 1..40, do: %{"id" => "N#{n}", "title" => "To-do #{n}", "linkedResources" => []}
+    # The first came with some of its steps, and says there are more.
+    [first | rest] = todos
+    first = Map.merge(first, %{"checklistItems" => [%{"displayName" => "a"}], "checklistItems@odata.nextLink" => "https://graph.microsoft.com/v1.0/more"})
+    # The last is gone by the time its steps are asked for.
+    answers = for n <- 2..39, into: %{}, do: {"GET /v1.0/me/todo/lists/L-tasks/tasks/N#{n}/checklistItems", steps.(["step #{n}"])}
+
+    microsoft(Map.merge(answers, %{"GET /v1.0/me/todo/lists/L-tasks/tasks" => %{"value" => [first | rest]},
+                                   "GET /v1.0/me/todo/lists/L-tasks/tasks/N1/checklistItems" => steps.(["a", "b"])}))
+
+    sign_in(conn)
+    at(ann, :ready)
+    MicrosoftRun.import(ann.id, ["L-tasks"], true)
+    assert %{counts: %{tasks: 40, skipped: 0}} = at(ann, :done)
+    inbox = Repo.get_by!(Wx.List, created_by_id: ann.id, is_inbox: true)
+    titles = Repo.all(from t in Wx.Task, where: t.list_id == ^inbox.id, order_by: fragment("? COLLATE \"C\"", t.position), select: t.title)
+    assert titles == for(n <- 1..40, do: "To-do #{n}")
+    step = fn title -> Repo.all(from s in Wx.Subtask, join: t in Wx.Task, on: t.id == s.task_id, where: t.title == ^title, order_by: fragment("? COLLATE \"C\"", s.position), select: s.title) end
+    assert {step.("To-do 1"), step.("To-do 7"), step.("To-do 40")} == {["a", "b"], ["step 7"], []}
+  end
+
+  test "a to-do that can't be added is counted, and the rest come over; a zero character goes", %{conn: conn, ann: ann} do
+    parts = %{"checklistItems" => [], "linkedResources" => []}
+    odd = Map.merge(parts, %{"id" => "O", "title" => "Odd", "recurrence" => %{"pattern" => %{"type" => "daily", "interval" => 99_999_999_999}}})
+    zero = Map.merge(parts, %{"id" => "Z", "title" => "Ze\0ro", "body" => %{"content" => "no\0te", "contentType" => "text"}, "checklistItems" => [%{"displayName" => "st\0ep"}]})
+    microsoft(%{"GET /v1.0/me/todo/lists/L-tasks/tasks" => %{"value" => [odd, zero, Map.merge(parts, %{"id" => "P", "title" => "Plain"})]}})
+    sign_in(conn)
+    at(ann, :ready)
+    MicrosoftRun.import(ann.id, ["L-tasks"], true)
+    assert %{counts: %{tasks: 2, notes: 1, skipped: 1}} = at(ann, :done)
+    assert Enum.sort(Repo.all(from t in Wx.Task, where: t.created_by_id == ^ann.id and t.title in ["Odd", "Zero", "Plain"], select: t.title)) == ["Plain", "Zero"]
+    assert Repo.exists?(from s in Wx.Subtask, where: s.title == "step")
+  end
+
   test "what goes wrong is said, and the access isn't kept or shown", %{conn: conn, ann: ann} do
     for {answers, said} <- [{%{"POST /common/oauth2/v2.0/token" => status(400)}, "didn't accept the sign-in"},
                             {%{"GET /v1.0/me/todo/lists" => status(403)}, "administrator"}, {%{"GET /v1.0/me/todo/lists" => status(401)}, "ran out"}] do

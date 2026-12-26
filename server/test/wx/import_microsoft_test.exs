@@ -30,10 +30,11 @@ defmodule Wx.ImportMicrosoftTest do
     due = fn at, zone -> Microsoft.due_date(%{"dateTime" => at, "timeZone" => zone}) end
     assert due.("2026-12-26T00:00:00.0000000", "UTC") == "2026-12-26"
     assert due.("2026-12-25T15:00:00.0000000", "UTC") == "2026-12-26" # Tokyo
+    assert due.("2026-12-25T11:00:00.0000000", "UTC") == "2026-12-26" # Auckland, in its summer
+    assert due.("2026-12-26T10:00:00.0000000", "UTC") == "2026-12-26" # Honolulu
     assert due.("2026-12-25T18:30:00.0000000", "UTC") == "2026-12-26" # Delhi
     assert due.("2026-12-25T12:00:00.0000000", "UTC") == "2026-12-26" # Fiji
     assert due.("2026-12-26T08:00:00.0000000", "UTC") == "2026-12-26" # Los Angeles
-    assert due.("2026-12-26T11:00:00.0000000", "UTC") == "2026-12-26" # Midway
     # In a zone of its own, the day it says.
     assert due.("2026-12-26T00:00:00.0000000", "Tokyo Standard Time") == "2026-12-26"
     assert Microsoft.due_date(nil) == nil and due.("soon", "UTC") == nil

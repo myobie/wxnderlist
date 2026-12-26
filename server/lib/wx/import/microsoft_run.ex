@@ -8,7 +8,8 @@ defmodule Wx.Import.MicrosoftRun do
   `{:microsoft_import, state}`:
 
   - `%{phase: :looking}`: reading their lists.
-  - `%{phase: :ready, lists: [%{id, title, inbox, open, completed}]}`: they choose.
+  - `%{phase: :ready, lists: [%{id, title, inbox, open, completed}], unread: ["Title"]}`: they
+    choose. `unread` are lists Microsoft wouldn't give us.
   - `%{phase: :importing, done: n, total: n}`
   - `%{phase: :done, counts: …, moved_repeats: n, ended_repeats: n}`
   - `%{phase: :failed, message: "…"}`
@@ -74,15 +75,23 @@ defmodule Wx.Import.MicrosoftRun do
          {:ok, lists} <- MicrosoftAPI.lists(token) do
       lists
       |> Enum.filter(&Microsoft.wanted?/1)
-      |> Enum.reduce_while({:ok, []}, fn list, {:ok, found} ->
+      |> Enum.reduce_while({[], []}, fn list, {found, unread} ->
         case MicrosoftAPI.tasks(token, list["id"]) do
-          {:ok, tasks} -> {:cont, {:ok, [{list, tasks} | found]}}
+          {:ok, tasks} -> {:cont, {[{list, tasks} | found], unread}}
+          # Refused, or too long: the other lists still come.
+          {:error, reason} = error when reason == :too_many or is_tuple(reason) -> {:cont, {found, [{list, error} | unread]}}
           error -> {:halt, error}
         end
       end)
-      |> then(&with {:ok, found} <- &1, do: {:found, fn -> token end, Enum.reverse(found)})
+      |> case do
+        {[], [{_, error} | _]} -> error
+        {found, unread} when is_list(found) -> {:found, fn -> token end, Enum.reverse(found), for({list, _} <- Enum.reverse(unread), do: title(list))}
+        error -> error
+      end
     end
   end
+
+  defp title(list), do: list["displayName"] || "Microsoft To Do"
 
   @impl true
   def handle_call(:state, _from, s), do: {:reply, s.shown, s}
@@ -149,7 +158,7 @@ defmodule Wx.Import.MicrosoftRun do
     s = %{s | work: nil}
 
     case result do
-      {:found, token, found} -> {:noreply, show(%{s | token: token, found: found}, %{phase: :ready, lists: Enum.map(found, &listed/1)})}
+      {:found, token, found, unread} -> {:noreply, show(%{s | token: token, found: found}, %{phase: :ready, lists: Enum.map(found, &listed/1), unread: unread})}
       {:written, done} -> {:noreply, show(s, done)}
       error -> {:noreply, fail(s, error)}
     end
@@ -162,7 +171,7 @@ defmodule Wx.Import.MicrosoftRun do
 
   defp listed({list, tasks}) do
     completed = Enum.count(tasks, &Microsoft.completed?/1)
-    %{id: list["id"], title: list["displayName"] || "Microsoft To Do", inbox: list["wellknownListName"] == "defaultList", open: length(tasks) - completed, completed: completed}
+    %{id: list["id"], title: title(list), inbox: list["wellknownListName"] == "defaultList", open: length(tasks) - completed, completed: completed}
   end
 
   defp fail(s, error) do

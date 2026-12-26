@@ -56,19 +56,23 @@ defmodule Wx.Import.MicrosoftAPI do
         other -> other
       end
 
-    with {:ok, tasks} <- result do
-      each(tasks, fn task ->
-        Enum.reduce_while(~w(checklistItems linkedResources), {:ok, task}, fn key, {:ok, task} ->
-          with false <- is_list(task[key]),
-               {:ok, items} <- pages(token, "#{base}/#{escape(task["id"])}/#{key}") do
-            {:cont, {:ok, Map.put(task, key, items)}}
-          else
-            true -> {:cont, {:ok, task}}
-            error -> {:halt, error}
-          end
-        end)
-      end)
-    end
+    with {:ok, tasks} <- result, do: each(tasks, &with_parts(token, base, &1))
+  end
+
+  # A to-do with its steps and linked items: those that didn't come with it, or not all, are read.
+  defp with_parts(token, base, task) do
+    Enum.reduce_while(~w(checklistItems linkedResources), {:ok, task}, fn key, {:ok, task} ->
+      if is_list(task[key]) and task[key <> "@odata.nextLink"] == nil do
+        {:cont, {:ok, task}}
+      else
+        case pages(token, "#{base}/#{escape(task["id"])}/#{key}") do
+          {:ok, items} -> {:cont, {:ok, Map.put(task, key, items)}}
+          # Deleted there meanwhile.
+          {:error, {:status, 404}} -> {:cont, {:ok, Map.put(task, key, [])}}
+          error -> {:halt, error}
+        end
+      end
+    end)
   end
 
   @doc "A to-do's files, by name and size (not their bytes)."
@@ -85,12 +89,13 @@ defmodule Wx.Import.MicrosoftAPI do
   defp files_url(list_id, task_id), do: "#{@graph}/me/todo/lists/#{escape(list_id)}/tasks/#{escape(task_id)}/attachments"
   defp escape(id), do: URI.encode(to_string(id), &URI.char_unreserved?/1)
 
+  # Three at a time: Microsoft answers four at once for one person. In order; the first error ends it.
   defp each(items, fun) do
-    Enum.reduce_while(items, {:ok, []}, fn item, {:ok, done} ->
-      case fun.(item) do
-        {:ok, item} -> {:cont, {:ok, [item | done]}}
-        error -> {:halt, error}
-      end
+    items
+    |> Task.async_stream(fun, max_concurrency: 3, timeout: :infinity)
+    |> Enum.reduce_while({:ok, []}, fn
+      {:ok, {:ok, item}}, {:ok, done} -> {:cont, {:ok, [item | done]}}
+      {:ok, error}, _ -> {:halt, error}
     end)
     |> then(&with {:ok, done} <- &1, do: {:ok, Enum.reverse(done)})
   end

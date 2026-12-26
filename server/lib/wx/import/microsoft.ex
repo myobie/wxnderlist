@@ -58,12 +58,13 @@ defmodule Wx.Import.Microsoft do
 
   @doc """
   The day a to-do is due. Microsoft sends the start of that day as a time, in UTC: midnight in
-  Tokyo is 15:00 the day before, and in Los Angeles 08:00 the same day. The day whose midnight,
-  UTC, is nearest is the right one for zones from 11 behind to 12 ahead.
+  Tokyo is 15:00 the day before, and in Los Angeles 08:00 the same day. Thirteen hours later it's
+  that day, UTC, for zones from 10 behind (Hawaii) to 13 ahead (New Zealand in its summer).
+  American Samoa's midnight is the same moment as that one, so there it's a day late.
   """
   def due_date(%{"dateTime" => at} = due) when is_binary(at) do
     with {:ok, at, _} <- parse(at) do
-      at = if utc?(due["timeZone"]), do: NaiveDateTime.add(at, 12 * 3600), else: at
+      at = if utc?(due["timeZone"]), do: NaiveDateTime.add(at, 13 * 3600), else: at
       at |> NaiveDateTime.to_date() |> Date.to_iso8601()
     else
       _ -> nil

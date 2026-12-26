@@ -70,6 +70,7 @@ defmodule WxWeb.MicrosoftImportLive do
         </label>
         <p :if={@run.lists == []}>We found no lists in this account.</p>
       </fieldset>
+      <p :if={@run.unread != []} class="wx-hint" id="unread">Microsoft didn't let us read: {Enum.join(@run.unread, ", ")}.</p>
       <label><input type="checkbox" name="completed" value="yes" checked /> <span>Completed to-dos too</span></label>
       <p class="wx-hint">Importing twice makes two copies. Shared lists come over as your own copy.</p>
       <button type="submit" disabled={@run.lists == []}>Import</button>

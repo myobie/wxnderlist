@@ -20,6 +20,7 @@ defmodule Wx.Import.Common do
   syncs as usual. A list marked "inbox" (or titled Inbox) goes into yours.
   """
 
+  require Logger
   alias Wx.Api.Router
 
   @types ~w(day week month year)
@@ -47,7 +48,7 @@ defmodule Wx.Import.Common do
               acc = if into_inbox?, do: acc, else: count(acc, :lists)
 
               Enum.reduce(tasks, acc, fn t, acc ->
-                acc = write_task(user, list_id, t, now, acc)
+                acc = try_task(user, list_id, t, now, acc)
                 progress.(acc)
                 acc
               end)
@@ -70,6 +71,25 @@ defmodule Wx.Import.Common do
       _ -> :error
     end
   end
+
+  # One to-do we can't make sense of doesn't stop the rest. Logged without its words.
+  defp try_task(user, list_id, t, now, acc) do
+    write_task(user, list_id, printable(t), now, acc)
+  rescue
+    error ->
+      Logger.error("Import: a to-do couldn't be added: #{inspect(error.__struct__)} at #{Exception.format_stacktrace_entry(hd(__STACKTRACE__ |> Enum.map(&without_values/1)))}")
+      count(acc, :skipped)
+  end
+
+  defp without_values({m, f, args, at}) when is_list(args), do: {m, f, length(args), at}
+  defp without_values(entry), do: entry
+
+  # Postgres stores no zero character.
+  defp printable(text) when is_binary(text), do: String.replace(text, <<0>>, "")
+  defp printable(list) when is_list(list), do: Enum.map(list, &printable/1)
+  defp printable(map) when is_map(map) and not is_struct(map), do: Map.new(map, fn {k, v} -> {k, printable(v)} end)
+  defp printable({title, done}), do: {printable(title), done}
+  defp printable(other), do: other
 
   defp write_task(user, list_id, t, now, acc) do
     {title, rest} = t["title"] |> to_string() |> String.trim() |> Wx.Task.split_title()
