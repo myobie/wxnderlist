@@ -45,7 +45,7 @@ enum Sounds {
         guard appearance.soundOn else { return }
         switch effect {
         case .complete: ThemeSoundPlayer.shared.play(appearance.sound)
-        case .add: NSSound(named: "Pop")?.play()
+        case .add: SystemSound.play(URL(fileURLWithPath: "/System/Library/Sounds/Pop.aiff"))
         }
     }
 

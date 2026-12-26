@@ -58,7 +58,62 @@ public enum ThemeSoundSynth {
     }
 }
 
-#if canImport(AVFoundation)
+#if os(macOS)
+import AudioToolbox
+
+/// Plays short sounds as system sounds. macOS doesn't count those as the app playing audio, so they
+/// don't take AirPods from an iPhone that's playing. NSSound counts for seconds after each sound, and
+/// a running AVAudioEngine for as long as it runs (Apple: "Tune up your AirPods audio experience", WWDC23).
+@MainActor
+public enum SystemSound {
+    private static var ids: [URL: SystemSoundID] = [:]
+
+    /// `finished` runs when it's over, on a queue of the system's. False when there's no such sound.
+    @discardableResult
+    public static func play(_ file: URL, finished: (@Sendable () -> Void)? = nil) -> Bool {
+        guard let id = id(file) else { return false }
+        AudioServicesPlaySystemSoundWithCompletion(id, finished)
+        return true
+    }
+
+    private static func id(_ file: URL) -> SystemSoundID? {
+        if let known = ids[file] { return known }
+        var id = SystemSoundID(0)
+        guard AudioServicesCreateSystemSoundID(file as CFURL, &id) == noErr else { return nil }
+        // Wx has its own setting for sounds: macOS's "Play user interface sound effects" doesn't silence them.
+        var isUISound = UInt32(0)
+        AudioServicesSetProperty(kAudioServicesPropertyIsUISound, UInt32(MemoryLayout<SystemSoundID>.size), &id,
+                                 UInt32(MemoryLayout<UInt32>.size), &isUISound)
+        ids[file] = id
+        return id
+    }
+}
+
+/// Plays a theme's completion sound (synthesized, then kept as a file: system sounds play files).
+@MainActor
+public final class ThemeSoundPlayer {
+    public static let shared = ThemeSoundPlayer()
+    private var files: [Theme.Sound: URL] = [:]
+
+    public func play(_ sound: Theme.Sound) {
+        guard let file = file(sound) else { return }
+        SystemSound.play(file)
+    }
+
+    func file(_ sound: Theme.Sound) -> URL? {
+        if let known = files[sound] { return known }
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "wxnderlist").appendingPathComponent("Sounds")
+        let file = folder.appendingPathComponent("\(sound.rawValue).wav")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try ThemeSoundSynth.wav(sound.spec).write(to: file, options: .atomic)
+        } catch { return nil } // A sound is a nicety.
+        files[sound] = file
+        return file
+    }
+}
+#elseif canImport(AVFoundation)
 import AVFoundation
 
 /// Plays a theme's completion sound (synthesized; no audio files).
