@@ -39,7 +39,7 @@ defmodule WxWeb.AppLive do
      |> assign(reporting: nil)
      # The add field's date to tap ({label, quick}) and the one tapped (it's what the add uses).
      |> assign(add_suggestion: nil, add_accepted: nil, add_declined: nil, add_dates: [], add_typed: false, add_starred: false, add_assignee: nil)
-     |> assign(selected: MapSet.new(), last_clicked: nil, undo_ids: [], undo_completed: [], confirm_delete: nil, row_menu: nil, activity_open: false, activity_expanded: MapSet.new(), help_open: false, history: nil)
+     |> assign(selected: MapSet.new(), last_clicked: nil, undo_ids: [], undo_completed: [], confirm_delete: nil, row_menu: nil, device_open: false, device: nil, device_problem: nil, activity_open: false, activity_expanded: MapSet.new(), help_open: false, history: nil)
      # Settings: what its address shows (SettingsPage.at/2; nil when it's closed), its sections,
      # and how often this page has read everything again, which is when Settings does too.
      |> assign(settings: nil, settings_nav: [], loads: 0)
@@ -92,7 +92,7 @@ defmodule WxWeb.AppLive do
   defp open_settings(socket, at, nav, uri) do
     socket =
       assign(socket, settings: at, settings_nav: nav, origin: origin(uri), page_title: "#{SettingsPage.name(at.section)} · Settings",
-        activity_open: false, help_open: false, cmd_open: false, history: nil, sharing: nil, folder_sharing: nil, inviting: nil)
+        activity_open: false, device_open: false, device: nil, help_open: false, cmd_open: false, history: nil, sharing: nil, folder_sharing: nil, inviting: nil)
 
     if socket.assigns[:open], do: socket, else: show_view(%{}, socket)
   end
@@ -230,6 +230,7 @@ defmodule WxWeb.AppLive do
       sort: (mixed && Web.list_sort(user, current_list_id(socket))) || "shared",
       list_text: (mixed && lists_by_id[current_list_id(socket)] && Wx.ListText.for_tasks(lists_by_id[current_list_id(socket)].title, all_tasks)) || nil,
       unread_activity: Web.unread_activity(user),
+      device_card: Wx.OIDC.on?() and Wx.OIDC.device_card?(Wx.Repo.get!(Wx.User, user.id)),
       sounds: Web.setting(user, "sounds", "true") == "true",
       # Selected to-dos that are no longer shown aren't selected.
       selected: MapSet.intersection(socket.assigns.selected, shown),
@@ -427,7 +428,8 @@ defmodule WxWeb.AppLive do
 
   def handle_info({:device_expired, link}, socket) do
     if match?(%{pane: WxWeb.SettingsPane}, socket.assigns.settings), do: send_update(WxWeb.SettingsPane, id: "settings-open", device_expired: link)
-    {:noreply, socket}
+    # The sidebar's: a new one with the button.
+    {:noreply, if(match?(%{device: %{link: ^link}}, socket.assigns), do: assign(socket, device: nil), else: socket)}
   end
 
   # Someone opened or left the list, or opened another item.
@@ -821,7 +823,7 @@ defmodule WxWeb.AppLive do
       # Search lives in the command bar, as on the Mac.
       "/" -> {:noreply, socket |> assign(cmd_open: true, cmd_query: "", cmd_index: 0, cmd_drill: nil) |> load()}
       "e" when current != nil -> {:noreply, push_event(socket, "focus", %{selector: ".wx-title-input"})}
-      "Escape" -> {:noreply, socket |> assign(selected: MapSet.new(), help_open: false, activity_open: false, cmd_open: false) |> push_patch(to: app_path(socket, task: nil))}
+      "Escape" -> {:noreply, socket |> assign(selected: MapSet.new(), help_open: false, activity_open: false, device_open: false, device: nil, cmd_open: false) |> push_patch(to: app_path(socket, task: nil))}
       "?" -> {:noreply, assign(socket, help_open: not socket.assigns.help_open)}
       _ -> {:noreply, socket}
     end
@@ -833,6 +835,21 @@ defmodule WxWeb.AppLive do
   # The Idle hook: this tab went to the background or nobody has touched it for a while (or came back).
   def handle_event("idle", %{"idle" => idle}, socket) when is_boolean(idle) do
     if idle == socket.assigns.idle, do: {:noreply, socket}, else: {:noreply, socket |> assign(idle: idle) |> track_presence()}
+  end
+
+  # "Sign in on your phone or computer" (Wx.OIDC.device_card?/1): the link and code, made when asked.
+  def handle_event("open_device", _, socket) do
+    case WxWeb.DeviceLink.make(socket.assigns.current_user) do
+      {:ok, device} -> {:noreply, assign(socket, device_open: true, device: device, device_problem: nil)}
+      {:error, message} -> {:noreply, assign(socket, device_open: true, device: nil, device_problem: message)}
+    end
+  end
+
+  def handle_event("close_device", _, socket), do: {:noreply, socket |> assign(device_open: false, device: nil) |> load()}
+
+  def handle_event("close_device_card", _, socket) do
+    Wx.OIDC.close_device_card(socket.assigns.current_user)
+    {:noreply, load(socket)}
   end
 
   # Activity: what others did, grouped into events (Wx.ActivityFeed).
@@ -3354,6 +3371,12 @@ defmodule WxWeb.AppLive do
           </button>
           <.link patch="/app/settings" class="wx-side-icon" title="Settings" aria-label="Settings"><.icon name="icon-gearshape" /></.link>
         </div>
+        <%!-- For someone who signs in with the server's own provider: the apps can't, so this is how they get in. --%>
+        <div :if={@device_card} class="wx-invite wx-device-card" id="device-card">
+          <div><strong>Sign in on your phone or computer</strong><br />Get the app at <a href="https://wxnderlist.app" target="_blank" rel="noopener">wxnderlist.app</a>, then sign it in from here.</div>
+          <button type="button" phx-click="open_device" id="device-card-open">Show QR Code</button>
+          <button type="button" phx-click="close_device_card" class="wx-quiet" id="device-card-close">Not Now</button>
+        </div>
         <.nav_list :if={@sidebar.inbox} list={elem(@sidebar.inbox, 0)} count={elem(@sidebar.inbox, 1)} title="Inbox" view={@view} icon="icon-tray" />
         <%!-- Drop to-dos on Starred to star them, on Today or Tomorrow to make them due that day, on Assigned to me to take them. --%>
         <.link :for={{kind, n} <- @smart} patch={"/app/smart/#{kind}"} id={"smart-#{kind}"} data-smart={kind in ~w(assigned starred today tomorrow) && kind}
@@ -3947,6 +3970,14 @@ defmodule WxWeb.AppLive do
 
       <.history_modal :if={@history} history={@history} users={@users} expanded={@activity_expanded} />
 
+      <.dialog :if={@device_open} id="device" title="Sign in on your phone or computer" on_close="close_device" class="wx-device">
+        <div class="wx-device-link" id="device-link">
+          <WxWeb.DeviceLink.show :if={@device} device={@device} email={@current_user.email} />
+          <p :if={@device_problem} class="wx-error" role="alert">{@device_problem}</p>
+          <p :if={!@device and !@device_problem}>That link was used, or its time is up.</p>
+          <div><button type="button" phx-click="open_device" id="device-new">Make a New Link</button></div>
+        </div>
+      </.dialog>
       <.dialog :if={@activity_open} id="activity" title="Activity" on_close="close_activity" class="wx-activity">
         <p :if={@activity.invitations == [] and @activity.days == []} class="wx-quiet wx-activity-empty">Nothing new.</p>
         <%!-- Invitations wait above everything until they're answered. --%>
@@ -3970,6 +4001,8 @@ defmodule WxWeb.AppLive do
       </.dialog>
 
       <SettingsPage.dialog :if={@settings} at={@settings} nav={@settings_nav} user={@current_user}>
+        <%!-- Back from linking a sign-in provider (WxWeb.OIDCController). --%>
+        <p :if={said = Phoenix.Flash.get(@flash, :info)} class="wx-notice" role="status" id="settings-said">{said}</p>
         <.live_component module={@settings.pane} id="settings-open" at={@settings} current_user={@current_user} token={@token} origin={@origin} loads={@loads} />
         <%!-- Messages go over the dialog, not under it. --%>
         <Layouts.flash_group flash={@flash} />

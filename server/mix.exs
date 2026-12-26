@@ -70,6 +70,9 @@ defmodule Wx.MixProject do
       {:sweet_xml, "~> 0.7"},
       {:req, "~> 0.5"},
       {:oban, "~> 2.19"},
+      # Signing in with OIDC on a self-hosted server (Wx.OIDC). jose signs and checks its tokens.
+      {:oidcc, "~> 3.9 and >= 3.9.2"},
+      {:jose, "~> 1.11 and >= 1.11.13"},
       {:swoosh, "~> 1.19"},
       # Email over SMTP (Wx.Mailer.SMTP).
       {:gen_smtp, "~> 1.3"},

@@ -229,18 +229,22 @@ defmodule WxWeb.SettingsPane do
     end
   end
 
+  def handle_event("unlink_oidc", _, socket) do
+    user = Wx.Repo.get!(Wx.User, socket.assigns.user.id)
+
+    case Wx.OIDC.unlink(user) do
+      :ok -> {:noreply, socket |> assign(email_note: "#{Wx.OIDC.name()} is unlinked.", email_link: nil) |> load()}
+      {:error, message} -> {:noreply, assign(socket, email_note: message, email_link: nil)}
+    end
+  end
+
   # Add a device: a link (as a QR code, and to copy) and a code, made when asked.
   def handle_event("add_device", _, socket) do
-    # The same route the apps use (Wx.Api.Router, users/:id/sign_in_code).
     user = socket.assigns.user
 
-    case Wx.Api.Router.request("POST", "users/#{user.id}/sign_in_code", %{}, user) do
-      {:ok, %{code: code, link: link, minutes: minutes}} ->
-        Process.send_after(self(), {:device_expired, link}, minutes * 60_000)
-        {:noreply, assign(socket, device: %{code: code, link: link, qr: Wx.QRCode.svg(link)}, device_problem: nil)}
-
-      {:error, _, %{message: message}} ->
-        {:noreply, assign(socket, device: nil, device_problem: message)}
+    case WxWeb.DeviceLink.make(user) do
+      {:ok, device} -> {:noreply, assign(socket, device: device, device_problem: nil)}
+      {:error, message} -> {:noreply, assign(socket, device: nil, device_problem: message)}
     end
   end
 
@@ -356,6 +360,16 @@ defmodule WxWeb.SettingsPane do
         <button type="button" phx-click="unlink_apple" phx-target="#settings-pane" id="unlink-apple"
           data-confirm="Unlink your Apple ID? Sign in with your email from then on.">Unlink…</button>
       </SettingsPage.setting>
+      <%!-- A self-hosted server's own provider (Wx.OIDC). --%>
+      <SettingsPage.setting :if={Wx.OIDC.on?()} label={Wx.OIDC.name()} id="oidc">
+        <span :if={Wx.OIDC.linked?(@user)} class="wx-quiet">Linked</span>
+        <button :if={Wx.OIDC.linked?(@user)} type="button" phx-click="unlink_oidc" phx-target="#settings-pane" id="unlink-oidc"
+          data-confirm={"Unlink #{Wx.OIDC.name()}? Sign in with your email from then on."}>Unlink…</button>
+        <form :if={!Wx.OIDC.linked?(@user)} action="/auth/oidc/link" method="post" id="link-oidc">
+          <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+          <button>Link…</button>
+        </form>
+      </SettingsPage.setting>
     </section>
 
     <section id="devices">
@@ -365,22 +379,13 @@ defmodule WxWeb.SettingsPane do
         <button :if={d.id != @device_id} type="button" phx-click="revoke_device" phx-target="#settings-pane" phx-value-id={d.id} aria-label={"Sign out #{d.name}"}
           data-confirm={"Sign out #{d.name}? It stops syncing right away."}>Sign Out…</button>
       </SettingsPage.setting>
-      <SettingsPage.setting :if={!@device} label="Add a device" hint="With a QR code or link" icon="icon-plus">
+      <SettingsPage.setting :if={!@device} label={if Wx.OIDC.on?(), do: "Sign in on your phone or computer", else: "Add a device"} hint="With a QR code or link" icon="icon-plus">
         <button type="button" phx-click="add_device" phx-target="#settings-pane" id="add-device">Add a Device</button>
       </SettingsPage.setting>
       <p :if={@device_problem} class="wx-error" role="alert" id="add-device-problem">{@device_problem}</p>
       <div :if={@device} id="device-link" class="wx-device-link">
         <h3>Add a device</h3>
-        <p>Scan this with your phone's camera.</p>
-        <%!-- Made by Wx.QRCode from our own link: safe unescaped. --%>
-        <div class="wx-qr" role="img" aria-label="QR code of the sign-in link">{Phoenix.HTML.raw(@device.qr)}</div>
-        <label for="device-link-value">Or open this link on the other device</label>
-        <div class="wx-row">
-          <input id="device-link-value" readonly value={@device.link} class="wx-grow" onclick="this.select()" />
-          <button type="button" phx-click={JS.dispatch("wx:copy", to: "#device-link-value")}>Copy Link</button>
-        </div>
-        <p>Or sign in there with {@user.email} and the code <strong id="device-code-value">{@device.code}</strong></p>
-        <p class="wx-quiet">It signs in to your account, so don't send it to anyone. It works once, for 15 minutes.</p>
+        <WxWeb.DeviceLink.show device={@device} email={@user.email} />
         <div><button type="button" phx-click="add_device" phx-target="#settings-pane" id="add-device">Make a New Link</button></div>
       </div>
       <details id="activity" phx-mounted={JS.ignore_attributes(["open"])}>

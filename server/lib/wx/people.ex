@@ -159,9 +159,26 @@ defmodule Wx.People do
     end
   end
 
-  defp create(email, name, admin) do
+  @doc """
+  Adds someone the server's own OIDC provider vouches for (`Wx.OIDC`, which has checked their
+  email and group). Never an admin.
+  """
+  def add_from_provider(email, name, provider) do
+    with true <- Repo.aggregate(people(), :count) < @max || {:error, :closed},
+         {:ok, user} <- create(email, name, false, :provider) do
+      {:ok, _} = Wx.SampleList.create(user)
+      Wx.Security.record(user, :added_to_server, by: provider)
+      {:ok, user}
+    else
+      # Two at once: the other one made it, so the next try finds it.
+      {:error, {:invalid, _}} -> {:error, :invalid}
+      error -> error
+    end
+  end
+
+  defp create(email, name, admin, by \\ :admin) do
     Repo.transaction(fn ->
-      case Accounts.create_user(%{"email" => email, "name" => name}, by: :admin) do
+      case Accounts.create_user(%{"email" => email, "name" => name}, by: by) do
         {:ok, user} ->
           if admin, do: Repo.update_all(where(User, id: ^user.id), set: [server_admin: true])
           %{user | server_admin: admin}

@@ -65,11 +65,13 @@ defmodule Wx.Security do
 
     case kind do
       # A browser's name has its own "on": "Safari on iPhone".
-      "signed_in" -> "Signed in #{if WxWeb.Browser.name?(device), do: "with", else: "on"} #{device}" <> if(d["method"] in [nil, "email"], do: "", else: ", with #{String.capitalize(d["method"])}")
+      "signed_in" -> "Signed in #{if WxWeb.Browser.name?(device), do: "with", else: "on"} #{device}" <> if(d["method"] in [nil, "email"], do: "", else: ", with #{method(d["method"])}")
       "email_added" -> "Added the email #{d["email"]}"
       "email_removed" -> "Removed the email #{d["email"]}"
       "apple_linked" -> "Linked an Apple ID"
       "apple_unlinked" -> "Unlinked the Apple ID"
+      "oidc_linked" -> "Linked #{d["name"]}"
+      "oidc_unlinked" -> "Unlinked #{d["name"]}"
       "account_kept" -> "Added an email to this account"
       "signed_out" -> "Signed out #{if WxWeb.Browser.name?(device), do: "in", else: "on"} #{device}"
       "device_revoked" -> "Signed out #{device} from another device"
@@ -105,6 +107,10 @@ defmodule Wx.Security do
       other -> String.replace(other, "_", " ")
     end
   end
+
+  @doc "A way to sign in, by name: ours are kept in lower case, a self-hosted server's provider as it's called."
+  def method("apple"), do: "Apple"
+  def method(name), do: name
 
   defp who(%{"name" => name, "email" => email}) when is_binary(email), do: "#{name} (#{email})"
   defp who(d), do: d["name"]

@@ -28,6 +28,19 @@ How people's data is protected. The connection to the server is encrypted when i
 - The server looks up whether someone is an admin again for every action. An agent is never an admin.
 - An admin can make a sign-in link for anyone, and so can get into any account. Each link is in that person's security log, and so is being added, signed out, or made an admin or a member. What an admin does is in their own log.
 
+### Signing in with OIDC
+
+A self-hosted server can let people sign in with its own OIDC provider (`Wx.OIDC`; [self-hosting.md](self-hosting.md#signing-in-with-oidc)).
+
+- It uses the authorization code flow with PKCE, a state and a nonce. The browser that started has to be the one that comes back, within ten minutes, once.
+- The provider's token has to be signed by one of its keys, for this server only, not expired, and from the address in `OIDC_ISSUER`, which has to be https.
+- An account is found by the provider's id for the person. The first time it's found by email, only if the provider says the email is verified. Then the two are linked.
+- An admin's account is never found by email. An admin links the provider in Settings, signed in.
+- If the provider gives an email to someone else, they don't get the account that's linked already.
+- A new account is only made for someone in `OIDC_ALLOWED_GROUP`, and is never an admin.
+- Linking, unlinking and signing in are in the account's security log. Linking or unlinking in Settings also sends an email.
+- Whoever runs the provider can sign in as anyone who's linked to it, so choose one you trust as much as the server.
+
 ## Tokens and links
 
 - Device tokens, secret URLs (calendar, mail, old connector URLs) and an assistant's codes and tokens are stored only as SHA-256 hashes. An invite link is stored as a hash and encrypted, so it can be copied again.

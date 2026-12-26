@@ -227,6 +227,25 @@ defmodule WxWeb.SelfHostedDoorsTest do
       assert people() == count
     end
 
+    test "the server's own provider (OIDC): only for someone in the group an admin named", %{ann: ann, count: count} do
+      come = fn claims ->
+        Wx.FakeOIDC.answer(claims: Map.merge(%{"sub" => "stranger", "email" => "stranger@example.com"}, claims))
+        sent = get(%{build_conn() | host: WxWeb.Endpoint.host()}, "/auth/oidc")
+        {_, params} = sent |> redirected_to() |> Wx.FakeOIDC.approve()
+        sent |> recycle() |> get("/auth/oidc/callback", params)
+      end
+
+      Wx.FakeOIDC.start!(group: "family")
+      assert come.(%{"groups" => ["work"]}) |> html_response(200) =~ @ask
+      assert come.(%{"groups" => ["family"], "email_verified" => false}) |> get_session(:token) == nil
+      # An admin's account isn't opened by its email, in the group or not.
+      assert come.(%{"groups" => ["family"], "email" => ann.email}) |> get_session(:token) == nil
+      assert people() == count
+      # The control: in the group, with a checked email.
+      assert come.(%{"groups" => ["family"]}) |> get_session(:token)
+      assert people() == count + 1
+    end
+
     test "adding an email to your account needs you signed in, and makes no account", %{ann: ann, count: count} do
       {:ok, %{sent: true}} = Wx.UserEmails.start(ann, "ann@work.example")
       assert_receive {:email, %{to: [{_, "ann@work.example"}], text_body: text}}, 2_000

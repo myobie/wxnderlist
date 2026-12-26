@@ -140,6 +140,7 @@ The old machine stays stopped, also after a restart. Don't delete it until the p
 Without email, people sign in with links and codes, and nobody gets invitations or notifications by email. That's fine for a few people. For email, the person needs a mail server or an account at one service. If they already have email with a provider that allows SMTP, use that. Postmark is simple to set up. Cloudflare suits someone whose domain is already there. Add its lines to `.env`, then run `bin/self-host setup --yes`:
 
 - **SMTP:** `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `MAIL_FROM`, an address that mail server sends for. Some providers want an app password there, not the usual one. The port is 587; for 465, add `SMTP_TLS=tls`. All of the settings: docs/self-hosting.md, "Email".
+- **Signing in with their own OIDC provider:** `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`. The callback URL to give the provider is the server's address with `/auth/oidc/callback`. An admin links it in Settings ▸ Account before signing in with it. All of the settings: docs/self-hosting.md, "Signing in with OIDC".
 - **Postmark:** `POSTMARK_API_KEY`, the server API token from postmarkapp.com (Servers ▸ the server ▸ API Tokens). `MAIL_FROM`, an address confirmed there as a sender signature or on a confirmed domain.
 - **Cloudflare:** `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_EMAIL_TOKEN`, an API token allowed to edit Email Sending. `MAIL_FROM`, an address on a domain set up in Email Sending.
 

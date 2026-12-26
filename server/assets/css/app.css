@@ -1347,6 +1347,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-signin-themed #agree a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .wx-signin-themed #agree a:hover { color: var(--fg-primary); }
 .wx-signin-themed .wx-apple { border-radius: 8px; }
+.wx-signin-themed .wx-oidc { display: flex; align-items: center; justify-content: center; background: var(--solid-base); color: var(--on-solid); border-radius: 8px; padding: 9px; font-weight: 600; text-decoration: none; }
+.wx-signin-themed .wx-oidc:hover { background: var(--solid-hover); }
 .wx-signin-themed .wx-skip { align-self: center; padding: 6px 12px; font-size: 14px; color: var(--fg-secondary); text-decoration: none; }
 .wx-signin-themed .wx-skip:hover { color: var(--fg-primary); text-decoration: underline; }
 .wx-signin-themed .wx-error { background: transparent; color: var(--fg-danger); padding: 0; }

@@ -2,8 +2,8 @@ defmodule Wx.SelfHosted do
   @moduledoc """
   A self-hosted server (`SELF_HOSTED=on`; compose.yaml sets it). Off unless set.
 
-  On, only an admin (or the server's command line) makes accounts (`Wx.People`,
-  docs/self-hosting.md): `Wx.Accounts.create_user/2` refuses everyone else. There's no
+  On, only an admin (or the server's command line, or its own OIDC provider for a group an admin
+  named: `Wx.OIDC`) makes accounts (`Wx.People`, docs/self-hosting.md): `Wx.Accounts.create_user/2` refuses everyone else. There's no
   trying it without an account and no Sign in with Apple, and the People page exists.
   """
 
@@ -53,8 +53,11 @@ defmodule Wx.SelfHosted do
   Never a setting's value.
   """
   def status do
-    %{version: Wx.Build.commit(), database: database(), storage: storage(), email: Wx.Mailer.on?(), push: Wx.Push.enabled?(), backup: backup()}
+    %{version: Wx.Build.commit(), database: database(), storage: storage(), email: Wx.Mailer.on?(), push: Wx.Push.enabled?(), oidc: oidc(), backup: backup()}
   end
+
+  # The sign-in provider's name and whether it answers; nil when there's none.
+  defp oidc, do: if(Wx.OIDC.on?(), do: %{name: Wx.OIDC.name(), working: Wx.OIDC.working?()})
 
   defp backup do
     last = Wx.LastBackup.get()

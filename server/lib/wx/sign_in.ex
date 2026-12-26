@@ -144,12 +144,16 @@ defmodule Wx.SignIn do
   end
 
   @doc "Whether asking for a code gets one: the server sends email (or shows the code)."
-  def email_codes?, do: Wx.Mailer.on?() or show_codes?()
+  def email_codes?, do: (Wx.Mailer.on?() or show_codes?()) and not Wx.OIDC.only?()
 
   def show_codes?, do: Application.get_env(:wxnderlist, :dev_auth, false)
 
   @no_email "This server doesn't send email. Enter a code from a device you're signed in on (Settings on the web), or ask whoever runs the server for a sign-in link."
-  def no_email_message, do: @no_email
+  def no_email_message do
+    if Wx.OIDC.only?(),
+      do: "Sign in on the web with #{Wx.OIDC.name()}. Then choose Settings ▸ Account ▸ Add a Device there, and enter its code here.",
+      else: @no_email
+  end
 
   @doc "What to say when only a link was sent."
   def link_only_message do
@@ -471,7 +475,7 @@ defmodule Wx.Emails do
     |> to_user(user)
     |> subject("New sign-in to Wxnderlist")
     |> text_body("""
-    Someone signed in to your Wxnderlist account on #{device || "a new device"}#{if method == "email", do: "", else: " with #{String.capitalize(method)}"}.
+    Someone signed in to your Wxnderlist account on #{device || "a new device"}#{if method == "email", do: "", else: " with #{Wx.Security.method(method)}"}.
 
     If that was you, there's nothing to do. If not, sign that device out in Settings ▸ Account (#{url("/app/settings/account")}).
     """)
