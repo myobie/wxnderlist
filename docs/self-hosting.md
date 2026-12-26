@@ -430,29 +430,20 @@ OIDC_NAME=Pocket ID
 | `OIDC_ISSUER` | The provider's address, exactly as it gives it. Its settings are at this address with `/.well-known/openid-configuration` after it, and `issuer` there has to be the same, also the `/` at the end. |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | From the client you added. |
 | `OIDC_NAME` | What the button calls it. "OIDC", unless you set it. |
-| `OIDC_ALLOWED_GROUP` | People in this group at the provider get an account the first time they sign in. Without it, an admin adds people first ([People](#people)). |
-| `OIDC_ONLY` | `on`: no codes are emailed, so the provider is the way in. Sign-in links from an admin and Add a Device still work. |
+| `OIDC_ALLOWED_GROUP` | People in this group at the provider get an account the first time they sign in. The provider has to send their groups in a claim named `groups`. Without this setting, an admin adds people first ([People](#people)). |
+| `OIDC_ONLY` | `on`: no codes are emailed, so the provider is the way in. Sign-in links from an admin and Add a Device still work. Without email set up, it's the same without this setting. |
 
 Settings ▸ People ▸ This Server shows whether the provider answers.
 
-**Someone you've added** signs in with the same email address as here. The provider has to say the address is verified.
+**Someone you've added** signs in with the same email address as here.
+
+**Email addresses** have to be verified at the provider (the `email_verified` claim) the first time someone signs in. Microsoft Entra and authentik don't say so unless you set them up to. With those, each person first signs in with a sign-in link from an admin, then links the provider in Settings ▸ Account.
 
 **An admin** links it first: sign in as usual, then choose Settings ▸ Account and **Link…** beside the provider's name.
 
 **The apps and `wx`** don't show the button. After signing in on the web, choose **Sign in on your phone or computer** in the sidebar, or in Settings ▸ Account. It shows a QR code, a link and a code to type.
 
 **Removing someone:** remove them at the provider and in Settings ▸ People. Removed only at the provider, they stay signed in where they are. Removed only here, someone in `OIDC_ALLOWED_GROUP` can sign in again, to a new, empty account.
-
-#### With Pocket ID
-
-These steps are for Pocket ID 3.
-
-1. Choose Clients ▸ **Add client**. Enter a name, choose Confidential, and enter the callback URL.
-2. On the client's **Access** tab, choose who can sign in. A new client lets nobody in until you do.
-3. On its **Credentials** tab, choose **Generate secret**. Copy the secret to `OIDC_CLIENT_SECRET`.
-4. On its **General** tab, copy the Client ID to `OIDC_CLIENT_ID` and the Issuer to `OIDC_ISSUER`.
-5. For `OIDC_ALLOWED_GROUP`, make a group under Groups and add people to it. The setting is the group's Name, not its friendly name.
-6. Each person's email address has to be verified: an admin can tick "Email address is verified" on the person's page under Users.
 
 ## On a Synology
 

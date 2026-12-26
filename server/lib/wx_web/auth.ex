@@ -301,8 +301,8 @@ defmodule WxWeb.SessionHTML do
         <p :if={@connecting}>Sign in to connect <bdi>{@connecting.client_name}</bdi> to Wxnderlist.</p>
         <p :if={@error} class="wx-error">{@error}</p>
         <a :if={@step == :email and Wx.OIDC.on?()} id="oidc-sign-in" class="wx-button wx-oidc" href="/auth/oidc">Sign in with {Wx.OIDC.name()}</a>
-        <p :if={@step == :email and Wx.OIDC.only?() and @error != Wx.SelfHosted.ask()} class="wx-hint">No account? {Wx.SelfHosted.ask()}</p>
-        <form :if={@step == :email and not Wx.OIDC.only?()} action="/sign_in" method="post">
+        <p :if={@step == :email and Wx.OIDC.instead_of_email?() and is_nil(@error)} class="wx-hint">No account? {Wx.SelfHosted.ask()}</p>
+        <form :if={@step == :email and not Wx.OIDC.instead_of_email?()} action="/sign_in" method="post">
           <input type="hidden" name="_csrf_token" value={Phoenix.Controller.get_csrf_token()} />
           <label>Email <input type="email" name="email" value={@email} required autofocus={not Wx.OIDC.on?()} /></label>
           <button type="submit">{Wx.SignInText.text("email_button")}</button>

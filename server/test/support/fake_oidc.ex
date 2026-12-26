@@ -14,14 +14,14 @@ defmodule Wx.FakeOIDC do
   @client "wx"
   @secret "shhh"
 
-  @doc "Starts it and turns OIDC on (with these settings) for the rest of the test."
-  def start!(settings \\ []) do
+  @doc "Starts it and turns OIDC on (with these settings) for the rest of the test. `says`: more of what it says about itself."
+  def start!(settings \\ [], says \\ %{}) do
     {:ok, _} = Agent.start_link(fn -> %{} end, name: __MODULE__)
     key = JOSE.JWK.generate_key({:rsa, 2048})
     {:ok, server} = Bandit.start_link(plug: __MODULE__, port: 0, ip: {127, 0, 0, 1}, startup_log: false)
     {:ok, {_, port}} = ThousandIsland.listener_info(server)
     issuer = "http://127.0.0.1:#{port}"
-    Agent.update(__MODULE__, fn _ -> %{issuer: issuer, key: key, claims: %{}, userinfo: nil, codes: %{}, sign_with: key, scopes: ~w(openid profile email groups)} end)
+    Agent.update(__MODULE__, fn _ -> %{issuer: issuer, key: key, claims: %{}, userinfo: nil, codes: %{}, sign_with: key, scopes: ~w(openid profile email groups), says: says, pushed: %{}} end)
     setting(:oidc, Keyword.merge([issuer: issuer, client_id: @client, client_secret: @secret, name: "Pocket ID", group: nil, only: false], settings))
     for child <- Wx.OIDC.children(), do: start_supervised!(child, id: Wx.OIDC.Provider)
     ready(200)
@@ -38,6 +38,7 @@ defmodule Wx.FakeOIDC do
   def approve(url) do
     %URI{query: query} = URI.parse(url)
     asked = URI.decode_query(query)
+    asked = Agent.get(__MODULE__, & &1.pushed[asked["request_uri"]]) || asked
     code = "code-#{System.unique_integer([:positive])}"
     Agent.update(__MODULE__, &put_in(&1.codes[code], asked))
     {asked, %{"code" => code, "state" => asked["state"]}}
@@ -49,14 +50,30 @@ defmodule Wx.FakeOIDC do
   defp json(conn, status, body), do: conn |> put_resp_content_type("application/json") |> send_resp(status, Jason.encode!(body))
 
   get "/.well-known/openid-configuration" do
-    %{issuer: issuer, scopes: scopes} = state()
+    %{issuer: issuer, scopes: scopes, says: says} = state()
+    says = if says[:pushes], do: says |> Map.delete(:pushes) |> Map.put(:pushed_authorization_request_endpoint, issuer <> "/par"), else: says
 
-    json(conn, 200, %{
+    json(conn, 200, Map.merge(%{
       issuer: issuer, authorization_endpoint: issuer <> "/authorize", token_endpoint: issuer <> "/token", userinfo_endpoint: issuer <> "/userinfo",
       jwks_uri: issuer <> "/jwks", scopes_supported: scopes, response_types_supported: ["code"], subject_types_supported: ["public"],
       id_token_signing_alg_values_supported: ["RS256"], code_challenge_methods_supported: ["S256"], grant_types_supported: ["authorization_code"]
-    })
+    }, says))
   end
+
+  # The browser's request, sent by the server beforehand (RFC 9126).
+  post "/par" do
+    if by_secret?(conn) do
+      uri = "urn:pushed:#{System.unique_integer([:positive])}"
+      asked = conn.body_params
+      Agent.update(__MODULE__, &put_in(&1.pushed[uri], asked))
+      json(conn, 201, %{request_uri: uri, expires_in: 60})
+    else
+      json(conn, 401, %{error: "invalid_client"})
+    end
+  end
+
+  # The client is set up with a secret sent as it is, and nothing else will do.
+  defp by_secret?(conn), do: get_req_header(conn, "authorization") == ["Basic " <> Base.encode64("#{@client}:#{@secret}")]
 
   get "/jwks" do
     {_, key} = state().key |> JOSE.JWK.to_public() |> JOSE.JWK.to_map()
@@ -71,7 +88,7 @@ defmodule Wx.FakeOIDC do
 
     cond do
       state[:down] -> json(conn, 503, %{error: "down"})
-      get_req_header(conn, "authorization") != ["Basic " <> Base.encode64("#{@client}:#{@secret}")] -> json(conn, 401, %{error: "invalid_client"})
+      not by_secret?(conn) -> json(conn, 401, %{error: "invalid_client"})
       is_nil(asked) or challenge != asked["code_challenge"] or conn.body_params["redirect_uri"] != asked["redirect_uri"] -> json(conn, 400, %{error: "invalid_grant"})
       true -> json(conn, 200, %{access_token: "access", token_type: "Bearer", expires_in: 60, scope: asked["scope"], id_token: token(state, asked)})
     end

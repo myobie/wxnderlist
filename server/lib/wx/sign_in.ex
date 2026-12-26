@@ -150,7 +150,7 @@ defmodule Wx.SignIn do
 
   @no_email "This server doesn't send email. Enter a code from a device you're signed in on (Settings on the web), or ask whoever runs the server for a sign-in link."
   def no_email_message do
-    if Wx.OIDC.only?(),
+    if Wx.OIDC.on?(),
       do: "Sign in on the web with #{Wx.OIDC.name()}. Then choose Settings ▸ Account ▸ Add a Device there, and enter its code here.",
       else: @no_email
   end

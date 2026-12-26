@@ -32,7 +32,7 @@ How people's data is protected. The connection to the server is encrypted when i
 
 A self-hosted server can let people sign in with its own OIDC provider (`Wx.OIDC`; [self-hosting.md](self-hosting.md#signing-in-with-oidc)).
 
-- It uses the authorization code flow with PKCE, a state and a nonce. The browser that started has to be the one that comes back, within ten minutes, once.
+- It uses the authorization code flow with a state, a nonce and, if the provider says it supports it, PKCE. The browser that started has to be the one that comes back, within ten minutes, once.
 - The provider's token has to be signed by one of its keys, for this server only, not expired, and from the address in `OIDC_ISSUER`, which has to be https.
 - An account is found by the provider's id for the person. The first time it's found by email, only if the provider says the email is verified. Then the two are linked.
 - An admin's account is never found by email. An admin links the provider in Settings, signed in.

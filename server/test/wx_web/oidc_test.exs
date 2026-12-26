@@ -108,7 +108,7 @@ defmodule WxWeb.OIDCTest do
       FakeOIDC.start!(group: "family")
       for groups <- [nil, [], ["work"], "families", ["Family"], %{"family" => true}] do
         FakeOIDC.answer(claims: %{"groups" => groups})
-        assert said(round_trip()) =~ @ask
+        assert said(round_trip()) =~ "you aren&#39;t in the group that can use this server"
       end
       assert people() == 0
 
@@ -141,10 +141,28 @@ defmodule WxWeb.OIDCTest do
         userinfo: %{sub: "ann-1", email: "Ann@Example.com", email_verified: true, name: "Ann", groups: ["family"]})
       assert person_of(round_trip()).email == "ann@example.com"
 
+      # Only whether the email is verified is missing.
+      FakeOIDC.answer(claims: %{"email" => "ben@example.com", "email_verified" => nil, "sub" => "ben-1", "groups" => ["family"]},
+        userinfo: %{sub: "ben-1", email: "ben@example.com", email_verified: true})
+      assert person_of(round_trip()).email == "ben@example.com"
+      FakeOIDC.answer(claims: %{"email" => nil, "email_verified" => nil, "groups" => nil})
+
       # Its answer has to be about the same person.
       FakeOIDC.answer(userinfo: %{sub: "ben-1", email: "ben@example.com", email_verified: true, groups: ["family"]})
       assert get_session(round_trip(), :token) == nil
-      assert people() == 1
+      assert people() == 2
+    end
+
+    test "a provider that lists signed ways to prove who we are still gets the secret, also for a request sent beforehand" do
+      # As Okta says about itself.
+      FakeOIDC.start!([group: "family"], %{
+        token_endpoint_auth_methods_supported: ~w(client_secret_basic client_secret_post client_secret_jwt private_key_jwt none),
+        token_endpoint_auth_signing_alg_values_supported: ~w(HS256 HS384 HS512 RS256),
+        pushes: true
+      })
+      FakeOIDC.answer(claims: %{"groups" => ["family"]})
+      assert browser() |> get("/auth/oidc") |> redirected_to() =~ "request_uri="
+      assert person_of(round_trip()).email == "ann@example.com"
     end
   end
 
@@ -285,6 +303,16 @@ defmodule WxWeb.OIDCTest do
       html = said(get(browser(), "/sign_in"))
       assert html =~ "Sign in with Pocket ID" and html =~ ~s(name="email")
       assert browser() |> get("/api/sign_in/options") |> json_response(200) |> Map.get("email_codes")
+    end
+
+    test "has no email form when the server sends no email" do
+      FakeOIDC.start!()
+      setting(Wx.Mailer, adapter: Swoosh.Adapters.Logger)
+      refute Wx.Mailer.on?()
+      html = said(get(browser(), "/sign_in"))
+      assert html =~ "Sign in with Pocket ID" and html =~ @ask
+      refute html =~ ~s(name="email")
+      assert Wx.SignIn.no_email_message() =~ "Sign in on the web with Pocket ID"
     end
 
     test "with OIDC_ONLY: no codes are emailed, and links and Add a Device's codes still work" do

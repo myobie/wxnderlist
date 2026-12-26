@@ -24,6 +24,9 @@ defmodule Wx.OIDC do
   @flow_seconds 600
   # Asking the provider for something: ten seconds, not the library's minute.
   @request %{request_opts: %{timeout: 10_000}}
+  # How we prove we're the client: the secret as it is. A provider can list signed ways too, which
+  # the library would choose first, and refuse them for a client that's set up with a secret (Okta).
+  @prove %{preferred_auth_methods: [:client_secret_basic, :client_secret_post]}
 
   # ── Settings ─────────────────────────────────────────────────────────────
 
@@ -36,6 +39,9 @@ defmodule Wx.OIDC do
 
   @doc "Whether it's the only way to sign in (`OIDC_ONLY`): no email codes. Sign-in links and Add a Device still work."
   def only?, do: on?() and config()[:only] == true
+
+  @doc "Whether the sign-in page has no email form: the provider is there, and no codes are emailed (`OIDC_ONLY`, or no email set up)."
+  def instead_of_email?, do: on?() and not Wx.SignIn.email_codes?()
 
   @doc "Reads the settings as the server starts (`Wx.Application`). Tests set their own."
   def configure do
@@ -117,13 +123,18 @@ defmodule Wx.OIDC do
 
     with {:ok, context} <- provider(),
          {:ok, url} <-
-           Oidcc.Authorization.create_redirect_url(context, %{
-             redirect_uri: redirect_uri,
-             state: flow["state"],
-             nonce: flow["nonce"],
-             pkce_verifier: flow["verifier"],
-             scopes: scopes(context.provider_configuration.scopes_supported)
-           }) do
+           Oidcc.Authorization.create_redirect_url(
+             context,
+             @request
+             |> Map.merge(@prove)
+             |> Map.merge(%{
+               redirect_uri: redirect_uri,
+               state: flow["state"],
+               nonce: flow["nonce"],
+               pkce_verifier: flow["verifier"],
+               scopes: scopes(context.provider_configuration.scopes_supported)
+             })
+           ) do
       {:ok, IO.iodata_to_binary(url), flow}
     else
       error -> unreachable(error)
@@ -146,7 +157,7 @@ defmodule Wx.OIDC do
            Oidcc.Token.retrieve(
              params["code"],
              context,
-             Map.merge(@request, %{redirect_uri: redirect_uri, nonce: flow["nonce"], pkce_verifier: flow["verifier"], trusted_audiences: [], refresh_jwks: refresh_keys()})
+             @request |> Map.merge(@prove) |> Map.merge(%{redirect_uri: redirect_uri, nonce: flow["nonce"], pkce_verifier: flow["verifier"], trusted_audiences: [], refresh_jwks: refresh_keys()})
            ),
          %{"sub" => sub} = claims when is_binary(sub) and sub != "" <- token.id.claims,
          {:ok, claims} <- more(claims, token, context) do
@@ -177,9 +188,9 @@ defmodule Wx.OIDC do
 
   defp refresh_keys, do: :oidcc_jwt_util.refresh_jwks_fun(@worker)
 
-  # Some providers put only the id in the token, and the rest where you ask for it.
+  # Some providers put only the id in the token, or some of the rest, and all of it where you ask for it.
   defp more(claims, token, context) do
-    if Map.has_key?(claims, "email") and Map.has_key?(claims, "groups") do
+    if Enum.all?(~w(email email_verified groups), &Map.has_key?(claims, &1)) do
       {:ok, claims}
     else
       case context.provider_configuration.userinfo_endpoint do
@@ -235,7 +246,7 @@ defmodule Wx.OIDC do
   @doc """
   Signs in who `finish/3` said it is. Answers as an email sign-in does, or `{:error, reason}`:
   `:admin` (an admin's email, not linked), `:other` (the account is linked to someone else at the
-  provider), `:unverified`, `:closed` (nobody here, and not in the group).
+  provider), `:unverified`, `:closed` (nobody here, and no group is let in), `:not_in_group`.
   """
   def sign_in(%{sub: sub} = who, device) do
     case linked(sub) || by_email(who) do
@@ -281,7 +292,8 @@ defmodule Wx.OIDC do
     group = config()[:group]
 
     cond do
-      is_nil(group) or group not in who.groups -> {:error, :closed}
+      is_nil(group) -> {:error, :closed}
+      group not in who.groups -> {:error, :not_in_group}
       is_nil(who.email) -> {:error, :unverified}
       true ->
         with {:ok, user} <- Wx.People.add_from_provider(who.email, who.name || Wx.SignIn.guess_name(who.email), name()),
@@ -329,6 +341,7 @@ defmodule Wx.OIDC do
   @doc "What someone is told when it doesn't work (nil: nothing, they stopped it themselves)."
   def message(:cancelled), do: nil
   def message(:closed), do: SelfHosted.ask()
+  def message(:not_in_group), do: "#{name()} knows you, but you aren't in the group that can use this server. Ask whoever runs it to add you to the group."
   def message(:expired), do: "That took too long, or started in another browser. Try again."
   def message(:unreachable), do: "#{name()} isn't answering. Try again in a minute."
   def message(:unverified), do: "#{name()} hasn't checked your email address. Ask whoever runs it to mark it as verified."
