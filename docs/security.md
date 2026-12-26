@@ -34,7 +34,7 @@ A self-hosted server can let people sign in with its own OIDC provider (`Wx.OIDC
 
 - It uses the authorization code flow with a state, a nonce and, if the provider says it supports it, PKCE. The browser that started has to be the one that comes back, within ten minutes, once.
 - The provider's token has to be signed by one of its keys, for this server only, not expired, and from the address in `OIDC_ISSUER`, which has to be https.
-- An account is found by the provider's id for the person. The first time it's found by email, only if the provider says the email is verified. Then the two are linked.
+- An account is found by the provider's id for the person. The first time it's found by email, only if the provider says the email is verified, or `OIDC_TRUST_EMAIL` is on. Then the two are linked.
 - An admin's account is never found by email. An admin links the provider in Settings, signed in.
 - If the provider gives an email to someone else, they don't get the account that's linked already.
 - A new account is only made for someone in `OIDC_ALLOWED_GROUP`, and is never an admin.

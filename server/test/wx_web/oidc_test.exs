@@ -61,6 +61,20 @@ defmodule WxWeb.OIDCTest do
       assert people() == 1
     end
 
+    test "with OIDC_TRUST_EMAIL, an email the provider doesn't call verified counts, but still never for an admin's account" do
+      FakeOIDC.start!(group: "family", trust_email: true)
+      ann = person!("Ann")
+      ben = admin!("Ben")
+      FakeOIDC.answer(claims: %{"email_verified" => nil})
+      assert person_of(round_trip()).id == ann.id
+      FakeOIDC.answer(claims: %{"sub" => "someone-else", "email_verified" => false})
+      assert said(round_trip()) =~ "linked to someone else"
+      FakeOIDC.answer(claims: %{"sub" => "ben-1", "email" => ben.email, "email_verified" => false})
+      assert said(round_trip()) =~ "an admin of this server"
+      FakeOIDC.answer(claims: %{"sub" => "cam-1", "email" => "cam@example.com", "email_verified" => false, "groups" => ["family"]})
+      assert person_of(round_trip()).email == "cam@example.com"
+    end
+
     test "never an admin's by its email: they link it in Settings, and then it signs them in" do
       FakeOIDC.start!()
       ann = admin!("Ann")
@@ -400,8 +414,9 @@ defmodule WxWeb.OIDCTest do
   test "the settings: what's missing or unsafe is said when the server starts" do
     env = %{"OIDC_ISSUER" => "https://id.example.com", "OIDC_CLIENT_ID" => "wx", "OIDC_CLIENT_SECRET" => "s", "OIDC_ALLOWED_GROUP" => " "}
     assert Wx.OIDC.from_env(%{}) == nil and Wx.OIDC.from_env(%{"OIDC_ISSUER" => " "}) == nil
-    assert Wx.OIDC.from_env(env) == [issuer: "https://id.example.com", client_id: "wx", client_secret: "s", name: "OIDC", group: nil, only: false]
+    assert Wx.OIDC.from_env(env) == [issuer: "https://id.example.com", client_id: "wx", client_secret: "s", name: "OIDC", group: nil, only: false, trust_email: false]
     assert Wx.OIDC.from_env(Map.merge(env, %{"OIDC_NAME" => "Home", "OIDC_ALLOWED_GROUP" => "family", "OIDC_ONLY" => "on"}))[:only]
+    assert Wx.OIDC.from_env(Map.put(env, "OIDC_TRUST_EMAIL", "on"))[:trust_email]
     assert_raise RuntimeError, ~r/OIDC_CLIENT_SECRET/, fn -> Wx.OIDC.from_env(Map.delete(env, "OIDC_CLIENT_SECRET")) end
     for bad <- ["http://id.example.com", "id.example.com", "https://"], do: assert_raise(RuntimeError, ~r/https/, fn -> Wx.OIDC.from_env(%{env | "OIDC_ISSUER" => bad}) end)
     assert Wx.OIDC.from_env(%{env | "OIDC_ISSUER" => "http://localhost:1411"})

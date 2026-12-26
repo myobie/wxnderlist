@@ -12,7 +12,7 @@ defmodule Wx.OIDC do
 
   1. The one linked to this provider's id for the person (`oidc_issuer` and `oidc_sub`).
   2. Else the one with their email, which is then linked. Only an email the provider says is
-     verified, and never an admin's account: whoever runs the provider could otherwise become
+     verified (or any, with `OIDC_TRUST_EMAIL`), and never an admin's account: whoever runs the provider could otherwise become
      an admin by setting an email. An admin links theirs in Settings (`link/2`).
   3. Else a new one, only for someone in `OIDC_ALLOWED_GROUP`. Without that, an admin adds people.
   """
@@ -67,7 +67,8 @@ defmodule Wx.OIDC do
         client_secret: need.("OIDC_CLIENT_SECRET"),
         name: get.("OIDC_NAME") || "OIDC",
         group: get.("OIDC_ALLOWED_GROUP"),
-        only: get.("OIDC_ONLY") == "on"
+        only: get.("OIDC_ONLY") == "on",
+        trust_email: get.("OIDC_TRUST_EMAIL") == "on"
       ]
     end
   end
@@ -146,7 +147,7 @@ defmodule Wx.OIDC do
 
   @doc """
   The browser is back: who the provider says it is, `{:ok, %{sub, email, name, groups}}`. `email`
-  is nil unless it's verified (then `unverified` has it). Errors: `:expired` (not a sign-in this
+  is nil unless it's verified or `OIDC_TRUST_EMAIL` is on (then `unverified` has it). Errors: `:expired` (not a sign-in this
   browser started, or too long ago), `:cancelled`, `:unreachable`, `:invalid`.
   """
   def finish(params, flow, redirect_uri) do
@@ -205,7 +206,7 @@ defmodule Wx.OIDC do
 
   defp identity(claims) do
     email = if is_binary(claims["email"]) and Wx.SignIn.address?(Wx.SignIn.normalize(claims["email"])), do: Wx.SignIn.normalize(claims["email"])
-    verified? = claims["email_verified"] in [true, "true"]
+    verified? = claims["email_verified"] in [true, "true"] or config()[:trust_email] == true
 
     %{
       sub: claims["sub"],

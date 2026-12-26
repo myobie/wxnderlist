@@ -432,12 +432,13 @@ OIDC_NAME=Pocket ID
 | `OIDC_NAME` | What the button calls it. "OIDC", unless you set it. |
 | `OIDC_ALLOWED_GROUP` | People in this group at the provider get an account the first time they sign in. The provider has to send their groups in a claim named `groups`. Without this setting, an admin adds people first ([People](#people)). |
 | `OIDC_ONLY` | `on`: no codes are emailed, so the provider is the way in. Sign-in links from an admin and Add a Device still work. Without email set up, it's the same without this setting. |
+| `OIDC_TRUST_EMAIL` | `on`: every email address from the provider counts as verified. Only turn it on if people can't change their own address at the provider: someone could enter another person's address and get into their account here. |
 
 Settings ▸ People ▸ This Server shows whether the provider answers.
 
 **Someone you've added** signs in with the same email address as here.
 
-**Email addresses** have to be verified at the provider (the `email_verified` claim) the first time someone signs in. Microsoft Entra and authentik don't say so unless you set them up to. With those, each person first signs in with a sign-in link from an admin, then links the provider in Settings ▸ Account.
+**Email addresses** have to be verified at the provider (the `email_verified` claim) the first time someone signs in. Microsoft Entra and authentik don't say so unless you set them up to. With those, turn on `OIDC_TRUST_EMAIL`, or each person first signs in with a sign-in link from an admin, then links the provider in Settings ▸ Account.
 
 **An admin** links it first: sign in as usual, then choose Settings ▸ Account and **Link…** beside the provider's name.
 
