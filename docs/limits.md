@@ -38,6 +38,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | A backup | 2 GB of files, and 256 MB of everything else (`account.json`); restoring: 2.1 GB uploaded, 3 GB unpacked. One at a time for each person, made or restored. |
 | Settings in one write (`PUT /settings` with a list) | one for each setting there is (fixtures/settings.json), each key once |
 | Ids one request asks for (`?ids=`) | 1,000 (the apps ask for 100 at a time); more is a 422 |
+| A request to the HTTP API (JSON or a form) | 8 MB |
 | Requests waiting on one connection | 1,000 |
 | Sign-in or delete-account codes for one person | 5 an hour |
 | Wrong sign-in codes for one address | 20 a day (then no code works for it until the day has passed, and its sign-in emails have only a link) |
