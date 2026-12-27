@@ -1066,11 +1066,16 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if case .completedToggle? = rows.last { 0 } else { endRoom }
     }
     static let endRoom: CGFloat = 40
-    /// A heading's row: 16 from the card above to its capitals, 12 from its baseline to the card below.
-    static let headingHeight: CGFloat = 36
-    static let headingBaseline: CGFloat = 11.5
-    /// The first row's: the table starts 8 under the add field (or the filter row), so it's 16 from there too.
-    static func headingHeight(row: Int) -> CGFloat { row == 0 ? headingHeight - 8 : headingHeight }
+    /// A heading's row: 20 from the card above to its capitals, 16 from its baseline to the card below.
+    static let headingHeight: CGFloat = 44
+    static let headingBaseline: CGFloat = 15.5
+    /// The first row's is shorter: the table starts 8 under the add field (or the filter row), so it's 20 from there too.
+    /// So is one right under a folded heading: 24 from that one's baseline to its capitals.
+    static func headingHeight(at row: Int, in rows: [Row]) -> CGFloat {
+        if row == 0 { return headingHeight - 8 }
+        if case .header(_, _, let fold?) = rows[row - 1], fold.folded { return headingHeight - 11 }
+        return headingHeight
+    }
 
     func reselect() {
         applyingSelection = true
@@ -1112,8 +1117,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         table.beginUpdates()
         if !removals.isEmpty { table.removeRows(at: removals, withAnimation: slides ? Motion.removeRows : []) }
         if !insertions.isEmpty { table.insertRows(at: insertions, withAnimation: slides ? Motion.insertRows : []) }
-        // A heading that became the first row, or no longer is, has another height.
-        let moved = IndexSet(new.indices.filter { !insertions.contains($0) && ($0 == 0) != (newKeys[$0] == oldKeys.first) })
+        // A heading that became the first row, or whose heading above folded (or no longer is, or opened), has another height.
+        let oldPlaces = Dictionary(oldKeys.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let moved = IndexSet(new.indices.filter { row in
+            guard !insertions.contains(row), let place = oldPlaces[newKeys[row]] else { return false }
+            return Self.headingHeight(at: row, in: new) != Self.headingHeight(at: place, in: old)
+        })
         if !moved.isEmpty { table.noteHeightOfRows(withIndexesChanged: moved) }
         table.endUpdates()
         // Completed and a group's heading stay the views they are, so their arrows turn.
@@ -1412,7 +1421,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             label.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(label)
             NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 6),
+                label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
                 label.firstBaselineAnchor.constraint(equalTo: container.bottomAnchor, constant: -Self.headingBaseline),
             ])
             return container
@@ -1553,9 +1562,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         switch rows[row] {
         case .task: 46
-        case .completedToggle: Self.headingHeight(row: row)
+        case .completedToggle: Self.headingHeight(at: row, in: rows)
         case .empty: 80
-        case .header: Self.headingHeight(row: row)
+        case .header: Self.headingHeight(at: row, in: rows)
         case .invitation: 200
         }
     }

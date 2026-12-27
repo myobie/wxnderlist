@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 
 /// A heading that folds: "Completed" over a list's completed to-dos, or a group's heading, with an
-/// arrow at the row's right: right while its rows are hidden, down while they show. A click on
+/// arrow before it, as a folder has: right while its rows are hidden, down while they show. A click on
 /// either shows or hides them. `section`: the group it heads (nil: Completed).
 final class CompletedHeading: NSView {
     let word: NSButton
@@ -32,12 +32,12 @@ final class CompletedHeading: NSView {
         arrow.cell?.setAccessibilityElement(false)
         for v in [arrow, word] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
-            // A button draws its title 2 in from its edge; a label doesn't.
-            word.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            // The arrow, pointing down, starts 12 in; it turns in place.
+            arrow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            // The word is 6 after it (a button draws its title 2 in from its edge).
+            word.leadingAnchor.constraint(equalTo: arrow.trailingAnchor),
             word.firstBaselineAnchor.constraint(equalTo: bottomAnchor, constant: -baseline),
-            // At the row's right (design feedback, Dec 25), where it turns in place.
-            arrow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            word.trailingAnchor.constraint(lessThanOrEqualTo: arrow.leadingAnchor, constant: -4),
+            word.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
             arrow.widthAnchor.constraint(equalToConstant: 17),
             arrow.heightAnchor.constraint(equalToConstant: 17),
             arrow.centerYAnchor.constraint(equalTo: word.centerYAnchor),
@@ -62,8 +62,8 @@ final class CompletedHeading: NSView {
 /// An arrow that turns around its centre: right at 0, down at 1.
 final class TurningArrow: NSButton {
     private let drawing: NSImage?
-    /// The drawing's side: a little over its own 16, so the arrow is 11 wide pointing down.
-    static let side: CGFloat = 16.75
+    /// The drawing's side: a little under its own 16, so the arrow is 9 wide pointing down.
+    static let side: CGFloat = 13.75
 
     @objc dynamic var turn: CGFloat = 0 { didSet { needsDisplay = true } }
 

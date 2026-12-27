@@ -1359,18 +1359,14 @@ struct TasksView: View {
             if !done.isEmpty, selection != .smart(.completed) {
                 // Plain, across the whole row: a list's own button is the cell's selection,
                 // which the list's tap below the rows (RuledLinesBehind) cancels, so it never toggled.
-                // A heading with a chevron after it: right while they're hidden, down while they show.
+                // A heading with a chevron before it, as a folder has: right while they're hidden, down while they show.
                 Button { showCompleted.toggle() } label: {
                     HStack(spacing: 0) {
-                        Text("Completed")
                         // One symbol that turns, not two swapped (a swap only cross-fades
                         // between right and down), with the list's animation as the rows come and go.
-                        // It turns around its centre: 12 across and 8 from the word when it points down,
-                        // a little further from it when it points right.
-                        WxImage("chevron.right.16", size: 18.3)
-                            .rotationEffect(.degrees(showCompleted ? 90 : 0))
-                            .padding(.leading, 3.3)
-                            .accessibilityHidden(true)
+                        // It turns around its centre.
+                        HeadingArrow(open: showCompleted)
+                        Text("Completed")
                     }
                         .headingRoom()
                         .contentShape(Rectangle())
@@ -1758,14 +1754,11 @@ struct TasksView: View {
                 switch line {
                 case .heading(let group):
                     let shown = !folds.folded(view, grouping, section: group.id)
-                    // As Completed: plain, across the whole row, with the chevron after the words.
+                    // As Completed: plain, across the whole row, with the chevron before the words.
                     Button { withAnimation { session.foldSection(view, grouping, section: group.id) } } label: {
                         HStack(spacing: 0) {
+                            HeadingArrow(open: shown)
                             header(group.title, owner: group.owner)
-                            WxImage("chevron.right.16", size: 18.3)
-                                .rotationEffect(.degrees(shown ? 90 : 0))
-                                .padding(.leading, 3.3)
-                                .accessibilityHidden(true)
                         }
                         .headingRoom()
                         .contentShape(Rectangle())

@@ -21,10 +21,11 @@ import WxCore
         #expect(live.word.accessibilityValue() as? String == fresh.word.accessibilityValue() as? String)
     }
 
-    @Test func theArrowIsAtTheRight() {
+    @Test func theArrowIsBeforeTheWord() {
         let view = heading(shown: true)
-        #expect(abs(view.arrow.frame.maxX - (view.bounds.width - 4)) < 0.5)
-        #expect(view.word.frame.minX < 10)
+        #expect(view.arrow.frame.minX >= 0)
+        #expect(view.arrow.frame.maxX <= view.word.frame.minX + 0.5)
+        #expect(view.word.frame.minX < 30)
     }
 
     @Test func aGroupsHeadingFoldsAsCompletedDoes() {
