@@ -9,7 +9,7 @@ bin/gen-app-icons --android    also the Android app's icon (android/Android/app/
 bin/gen-app-icons --web        also the website's, the web app's and the Safari extension's, which rsvg-convert draws
 
 Classic's is AppIcon, the app's own; the others are AppIcon-<theme id>, chosen in Settings (WxCore's AppIconChoice)."""
-import itertools, json, math, os, shutil, struct, subprocess, sys, zlib
+import base64, itertools, json, math, os, shutil, struct, subprocess, sys, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ICONS = os.path.join(ROOT, "apple/AppIcons")
@@ -214,12 +214,23 @@ def shadow(path, left, top, width, height, shadows, strengths):
                 for strength, picture in zip(strengths, light):
                     picture[y][max(0, start):start + len(row)] = [
                         v * (1 - strength * opacity * dark) for v, dark in zip(picture[y][max(0, start):], row[max(0, -start):])]
-    return [png(1024, 1024, [b"".join(bytes((0, 0, 0, round((1 - v) * 255))) for v in row) for row in picture]) for picture in light]
+    return light
+
+
+def black(light):
+    """A shadow as a picture: black, as see-through as `light` (1 is clear) says."""
+    return png(len(light[0]), len(light), [b"".join(bytes((0, 0, 0, round((1 - v) * 255))) for v in row) for row in light])
+
+
+def halved(rows):
+    """Half as wide and high, each number the mean of four."""
+    return [[(a + b + c + d) / 4 for a, b, c, d in zip(up[::2], up[1::2], down[::2], down[1::2])] for up, down in zip(rows[::2], rows[1::2])]
 
 
 # Half as strong in dark. The cross has one in dark only.
-SHADOWS = dict(zip(("ribbon-shadow-light.png", "ribbon-shadow-dark.png"), shadow(RIBBON, 223, 83, 577, 854, RIBBON_SHADOWS, (1, .5))))
-SHADOWS["x-shadow-dark.png"], = shadow(CROSS, 349, 315, 326, 326, CROSS_SHADOWS, (1,))
+SHADOW_LIGHT = dict(zip(("ribbon-shadow-light.png", "ribbon-shadow-dark.png"), shadow(RIBBON, 223, 83, 577, 854, RIBBON_SHADOWS, (1, .5))))
+SHADOW_LIGHT["x-shadow-dark.png"], = shadow(CROSS, 349, 315, 326, 326, CROSS_SHADOWS, (1,))
+SHADOWS = {name: black(light) for name, light in SHADOW_LIGHT.items()}
 
 
 def looks(light, dark, mono):
@@ -360,35 +371,42 @@ OUTLINE = "M 350 0 L 674 0 C 757.15 0 870.54 0.08 947.23 76.77 C 1023.92 153.46 
 def web_svg(looks, square=False, size=1):
     """Classic's icon for browsers, in each of `looks`: with both, the browser's light or dark picks one.
     In sRGB; the address icon.svg#p3 gives the ribbon the apps' red, which only some screens can show.
+    No SVG filters: Safari blurs them too much when the icon is small. The shadows are pictures inside the SVG.
     `square` fills the corners, for systems that cut their own; `size` is how much of it the icon takes up."""
     light, dark = (THEMES["classic"][look] for look in (0, 1))
     red = "color(display-p3 " + " ".join(f"{int(light[2][i:i + 2], 16) / 255:.4f}" for i in (0, 2, 4)) + ")"
     ribbon, x = f'transform="translate(223 83)" d="{RIBBON}"', f'transform="translate(349.25 315.25)" d="{CROSS}"'
-    area = 'filterUnits="userSpaceOnUse" x="-100" y="-100" width="1224" height="1324" color-interpolation-filters="sRGB"'
 
-    def drop(title, shadows, strength):
-        parts = "".join(f'<feGaussianBlur in="SourceAlpha" stdDeviation="{.4 * blur:.2f}"/><feOffset dy="{down}"/>'
-                        f'<feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 {opacity * strength:.4f} 0" result="s{n}"/>'
-                        for n, (down, blur, opacity) in enumerate(shadows))
-        merged = "".join(f'<feMergeNode in="s{n}"/>' for n in range(len(shadows)))
-        return f'<filter id="{title}" {area}>{parts}<feMerge>{merged}</feMerge></filter>'
+    def shadow_picture(title):
+        data = base64.b64encode(black(halved(SHADOW_LIGHT[title]))).decode()
+        return f'<image width="1024" height="1024" preserveAspectRatio="none" href="data:image/png;base64,{data}"/>'
 
-    def edge(title, blur, strength):
-        return (f'<filter id="{title}" {area}><feColorMatrix in="SourceAlpha" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1 1"/><feGaussianBlur stdDeviation="{blur}"/>'
-                f'<feComposite in2="SourceAlpha" operator="in"/><feComponentTransfer><feFuncA type="linear" slope="{strength}"/></feComponentTransfer></filter>')
+    def band(title, top, bottom, colour, strength):
+        """A blurred stripe across the ribbon, as shade() draws it: a gradient from 24 above it to 24 below."""
+        first, last = top - 24, bottom + 24
+        ys = [first + (last - first) * n / 24 for n in range(25)]
+        stops = "".join(f'<stop offset="{n / 24:.4f}" stop-color="{colour}" stop-opacity="{strength * (below((y - top) / 7.5) - below((y - bottom) / 7.5)):.4f}"/>' for n, y in enumerate(ys))
+        return f'<linearGradient id="{title}" gradientUnits="userSpaceOnUse" x1="0" y1="{first}" x2="0" y2="{last}">{stops}</linearGradient>'
+
+    def edge(blur, strength):
+        """The thin dark line inside the ribbon's outline: strokes one over another, each wider and fainter."""
+        steps, under, strokes = 6, 0, []
+        for n in reversed(range(steps)):
+            line = strength * (1 - below(2 * (n + .5) / steps))
+            strokes.append(f'<path {ribbon} stroke-width="{4 * blur * (n + 1) / steps:.2f}" stroke-opacity="{1 - (1 - line) / (1 - under):.4f}"/>')
+            under = line
+        return '<g fill="none" stroke="#000000">' + "".join(strokes) + "</g>"
 
     def drawing(look):
         background, rows, _, cross = dark if look == "dark" else light
-        # The fold at the ribbon's top, as in shade().
-        top, height, strength = (69.5, 16, .5) if look == "dark" else (78, 14, .08)
         parts = [f'<path d="{"M 0 0 H 1024 V 1024 H 0 Z" if square else OUTLINE}" fill="#{background}"/>',
                  f'<g transform="translate({512 - 512 * size:g} {512 - 512 * size:g}) scale({size})">' if size != 1 else "<g>",
-                 f'<path transform="translate(104 104)" d="{ROWS}" fill="#{rows}"/><path {ribbon} filter="url(#shadow-{look})"/>',
+                 f'<path transform="translate(104 104)" d="{ROWS}" fill="#{rows}"/>' + shadow_picture(f"ribbon-shadow-{look}.png"),
                  f'<g style="isolation:isolate"><path class="ribbon" {ribbon} fill="#{light[2]}"/><path {ribbon} fill="url(#lighter)" opacity=".12" style="mix-blend-mode:hard-light"/>',
-                 f'<g clip-path="url(#ribbon)"><rect x="199" y="{top}" width="625" height="{height}" opacity="{strength}" filter="url(#soft)"/>',
-                 f'<rect x="199" y="89" width="625" height="32" fill="#FFFFFF" opacity=".08" filter="url(#soft)"/></g><path {ribbon} filter="url(#edge-{look})"/></g>']
+                 f'<g clip-path="url(#ribbon)"><rect x="223" y="83" width="577" height="70" fill="url(#fold-{look})"/><rect x="223" y="83" width="577" height="70" fill="url(#highlight)"/>',
+                 edge(*((1.75, .9) if look == "dark" else (1.2, .4))) + "</g></g>"]
         if look == "dark":
-            parts.append(f'<path {x} filter="url(#shadow-x)"/>')
+            parts.append(shadow_picture("x-shadow-dark.png"))
         parts.append(f'<path {x} fill="{"url(#cross)" if look == "dark" else "#" + cross}"/></g>')
         if look == "dark" and not square:
             # A faint line, or the icon's edge is lost on a dark page.
@@ -401,11 +419,10 @@ def web_svg(looks, square=False, size=1):
         style += ".dark{display:none}@media (prefers-color-scheme: dark){.light{display:none}.dark{display:inline}}"
     return ('<svg xmlns="http://www.w3.org/2000/svg" id="p3" width="1024" height="1024" viewBox="0 0 1024 1024"><!-- Written by bin/gen-app-icons (its web step). -->'
             f'<style>{style}</style><defs><clipPath id="outline"><path d="{OUTLINE}"/></clipPath><clipPath id="ribbon"><path {ribbon}/></clipPath>'
-            f'<filter id="soft" {area}><feGaussianBlur stdDeviation="7.5"/></filter>'
             '<linearGradient id="lighter" gradientUnits="userSpaceOnUse" x1="0" y1="34.3" x2="0" y2="736.2"><stop stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>'
             '<linearGradient id="cross" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#F5F5F5"/></linearGradient>'
-            + drop("shadow-light", RIBBON_SHADOWS, 1) + drop("shadow-dark", RIBBON_SHADOWS, .5) + drop("shadow-x", CROSS_SHADOWS, 1)
-            + edge("edge-light", 1.2, .4) + edge("edge-dark", 1.75, .9) + "</defs>" + "".join(map(drawing, looks)) + "</svg>\n")
+            + band("fold-light", 78, 92, "#000000", .08) + (band("fold-dark", 69.5, 85.5, "#000000", .5) if "dark" in looks else "")
+            + band("highlight", 89, 121, "#FFFFFF", .08) + "</defs>" + "".join(map(drawing, looks)) + "</svg>\n")
 
 
 def write_web():
