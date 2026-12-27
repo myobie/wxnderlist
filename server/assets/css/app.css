@@ -131,7 +131,7 @@
 /* The list's name edits in place: the field looks like the title it replaces. */
 .wx-header h1.wx-renamable { cursor: text; }
 .wx-app .wx-rename { flex: 1; min-width: 0; }
-.wx-app .wx-rename input { width: 100%; font: inherit; font-size: 34px; font-weight: 700; letter-spacing: .2px; color: var(--title);
+.wx-app .wx-rename input { width: 100%; font: inherit; font-size: 30px; font-weight: 700; letter-spacing: .2px; color: var(--title);
   background: transparent; border: 0; outline: none; padding: 0; margin: 0; border-radius: 0; box-shadow: 0 2px 0 var(--title); }
 .wx-add input { width: 100%; margin: 12px 0 8px; padding: 9px 12px; border-radius: 6px; border: none; background: rgba(255,255,255,.92); font-size: 15px; }
 .wx-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -159,9 +159,9 @@
 .wx-inline { display: inline-block; } .wx-inline select { border-radius: 6px; padding: 3px 6px; }
 /* A heading among cards: 20 from the card above (or the add field) to its capitals, 16 from its baseline to the card below.
    Whole pixels tall, so every heading's arrow is level with its name. */
-.wx-group { margin: 16px 5.5px 11px 11.5px; line-height: 18px; }
+.wx-group { margin: 16.5px 5.5px 11.5px 12px; line-height: 18px; }
 /* Folded, there's no card below: 24 from its baseline to the next heading's capitals. */
-.wx-group:has(> .wx-fold[aria-expanded=false]) { margin-bottom: -1px; }
+.wx-group:has(> .wx-fold[aria-expanded=false]) { margin-bottom: -1.5px; }
 .wx-task { user-select: none; }
 .wx-task.wx-multi { background: #c9ddff; box-shadow: inset 3px 0 0 #2c6fb7; }
 .wx-task.wx-dragging { opacity: .4; }
@@ -417,7 +417,7 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-empty { color: var(--fg-secondary); text-shadow: none; }
 /* Every section heading looks the same: "Lists", a group's name, "Completed", the command bar's, a day in Activity, the sharing sheet's. */
 .wx-app :is(.wx-side-heading, .wx-group, .wx-show-completed, .wx-cmd-section, .wx-act-day-head, .wx-share-heading) { font-size: 13px; font-weight: 600; color: var(--buttons); text-shadow: none; }
-.wx-show-completed { position: relative; display: flex; align-items: center; margin: 0; padding: 16px 5.5px 11px 11.5px; line-height: 18px; background: transparent; }
+.wx-show-completed { position: relative; display: flex; align-items: center; margin: 0; padding: 16.5px 5.5px 11.5px 12px; line-height: 18px; background: transparent; }
 /* With nothing above it but the add field, it's as far from that as a list's name is. */
 .wx-app .wx-tasks:not(:has(> li)) + .wx-show-completed { margin-top: -10px; }
 /* It turns around its centre: 9 wide and 6 from the word when it points down, a little further when it points right. */
@@ -759,10 +759,10 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-key-button:hover { color: var(--fg-primary); }
 
 .wx-app .wx-main { padding: 22px 28px 0 28px; }
-.wx-app .wx-header h1 { font-size: 34px; }
+.wx-app .wx-header h1 { font-size: 30px; line-height: 44px; }
 .wx-app .wx-add-wrap { position: relative; margin: 14px 0 10px; }
 .wx-app .wx-add { position: relative; }
-.wx-app .wx-add input { height: 46px; margin: 0; padding: 0 14px 0 44px; border-radius: var(--row-radius); }
+.wx-app .wx-add input { height: 42px; margin: 0; padding: 0 14px 0 48px; border-radius: var(--row-radius); }
 .wx-app .wx-add-plus { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; color: var(--fg-secondary); pointer-events: none; }
 .wx-app .wx-item-upload { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); margin: 0; }
 .wx-app .wx-add-dates { display: flex; gap: 6px; margin: 6px 0 0; }
@@ -785,7 +785,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-add-more-menu .icon-calendar, .wx-app .wx-add-more-menu .icon-hero-x-mark, .wx-app .wx-add-more-menu .icon-star,
 .wx-app .wx-add-more-menu .icon-star-fill, .wx-app .wx-add-more-menu .icon-person-crop-circle { width: 15px; height: 15px; }
 .wx-app .wx-add-assign select { appearance: none; border: none; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
-.wx-app .wx-add-menu-button { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: none; border-radius: 8px; background: none; cursor: pointer; }
+.wx-app .wx-add-menu-button { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: none; border-radius: 8px; background: none; cursor: pointer; }
 .wx-app .wx-add-menu-button .wx-add-plus { position: static; transform: none; }
 .wx-app .wx-add-menu-button:hover { background: var(--fill-base); }
 .wx-app .wx-add-menu-button:hover .wx-add-plus { color: var(--fg-primary); }
@@ -807,6 +807,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 /* The Mac's row (TaskCell): a 44 card, the 18 box 13 in from its left, top and bottom, the title 48 in and 10 before its
    second text, the counts 4 before the star's 38 column, the star's middle 20 from the right edge. A phone has its own, below. */
 @media not ((max-width: 699px) or ((max-height: 500px) and (pointer: coarse))) {
+  .wx-app .wx-add > .wx-add-plus { left: 12px; }
+  .wx-app .wx-header :is(h1, .wx-rename) { padding-left: 1.5px; }
   .wx-app .wx-task { padding: 0 0 0 13px; gap: 10px; }
   .wx-app .wx-task > input[type=checkbox] { margin-right: 7px; }
   /* What isn't a to-do: a 22 mark on the box's middle. A link's preview is 28, 8 in. */
@@ -1498,7 +1500,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   /* A row: the title on up to three lines, where it comes from under it, the date and the star beside them. */
   .wx-app .wx-tasks { gap: 3px; }
   /* Here the add field's (or the pills') own 10 isn't shared with the first title's margin. */
-  .wx-app #rows > section:first-child > .wx-group { margin-top: 6px; }
+  .wx-app #rows > section:first-child > .wx-group { margin-top: 6.5px; }
   .wx-app .wx-task:not(.wx-empty) { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto 44px; align-items: center; gap: 0; min-height: 52px; padding: 0; }
   .wx-app .wx-task > :first-child { grid-column: 1; grid-row: 1 / span 2; justify-self: center; align-self: center; margin: 0; }
   .wx-app .wx-task .wx-task-title { grid-column: 2; grid-row: 1; margin: 11px 0; font-size: 16px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
