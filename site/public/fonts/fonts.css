@@ -1,0 +1,10 @@
+/* The site's typeface: Google Sans Flex, with its corners fully round. OFL.txt is its license. */
+@font-face {
+  font-family: "Google Sans Flex Rounded";
+  src: url("google-sans-flex.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+:root {
+  --text-font: "Google Sans Flex Rounded", ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+}

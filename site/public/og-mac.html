@@ -10,13 +10,14 @@
   <!-- Always the light icon, whatever the machine taking the screenshot prefers. -->
   <meta name="color-scheme" content="light">
   <title>Wxnderlist for Mac preview</title>
+  <link rel="stylesheet" href="/fonts/fonts.css">
   <style>
     html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
     body {
       position: relative;
       background: #F4F1EC;
       color: #1C1B1A;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+      font-family: var(--text-font);
       -webkit-font-smoothing: antialiased;
     }
     /* The landing page's glow, stopped at a nice moment. */
@@ -29,7 +30,7 @@
     main { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; gap: 64px; }
     img { width: 300px; height: 300px; filter: drop-shadow(0 24px 40px rgba(120, 30, 10, 0.25)); }
     .words { display: flex; flex-direction: column; gap: 14px; }
-    h1 { margin: 0; font-size: 92px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; }
+    h1 { margin: 0; font-size: 92px; line-height: 1; font-weight: 670; letter-spacing: -0.01em; }
     .for { margin: 0; font-size: 50px; line-height: 1.1; font-weight: 600; color: #3A3835; }
     .beta { align-self: flex-start; margin-top: 18px; font-size: 24px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
             color: #fff; background: #E8341C; border-radius: 999px; padding: 10px 22px; box-shadow: 0 10px 24px rgba(160, 40, 15, 0.25); }

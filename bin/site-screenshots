@@ -59,7 +59,7 @@ def og(which="home"):
     with tempfile.TemporaryDirectory() as tmp:
         # Keep file URLs relative in the temporary copy, including the avatars in story.js.
         shutil.copytree(os.path.join(public, "home"), os.path.join(tmp, "home"))
-        for name in ("icon.svg", "og-home.css", "people"):
+        for name in ("icon.svg", "og-home.css", "people", "fonts"):
             os.symlink(os.path.join(public, name), os.path.join(tmp, name))
         with open(os.path.join(public, "index.html")) as f:
             html = f.read().replace('="/', '="./')
