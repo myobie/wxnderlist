@@ -2147,7 +2147,7 @@ defmodule WxWeb.AppLive do
 
   # Blocks for the children no block places, in the order they're drawn.
   defp placing(socket, edit) do
-    children = hide_own_file(Wx.Pages.children(socket.assigns.task_id), socket.assigns.detail && socket.assigns.detail.task)
+    children = hide_own_file(Wx.Pages.children(socket.assigns.current_user, socket.assigns.task_id), socket.assigns.detail && socket.assigns.detail.task)
 
     for %{"placed" => false, "kind" => kind, "id" => id} <- Wx.PageBlocks.draw(edit.blocks, children),
         do: Wx.PageBlocks.block(kind, id)
@@ -2177,7 +2177,7 @@ defmodule WxWeb.AppLive do
   # isn't on the page; an end that isn't (the end field, not written yet) is
   # the end of the page.
   defp page_range(socket, edit, from, to) do
-    children = hide_own_file(Wx.Pages.children(socket.assigns.task_id), socket.assigns.detail && socket.assigns.detail.task)
+    children = hide_own_file(Wx.Pages.children(socket.assigns.current_user, socket.assigns.task_id), socket.assigns.detail && socket.assigns.detail.task)
     placed = placing(socket, edit)
     prep = if placed == [], do: [], else: [%{"op" => "append", "blocks" => placed}]
     lines = Wx.PageKeys.lines(edit.blocks ++ placed, children)

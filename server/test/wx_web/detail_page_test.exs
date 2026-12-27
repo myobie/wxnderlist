@@ -44,6 +44,30 @@ defmodule WxWeb.DetailPageTest do
     %{conn: sign_in(conn, ann), ann: ann, list: list, task: task, path: "/app/lists/#{list.id}?task=#{task.id}"}
   end
 
+  test "someone removed from the list, or only invited, gets nothing of its to-dos by asking for a selection", %{ann: ann, list: list, task: task} do
+    bob = user!("bob")
+    share!(ann, list, bob)
+    passports = subtask!(ann, task, "Passports", "a0")
+    m = Repo.get_by!(Wx.ListMembership, list_id: list.id, user_id: bob.id)
+    from = %{"kind" => "subtask", "id" => passports.id, "offset" => 0}
+    copy = fn conn ->
+      {:ok, view, _} = live(conn, "/app?task=#{task.id}")
+      render_hook(view, "page_copy_range", %{"from" => from, "to" => %{}})
+      assert_reply(view, %{markdown: markdown})
+      markdown
+    end
+
+    assert copy.(sign_in(build_conn(), bob)) =~ "Passports"
+
+    api!(ann, "DELETE", "list_memberships/#{m.id}", %{"revision" => m.revision})
+    subtask!(ann, task, "Surprise party", "a1")
+    assert copy.(sign_in(build_conn(), bob)) == ""
+
+    cy = user!("cy")
+    api!(ann, "POST", "list_memberships", %{"id" => Wx.UUIDv7.generate(), "list_id" => list.id, "email" => cy.email, "role" => "editor"})
+    assert copy.(sign_in(build_conn(), cy)) == ""
+  end
+
   test "a to-do opens as its page", %{conn: conn, path: path} do
     {:ok, view, _} = live(conn, path)
     assert has_element?(view, "#page-chips summary", "When")

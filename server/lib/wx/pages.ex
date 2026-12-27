@@ -22,10 +22,16 @@ defmodule Wx.Pages do
     user |> ListItems.for_task(:page, task_id) |> List.first()
   end
 
-  @doc "The to-do's live subtasks, files and links, as `Wx.PageBlocks` takes them."
+  @doc "The to-do's live subtasks, files and links, as `Wx.PageBlocks` takes them. Doesn't check who asks: what's shown to someone uses `children/2`."
   def children(task_id) do
     live = fn schema -> Repo.all(from r in schema, where: r.task_id == ^task_id and is_nil(r.deleted_at)) end
     %{subtasks: live.(Wx.Subtask), files: live.(Wx.Attachment), links: live.(Wx.Link)}
+  end
+
+  @doc "`children/1` for someone who has joined the to-do's list; for anyone else, none."
+  def children(user, task_id) do
+    list_id = task_id && Repo.one(from t in Wx.Task, where: t.id == ^task_id and is_nil(t.deleted_at), select: t.list_id)
+    if list_id && Wx.Sync.Reads.member_of_list?(user, list_id), do: children(task_id), else: %{subtasks: [], files: [], links: []}
   end
 
   @doc "The page's blocks (no page: none)."
