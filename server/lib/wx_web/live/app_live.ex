@@ -3653,7 +3653,7 @@ defmodule WxWeb.AppLive do
           <% end %>
           <%!-- A heading with an arrow after it, which turns: right while they're hidden, down while they show. --%>
           <button :if={@done != [] and @view != {:smart, "completed"}} class="wx-show-completed" phx-click="toggle_completed_list" aria-expanded={to_string(@show_completed)}>
-            Completed<.icon name="icon-chevron-right-16" class="wx-show-completed-chevron" />
+            <span class="wx-completed-name">Completed</span><.icon name="icon-chevron-right-16" class="wx-show-completed-chevron" />
           </button>
           <ul :if={@show_completed or @view == {:smart, "completed"}} class="wx-tasks">
             <li :for={t <- @done} id={"t-#{t.id}"} data-id={t.id} class={["wx-task wx-done", @task_id == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>

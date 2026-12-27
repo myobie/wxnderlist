@@ -157,11 +157,10 @@
 .wx-bell-count { position: absolute; top: -6px; right: -8px; background: #e2342d; color: white; border-radius: 9px; font-size: 10px; padding: 0 5px; }
 .wx-help-link { text-align: left; padding: 6px 10px; }
 .wx-inline { display: inline-block; } .wx-inline select { border-radius: 6px; padding: 3px 6px; }
-/* A heading among cards: 20 from the card above (or the add field) to its capitals, 16 from its baseline to the card below.
-   Whole pixels tall, so every heading's arrow is level with its name. */
-.wx-group { margin: 16.5px 5.5px 11.5px 12px; line-height: 18px; }
+/* A heading among cards: 20 from the card above (or the add field) to its capitals, 16 from its baseline to the card below. */
+.wx-group { margin: 16px 5.5px 12px 12px; line-height: 18px; }
 /* Folded, there's no card below: 24 from its baseline to the next heading's capitals. */
-.wx-group:has(> .wx-fold[aria-expanded=false]) { margin-bottom: -1.5px; }
+.wx-group:has(> .wx-fold[aria-expanded=false]) { margin-bottom: -1px; }
 .wx-task { user-select: none; }
 .wx-task.wx-multi { background: #c9ddff; box-shadow: inset 3px 0 0 #2c6fb7; }
 .wx-task.wx-dragging { opacity: .4; }
@@ -417,11 +416,15 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-empty { color: var(--fg-secondary); text-shadow: none; }
 /* Every section heading looks the same: "Lists", a group's name, "Completed", the command bar's, a day in Activity, the sharing sheet's. */
 .wx-app :is(.wx-side-heading, .wx-group, .wx-show-completed, .wx-cmd-section, .wx-act-day-head, .wx-share-heading) { font-size: 13px; font-weight: 600; color: var(--buttons); text-shadow: none; }
-.wx-show-completed { position: relative; display: flex; align-items: center; margin: 0; padding: 16.5px 5.5px 11.5px 12px; line-height: 18px; background: transparent; }
+.wx-show-completed { position: relative; display: flex; align-items: center; margin: 0; padding: 16px 5.5px 12px 12px; line-height: 18px; background: transparent; }
+/* Its capitals in the middle of its 18, whatever the font's line, so the arrow is level with them in every browser. */
+@supports (text-box: trim-both cap alphabetic) {
+  .wx-app :is(.wx-fold-name, .wx-completed-name, .wx-group:not(:has(> .wx-fold))) { text-box: trim-both cap alphabetic; padding-block: calc((18px - 1cap) / 2); }
+}
 /* With nothing above it but the add field, it's as far from that as a list's name is. */
 .wx-app .wx-tasks:not(:has(> li)) + .wx-show-completed { margin-top: -10px; }
 /* It turns around its centre: 9 wide and 6 from the word when it points down, a little further when it points right. */
-.wx-app .wx-show-completed-chevron { flex: none; width: 14px; height: 14px; margin: -2.5px 0 -1.5px 3.5px; }
+.wx-app .wx-show-completed-chevron { flex: none; width: 14px; height: 14px; margin: -2px 0 -2px 3.5px; }
 .wx-app :is(.wx-show-completed, .wx-fold)[aria-expanded=true] .wx-show-completed-chevron { transform: rotate(90deg); }
 /* A group's heading folds as Completed does: the whole line is the button, in the heading's own type. */
 .wx-app .wx-fold { display: flex; align-items: center; width: 100%; margin: 0; padding: 0; background: transparent; font: inherit; color: inherit; text-align: left; }
@@ -760,7 +763,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 
 .wx-app .wx-main { padding: 22px 28px 0 28px; }
 .wx-app .wx-header h1 { font-size: 30px; line-height: 44px; }
-.wx-app .wx-add-wrap { position: relative; margin: 14px 0 10px; }
+.wx-app .wx-add-wrap { position: relative; margin: 15px 0 10px; }
 .wx-app .wx-add { position: relative; }
 .wx-app .wx-add input { height: 42px; margin: 0; padding: 0 14px 0 48px; border-radius: var(--row-radius); }
 .wx-app .wx-add-plus { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; color: var(--fg-secondary); pointer-events: none; }
@@ -1500,7 +1503,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   /* A row: the title on up to three lines, where it comes from under it, the date and the star beside them. */
   .wx-app .wx-tasks { gap: 3px; }
   /* Here the add field's (or the pills') own 10 isn't shared with the first title's margin. */
-  .wx-app #rows > section:first-child > .wx-group { margin-top: 6.5px; }
+  .wx-app #rows > section:first-child > .wx-group { margin-top: 6px; }
   .wx-app .wx-task:not(.wx-empty) { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto 44px; align-items: center; gap: 0; min-height: 52px; padding: 0; }
   .wx-app .wx-task > :first-child { grid-column: 1; grid-row: 1 / span 2; justify-self: center; align-self: center; margin: 0; }
   .wx-app .wx-task .wx-task-title { grid-column: 2; grid-row: 1; margin: 11px 0; font-size: 16px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
