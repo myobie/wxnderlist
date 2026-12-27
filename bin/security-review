@@ -31,7 +31,7 @@ START = """We want to make this system safe. You are reviewing our own open sour
 Area for this pass: """
 
 RULES = """
-Before you report something, follow the code from the request to the database and try to prove yourself wrong. Leave out anything another check already prevents. For each finding give: severity (critical, high, medium, low), file:line, what's wrong, the steps that lead to it, how sure you are, and a concrete fix. Most severe first. Then list briefly what you checked and found fine, naming the files. If you find nothing serious, say so plainly.
+Before you report something, follow the code from the request to the database and try to prove yourself wrong. Leave out anything another check already prevents. For each finding give: severity (critical, high, medium, low), file:line, what's wrong, the steps that lead to it, how sure you are, and a concrete fix. As soon as you're sure of one, write it down in full before you read on: you can be cut off at any time. When you're done, list them all, most severe first. Then list briefly what you checked and found fine, naming the files. If you find nothing serious, say so plainly.
 """
 
 

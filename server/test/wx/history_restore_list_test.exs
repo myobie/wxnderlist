@@ -54,4 +54,25 @@ defmodule Wx.HistoryRestoreListTest do
     assert %{title: "was here", list_id: list_id, deleted_at: nil} = reload(task)
     assert list_id == c.here.id
   end
+
+  test "someone only invited can't put it back, and nobody can over and over", c do
+    bob = user!("bob")
+    params = %{"id" => Wx.UUIDv7.generate(), "list_id" => c.here.id, "email" => bob.email, "role" => "editor"}
+    {:ok, _} = Router.call("POST", "list_memberships", params, c.ann)
+    assert {:error, :not_found} = Wx.History.restore_list(bob, c.here.id, moment())
+
+    restore = fn -> Router.request("POST", "lists/#{c.here.id}/restore", %{"at" => DateTime.to_iso8601(moment())}, c.ann) end
+    replies = for _ <- 1..21, do: restore.()
+    assert Enum.all?(Enum.take(replies, 20), &match?({:ok, _}, &1))
+    assert {:error, 429, %{retry_after: _}} = List.last(replies)
+  end
+
+  test "a to-do's history has its newest entries, up to the most asked for", c do
+    task = task!(c.ann, c.here, "first")
+    for text <- ~w(one two), do: {:ok, _} = Router.call("POST", "comments", %{"id" => Wx.UUIDv7.generate(), "task_id" => task.id, "text" => text}, c.ann)
+    {:ok, all} = Wx.History.for_task(c.ann, task.id)
+    assert length(all) == 3
+    assert {:ok, newest} = Wx.History.for_task(c.ann, task.id, 2)
+    assert Enum.map(newest, & &1.id) == all |> Enum.take(2) |> Enum.map(& &1.id)
+  end
 end

@@ -1829,10 +1829,9 @@ defmodule WxWeb.AppLive do
   end
 
   def handle_event("restore_list_to", %{"at" => at}, socket) do
-    {:ok, moment, _} = DateTime.from_iso8601(at)
-
-    case Wx.History.restore_list(socket.assigns.current_user, current_list_id(socket), moment) do
-      :ok -> handle_event("show_history", %{"kind" => "list"}, load(socket))
+    case Wx.Api.Router.request("POST", "lists/#{current_list_id(socket)}/restore", %{"at" => at}, socket.assigns.current_user) do
+      {:ok, _} -> handle_event("show_history", %{"kind" => "list"}, load(socket))
+      {:error, 429, %{message: message}} -> {:noreply, put_flash(socket, :error, message)}
       _ -> {:noreply, put_flash(socket, :error, "Some things couldn't be restored; try again.")}
     end
   end

@@ -74,6 +74,8 @@ defmodule Wx.Api.Router do
   # A profile picture: its bytes count like a file's.
   defp rate("POST", ["users", _id, "avatar"], %{"byte_size" => size}) when is_integer(size), do: {:upload_bytes, size}
   defp rate("POST", ["tasks", _id, "restore"], _params), do: {:task, 1}
+  # Goes through everything that was ever in the list.
+  defp rate("POST", ["lists", _id, "restore"], _params), do: {:list_restore, 1}
 
   defp rate(_method, _segments, _params), do: nil
 

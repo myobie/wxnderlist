@@ -60,7 +60,7 @@ defmodule WxWeb.Endpoint do
   # could use them.
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint], log: {__MODULE__, :log_level, []}
 
-  @secret_paths [["sign_in", :secret], ["join", :secret], ["mail", :secret], ["calendar", :secret], ["mcp", :secret]]
+  @secret_paths [["sign_in", :secret], ["join", :secret], ["mail", :secret], ["calendar", :secret], ["mcp", :secret], ["connect", :secret]]
 
   @doc false
   def log_level(conn) do

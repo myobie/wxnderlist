@@ -42,7 +42,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | Sign-in or delete-account codes for one person | 5 an hour |
 | Wrong sign-in codes for one address | 20 a day (then no code works for it until the day has passed, and its sign-in emails have only a link) |
 | An email sent to mail-in (raw) | 2 MB read; the rest isn't |
-| History entries for one thing (a to-do, list, comment, subtask…) | 500; older ones are deleted each night (`Wx.History.trim`) |
+| History entries for one thing (a to-do, list, comment, subtask…) | 500; older ones are deleted each night (`Wx.History.trim`). A to-do's history shows its newest 1,000 |
 
 Counts are of what's there now: deleting something makes room. Two writes at the same moment can go one or two over.
 
@@ -63,6 +63,7 @@ These stop abuse, and are far above what anyone does by hand. These are the defa
 | Diagnostic reports (`diagnostic`) | 5 an hour | 30 an hour |
 | Comments | 300 an hour | 1,000 an hour |
 | New to-dos (restoring a deleted one, and mail-in, count too) | 2,000 an hour | 5,000 an hour |
+| Putting a list back the way it was (`list_restore`) | 20 an hour | 100 an hour |
 | Uploads (bytes; files and profile pictures) | 5 GB a day | 20 GB a day |
 | Connecting an assistant: registering it, opening its sign-in (`oauth`) | – | 300 a minute |
 | An assistant's token requests (`oauth_token`; everyone on Claude.ai comes from a few addresses) | – | 3,000 a minute |
