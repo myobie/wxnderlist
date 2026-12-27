@@ -258,7 +258,7 @@ app screens); the smaller ones quality 80;
             for w in MAC_SMALLER:
                 webp(png, os.path.join(SITE_SHOTS, f"{name}-{appearance}-{w}.webp"), width=w)
     for name in IPHONE_SHOTS:
-        webp(os.path.join(IPHONE, f"{name}.png"), os.path.join(SITE_SHOTS, f"iphone-{name[3:]}.webp"), width=IPHONE_WIDTH)
+        webp(os.path.join(IPHONE, f"{store.DEVICES['6.9']}-{name}.png"), os.path.join(SITE_SHOTS, f"iphone-{name[3:]}.webp"), width=IPHONE_WIDTH)
     for name, *_ in IPHONE_OWN:
         src = os.path.join(OUT, f"{name}.png")
         if not os.path.exists(src):
