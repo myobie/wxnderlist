@@ -749,9 +749,9 @@ struct ListScreen: View {
             }
             if !done.isEmpty, !isCompleted {
                 Button { withAnimation { showCompleted.toggle() } } label: {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 5) {
                         Text("Completed")
-                        WxImage("chevron.right.16", size: 18)
+                        WxImage("chevron.right.bold.16", size: 15)
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
                     }
                     .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)
@@ -834,9 +834,9 @@ extension ListScreen {
     /// A group's heading folds as Completed does: its chevron turns, and only the heading stays.
     func groupHeading(_ line: GroupedLine, fold: @escaping () -> Void) -> some View {
         Button(action: fold) {
-            HStack(spacing: 3) {
+            HStack(spacing: 5) {
                 Text(line.title)
-                WxImage("chevron.right.16", size: 18)
+                WxImage("chevron.right.bold.16", size: 15)
                     .rotationEffect(.degrees(line.folded ? 0 : 90))
             }
             .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)

@@ -21,10 +21,20 @@ import WxCore
         #expect(live.word.accessibilityValue() as? String == fresh.word.accessibilityValue() as? String)
     }
 
-    @Test func theArrowIsAtTheRight() {
+    @Test func theArrowIsRightAfterTheWord() {
         let view = heading(shown: true)
-        #expect(abs(view.arrow.frame.maxX - (view.bounds.width - 4)) < 0.5)
-        #expect(view.word.frame.minX < 10)
+        #expect(abs(view.arrow.frame.minX - view.word.frame.maxX) < 0.5)
+        #expect(view.word.frame.minX < 15)
+        #expect(view.arrow.frame.maxX < 150)
+    }
+
+    @Test func aLongNameLeavesRoomForItsArrow() {
+        let title = String(repeating: "Everything for the kitchen ", count: 8)
+        let view = CompletedHeading(title: NSAttributedString(string: title), label: title, identifier: "section-toggle", shown: true, palette: palette,
+                                    baseline: TaskListViewController.headingBaseline, target: nil, action: nil)
+        view.frame = NSRect(x: 0, y: 0, width: 300, height: TaskListViewController.headingHeight)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.arrow.frame.maxX <= view.bounds.width)
     }
 
     @Test func aGroupsHeadingFoldsAsCompletedDoes() {

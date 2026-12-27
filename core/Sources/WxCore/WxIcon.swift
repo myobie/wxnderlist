@@ -10,7 +10,7 @@ public enum WxIcon {
         "bold", "bubble.left", "bubble.left.16", "bubble.left.fill", "bubble.left.fill.16", "calendar", "calendar.16",
         "calendar.fill", "calendar.fill.16", "calendar.planned",
         "calendar.today", "calendar.tomorrow", "camera", "character.cursor.ibeam", "checklist", "checklist.16", "checkmark", "chevron.backward", "chevron.down", "chevron.down.16",
-        "chevron.left", "chevron.left.16", "chevron.right", "chevron.right.16", "chevron.up", "chevron.up.16", "circle.lefthalf.filled", "clock",
+        "chevron.left", "chevron.left.16", "chevron.right", "chevron.right.16", "chevron.right.bold.16", "chevron.up", "chevron.up.16", "circle.lefthalf.filled", "clock",
         "clock.arrow.circlepath", "cloud.slash", "command", "command.16", "control", "control.16", "cube", "delete.left", "delete.left.16", "doc", "doc.fill", "doc.on.doc", "doc.plaintext",
         "doc.text.fill", "ellipsis", "ellipsis.circle", "envelope", "envelope.badge", "eye", "folder", "gearshape", "globe", "hand.raised", "heart",
         "hero-arrow-path", "hero-computer-desktop-micro", "hero-exclamation-circle", "hero-information-circle", "hero-moon-micro", "hero-sun-micro",
