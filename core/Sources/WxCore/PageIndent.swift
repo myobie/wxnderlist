@@ -22,8 +22,9 @@ extension PageText {
     static func tabs(_ text: String) -> Int { text.utf16.prefix { $0 == 9 }.count }
 
     /// What's drawn before an item: "•", "◦" or "▪" by its level, or its number.
+    /// (▪ is an emoji too: the character after it asks for the plain one, in the text's colour.)
     public static func marker(_ style: PageBlock.Style, level: Int, number: Int) -> String {
-        style == .number ? "\(number)." : ["•", "◦", "▪"][level % 3]
+        style == .number ? "\(number)." : ["•", "◦", "▪\u{FE0E}"][level % 3]
     }
 
     /// Numbers a list's items as they're drawn, in order: each level counts by itself, and starts

@@ -236,6 +236,18 @@ import WxCore
         XCTAssertEqual((page.editor.storage.string as NSString).substring(with: page.view.selectedRange), "One\n\t\tword")
     }
 
+    /// ▪ is an emoji too, and an emoji keeps its own black in dark mode: the mark is the text font's.
+    func testNoListMarkIsAnEmoji() {
+        for level in 0..<3 {
+            let mark = PageText.marker(.bullet, level: level, number: 1)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: mark, attributes: [.font: UIFont.systemFont(ofSize: 17)]))
+            let fonts = (CTLineGetGlyphRuns(line) as! [CTRun]).map { run in
+                CTFontCopyPostScriptName((CTRunGetAttributes(run) as! [CFString: Any])[kCTFontAttributeName] as! CTFont) as String
+            }
+            XCTAssertFalse(fonts.isEmpty || fonts.contains { $0.contains("Emoji") }, "level \(level): \(fonts)")
+        }
+    }
+
     /// A list's new empty line has its whole bullet, number or quote bar at once, however far
     /// down the page it is: a bullet or number is the same once the first letter is typed, and a
     /// quote's bar runs the whole line. (UIKit draws the text in strips 128 points tall, and an

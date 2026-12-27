@@ -154,7 +154,7 @@ try {
   check("Tab puts the caret's bullet under the one above", same(now, "Fruit\n\tApples\nPears", 10) && now.marks.join("") === "•◦•" && now.left.join() === "0,24,0", now)
   await press("Tab")
   now = await list()
-  check("Tab again goes deeper", same(now, "Fruit\n\t\tApples\nPears", 11) && now.marks.join("") === "•▪•", now)
+  check("Tab again goes deeper", same(now, "Fruit\n\t\tApples\nPears", 11) && now.marks.join("") === "•▪\uFE0E•", now)
   await press("Shift+Tab")
   now = await list()
   check("Shift+Tab takes it back a level", same(now, "Fruit\n\tApples\nPears", 10), now)

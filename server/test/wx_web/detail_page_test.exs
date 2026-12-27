@@ -136,7 +136,7 @@ defmodule WxWeb.DetailPageTest do
       end
     end
 
-    assert gutter.("bullet") == [{"•", 0}, {"◦", 1}, {"▪", 2}]
+    assert gutter.("bullet") == [{"•", 0}, {"◦", 1}, {"▪\uFE0E", 2}]
     assert gutter.("number") == [{"1.", 0}, {"1.", 1}, {"2.", 1}, {"2.", 0}]
   end
 

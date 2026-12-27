@@ -293,7 +293,7 @@ defmodule Wx.PageBlocks do
 
   @doc "What's drawn before an item: a bullet by its level, or its number."
   def marker("number", _level, n), do: "#{n}."
-  def marker("bullet", level, _n), do: Enum.at(["•", "◦", "▪"], rem(level, 3))
+  def marker("bullet", level, _n), do: Enum.at(["•", "◦", "▪\uFE0E"], rem(level, 3))
 
   @doc "How deep a line of a block with this style is."
   def level(line, style) when style in @nesting, do: tabs(line)

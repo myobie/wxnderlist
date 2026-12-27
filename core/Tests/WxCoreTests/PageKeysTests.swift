@@ -191,7 +191,7 @@ import Testing
         var n = PageText.Numbering()
         #expect([0, 1, 1, 2, 1, 0, 1].map { n.next(block: "a", level: $0) } == [1, 1, 2, 1, 3, 2, 1])
         #expect(n.next(block: "b", level: 0) == 1)
-        #expect((0...3).map { PageText.marker(.bullet, level: $0, number: 9) } == ["•", "◦", "▪", "•"])
+        #expect((0...3).map { PageText.marker(.bullet, level: $0, number: 9) } == ["•", "◦", "▪\u{FE0E}", "•"])
         #expect(PageText.marker(.number, level: 1, number: 2) == "2.")
     }
 

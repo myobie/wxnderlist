@@ -42,7 +42,7 @@ const address = /^(?:(?:https?|mailto):\S+|[^\s@\/:]+@[^\s@\/:]+\.[a-z]{2,}|[a-z
 const nests = style => style === "bullet" || style === "number"
 const levelOf = text => text.match(/^\t*/)[0].length
 const deepest = 4
-const bullets = ["•", "◦", "▪"]
+const bullets = ["•", "◦", "▪\uFE0E"]
 
 // What's drawn before each line of a list: its level, and its bullet or number.
 function markers(text, style) {
