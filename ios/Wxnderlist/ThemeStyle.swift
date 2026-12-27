@@ -493,15 +493,14 @@ struct Heading: View {
     }
 }
 
-/// The chevron before a heading that folds: down while its rows show, right while they're hidden.
-/// Pointing down it's 10 across, starts where the other headings' words do, and is 8 before its own.
+/// The chevron after a heading that folds: down while its rows show, right while they're hidden.
+/// Pointing down it's 10 across and 8 from the words; it turns around its centre.
 struct HeadingArrow: View {
     let open: Bool
     var body: some View {
         WxImage("chevron.right.16", size: 15.25)
             .rotationEffect(.degrees(open ? 90 : 0))
-            .padding(.leading, -2.1)
-            .padding(.trailing, 4.9)
+            .padding(.leading, 5.4)
             .accessibilityHidden(true)
     }
 }

@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 
 /// A heading that folds: "Completed" over a list's completed to-dos, or a group's heading, with an
-/// arrow before it, as a folder has: right while its rows are hidden, down while they show. A click on
+/// arrow after it: right while its rows are hidden, down while they show. A click on
 /// either shows or hides them. `section`: the group it heads (nil: Completed).
 final class CompletedHeading: NSView {
     let word: NSButton
@@ -32,12 +32,12 @@ final class CompletedHeading: NSView {
         arrow.cell?.setAccessibilityElement(false)
         for v in [arrow, word] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
-            // The arrow, pointing down, starts 12 in; it turns in place.
-            arrow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            // The word is 6 after it (a button draws its title 2 in from its edge).
-            word.leadingAnchor.constraint(equalTo: arrow.trailingAnchor),
+            // The word starts 12 in (a button draws its title 2 in from its edge).
+            word.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            // The arrow, pointing down, is 6 after it; it turns in place.
+            arrow.leadingAnchor.constraint(equalTo: word.trailingAnchor),
             word.firstBaselineAnchor.constraint(equalTo: bottomAnchor, constant: -baseline),
-            word.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
+            arrow.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
             arrow.widthAnchor.constraint(equalToConstant: 17),
             arrow.heightAnchor.constraint(equalToConstant: 17),
             arrow.centerYAnchor.constraint(equalTo: word.centerYAnchor),

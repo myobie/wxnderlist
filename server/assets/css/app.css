@@ -420,8 +420,8 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-show-completed { position: relative; display: flex; align-items: center; margin: 0; padding: 16px 5.5px 11px 11.5px; line-height: 18px; background: transparent; }
 /* With nothing above it but the add field, it's as far from that as a list's name is. */
 .wx-app .wx-tasks:not(:has(> li)) + .wx-show-completed { margin-top: -10px; }
-/* It turns around its centre: 9 wide, 12 from the card's edge and 6 before the word when it points down. */
-.wx-app .wx-show-completed-chevron { flex: none; width: 14px; height: 14px; margin: -2.5px 3.5px -1.5px -2px; }
+/* It turns around its centre: 9 wide and 6 from the word when it points down, a little further when it points right. */
+.wx-app .wx-show-completed-chevron { flex: none; width: 14px; height: 14px; margin: -2.5px 0 -1.5px 3.5px; }
 .wx-app :is(.wx-show-completed, .wx-fold)[aria-expanded=true] .wx-show-completed-chevron { transform: rotate(90deg); }
 /* A group's heading folds as Completed does: the whole line is the button, in the heading's own type. */
 .wx-app .wx-fold { display: flex; align-items: center; width: 100%; margin: 0; padding: 0; background: transparent; font: inherit; color: inherit; text-align: left; }

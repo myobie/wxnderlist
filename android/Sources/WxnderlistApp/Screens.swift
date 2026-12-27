@@ -750,9 +750,9 @@ struct ListScreen: View {
             if !done.isEmpty, !isCompleted {
                 Button { withAnimation { showCompleted.toggle() } } label: {
                     HStack(spacing: 5) {
+                        Text("Completed")
                         WxImage("chevron.right.16", size: 15)
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
-                        Text("Completed")
                     }
                     .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)
                     .padding(.top, 5)
@@ -764,7 +764,7 @@ struct ListScreen: View {
                 .accessibilityValue(Text(showCompleted ? "Shown" : "Hidden"))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16))
+                .listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 16))
             }
             if showCompleted || isCompleted {
                 ForEach(done, id: \.id) { task in
@@ -835,9 +835,9 @@ extension ListScreen {
     func groupHeading(_ line: GroupedLine, fold: @escaping () -> Void) -> some View {
         Button(action: fold) {
             HStack(spacing: 5) {
+                Text(line.title)
                 WxImage("chevron.right.16", size: 15)
                     .rotationEffect(.degrees(line.folded ? 0 : 90))
-                Text(line.title)
             }
             .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)
             .padding(.top, 5)
@@ -849,7 +849,7 @@ extension ListScreen {
         .accessibilityValue(Text(line.folded ? "Hidden" : "Shown"))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 16))
     }
 
     /// A row that a hold then a drag moves among `rows` (nil: it can't move). Held, it's raised and
