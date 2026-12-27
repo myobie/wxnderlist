@@ -82,6 +82,24 @@ defmodule Wx.EmailedInvitationsTest do
     assert {:ok, _} = InviteLinks.peek(token)
   end
 
+  test "nobody but the person emailed gets its link: not the one who sent it, by changing its role or any other way" do
+    ann = user!("ann")
+    list = list!(ann, "Trip")
+    {:ok, _} = invite(ann, list, "friend@example.com")
+    {_email, token} = sent()
+    {:ok, %{emailed: [%{id: id}]}} = Router.call("GET", "invite_links/emailed", %{"list_id" => list.id}, ann)
+
+    assert {:error, 404, _} = Router.call("PUT", "invite_links/#{id}", %{"role" => "viewer"}, ann)
+    assert Repo.get!(InviteLink, id).role == "editor"
+    assert %{token: nil, url: nil} = InviteLinks.json(Repo.get!(InviteLink, id))
+    assert {:ok, _} = InviteLinks.peek(token)
+
+    # The list's shared link still changes its role, and shows itself.
+    {:ok, %{link: link}} = Router.call("POST", "invite_links", %{"list_id" => list.id}, ann)
+    assert {:ok, %{link: %{role: "viewer", token: shared}}} = Router.call("PUT", "invite_links/#{link.id}", %{"role" => "viewer"}, ann)
+    assert is_binary(shared)
+  end
+
   test "at most so many a day from one person, and to one address; not an address, not sent" do
     Application.put_env(:wxnderlist, :limits, %{emailed_invitations_per_day: 2, emailed_invitations_per_address_per_day: 1})
     on_exit(fn -> Application.delete_env(:wxnderlist, :limits) end)
