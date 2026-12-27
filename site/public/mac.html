@@ -13,14 +13,14 @@
   <meta property="og:site_name" content="Wxnderlist">
   <meta property="og:title" content="Wxnderlist for Mac (beta)">
   <meta property="og:description" content="Download the Wxnderlist beta for Mac. It updates itself.">
-  <meta property="og:image" content="https://wxnderlist.app/og-mac.png">
+  <meta property="og:image" content="https://wxnderlist.app/og-mac.png?v=2">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="The Wxnderlist app icon, a red ribbon with a white X, next to the words Wxnderlist for Mac, Beta, Download.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Wxnderlist for Mac (beta)">
   <meta name="twitter:description" content="Download the Wxnderlist beta for Mac. It updates itself.">
-  <meta name="twitter:image" content="https://wxnderlist.app/og-mac.png">
+  <meta name="twitter:image" content="https://wxnderlist.app/og-mac.png?v=2">
   <meta name="theme-color" content="#F4F1EC" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -62,6 +62,7 @@
     main { position: relative; max-width: 700px; margin: 0 auto; padding: 40px 24px 24px; }
     header { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
     header a { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; font-weight: 600; }
+    header picture { display: flex; }
     header img { width: 40px; height: 40px; }
     h1 { font-size: 34px; line-height: 1.15; margin: 0 0 6px; letter-spacing: -0.01em; }
     .meta { color: var(--text2); font-size: 15px; margin: 0 0 28px; }
@@ -83,7 +84,7 @@
 <!--email_off-->
   <div class="glow" aria-hidden="true"></div>
   <main>
-    <header><a href="/"><img src="/icon.svg" alt="" width="40" height="40">Wxnderlist</a></header>
+    <header><a href="/"><picture><source media="(color-gamut: p3)" srcset="/icon.svg#p3"><img src="/icon.svg" alt="" width="40" height="40"></picture>Wxnderlist</a></header>
 
     <h1>Wxnderlist for Mac</h1>
     <p class="meta">Beta · for macOS 26 or later</p>

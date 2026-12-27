@@ -6,6 +6,7 @@ bin/gen-app-icons --pictures   also the pictures, which need a Mac with Xcode 26
                                which Settings shows, and apple/DockIcons.xcassets, which the Mac app sets in the Dock
 bin/gen-app-icons --android    also the Android app's icon (android/Android/app/src/main/res): an adaptive icon of vector
                                drawables, flat, and ic_launcher.png for Android before 8, which rsvg-convert draws
+bin/gen-app-icons --web        also the website's, the web app's and the Safari extension's, which rsvg-convert draws
 
 Classic's is AppIcon, the app's own; the others are AppIcon-<theme id>, chosen in Settings (WxCore's AppIconChoice)."""
 import itertools, json, math, os, shutil, struct, subprocess, sys, zlib
@@ -351,6 +352,89 @@ def write_android(light):
         subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-o", os.path.join(out, "ic_launcher.png")], input=svg.encode(), check=True)
 
 
+# The icon's outline, where no system cuts it.
+OUTLINE = "M 300 0 H 724 C 940 0 1024 84 1024 300 V 724 C 1024 940 940 1024 724 1024 H 300 C 84 1024 0 940 0 724 V 300 C 0 84 84 0 300 0 Z"
+
+
+def web_svg(looks, square=False, size=1):
+    """Classic's icon for browsers, in each of `looks`: with both, the browser's light or dark picks one.
+    In sRGB; the address icon.svg#p3 gives the ribbon the apps' red, which only some screens can show.
+    `square` fills the corners, for systems that cut their own; `size` is how much of it the icon takes up."""
+    light, dark = (THEMES["classic"][look] for look in (0, 1))
+    red = "color(display-p3 " + " ".join(f"{int(light[2][i:i + 2], 16) / 255:.4f}" for i in (0, 2, 4)) + ")"
+    ribbon, x = f'transform="translate(223 83)" d="{RIBBON}"', f'transform="translate(349.25 315.25)" d="{CROSS}"'
+    area = 'filterUnits="userSpaceOnUse" x="-100" y="-100" width="1224" height="1324" color-interpolation-filters="sRGB"'
+
+    def drop(title, shadows, strength):
+        parts = "".join(f'<feGaussianBlur in="SourceAlpha" stdDeviation="{.4 * blur:.2f}"/><feOffset dy="{down}"/>'
+                        f'<feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 {opacity * strength:.4f} 0" result="s{n}"/>'
+                        for n, (down, blur, opacity) in enumerate(shadows))
+        merged = "".join(f'<feMergeNode in="s{n}"/>' for n in range(len(shadows)))
+        return f'<filter id="{title}" {area}>{parts}<feMerge>{merged}</feMerge></filter>'
+
+    def edge(title, blur, strength):
+        return (f'<filter id="{title}" {area}><feColorMatrix in="SourceAlpha" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1 1"/><feGaussianBlur stdDeviation="{blur}"/>'
+                f'<feComposite in2="SourceAlpha" operator="in"/><feComponentTransfer><feFuncA type="linear" slope="{strength}"/></feComponentTransfer></filter>')
+
+    def drawing(look):
+        background, rows, _, cross = dark if look == "dark" else light
+        # The fold at the ribbon's top, as in shade().
+        top, height, strength = (69.5, 16, .5) if look == "dark" else (78, 14, .08)
+        parts = [f'<path d="{"M 0 0 H 1024 V 1024 H 0 Z" if square else OUTLINE}" fill="#{background}"/>',
+                 f'<g transform="translate({512 - 512 * size:g} {512 - 512 * size:g}) scale({size})">' if size != 1 else "<g>",
+                 f'<path transform="translate(104 106)" d="{ROWS}" fill="#{rows}"/><path {ribbon} filter="url(#shadow-{look})"/>',
+                 f'<g style="isolation:isolate"><path class="ribbon" {ribbon} fill="#{light[2]}"/><path {ribbon} fill="url(#lighter)" opacity=".12" style="mix-blend-mode:hard-light"/>',
+                 f'<g clip-path="url(#ribbon)"><rect x="199" y="{top}" width="625" height="{height}" opacity="{strength}" filter="url(#soft)"/>',
+                 f'<rect x="199" y="89" width="625" height="32" fill="#FFFFFF" opacity=".08" filter="url(#soft)"/></g><path {ribbon} filter="url(#edge-{look})"/></g>']
+        if look == "dark":
+            parts.append(f'<path {x} filter="url(#shadow-x)"/>')
+        parts.append(f'<path {x} fill="{"url(#cross)" if look == "dark" else "#" + cross}"/></g>')
+        if look == "dark" and not square:
+            # A faint line, or the icon's edge is lost on a dark page.
+            parts.append(f'<path d="{OUTLINE}" fill="none" stroke="#FFFFFF" stroke-opacity=".05" stroke-width="2" vector-effect="non-scaling-stroke"/>')
+        clip = "" if square else ' clip-path="url(#outline)"'
+        return f'<g class="{look}"{clip}>' + "".join(parts) + "</g>"
+
+    style = f":root:target .ribbon{{fill:{red}}}"
+    if len(looks) == 2:
+        style += ".dark{display:none}@media (prefers-color-scheme: dark){.light{display:none}.dark{display:inline}}"
+    return ('<svg xmlns="http://www.w3.org/2000/svg" id="p3" width="1024" height="1024" viewBox="0 0 1024 1024"><!-- Written by bin/gen-app-icons (its web step). -->'
+            f'<style>{style}</style><defs><clipPath id="outline"><path d="{OUTLINE}"/></clipPath><clipPath id="ribbon"><path {ribbon}/></clipPath>'
+            f'<filter id="soft" {area}><feGaussianBlur stdDeviation="7.5"/></filter>'
+            '<linearGradient id="lighter" gradientUnits="userSpaceOnUse" x1="0" y1="34.3" x2="0" y2="736.2"><stop stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>'
+            '<linearGradient id="cross" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#F5F5F5"/></linearGradient>'
+            + drop("shadow-light", RIBBON_SHADOWS, 1) + drop("shadow-dark", RIBBON_SHADOWS, .5) + drop("shadow-x", CROSS_SHADOWS, 1)
+            + edge("edge-light", 1.2, .4) + edge("edge-dark", 1.75, .9) + "</defs>" + "".join(map(drawing, looks)) + "</svg>\n")
+
+
+def write_web():
+    """The website's (site/public), the web app's (server/priv/static) and the Safari extension's own icon.
+    The SVGs have both looks, the pictures only the light one."""
+    site, server, safari = (os.path.join(ROOT, path) for path in ("site/public", "server/priv/static", "safari-extension/Resources/images"))
+
+    def picture(pixels, **kind):
+        return subprocess.run(["rsvg-convert", "-w", str(pixels), "-h", str(pixels)], input=web_svg(("light",), **kind).encode(), check=True, stdout=subprocess.PIPE).stdout
+
+    both = web_svg(("light", "dark")).encode()
+    touch, tab = picture(180, square=True), picture(32)
+    files = {(site, "icon.svg"): both, (site, "favicon-32.png"): tab, (site, "apple-touch-icon.png"): touch,
+             (server, "favicon.svg"): both, (server, "favicon-32.png"): tab, (server, "apple-touch-icon.png"): touch,
+             (server, "icon-192.png"): picture(192), (server, "icon-512.png"): picture(512),
+             # Android cuts this one to a circle or another shape, so the icon keeps to its middle.
+             (server, "icon-maskable-512.png"): picture(512, square=True, size=.78),
+             (safari, "icon-48.png"): picture(48), (safari, "icon-128.png"): picture(128)}
+    # An .ico file is a list of pictures: each one's size and place, then the PNGs.
+    sizes = {16: picture(16), 32: tab, 48: picture(48)}
+    ico, at = struct.pack("<HHH", 0, 1, len(sizes)), 6 + 16 * len(sizes)
+    for pixels, data in sizes.items():
+        ico += struct.pack("<BBBBHHII", pixels, pixels, 0, 0, 1, 32, len(data), at)
+        at += len(data)
+    files[server, "favicon.ico"] = ico + b"".join(sizes.values())
+    for path, data in files.items():
+        with open(os.path.join(*path), "wb") as f:
+            f.write(data)
+
+
 shutil.rmtree(ICONS, ignore_errors=True)
 for theme, (light, dark) in THEMES.items():
     write_icon(theme, light, dark)
@@ -367,3 +451,5 @@ if "--pictures" in sys.argv[1:]:
             write_pictures(DOCK, f"dock-icon-{theme}", theme, "macOS", 412)
 if "--android" in sys.argv[1:]:
     write_android(THEMES["classic"][0])
+if "--web" in sys.argv[1:]:
+    write_web()

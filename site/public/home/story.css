@@ -101,6 +101,9 @@ footer div,
 .brand .x {
   margin-left: -0.04em;
 }
+.brand picture {
+  display: flex;
+}
 .brand img {
   width: 1.52em;
   height: 1.52em;
