@@ -674,7 +674,10 @@ final class PageEditing {
 
     /// The line gets a style: as the whole block, or as a block of its own.
     private func styleLine(_ block: PageBlock, _ text: String, _ line: Line, _ style: PageBlock.Style, content: String, caret: Int = 0) {
-        let caret = min(max(0, caret), (content as NSString).length)
+        // (Another style has no levels: an item's tabs go.)
+        let level = PageText.nests(style) ? 0 : PageText.level(content, block.style)
+        let content = String(content.dropFirst(level))
+        let caret = min(max(0, caret - level), (content as NSString).length)
         begin()
         if line.above(text) == nil, line.below(text) == nil {
             edit([.setText(block: block.id, text: content), .setStyle(block: block.id, style: style)], now: true)
@@ -1196,6 +1199,16 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
     var onBackspace: ((UITextView) -> Bool)?
     /// A block kind chosen from the bar above the keyboard, with the caret.
     var onBlock: ((PageSlash.Item, Int) -> Void)?
+    /// Indent (1) or Outdent (-1), from the bar.
+    var onIndent: ((Int) -> Void)?
+    /// The caret is in a bullet or numbered item: the bar has Indent and Outdent.
+    var inList = false {
+        didSet { if inList != oldValue { for b in indentButtons { b.isHidden = !inList } } }
+    }
+    private var indentButtons: [UIView] = []
+
+    /// Outdent and Indent: their names, icons and steps.
+    static let indents: [(String, String, Int)] = [(String(localized: "Outdent"), "decrease.indent", -1), (String(localized: "Indent"), "increase.indent", 1)]
     /// A paste: true if the page took it as a picture or files (else it's typed).
     var onPaste: ((UIPasteboard) -> Bool)?
 
@@ -1233,21 +1246,25 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
         stack.axis = .horizontal
         stack.spacing = 2
         stack.translatesAutoresizingMaskIntoConstraints = false
-        for item in PageSlash.barItems {
+        func add(_ title: String, _ symbol: String, _ act: @escaping @MainActor @Sendable (PageTextView) -> Void) -> UIButton {
             var config = UIButton.Configuration.plain()
-            config.image = UIImage.icon(item.symbol)
+            config.image = UIImage.icon(symbol)
             config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
             config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
             let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
-                guard let self else { return }
-                self.onBlock?(item, self.selectedRange.location)
+                if let self { act(self) }
             })
             button.tintColor = tintColor
-            button.accessibilityLabel = item.title
-            button.accessibilityIdentifier = "bar:" + item.title
+            button.accessibilityLabel = title
+            button.accessibilityIdentifier = "bar:" + title
             button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             stack.addArrangedSubview(button)
+            return button
         }
+        // First, in a list: how deep the item is.
+        indentButtons = Self.indents.map { title, symbol, step in add(title, symbol) { $0.onIndent?(step) } }
+        for b in indentButtons { b.isHidden = !inList }
+        for item in PageSlash.barItems { _ = add(item.title, item.symbol) { $0.onBlock?(item, $0.selectedRange.location) } }
         scroll.addSubview(stack)
         capsule.contentView.addSubview(scroll)
         bar.addSubview(capsule)
@@ -1334,7 +1351,14 @@ class PageTextView: UITextView, UIGestureRecognizerDelegate {
                 .withTintColor(.label.withAlphaComponent(0.6), renderingMode: .alwaysOriginal)
         }
         func menu(_ name: String, _ label: String, _ id: String, _ items: [PageSlash.Item]) -> UIBarButtonItem {
-            let button = UIBarButtonItem(title: nil, image: symbol(name), primaryAction: nil, menu: UIMenu(children: items.map(action)))
+            // (The list's own first, when the caret is in one: read as the menu opens.)
+            let own = UIDeferredMenuElement.uncached { [weak self] done in
+                guard let self, id == "page-format", self.inList else { return done([]) }
+                done([UIMenu(options: .displayInline, children: Self.indents.map { title, symbol, step in
+                    UIAction(title: title, image: UIImage.icon(symbol)) { [weak self] _ in self?.onIndent?(step) }
+                })])
+            }
+            let button = UIBarButtonItem(title: nil, image: symbol(name), primaryAction: nil, menu: UIMenu(children: (id == "page-format" ? [own] : []) + items.map(action)))
             button.accessibilityLabel = label
             button.accessibilityIdentifier = id
             return button

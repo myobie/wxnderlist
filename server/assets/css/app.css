@@ -1081,6 +1081,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-style-subheading .wx-page-text { font-size: 15px; line-height: 20px; font-weight: 700; }
 .wx-app .wx-style-bullet .wx-page-text, .wx-app .wx-style-number .wx-page-text { padding: 2px 2px 2px 0; line-height: 25px; }
 .wx-app .wx-page-gutter { flex: none; width: 29px; margin: 0; padding: 2px 7px 0 0; list-style: none; text-align: right; color: var(--fg-secondary); font-size: 14px; line-height: 25px; }
+.wx-app .wx-page-gutter li { transform: translateX(calc(var(--level, 0) * 24px)); }
+.wx-app .wx-style-bullet .wx-page-text, .wx-app .wx-style-number .wx-page-text { tab-size: 24px; }
 .wx-app .wx-style-quote .wx-page-text { margin-left: 7px; padding-left: 12px; border-left: 3px solid var(--fill-base); color: var(--fg-secondary); }
 .wx-app .wx-page-block { position: relative; display: flex; align-items: center; gap: 13px; min-height: 38px; margin: 8px 0; padding: 0 8px 0 7px; border-radius: 12px; background: var(--bg-base); }
 .wx-app .wx-page-block > .wx-kind:first-child { flex: none; width: 18px; height: 18px; }

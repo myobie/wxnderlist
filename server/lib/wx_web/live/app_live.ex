@@ -2298,6 +2298,7 @@ defmodule WxWeb.AppLive do
 
   defp page_line_block(_socket, _edit, _block, raw, style, _params) when style in ~w(heading subheading bullet number quote) do
     rest = Regex.replace(~r/^\s*(?:##?|[-*]|\d+\.|>)\s/, raw, "", global: false)
+    rest = if style in ~w(bullet number), do: rest, else: Wx.PageBlocks.flat(rest)
     made = %{"id" => Web.new_id(), "kind" => "text", "text" => rest, "style" => style}
     {:ok, made, %{dom: "page-text-" <> made["id"], caret: 0}}
   end
@@ -4368,7 +4369,7 @@ defmodule WxWeb.AppLive do
     ~H"""
     <div class={["wx-page-textwrap", @style && "wx-style-#{@style}"]}>
       <ol :if={@style in ~w(bullet number)} class="wx-page-gutter" aria-hidden="true">
-        <li :for={{_, n} <- Enum.with_index(String.split(@text, "\n"), 1)}>{if @style == "number", do: "#{n}.", else: "•"}</li>
+        <li :for={{level, n, _} <- Wx.PageBlocks.items(@text, @style)} style={"--level: #{level}"}>{Wx.PageBlocks.marker(@style, level, n)}</li>
       </ol>
       <textarea id={"page-text-#{@id}"} class="wx-page-text" phx-hook="PageText" data-block={@id} data-end={@at_end && "1"} data-style={@style} rows="1"
                 data-prev-dom={@prev && @prev.dom} data-prev-kind={@prev && @prev.kind} data-prev-id={@prev && @prev.id}

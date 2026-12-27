@@ -2559,7 +2559,7 @@
       }
     ]
   },
-  "writes_description": "Writing at the end of a page (`wx page write`, the write_page tool, add_item's text): Markdown, the way typing it would turn out. `written`: what the text becomes, line by line (CRLF or CR line ends are newlines): a \"[ ] title\" line (also \"[x] \", \"[] \", \"- [ ] \", \"* [ ] \", \"+ [ ] \") a subtask (no title: a blank line); \"---\", \"***\" or \"___\" (or longer) a divider; an address alone on its line a link (as typed: \"example.org\" is https://, an email address mailto:; \"<https://…>\" too); \"# \" a heading, \"## \" a subheading, \"### \" to \"###### \" a subheading too (pages have two levels), one line each; lines starting \"- \", \"* \" or \"+ \", \"1. \" or \"1) \" (any number) or \"> \" a bullet, number or quote list, side by side ones of the same kind one block (a blank line ends it); an indented \"- \", \"* \", \"+ \" or numbered item joins the list above, whatever its kind (pages don't nest), or starts one; other lines writing, side by side ones one block without blank lines at its edges. Spaces and tabs at the end of a line go (Markdown's two-space line break). In headings, list items and writing, inline Markdown becomes marks (`marks`, left out when none; characters counted in Unicode scalars, each line's moved by the lines before it and their newlines) with its markers taken out: **bold** or __bold__ bold, *italic* or _italic_ italic, ***both*** both, `code` code (nothing inside it is read; a run of n backticks closes with a run of n). A * or _ run opens when left-flanking and closes when right-flanking (CommonMark: next/previous character not a space, and if it's punctuation (Unicode P or S), the other side is a space, punctuation or the line's edge); _ also needs not to be inside a word (snake_case stays); a closer matches the nearest open run of the same character and length (1 to 3; longer runs stay), and runs opened after it stay as written. \\*, \\_ and \\` are the character itself. [text](url) has no mark (pages have none for links): it's \"text (url)\", or just the url when they're the same; <https://…> inside a line is the address. A web address (http:// or https://, at the start, after a space, \"(\", * or _) stays as written up to the next space (without * or _ at its end). A subtask's title has its inline Markdown's markers taken out the same way (titles have no marks). Lines from a ``` line to the next stay writing as they are, nothing read. `result`: the blocks after writing on `blocks`: the first writing goes into the last block when that's writing of the same kind (a paragraph after a paragraph, the same list; never a heading), after a newline, its marks put on after the text with mark ops (moved by the text before them and the newline; the block's own marks stay), and a blank last block takes any (with its style and marks); the rest are new blocks at the end. A page that doesn't end with writing gets `unplaced` (the rows no block places) placed first. New ids are w1, w2…: for each new block in order, its row's id, then its own. `rows`: the subtasks and links to make, with those ids.",
+  "writes_description": "Writing at the end of a page (`wx page write`, the write_page tool, add_item's text): Markdown, the way typing it would turn out. `written`: what the text becomes, line by line (CRLF or CR line ends are newlines): a \"[ ] title\" line (also \"[x] \", \"[] \", \"- [ ] \", \"* [ ] \", \"+ [ ] \") a subtask (no title: a blank line); \"---\", \"***\" or \"___\" (or longer) a divider; an address alone on its line a link (as typed: \"example.org\" is https://, an email address mailto:; \"<https://…>\" too); \"# \" a heading, \"## \" a subheading, \"### \" to \"###### \" a subheading too (pages have two levels), one line each; lines starting \"- \", \"* \" or \"+ \", \"1. \" or \"1) \" (any number) or \"> \" a bullet, number or quote list, side by side ones of the same kind one block (a blank line ends it); an indented \"- \", \"* \", \"+ \" or numbered item goes in the list above, whatever its kind, one level (a tab before its words, 4 at most) under the nearest item that's less far in (a tab goes to the next multiple of 4), or starts a list; other lines writing, side by side ones one block without blank lines at its edges. Spaces and tabs at the end of a line go (Markdown's two-space line break). In headings, list items and writing, inline Markdown becomes marks (`marks`, left out when none; characters counted in Unicode scalars, each line's moved by the lines before it and their newlines) with its markers taken out: **bold** or __bold__ bold, *italic* or _italic_ italic, ***both*** both, `code` code (nothing inside it is read; a run of n backticks closes with a run of n). A * or _ run opens when left-flanking and closes when right-flanking (CommonMark: next/previous character not a space, and if it's punctuation (Unicode P or S), the other side is a space, punctuation or the line's edge); _ also needs not to be inside a word (snake_case stays); a closer matches the nearest open run of the same character and length (1 to 3; longer runs stay), and runs opened after it stay as written. \\*, \\_ and \\` are the character itself. [text](url) has no mark (pages have none for links): it's \"text (url)\", or just the url when they're the same; <https://…> inside a line is the address. A web address (http:// or https://, at the start, after a space, \"(\", * or _) stays as written up to the next space (without * or _ at its end). A subtask's title has its inline Markdown's markers taken out the same way (titles have no marks). Lines from a ``` line to the next stay writing as they are, nothing read. `result`: the blocks after writing on `blocks`: the first writing goes into the last block when that's writing of the same kind (a paragraph after a paragraph, the same list; never a heading), after a newline, its marks put on after the text with mark ops (moved by the text before them and the newline; the block's own marks stay), and a blank last block takes any (with its style and marks); the rest are new blocks at the end. A page that doesn't end with writing gets `unplaced` (the rows no block places) placed first. New ids are w1, w2…: for each new block in order, its row's id, then its own. `rows`: the subtasks and links to make, with those ids.",
   "writes": [
     {
       "name": "plain writing on an empty page is one block",
@@ -3334,7 +3334,7 @@
       "rows": []
     },
     {
-      "name": "deeper headings are subheadings; + bullets, 2) numbers, * [ ] and + [ ] subtasks (a title's Markdown markers taken out: titles have no marks); an indented item joins the list above",
+      "name": "deeper headings are subheadings; + bullets, 2) numbers, * [ ] and + [ ] subtasks (a title's Markdown markers taken out: titles have no marks); an indented item goes under the one above",
       "blocks": [],
       "text": "### Details\n#### More\n+ one\n+ two\n  - under two\n2) first\n3) second\n* [ ] Call **Sam** about `wx`\n* [x] Done\n+ [ ] Also",
       "written": [
@@ -3350,7 +3350,7 @@
         },
         {
           "kind": "text",
-          "text": "one\ntwo\nunder two",
+          "text": "one\ntwo\n\tunder two",
           "style": "bullet"
         },
         {
@@ -3390,7 +3390,7 @@
         {
           "id": "w3",
           "kind": "text",
-          "text": "one\ntwo\nunder two",
+          "text": "one\ntwo\n\tunder two",
           "style": "bullet"
         },
         {
@@ -3842,6 +3842,41 @@
           "url": "https://example.com/colours"
         }
       ]
+    },
+    {
+      "name": "levels by how far in an item is (spaces or tabs), a number under a bullet is a bullet too",
+      "blocks": [],
+      "text": "- Fruit\n    - Apples\n        - Gala\n    1. Pears\n- Bread\n\t* **Rye**",
+      "written": [
+        {
+          "kind": "text",
+          "text": "Fruit\n\tApples\n\t\tGala\n\tPears\nBread\n\tRye",
+          "style": "bullet",
+          "marks": [
+            {
+              "name": "bold",
+              "start": 35,
+              "end": 38
+            }
+          ]
+        }
+      ],
+      "result": [
+        {
+          "id": "w1",
+          "kind": "text",
+          "text": "Fruit\n\tApples\n\t\tGala\n\tPears\nBread\n\tRye",
+          "style": "bullet",
+          "marks": [
+            {
+              "name": "bold",
+              "start": 35,
+              "end": 38
+            }
+          ]
+        }
+      ],
+      "rows": []
     }
   ],
   "markdown_description": "A page as Markdown (Copy Page as Markdown: WxCore's PageText.markdown, Wx.PageBlocks.markdown), with this file's `children` unless a case has its own. `markdown`: what's drawn, in order: a text block's lines with its style and marks (**bold**, _italic_, or *italic* inside a word, `code`; underline is left out; spaces at a mark's edges go outside it; *, _ and ` in writing get a backslash), \"[ ] title\" or \"[x] title\" for a subtask, a link's address, \"---\" for a divider; files are left out. A blank line between blocks; subtasks and links side by side one line each. `written`: what `writes` makes of that Markdown again (so a copied page pastes back as the same page).",
@@ -3849,57 +3884,340 @@
     {
       "name": "every kind of block: a blank line between blocks, subtasks and links one line each, files left out, children no block places at the end",
       "blocks": [
-        {"id": "b1", "kind": "text", "text": "Trip", "style": "heading"},
-        {"id": "b2", "kind": "text", "text": "Pack light\nand early"},
-        {"id": "b3", "kind": "subtask", "ref": "s1"},
-        {"id": "b4", "kind": "subtask", "ref": "s2"},
-        {"id": "b5", "kind": "link", "ref": "l1"},
-        {"id": "b6", "kind": "file", "ref": "f1"},
-        {"id": "b7", "kind": "text", "text": "Socks\nShirts", "style": "bullet"},
-        {"id": "b8", "kind": "text", "text": "Call\nGo", "style": "number"},
-        {"id": "b9", "kind": "divider"},
-        {"id": "b10", "kind": "text", "text": "Be kind", "style": "quote"},
-        {"id": "b11", "kind": "text", "text": "Hotel", "style": "subheading"},
-        {"id": "b12", "kind": "text", "text": ""}
+        {
+          "id": "b1",
+          "kind": "text",
+          "text": "Trip",
+          "style": "heading"
+        },
+        {
+          "id": "b2",
+          "kind": "text",
+          "text": "Pack light\nand early"
+        },
+        {
+          "id": "b3",
+          "kind": "subtask",
+          "ref": "s1"
+        },
+        {
+          "id": "b4",
+          "kind": "subtask",
+          "ref": "s2"
+        },
+        {
+          "id": "b5",
+          "kind": "link",
+          "ref": "l1"
+        },
+        {
+          "id": "b6",
+          "kind": "file",
+          "ref": "f1"
+        },
+        {
+          "id": "b7",
+          "kind": "text",
+          "text": "Socks\nShirts",
+          "style": "bullet"
+        },
+        {
+          "id": "b8",
+          "kind": "text",
+          "text": "Call\nGo",
+          "style": "number"
+        },
+        {
+          "id": "b9",
+          "kind": "divider"
+        },
+        {
+          "id": "b10",
+          "kind": "text",
+          "text": "Be kind",
+          "style": "quote"
+        },
+        {
+          "id": "b11",
+          "kind": "text",
+          "text": "Hotel",
+          "style": "subheading"
+        },
+        {
+          "id": "b12",
+          "kind": "text",
+          "text": ""
+        }
       ],
       "markdown": "# Trip\n\nPack light\nand early\n\n[ ] Book flights\n[x] Pack\nhttps://example.com/hotel\n\n- Socks\n- Shirts\n\n1. Call\n2. Go\n\n---\n\n> Be kind\n\n## Hotel\n\n[ ] Taxi",
       "written": [
-        {"kind": "text", "text": "Trip", "style": "heading"},
-        {"kind": "text", "text": "Pack light\nand early", "style": null},
-        {"kind": "subtask", "title": "Book flights", "completed": false},
-        {"kind": "subtask", "title": "Pack", "completed": true},
-        {"kind": "link", "url": "https://example.com/hotel"},
-        {"kind": "text", "text": "Socks\nShirts", "style": "bullet"},
-        {"kind": "text", "text": "Call\nGo", "style": "number"},
-        {"kind": "divider"},
-        {"kind": "text", "text": "Be kind", "style": "quote"},
-        {"kind": "text", "text": "Hotel", "style": "subheading"},
-        {"kind": "subtask", "title": "Taxi", "completed": false}
+        {
+          "kind": "text",
+          "text": "Trip",
+          "style": "heading"
+        },
+        {
+          "kind": "text",
+          "text": "Pack light\nand early",
+          "style": null
+        },
+        {
+          "kind": "subtask",
+          "title": "Book flights",
+          "completed": false
+        },
+        {
+          "kind": "subtask",
+          "title": "Pack",
+          "completed": true
+        },
+        {
+          "kind": "link",
+          "url": "https://example.com/hotel"
+        },
+        {
+          "kind": "text",
+          "text": "Socks\nShirts",
+          "style": "bullet"
+        },
+        {
+          "kind": "text",
+          "text": "Call\nGo",
+          "style": "number"
+        },
+        {
+          "kind": "divider"
+        },
+        {
+          "kind": "text",
+          "text": "Be kind",
+          "style": "quote"
+        },
+        {
+          "kind": "text",
+          "text": "Hotel",
+          "style": "subheading"
+        },
+        {
+          "kind": "subtask",
+          "title": "Taxi",
+          "completed": false
+        }
       ]
     },
     {
       "name": "bold, italic and code; a space at a mark's edge goes outside it",
-      "blocks": [{"id": "b1", "kind": "text", "text": "Pack light, take one bag and wx page write it", "marks": [{"name": "bold", "start": 4, "end": 10}, {"name": "italic", "start": 17, "end": 20}, {"name": "code", "start": 29, "end": 42}]}],
-      "children": {"subtasks": [], "files": [], "links": []},
+      "blocks": [
+        {
+          "id": "b1",
+          "kind": "text",
+          "text": "Pack light, take one bag and wx page write it",
+          "marks": [
+            {
+              "name": "bold",
+              "start": 4,
+              "end": 10
+            },
+            {
+              "name": "italic",
+              "start": 17,
+              "end": 20
+            },
+            {
+              "name": "code",
+              "start": 29,
+              "end": 42
+            }
+          ]
+        }
+      ],
+      "children": {
+        "subtasks": [],
+        "files": [],
+        "links": []
+      },
       "markdown": "Pack **light**, take _one_ bag and `wx page write` it",
-      "written": [{"kind": "text", "text": "Pack light, take one bag and wx page write it", "style": null, "marks": [{"name": "bold", "start": 5, "end": 10}, {"name": "italic", "start": 17, "end": 20}, {"name": "code", "start": 29, "end": 42}]}]
+      "written": [
+        {
+          "kind": "text",
+          "text": "Pack light, take one bag and wx page write it",
+          "style": null,
+          "marks": [
+            {
+              "name": "bold",
+              "start": 5,
+              "end": 10
+            },
+            {
+              "name": "italic",
+              "start": 17,
+              "end": 20
+            },
+            {
+              "name": "code",
+              "start": 29,
+              "end": 42
+            }
+          ]
+        }
+      ]
     },
     {
       "name": "bold and italic overlapping close and open again; italic inside a word is *",
-      "blocks": [{"id": "b1", "kind": "text", "text": "big red car and unbelievable", "marks": [{"name": "bold", "start": 0, "end": 7}, {"name": "italic", "start": 4, "end": 11}, {"name": "italic", "start": 18, "end": 24}]}],
-      "children": {"subtasks": [], "files": [], "links": []},
+      "blocks": [
+        {
+          "id": "b1",
+          "kind": "text",
+          "text": "big red car and unbelievable",
+          "marks": [
+            {
+              "name": "bold",
+              "start": 0,
+              "end": 7
+            },
+            {
+              "name": "italic",
+              "start": 4,
+              "end": 11
+            },
+            {
+              "name": "italic",
+              "start": 18,
+              "end": 24
+            }
+          ]
+        }
+      ],
+      "children": {
+        "subtasks": [],
+        "files": [],
+        "links": []
+      },
       "markdown": "**big _red_** _car_ and un*believ*able",
-      "written": [{"kind": "text", "text": "big red car and unbelievable", "style": null, "marks": [{"name": "bold", "start": 0, "end": 7}, {"name": "italic", "start": 4, "end": 7}, {"name": "italic", "start": 8, "end": 11}, {"name": "italic", "start": 18, "end": 24}]}]
+      "written": [
+        {
+          "kind": "text",
+          "text": "big red car and unbelievable",
+          "style": null,
+          "marks": [
+            {
+              "name": "bold",
+              "start": 0,
+              "end": 7
+            },
+            {
+              "name": "italic",
+              "start": 4,
+              "end": 7
+            },
+            {
+              "name": "italic",
+              "start": 8,
+              "end": 11
+            },
+            {
+              "name": "italic",
+              "start": 18,
+              "end": 24
+            }
+          ]
+        }
+      ]
     },
     {
       "name": "marks on each line of a list; stars, underscores and backticks in writing are escaped; underline is left out",
-      "blocks": [{"id": "b1", "kind": "text", "text": "run wx sync\n2*3 is 6, a_b and `c`\nRead this", "style": "bullet", "marks": [{"name": "code", "start": 4, "end": 11}, {"name": "underline", "start": 34, "end": 38}]}],
-      "children": {"subtasks": [], "files": [], "links": []},
+      "blocks": [
+        {
+          "id": "b1",
+          "kind": "text",
+          "text": "run wx sync\n2*3 is 6, a_b and `c`\nRead this",
+          "style": "bullet",
+          "marks": [
+            {
+              "name": "code",
+              "start": 4,
+              "end": 11
+            },
+            {
+              "name": "underline",
+              "start": 34,
+              "end": 38
+            }
+          ]
+        }
+      ],
+      "children": {
+        "subtasks": [],
+        "files": [],
+        "links": []
+      },
       "markdown": "- run `wx sync`\n- 2\\*3 is 6, a\\_b and \\`c\\`\n- Read this",
-      "written": [{"kind": "text", "text": "run wx sync\n2*3 is 6, a_b and `c`\nRead this", "style": "bullet", "marks": [{"name": "code", "start": 4, "end": 11}]}]
+      "written": [
+        {
+          "kind": "text",
+          "text": "run wx sync\n2*3 is 6, a_b and `c`\nRead this",
+          "style": "bullet",
+          "marks": [
+            {
+              "name": "code",
+              "start": 4,
+              "end": 11
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "items under items are indented; each level has its own numbers",
+      "blocks": [
+        {
+          "id": "b1",
+          "kind": "text",
+          "text": "Fruit\n\tApples\n\t\tGala\n\tPears\nBread",
+          "style": "bullet",
+          "marks": [
+            {
+              "name": "code",
+              "start": 6,
+              "end": 13
+            }
+          ]
+        },
+        {
+          "id": "b2",
+          "kind": "text",
+          "text": "Pack\n\tBags\n\tCoat\nGo\n\tHome",
+          "style": "number"
+        }
+      ],
+      "children": {
+        "subtasks": [],
+        "files": [],
+        "links": []
+      },
+      "markdown": "- Fruit\n  - `Apples`\n    - Gala\n  - Pears\n- Bread\n\n1. Pack\n   1. Bags\n   2. Coat\n2. Go\n   1. Home",
+      "written": [
+        {
+          "kind": "text",
+          "text": "Fruit\n\tApples\n\t\tGala\n\tPears\nBread",
+          "style": "bullet",
+          "marks": [
+            {
+              "name": "code",
+              "start": 7,
+              "end": 13
+            }
+          ]
+        },
+        {
+          "kind": "text",
+          "text": "Pack\n\tBags\n\tCoat\nGo\n\tHome",
+          "style": "number"
+        }
+      ]
     }
   ],
-  "keys_description": "What the keys do on a page, the same on the Mac and the iPhone (WxCore's PageKeys; docs/architecture.md, \"Writing on the page\"). `page`: the page as lines, one per thing drawn, `<block> <mark> <text>`: the block (lines of one text block share it; a subtask's, link's or file's row is the block's, `row-<block>`), then ¶ (a paragraph), #, ##, -, 1., > (heading, subheading, bullet, number, quote), [ ] or [x] (a subtask: its title), --- (a divider), link or file. `|` is the caret; `{bold 4-6}` at the end a mark (Unicode scalars). `selected`: the block with a ring. `keys`: typed in order: a character, \"return\", \"backspace\", \"delete\" (forward) or \"paste:<text>\"; a key the page leaves to the text view types as anywhere. `after`: the lines then (blocks and rows compare by where they first appear, so new ones can have any name), `after_selected`, `links`: link rows made (block → address), `deleted`: rows taken off the page (by block). `plain`: the last key is the text view's own. `‖`: the end of a selection from `|` (before or after a divider's, link's or file's name: before or after it); Backspace or Delete on a selection with a block in it deletes it all at once, the rows of the blocks in it too.",
+  "keys_description": "What the keys do on a page, the same on the Mac and the iPhone (WxCore's PageKeys; docs/architecture.md, \"Writing on the page\"). `page`: the page as lines, one per thing drawn, `<block> <mark> <text>`: the block (lines of one text block share it; a subtask's, link's or file's row is the block's, `row-<block>`), then ¶ (a paragraph), #, ##, -, 1., > (heading, subheading, bullet, number, quote), [ ] or [x] (a subtask: its title), --- (a divider), link or file. `|` is the caret; `{bold 4-6}` at the end a mark (Unicode scalars). `selected`: the block with a ring. `keys`: typed in order: a character, \"return\", \"backspace\", \"delete\" (forward), \"tab\", \"backtab\" (Shift+Tab) or \"paste:<text>\"; a key the page leaves to the text view types as anywhere. `after`: the lines then (blocks and rows compare by where they first appear, so new ones can have any name), `after_selected`, `links`: link rows made (block → address), `deleted`: rows taken off the page (by block). `plain`: the last key is the text view's own. `‖`: the end of a selection from `|` (before or after a divider's, link's or file's name: before or after it); Backspace or Delete on a selection with a block in it deletes it all at once, the rows of the blocks in it too. A bullet or numbered item under another starts with a tab for each level (`\\t`).",
   "keys": [
     {
       "name": "# makes a heading",
@@ -5331,6 +5649,229 @@
         "N ¶ |",
         "L link",
         "B ¶ "
+      ]
+    },
+    {
+      "name": "Tab puts a bullet under the one above",
+      "page": [
+        "A - Fruit",
+        "A - Ap|ples"
+      ],
+      "keys": [
+        "tab"
+      ],
+      "after": [
+        "A - Fruit",
+        "A - \tAp|ples"
+      ]
+    },
+    {
+      "name": "Tab on the first bullet too",
+      "page": [
+        "A - |Fruit"
+      ],
+      "keys": [
+        "tab"
+      ],
+      "after": [
+        "A - \t|Fruit"
+      ]
+    },
+    {
+      "name": "Tab on an empty bullet",
+      "page": [
+        "A - Fruit",
+        "A - |"
+      ],
+      "keys": [
+        "tab"
+      ],
+      "after": [
+        "A - Fruit",
+        "A - \t|"
+      ]
+    },
+    {
+      "name": "Tab again goes deeper",
+      "page": [
+        "A - Fruit",
+        "A - \tApples|"
+      ],
+      "keys": [
+        "tab"
+      ],
+      "after": [
+        "A - Fruit",
+        "A - \t\tApples|"
+      ]
+    },
+    {
+      "name": "Tab stops at the deepest level",
+      "page": [
+        "A - \t\t\t\tApples|"
+      ],
+      "keys": [
+        "tab"
+      ],
+      "after": [
+        "A - \t\t\t\tApples|"
+      ]
+    },
+    {
+      "name": "Tab on a numbered item, its marks with its words",
+      "page": [
+        "A 1. Pack",
+        "A 1. The bag| {bold 4-7}"
+      ],
+      "keys": [
+        "tab"
+      ],
+      "after": [
+        "A 1. Pack",
+        "A 1. \tThe bag| {bold 5-8}"
+      ]
+    },
+    {
+      "name": "Tab in a paragraph is the text view's",
+      "page": [
+        "A ¶ Fr|uit"
+      ],
+      "keys": [
+        "tab"
+      ],
+      "after": [
+        "A ¶ Fr\t|uit"
+      ],
+      "plain": true
+    },
+    {
+      "name": "Shift+Tab takes a bullet a level up",
+      "page": [
+        "A - Fruit",
+        "A - \tAp|ples"
+      ],
+      "keys": [
+        "backtab"
+      ],
+      "after": [
+        "A - Fruit",
+        "A - Ap|ples"
+      ]
+    },
+    {
+      "name": "Shift+Tab on an item of the list itself changes nothing",
+      "page": [
+        "A - Fr|uit"
+      ],
+      "keys": [
+        "backtab"
+      ],
+      "after": [
+        "A - Fr|uit"
+      ]
+    },
+    {
+      "name": "Return in an item under another: the next is as deep",
+      "page": [
+        "A - Fruit",
+        "A - \tApples|"
+      ],
+      "keys": [
+        "return"
+      ],
+      "after": [
+        "A - Fruit",
+        "A - \tApples",
+        "A - \t|"
+      ]
+    },
+    {
+      "name": "Return in the middle of an item under another",
+      "page": [
+        "A - Fruit",
+        "A - \tApples| and pears {bold 1-7}"
+      ],
+      "keys": [
+        "return"
+      ],
+      "after": [
+        "A - Fruit",
+        "A - \tApples {bold 1-7}",
+        "A - \t| and pears"
+      ]
+    },
+    {
+      "name": "Return on an empty item under another: a level up, then out of the list",
+      "page": [
+        "A - Fruit",
+        "A - \t|"
+      ],
+      "keys": [
+        "return",
+        "return"
+      ],
+      "after": [
+        "A - Fruit",
+        "B ¶ |"
+      ]
+    },
+    {
+      "name": "Backspace at the start of an item under another: a level up",
+      "page": [
+        "A - Fruit",
+        "A - \t|Apples"
+      ],
+      "keys": [
+        "backspace"
+      ],
+      "after": [
+        "A - Fruit",
+        "A - |Apples"
+      ]
+    },
+    {
+      "name": "Backspace twice there: out of the list",
+      "page": [
+        "A - Fruit",
+        "A - \t|Apples"
+      ],
+      "keys": [
+        "backspace",
+        "backspace"
+      ],
+      "after": [
+        "A - Fruit",
+        "B ¶ |Apples"
+      ]
+    },
+    {
+      "name": "Delete at a line's end: the words of the item below join, not its level",
+      "page": [
+        "A - Fruit|",
+        "A - \tApples {bold 1-7}"
+      ],
+      "keys": [
+        "delete"
+      ],
+      "after": [
+        "A - Fruit|Apples {bold 5-11}"
+      ]
+    },
+    {
+      "name": "[] in an item under another is a subtask",
+      "page": [
+        "A - Fruit",
+        "A - \t|Apples"
+      ],
+      "keys": [
+        "[",
+        " ",
+        "]",
+        " "
+      ],
+      "after": [
+        "A - Fruit",
+        "S [ ] |Apples"
       ]
     }
   ],

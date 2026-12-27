@@ -33,6 +33,15 @@ import WxCore
         ("bar-quote", ["Said", "bar:quote", "^"], ["quote:Said^"], ""),
         ("bar-number", ["First", "bar:number", "\n", "^"], ["number:First", "number:^"], ""),
         ("bar-subtask", ["Milk", "bar:subtask", "^"], ["subtask:[ ] Milk^"], ""),
+        ("tab-indents-a-bullet", ["- ", "One\nTwo", "\t", "^"], ["bullet:One", "bullet:\tTwo^"], ""),
+        ("tab-on-a-new-empty-bullet", ["- ", "One\n", "\t", "Two\nThree", "^"], ["bullet:One", "bullet:\tTwo", "bullet:\tThree^"], ""),
+        ("tab-on-a-number", ["1. ", "One\nTwo", "\t", "^"], ["number:One", "number:\tTwo^"], ""),
+        ("tab-in-writing-types-one", ["One", "\t", "^"], ["text:One\t^"], ""),
+        ("outdent", ["- ", "One\nTwo", "\t", "outdent", "^"], ["bullet:One", "bullet:Two^"], ""),
+        ("return-on-an-empty-indented-bullet", ["- ", "One\nTwo", "\t", "\n", "\n", "^"], ["bullet:One", "bullet:\tTwo", "bullet:^"], ""),
+        ("backspace-at-an-indented-bullets-start", ["- ", "One\nTwo", "\t", "@start:\tTwo", "⌫", "^"], ["bullet:One", "bullet:^Two"], ""),
+        ("bar-heading-on-an-indented-bullet", ["- ", "One\nTwo", "\t", "bar:heading", "^"], ["bullet:One", "heading:Two^"], ""),
+        ("return-after-backspace-joined-a-bullet", ["- ", "One\nA", "⌫", "⌫", "⌫", "\n", "^"], ["bullet:One", "bullet:^"], ""),
         ("slash-divider", ["Intro", "\n", "/div", "\n", "^"], ["text:Intro", "divider", "text:^"], ""),
         ("slash-heading", ["Plans", "\n", "/head", "\n", "Soon", "^"], ["text:Plans", "heading:Soon^"], ""),
     ]
@@ -189,6 +198,42 @@ import WxCore
             }
         }
         XCTAssert(failures.isEmpty, "\n" + failures.joined(separator: "\n"))
+    }
+
+    /// An item under another is set in by its level, its other lines under its words, its mark beside
+    /// them; the bar has Outdent and Indent only in a list; ← from the words goes to the line above.
+    func testAnItemUnderAnother() async throws {
+        let (session, list) = try await Self.offline()
+        let task = try await session.engine.createTask(listID: list, title: "levels")
+        let page = Page(session: session, taskID: task.id)
+        await page.type(["One"])
+        XCTAssertFalse(page.view.inList)
+        page.view.selectAll(nil)
+        page.view.deleteBackward()
+        await page.type(["- ", "One\n", "\t", String(repeating: "word ", count: 30)])
+        XCTAssertTrue(page.view.inList)
+        page.fit()
+        let starts = PageFlat.starts(page.editor.lines)
+        var used: [CGRect] = []
+        let glyphs = page.editor.layoutManager.glyphRange(forCharacterRange: NSRange(location: starts[1] + 1, length: page.editor.lines[1].length - 1), actualCharacterRange: nil)
+        page.editor.layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, r, _, range, _ in
+            used.append(page.editor.layoutManager.boundingRect(forGlyphRange: NSIntersectionRange(range, glyphs), in: page.view.textContainer))
+        }
+        let words = D.paragraphInset + D.listIndent + D.nestIndent
+        XCTAssertGreaterThan(used.count, 1)
+        for r in used { XCTAssertEqual(r.minX, words, accuracy: 1) }
+        // ← from the words: the end of "One", not the tab.
+        page.select(NSRange(location: starts[1] + 1, length: 0))
+        page.select(NSRange(location: starts[1], length: 0))
+        XCTAssertEqual(page.view.selectedRange.location, starts[1] - 1)
+        // Put among them another way (a tap at the line's edge): the words.
+        page.select(NSRange(location: starts[1], length: 0))
+        XCTAssertEqual(page.view.selectedRange.location, starts[1] + 1)
+        // Several items at once, still selected.
+        page.select(NSRange(location: 0, length: starts[1] + 5))
+        XCTAssertTrue(page.editor.indent(by: 1))
+        XCTAssertEqual(page.editor.lines.map { PageText.level($0.text, $0.style) }, [1, 2])
+        XCTAssertEqual((page.editor.storage.string as NSString).substring(with: page.view.selectedRange), "One\n\t\tword")
     }
 
     /// A list's new empty line has its whole bullet, number or quote bar at once, however far
@@ -355,6 +400,8 @@ import WxCore
                     let at = PageFlat.starts(editor.lines)[i] + (start ? 0 : (words as NSString).length)
                     view.selectedRange = NSRange(location: at, length: 0)
                     editor.textViewDidChangeSelection(view)
+                } else if piece == "outdent" {
+                    view.onIndent?(-1)
                 } else if piece.hasPrefix("bar:") {
                     let name = String(piece.dropFirst(4))
                     guard let item = PageSlash.Item.allCases.first(where: { "\($0)" == name }) else { XCTFail("no item \(name)"); continue }

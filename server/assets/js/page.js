@@ -37,6 +37,33 @@ const emptySubtaskLine = /^\s*(?:-\s*)?\[( |x|X)?\]\s*$/
 const stylePrefixes = {"# ": "heading", "## ": "subheading", "- ": "bullet", "* ": "bullet", "1. ": "number", "> ": "quote"}
 const address = /^(?:(?:https?|mailto):\S+|[^\s@\/:]+@[^\s@\/:]+\.[a-z]{2,}|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?)$/i
 
+// Items under items, in bullet and number lists: a tab at the line's start for each level
+// (WxCore's PageIndent.swift, Wx.PageBlocks.items).
+const nests = style => style === "bullet" || style === "number"
+const levelOf = text => text.match(/^\t*/)[0].length
+const deepest = 4
+const bullets = ["•", "◦", "▪"]
+
+// What's drawn before each line of a list: its level, and its bullet or number.
+function markers(text, style) {
+  const counts = []
+  return text.split("\n").map(line => {
+    const level = levelOf(line)
+    counts.length = Math.min(counts.length, level + 1)
+    while (counts.length <= level) counts.push(0)
+    counts[level]++
+    return {level, mark: style === "number" ? `${counts[level]}.` : bullets[level % 3]}
+  })
+}
+
+// Text put in place of `start` to `end`, as typed (so the browser's undo has it).
+function typeOver(el, start, end, text) {
+  el.setSelectionRange(start, end)
+  if (document.execCommand(text === "" ? "delete" : "insertText", false, text)) return
+  el.setRangeText(text, start, end, "end")
+  el.dispatchEvent(new Event("input", {bubbles: true}))
+}
+
 // The / menu: each with the shortcut that does the same, where there is one.
 const menuItems = [
   {label: "Subtask", to: "subtask", hint: "[ ]"},
@@ -119,6 +146,20 @@ export const PageText = {
     this.selected = null
     this.menu = null
     this.grow()
+    this.gutter()
+    // Its lines wrap differently at another width: the bullets move with them.
+    if (window.ResizeObserver) {
+      this.sized = new ResizeObserver(() => this.gutter())
+      this.sized.observe(el)
+    }
+    // The caret is never among the tabs before an item's words.
+    this.settle = () => {
+      if (document.activeElement !== el || !nests(el.dataset.style) || el.selectionStart !== el.selectionEnd) return
+      const line = caretLine(el)
+      const words = line.start + levelOf(line.text)
+      if (el.selectionStart < words) el.setSelectionRange(words, words)
+    }
+    document.addEventListener("selectionchange", this.settle)
 
     this.save = () => {
       clearTimeout(this.timer)
@@ -294,7 +335,40 @@ export const PageText = {
     }
 
     if (this.menu && this.menuKey(e)) return
-    if (e.isComposing || el.selectionStart !== el.selectionEnd) return
+    if (e.isComposing) return
+
+    if (nests(el.dataset.style)) {
+      if (e.key === "Tab" && !e.metaKey && !e.altKey && !e.ctrlKey) {
+        e.preventDefault()
+        this.indent(e.shiftKey ? -1 : 1)
+        return
+      }
+      const line = caretLine(el)
+      const level = levelOf(line.text)
+      const atWords = el.selectionStart === el.selectionEnd && el.selectionStart <= line.start + level
+      if (level > 0 && el.selectionStart === el.selectionEnd) {
+        if (e.key === "Backspace" && atWords) {
+          e.preventDefault()
+          this.indent(-1)
+          return
+        }
+        if (e.key === "Enter" && !e.shiftKey && !subtaskLine.test(line.text) && !emptySubtaskLine.test(line.text)) {
+          // The next item is as deep; an empty one goes a level up.
+          e.preventDefault()
+          if (line.text.length === level) this.indent(-1)
+          else typeOver(el, el.selectionStart, el.selectionStart, "\n" + "\t".repeat(level))
+          return
+        }
+        if (e.key === "ArrowLeft" && atWords && !e.shiftKey && !e.metaKey && !e.altKey) {
+          // Past the tabs: the end of the line above, or the block above.
+          e.preventDefault()
+          if (line.start > 0) el.setSelectionRange(line.start - 1, line.start - 1)
+          else this.selectPrevious()
+          return
+        }
+      }
+    }
+    if (el.selectionStart !== el.selectionEnd) return
 
     if (["ArrowLeft", "ArrowUp"].includes(e.key) && !e.shiftKey && !e.metaKey && !e.altKey && el.selectionStart === 0 && this.selectPrevious()) {
       e.preventDefault()
@@ -341,6 +415,36 @@ export const PageText = {
       this.sent = el.value
       this.pushEvent("page_end_list", {block: el.dataset.block, text: el.value}, focusFromReply)
     }
+  },
+
+  // Tab and Shift+Tab: the caret's item, or each one in the selection, a level deeper or less.
+  indent(by) {
+    const el = this.el
+    let from = el.selectionStart, to = el.selectionEnd
+    const start = el.value.lastIndexOf("\n", from - 1) + 1
+    // A line the selection only touches with its end isn't in it.
+    let last = to
+    const lastStart = el.value.lastIndexOf("\n", to - 1) + 1
+    if (lastStart > start && to <= lastStart + levelOf(el.value.slice(lastStart))) last = lastStart - 1
+    const stop = el.value.indexOf("\n", last)
+    const end = stop === -1 ? el.value.length : stop
+    const was = el.value.slice(start, end)
+    let at = start
+    let [a, b] = [from, to]
+    const now = was.split("\n").map(text => {
+      const level = levelOf(text)
+      const step = by > 0 ? (level < deepest ? 1 : 0) : (level > 0 ? -1 : 0)
+      // The ends stay where they were in the words.
+      if (from > at || at === start) a += step
+      if (to > at || at === start) b += step
+      at += text.length + 1
+      return step > 0 ? "\t" + text : step < 0 ? text.slice(1) : text
+    }).join("\n")
+    if (now === was) return
+    typeOver(el, start, end, now)
+    a = Math.max(start, a)
+    el.setSelectionRange(a, Math.max(a, b))
+    this.settle()
   },
 
   // Selects the block drawn just before this field (its ring); false if there's none.
@@ -472,6 +576,8 @@ export const PageText = {
 
   destroyed() {
     this.closeMenu()
+    this.sized?.disconnect()
+    document.removeEventListener("selectionchange", this.settle)
   },
 
   grow() {
@@ -479,19 +585,38 @@ export const PageText = {
     this.el.style.height = this.el.scrollHeight + "px"
   },
 
-  // A list's markers, one a line.
+  // A list's markers, one a line, each as tall as its line is drawn (a long one wraps).
   gutter() {
-    const gutter = this.el.parentElement.querySelector(".wx-page-gutter")
+    const el = this.el
+    const gutter = el.parentElement.querySelector(".wx-page-gutter")
     if (!gutter) return
-    const lines = this.el.value.split("\n").length
-    const number = this.el.dataset.style === "number"
-    if (gutter.children.length === lines) return
-    gutter.replaceChildren(...Array.from({length: lines}, (_, i) => {
+    const tall = lineHeights(el)
+    gutter.replaceChildren(...markers(el.value, el.dataset.style).map(({level, mark}, i) => {
       const li = document.createElement("li")
-      li.textContent = number ? `${i + 1}.` : "•"
+      li.textContent = mark
+      li.style.setProperty("--level", level)
+      li.style.height = tall[i] + "px"
       return li
     }))
   },
+}
+
+// How tall each line of a field is drawn: its words in a copy of the field that isn't seen.
+function lineHeights(el) {
+  const css = getComputedStyle(el)
+  const copy = document.createElement("div")
+  copy.setAttribute("aria-hidden", "true")
+  for (const p of ["font", "lineHeight", "letterSpacing", "tabSize", "paddingLeft", "paddingRight", "boxSizing", "overflowWrap", "wordBreak"]) copy.style[p] = css[p]
+  Object.assign(copy.style, {position: "absolute", visibility: "hidden", left: "0", top: "0", width: el.clientWidth + "px", whiteSpace: "pre-wrap"})
+  for (const text of el.value.split("\n")) {
+    const line = document.createElement("div")
+    line.textContent = text === "" ? "\u200b" : text
+    copy.append(line)
+  }
+  el.parentElement.append(copy)
+  const tall = Array.from(copy.children, line => line.getBoundingClientRect().height)
+  copy.remove()
+  return tall
 }
 
 // A subtask, file, link or divider on the page: its actions on

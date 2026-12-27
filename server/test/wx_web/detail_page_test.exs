@@ -120,6 +120,26 @@ defmodule WxWeb.DetailPageTest do
     assert has_element?(view, ".wx-style-number .wx-page-gutter li", "2.")
   end
 
+  test "an item under another is set in by its level, each level counting by itself", %{conn: conn, ann: ann, task: task, path: path} do
+    {:ok, _} =
+      Pages.create(ann, task.id, [
+        Map.put(text("b1", "Fruit\n\tApples\n\t\tRed"), "style", "bullet"),
+        Map.put(text("b2", "Pack\n\tCoat\n\tHat\nGo"), "style", "number")
+      ])
+
+    {:ok, _, html} = live(conn, path)
+
+    gutter = fn style ->
+      for li <- html |> LazyHTML.from_document() |> LazyHTML.query(".wx-style-#{style} .wx-page-gutter li") do
+        level = li |> LazyHTML.attribute("style") |> Enum.join() |> then(&Regex.run(~r/--level:\s*(\d+)/, &1))
+        {li |> LazyHTML.text() |> String.trim(), level |> List.last() |> String.to_integer()}
+      end
+    end
+
+    assert gutter.("bullet") == [{"•", 0}, {"◦", 1}, {"▪", 2}]
+    assert gutter.("number") == [{"1.", 0}, {"1.", 1}, {"2.", 1}, {"2.", 0}]
+  end
+
   test "typing saves only what changed since editing began: an edit from another device stays", %{conn: conn, ann: ann, task: task, path: path} do
     {:ok, page} = Pages.create(ann, task.id, [text("b1", "Pack light\nBring a book")])
     {:ok, view, _} = live(conn, path)

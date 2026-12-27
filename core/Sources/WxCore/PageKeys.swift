@@ -102,6 +102,8 @@ public enum PageKeys {
         case backspace
         /// Forward delete (the Mac's fn-Delete).
         case delete
+        /// Tab and ⇧Tab.
+        case tab, backtab
     }
 
     /// What a key did.
@@ -152,6 +154,9 @@ public enum PageKeys {
             s.shortcut = nil
             s.selected = nil
             return pastedFiles(refs, s, newID)
+        case .tab, .backtab:
+            guard let done = indenting(by: key == .tab ? 1 : -1, from: s.caret, to: s.caret, s) else { return .plain }
+            return .changed(Change(state: done.state))
         }
     }
 
@@ -205,7 +210,10 @@ public enum PageKeys {
                 s.lines[i] = joined(s.lines[i], s.lines[i + 1])
                 s.lines.remove(at: i + 1)
             }
-        case .files:
+        case .tab:
+            s.lines[i] = inserting("\t", into: s.lines[i], at: at)
+            s.caret.offset += 1
+        case .files, .backtab:
             break
         }
         return s
@@ -468,6 +476,16 @@ public enum PageKeys {
                 out.shortcut = Undo(lines: s.lines, caret: s.caret)
                 return .changed(Change(state: out, links: [ref: url]))
             }
+            let level = PageText.level(line.text, line.style)
+            if level > 0 {
+                // An item under another: an empty one goes a level up, else the next is as deep.
+                if line.length == level { return press(.backtab, s, newID: newID) }
+                let (a, b) = split(line, at: max(at, level))
+                out.lines[i] = a
+                out.lines.insert(inserting(String(repeating: "\t", count: level), into: b, at: 0), at: i + 1)
+                out.caret = Caret(line: i + 1, offset: level)
+                return .changed(Change(state: out))
+            }
             if line.style?.isList == true, line.text.isEmpty {
                 // An empty item, anywhere in the list: it leaves the list (a paragraph); the items below stay a list.
                 (out.lines, out.caret) = restyled(i, s.lines, nil, newID)
@@ -534,6 +552,9 @@ public enum PageKeys {
             out.selected = line.block
             return .changed(Change(state: out))
         }
+        // An item under another: a level up.
+        let level = PageText.level(line.text, line.style)
+        if line.isWriting, level > 0, at <= level { return press(.backtab, s, newID: newID) }
         guard at == 0 else { return .plain }
         // 3. A list item: it leaves the list, a paragraph in place.
         // 4. A heading, subheading or quote line: a paragraph.
@@ -625,6 +646,8 @@ public enum PageKeys {
     /// (a subtask's title takes plain words).
     static func joined(_ a: Line, _ b: Line) -> Line {
         var out = a
+        // (An item's level isn't part of its words.)
+        let b = b.isWriting && PageText.nests(b.style) ? flattened(b) : b
         let offset = a.text.unicodeScalars.count
         out.text = a.text + b.text
         if a.isWriting, b.isWriting {

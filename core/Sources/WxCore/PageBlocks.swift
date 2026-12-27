@@ -378,8 +378,13 @@ public enum PageText {
         case nil: return text
         case .heading: return "# " + text
         case .subheading: return "## " + text
-        case .bullet: return lines.map { "- " + $0 }.joined(separator: "\n")
-        case .number: return lines.enumerated().map { "\($0.offset + 1). " + $0.element }.joined(separator: "\n")
+        case .bullet, .number:
+            // An item under another is indented to where the words above it start.
+            var numbering = Numbering()
+            return lines.map { line in
+                let level = tabs(line), n = numbering.next(block: nil, level: level)
+                return String(repeating: style == .bullet ? "  " : "   ", count: level) + (style == .bullet ? "- " : "\(n). ") + line.dropFirst(level)
+            }.joined(separator: "\n")
         case .quote: return lines.map { "> " + $0 }.joined(separator: "\n")
         }
     }
@@ -453,7 +458,7 @@ extension PageText {
     /// "- [ ] ", "* [ ] ") a subtask, "---" (or "***", "___") a divider, an address
     /// on its own a link, "# " a heading, "## " (and deeper) a subheading, lines
     /// starting "- ", "* ", "+ ", "1. ", "1) " or "> " a list (side by side ones
-    /// one block; indented items join the list above). Other lines stay writing,
+    /// one block; indented items go under the ones above). Other lines stay writing,
     /// side by side ones one block, without blank lines at its edges. In writing,
     /// **bold**, *italic* and `code` become marks (`inline`). Lines inside ```
     /// fences stay writing as they are. The rules: fixtures/pages.json, `writes`.
@@ -462,9 +467,21 @@ extension PageText {
         var out: [PageWritten] = []
         var paragraph: [Line] = []
         var list: (style: PageBlock.Style, lines: [Line])?
+        var indents: [Int] = []  // the list's levels, by how far in their items are
         func endList() {
             if let l = list { let (t, m) = joinedLines(l.lines); out.append(.text(t, style: l.style, marks: m)) }
             list = nil
+            indents = []
+        }
+        /// An item's words with its level's tabs before them.
+        func item(_ style: PageBlock.Style, _ indent: Int, _ words: String, _ marks: [PageMark]) -> Line {
+            guard nests(style) else { return (words, marks) }
+            while let last = indents.last, indent < last { indents.removeLast() }
+            if indents.last != indent { indents.append(indent) }
+            let level = min(indents.count - 1, deepest)
+            let own = tabs(words)  // (a tab after "- " isn't a level)
+            let shift = level - own
+            return (String(repeating: "\t", count: level) + words.dropFirst(own), marks.map { PageMark($0.name, max(level, $0.start + shift), $0.end + shift) })
         }
         func endParagraph() {
             var lines = paragraph[...]
@@ -490,15 +507,15 @@ extension PageText {
                 put(.divider)
             } else if let url = linkLine(autolink(line)) {
                 put(.link(url: url))
-            } else if let (style, rest, indented) = writtenStyle(line) {
+            } else if let (style, rest, indent) = writtenStyle(line) {
                 let (words, marks) = inline(trailingTrimmed(rest))
                 if style == .heading || style == .subheading {
                     put(.text(words, style: style, marks: marks))
-                } else if list != nil, list!.style == style || indented {
-                    list!.lines.append((words, marks))
+                } else if list != nil, list!.style == style || indent > 0 {
+                    list!.lines.append(item(list!.style, indent, words, marks))
                 } else {
                     endList(); endParagraph()
-                    list = (style, [(words, marks)])
+                    list = (style, [item(style, indent, words, marks)])
                 }
             } else {
                 plain(inline(trailingTrimmed(line)))
@@ -716,17 +733,17 @@ extension PageText {
         return PageWriting(edits: edits, rows: rows)
     }
 
-    /// A line's Markdown list or heading, the words after it, and whether it's
-    /// indented (an item under another: it joins the list above). As typed
+    /// A line's Markdown list or heading, the words after it, and how far in it
+    /// is (an item under another; a tab goes to the next multiple of 4). As typed
     /// (`stylePrefix`), and "### " or deeper a subheading, "+ " a bullet, any
     /// number then "." or ")" a numbered item.
-    static func writtenStyle(_ line: String) -> (PageBlock.Style, String, indented: Bool)? {
-        if let (style, length) = stylePrefix(line) { return (style, String(line.dropFirst(length)), false) }
-        if let match = line.firstMatch(of: #/^#{3,6} /#) { return (.subheading, String(line[match.range.upperBound...]), false) }
+    static func writtenStyle(_ line: String) -> (PageBlock.Style, String, indent: Int)? {
+        if let (style, length) = stylePrefix(line) { return (style, String(line.dropFirst(length)), 0) }
+        if let match = line.firstMatch(of: #/^#{3,6} /#) { return (.subheading, String(line[match.range.upperBound...]), 0) }
         if let match = line.firstMatch(of: #/^(\s*)(?:([-*+])|\d+[.)]) /#) {
-            let indented = !match.output.1.isEmpty
-            if !indented, match.output.2 != nil, match.output.2 != "+" { return nil }  // "- " and "* " are stylePrefix's
-            return (match.output.2 == nil ? .number : .bullet, String(line[match.range.upperBound...]), indented)
+            let indent = match.output.1.reduce(0) { $1 == "\t" ? ($0 / 4 + 1) * 4 : $0 + 1 }
+            if indent == 0, match.output.2 != nil, match.output.2 != "+" { return nil }  // "- " and "* " are stylePrefix's
+            return (match.output.2 == nil ? .number : .bullet, String(line[match.range.upperBound...]), indent)
         }
         return nil
     }

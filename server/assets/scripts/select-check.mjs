@@ -37,15 +37,16 @@ async function go(task) {
 
 // A key as the keyboard sends it: ⌘ is "Meta", ⇧ "Shift". `commands`: the editing the browser does with it.
 const MODS = {Alt: 1, Control: 2, Meta: 4, Shift: 8}
-const CODES = {ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Backspace: 8, Delete: 46, Escape: 27}
+const CODES = {Tab: 9, Enter: 13, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Backspace: 8, Delete: 46, Escape: 27}
 async function press(combo, commands = []) {
   const parts = combo.split("+")
   const key = parts.pop()
   const modifiers = parts.reduce((m, p) => m | MODS[p], 0)
   const printable = key.length === 1 && !(modifiers & (MODS.Meta | MODS.Control))
   const code = key.length === 1 ? "Key" + key.toUpperCase() : key
+  const text = printable ? key : key === "Enter" ? "\r" : undefined
   const vk = CODES[key] ?? key.toUpperCase().charCodeAt(0)
-  await page.send("Input.dispatchKeyEvent", {type: printable ? "keyDown" : "rawKeyDown", key, code, modifiers, windowsVirtualKeyCode: vk, text: printable ? key : undefined, commands})
+  await page.send("Input.dispatchKeyEvent", {type: text ? "keyDown" : "rawKeyDown", key, code, modifiers, windowsVirtualKeyCode: vk, text, commands})
   await page.send("Input.dispatchKeyEvent", {type: "keyUp", key, code, modifiers, windowsVirtualKeyCode: vk})
   await sleep(60)
 }
@@ -137,6 +138,71 @@ try {
   const field = await page.run(`(() => { const f = document.activeElement; return {value: f.value, caret: f.selectionStart} })()`)
   check("typing replaces it all: the rows go, the letter stays", typed.length === 1 && typed[0].text === "Z" && subtasks(s.mouse).length === 0, typed)
   check("the caret is after the letter", field.value === "Z" && field.caret === 1, field)
+
+  // Tab in a list puts an item under the one above (fixtures/pages.json `keys`; page.js).
+  await go(s.list)
+  const list = () => page.run(`(() => {
+    const f = document.activeElement, g = f.parentElement.querySelector(".wx-page-gutter")
+    return {value: f.value, from: f.selectionStart, to: f.selectionEnd, marks: g ? [...g.children].map(li => li.textContent) : null,
+      left: g ? [...g.children].map(li => Math.round(li.getBoundingClientRect().left - g.getBoundingClientRect().left)) : null}
+  })()`)
+  const same = (now, value, from, to = from) => now.value === value && now.from === from && now.to === to
+  const put = (from, to = from) => page.run(`(() => { const f = document.querySelector(".wx-style-bullet textarea"); f.focus(); f.setSelectionRange(${from}, ${to}); return true })()`)
+  await put(9)
+  await press("Tab")
+  let now = await list()
+  check("Tab puts the caret's bullet under the one above", same(now, "Fruit\n\tApples\nPears", 10) && now.marks.join("") === "•◦•" && now.left.join() === "0,24,0", now)
+  await press("Tab")
+  now = await list()
+  check("Tab again goes deeper", same(now, "Fruit\n\t\tApples\nPears", 11) && now.marks.join("") === "•▪•", now)
+  await press("Shift+Tab")
+  now = await list()
+  check("Shift+Tab takes it back a level", same(now, "Fruit\n\tApples\nPears", 10), now)
+  await put(13)
+  await press("Enter")
+  now = await list()
+  check("Return makes the next one as deep", same(now, "Fruit\n\tApples\n\t\nPears", 15), now)
+  await press("Enter")
+  now = await list()
+  check("Return on it while it's empty takes it a level up", same(now, "Fruit\n\tApples\n\nPears", 14), now)
+  await press("x")
+  await put(6)
+  await sleep(60)
+  now = await list()
+  check("the caret goes to the words, not before the bullet", now.from === 7, now)
+  await press("ArrowLeft")
+  now = await list()
+  check("← from the words goes to the line above", now.from === 5, now)
+  await put(7)
+  await press("Backspace")
+  now = await list()
+  check("Backspace at the words takes it a level up", same(now, "Fruit\nApples\nx\nPears", 6), now)
+  await put(6, 14)
+  await press("Tab")
+  now = await list()
+  check("Tab with several selected moves them all, still selected", same(now, "Fruit\n\tApples\n\tx\nPears", 7, 16), now)
+  await page.shot(join(s.out, "web-list-levels.png"))
+  await page.run(`document.activeElement.blur()`)
+  await sleep(800)
+  const levels = stored(s.list).filter(b => b.text)
+  check("the levels are saved", levels.length === 1 && levels[0].text === "Fruit\n\tApples\n\tx\nPears", levels)
+  // Backspace takes the last item's letter, then its line; Return after that is an item again.
+  await go(s.joined)
+  await put(5)
+  for (let i = 0; i < 2; i++) { await press("Backspace"); await sleep(400) }
+  await press("Enter")
+  await press("x")
+  await page.run(`document.activeElement.blur()`)
+  await sleep(800)
+  const joined = stored(s.joined).filter(b => b.text)
+  check("Return after Backspace joined a line to a bullet makes a bullet", joined.length === 1 && joined[0].style === "bullet" && joined[0].text === "One\nx", joined)
+  await go(s.long)
+  const rows = await page.run(`(() => {
+    const f = document.querySelector(".wx-style-number textarea"), li = [...f.parentElement.querySelectorAll(".wx-page-gutter li")].map(l => l.getBoundingClientRect())
+    return {marks: [...f.parentElement.querySelectorAll(".wx-page-gutter li")].map(l => l.textContent), tall: li.map(r => Math.round(r.height)), field: f.getBoundingClientRect().height}
+  })()`)
+  check("numbers count within their level, each beside its line when one wraps", rows.marks.join() === "1.,1.,2.,2." && rows.tall[1] > rows.tall[0] && Math.abs(rows.tall.reduce((a, b) => a + b) + 4 - rows.field) <= 1, rows)
+  await page.shot(join(s.out, "web-list-numbers.png"))
 } finally {
   page.close()
 }

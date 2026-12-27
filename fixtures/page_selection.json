@@ -69,6 +69,24 @@
       "page": ["a ¶ Hello |there‖ friend"],
       "do": "copy",
       "markdown": "there"
+    },
+    {
+      "name": "typing over a selection between items of two levels: the first one's",
+      "page": ["A - Fruit", "A - \tAp|ples", "A - \t\tGa‖la"],
+      "do": "type:x",
+      "after": ["A - Fruit", "A - \tApx|la"]
+    },
+    {
+      "name": "Return over a selection in an item under another: the next is as deep",
+      "page": ["A - Fruit", "A - \tAp|pl‖es"],
+      "do": "return",
+      "after": ["A - Fruit", "A - \tAp", "A - \t|es"]
+    },
+    {
+      "name": "copying items under items",
+      "page": ["A - |Fruit", "A - \tApples", "A - \t\tGala‖"],
+      "do": "copy",
+      "markdown": "- Fruit\n  - Apples\n    - Gala"
     }
   ]
 }

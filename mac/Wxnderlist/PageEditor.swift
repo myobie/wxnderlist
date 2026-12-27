@@ -861,14 +861,17 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 
     /// Where a list item's writing starts: lists are indented 29.
     static let listIndent: CGFloat = 29
+    /// How much further in an item under another is, for each level (`PageText.level`): the tabs
+    /// at its line's start go that far each.
+    static let nestIndent: CGFloat = 24
     /// Where a quote's writing starts: its 3 bar, then 12.
     static let quoteIndent: CGFloat = PageEmbedDrawing.writingStart + 3 + 12
 
     /// A paragraph's layout: writing 14/21, padded 4 above and below, 7 in
     /// and 2 from the right; headings 17/22 (12 above) and 15/20 (10 above); list items 2 above and
     /// below, 29 in. A subtask is set like a list item: its line 22, 2 above and below, no background
-    /// (its row, `rowPad` around the line, is only for the selection ring).
-    static func paragraphStyle(_ info: ParagraphInfo?) -> NSParagraphStyle {
+    /// (its row, `rowPad` around the line, is only for the selection ring). `level`: how deep a list's item is.
+    static func paragraphStyle(_ info: ParagraphInfo?, level: Int = 0) -> NSParagraphStyle {
         let p = NSMutableParagraphStyle()
         let start = info?.kind == .subtask ? PageEmbedDrawing.textStart : PageEmbedDrawing.writingStart
         p.firstLineHeadIndent = start
@@ -894,7 +897,10 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         case .subheading:
             p.paragraphSpacingBefore = 10; p.minimumLineHeight = 20; p.maximumLineHeight = 20
         case .bullet, .number:
-            p.firstLineHeadIndent = listIndent; p.headIndent = listIndent
+            // An item under another: its tabs, then its words, its other lines under them.
+            p.firstLineHeadIndent = listIndent; p.headIndent = listIndent + CGFloat(level) * nestIndent
+            p.tabStops = (0..<level).map { NSTextTab(textAlignment: .left, location: listIndent + CGFloat($0 + 1) * nestIndent) }
+            p.defaultTabInterval = nestIndent
             p.paragraphSpacingBefore = 2; p.paragraphSpacing = 2
         case .quote:
             p.firstLineHeadIndent = quoteIndent; p.headIndent = quoteIndent
@@ -929,9 +935,11 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     }
 
     /// A paragraph's attributes: its block and how it looks.
-    func attributes(_ info: ParagraphInfo) -> [NSAttributedString.Key: Any] {
+    func attributes(_ info: ParagraphInfo) -> [NSAttributedString.Key: Any] { attributes(info, level: 0) }
+
+    func attributes(_ info: ParagraphInfo, level: Int) -> [NSAttributedString.Key: Any] {
         var a: [NSAttributedString.Key: Any] = [.font: font(info), .foregroundColor: info.style == .quote ? palette.fgSecondary : palette.fgPrimary,
-                                                .paragraphStyle: Self.paragraphStyle(info), .pageBlock: info.block, .pageKind: info.kind.rawValue,
+                                                .paragraphStyle: Self.paragraphStyle(info, level: level), .pageBlock: info.block, .pageKind: info.kind.rawValue,
                                                 .baselineOffset: DetailLayout.baselineOffset(font(info), line: Self.lineHeight(info))]
         if let style = info.style { a[.pageStyle] = style.rawValue }
         if let ref = info.ref { a[.pageRef] = ref }
@@ -1007,6 +1015,12 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         endView.typingAttributes = attributes(.text())
     }
 
+    /// How deep a list's item is: the tabs its line starts with.
+    func level(of p: Paragraph) -> Int {
+        guard PageText.nests(p.info?.style), p.range.length > 0 else { return 0 }
+        return PageText.level((storage.string as NSString).substring(with: p.range), p.info?.style)
+    }
+
     /// One paragraph's look.
     private func restyle(_ p: Paragraph) {
         if p.attachment != nil {
@@ -1015,7 +1029,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         }
         guard let info = p.info else { return }
         let done = info.kind == .subtask && isDone(ref: info.ref, draft: storage.attribute(.pageDone, at: p.enclosing.location, effectiveRange: nil) as? Bool)
-        let style = Self.paragraphStyle(info)
+        let style = Self.paragraphStyle(info, level: level(of: p))
         storage.addAttributes([.font: font(info), .paragraphStyle: style,
                                .baselineOffset: DetailLayout.baselineOffset(font(info), line: Self.lineHeight(info)),
                                .foregroundColor: done ? palette.fgSecondary : info.style == .quote ? palette.fgSecondary : palette.fgPrimary], range: p.enclosing)
@@ -1054,7 +1068,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// What's typed takes the caret's paragraph's block and look (no marks: they don't grow).
     func updateTypingAttributes() {
         let caret = textView.selectedRange().location
-        if let (_, p) = paragraph(at: caret), let info = p.info { textView.typingAttributes = attributes(info) } else { textView.typingAttributes = attributes(.text()) }
+        if let (_, p) = paragraph(at: caret), let info = p.info { textView.typingAttributes = attributes(info, level: level(of: p)) } else { textView.typingAttributes = attributes(.text()) }
     }
 
     // MARK: - Editing
@@ -1169,8 +1183,12 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         let selection = textView.selectedRange()
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
-            guard selection.length == 0 else { selectedBlock = nil; return false }
-            return press(.return)
+            if selection.length == 0, press(.return) { return true }
+            selectedBlock = nil
+            // Typed at the page's end, the new line goes on from the one it's typed on, whatever
+            // look an empty last line had before (a line Backspace joined to this one).
+            if NSMaxRange(selection) == storage.length, let (_, p) = paragraph(at: selection.location), p.range.length > 0 { trailing = nil }
+            return false
         case #selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.deleteForward(_:)):
             let back = selector == #selector(NSResponder.deleteBackward(_:))
             if selection.length > 0 {
@@ -1184,6 +1202,13 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
                 return apply(PageKeys.deleting(from: from, to: to, state), key: back ? .backspace : .delete, from: state)
             }
             return press(back ? .backspace : .delete)
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
+            return indent(by: selector == #selector(NSResponder.insertTab(_:)) ? 1 : -1)
+        case #selector(NSResponder.moveToBeginningOfLine(_:)), #selector(NSResponder.moveToLeftEndOfLine(_:)), #selector(NSResponder.moveToBeginningOfParagraph(_:)):
+            // At an item's words already: its line starts there (what's before them is its level).
+            guard selection.length == 0, let (_, p) = paragraph(at: selection.location) else { return false }
+            let level = level(of: p)
+            return level > 0 && selection.location == p.range.location + level
         case #selector(NSResponder.cancelOperation(_:)):
             if playingVideo != nil { stopVideo(); return true }
             if selectedBlock != nil { selectedBlock = nil; textView.needsDisplay = true; return true }
@@ -1202,6 +1227,30 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             }
             return false
         }
+    }
+
+    /// Tab and ⇧Tab: the item the caret is in, or those in the selection, a level deeper or less
+    /// (`PageKeys.indenting`). False: no list item there.
+    func indent(by step: Int) -> Bool {
+        let selection = textView.selectedRange()
+        let (state, all) = keysState()
+        guard let (i, p) = paragraph(at: selection.location, in: all), let (j, q) = paragraph(at: NSMaxRange(selection), in: all),
+              let done = PageKeys.indenting(by: step, from: PageKeys.Caret(line: i, offset: selection.location - p.range.location),
+                                            to: PageKeys.Caret(line: j, offset: NSMaxRange(selection) - q.range.location), state) else { return false }
+        apply(.changed(PageKeys.Change(state: done.state)), key: step > 0 ? .tab : .backtab, from: state)
+        let now = paragraphs()
+        guard selection.length > 0, done.from.line < now.count, done.to.line < now.count else { return true }
+        let start = now[done.from.line].range.location + done.from.offset
+        textView.setSelectedRange(NSRange(location: start, length: max(0, now[done.to.line].range.location + done.to.offset - start)))
+        return true
+    }
+
+    /// The caret is never among the tabs before an item's words (`PageFlat.pastTabs`).
+    func textView(_ view: NSTextView, willChangeSelectionFromCharacterRange old: NSRange, toCharacterRange new: NSRange) -> NSRange {
+        guard view === textView, !programmatic, new.length == 0, new.location < storage.length,
+              PageText.nests((storage.attribute(.pageStyle, at: new.location, effectiveRange: nil) as? String).flatMap(PageBlock.Style.init(rawValue:))),
+              let at = PageFlat.pastTabs(new.location, from: old.length == 0 ? old.location : -1, in: storage.string) else { return new }
+        return NSRange(location: at, length: 0)
     }
 
     /// Selects a block (a ring): Backspace or Delete again deletes it, any other key leaves it.
@@ -1263,6 +1312,12 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         let range = NSRange(location: all[first].enclosing.location, length: NSMaxRange(all[last].enclosing) - all[first].enclosing.location)
         let s = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range))
         s.addAttributes(attributes(info), range: NSRange(location: 0, length: s.length))
+        // Items that aren't a list's any more have no level: their tabs go.
+        if !PageText.nests(info.style) {
+            for i in run.reversed() where level(of: all[i]) > 0 {
+                s.deleteCharacters(in: NSRange(location: all[i].range.location - range.location, length: level(of: all[i])))
+            }
+        }
         return s
     }
 
@@ -1309,7 +1364,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         let run = blockRun(from: i, all)
         let mine = ParagraphInfo.text(style)
         let line = storage.attributedSubstring(from: all[i].enclosing).mutableCopy() as! NSMutableAttributedString
-        line.deleteCharacters(in: NSRange(location: 0, length: min(prefix, line.length)))
+        line.deleteCharacters(in: NSRange(location: 0, length: min(max(prefix, PageText.nests(style) ? 0 : level(of: all[i])), line.length)))
         line.addAttributes(attributes(mine), range: NSRange(location: 0, length: line.length))
         let out = line
         var end = all[i].enclosing
@@ -1521,9 +1576,11 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             }
         }
         let last = lines[lines.count - 1]
-        let trailingInfo: ParagraphInfo?? = last.text.isEmpty && !last.isObject ? .some(info(of: last)) : nil
+        // The last line's look, for when it's empty: now, or once its words are deleted (not the look of
+        // the line that was last before).
+        let trailingInfo: ParagraphInfo?? = .some(last.isObject ? nil : info(of: last))
         if range.length == 0, out.length == 0 {
-            if let trailingInfo { setTrailing(trailingInfo); restyle(); updateTypingAttributes() }
+            if last.text.isEmpty, let trailingInfo { setTrailing(trailingInfo); restyle(); updateTypingAttributes() }
         } else {
             replace(range, with: out, caret: nil, trailing: trailingInfo)
         }
@@ -1546,7 +1603,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             return (attachmentString(a), attachmentAttributes.merging([.pageBlock: line.block]) { a, _ in a })
         }
         let info = info(of: line)
-        let attrs = attributes(info)
+        let attrs = attributes(info, level: PageText.level(line.text, line.style))
         let text = NSMutableAttributedString(string: line.text, attributes: attrs)
         if line.kind == .subtask, line.done { text.addAttribute(.pageDone, value: true, range: NSRange(location: 0, length: text.length)) }
         for mark in line.marks {
@@ -2197,7 +2254,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         for i in picked {
             if let last = runs.last, last.upperBound == i { runs[runs.count - 1] = last.lowerBound..<(i + 1) } else { runs.append(i..<(i + 1)) }
         }
-        // From the last: restyling changes no characters, so the earlier runs stay where they are.
+        // From the last: the earlier runs stay where they are.
         for run in runs.reversed() {
             let all = paragraphs()
             let out = reattributed(run, all, ParagraphInfo(block: UUIDv7.generate(), kind: .text, style: style))
@@ -2213,7 +2270,8 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             let start = all[run.lowerBound].enclosing.location
             replace(NSRange(location: start, length: end - start), with: out, caret: nil)
         }
-        textView.setSelectedRange(selection)
+        let start = min(selection.location, storage.length)
+        textView.setSelectedRange(NSRange(location: start, length: min(selection.length, storage.length - start)))
         formatBar.update()
     }
 

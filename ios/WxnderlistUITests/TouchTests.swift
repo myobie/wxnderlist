@@ -1445,6 +1445,28 @@ final class TouchTests: XCTestCase {
         expectLines(app, ["heading:Plans", "subtask:[ ] Buy stamps"], "the heading changed")
     }
 
+    /// In a list, the bar above the keyboard starts with Outdent and Indent; outside one it doesn't.
+    @MainActor func testTheKeyboardBarIndentsABullet() {
+        let app = launch()
+        app.buttons["stamps"].firstMatch.tap()
+        let end = element(app, "page-end")
+        XCTAssert(end.waitForExistence(timeout: 10), "no page to write on:\n\(app.debugDescription)")
+        end.tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard for the page")
+        XCTAssert(app.buttons["bar:Heading"].firstMatch.waitForExistence(timeout: 5), "no bar above the keyboard")
+        XCTAssertFalse(app.buttons["bar:Indent"].exists, "Indent outside a list")
+        app.typeText("- Fruit\nApples")
+        let indent = app.buttons["bar:Indent"].firstMatch
+        XCTAssert(indent.waitForExistence(timeout: 5), "no Indent in a list:\n\(app.debugDescription)")
+        indent.tap()
+        app.typeText("\nPears and enough words after them to need another line")
+        expectLines(app, ["bullet:Fruit", "bullet:\tApples", "bullet:\tPears and enough words after them to need another line"], "Apples isn't under Fruit")
+        if hold > 0 { Thread.sleep(forTimeInterval: hold) }
+        app.typeText("\nBread")
+        app.buttons["bar:Outdent"].firstMatch.tap()
+        expectLines(app, ["bullet:Fruit", "bullet:\tApples", "bullet:\tPears and enough words after them to need another line", "bullet:Bread"], "Bread isn't back out")
+    }
+
     /// "/" and a name, then Return, turns the line into that block (the first that matches).
     @MainActor func testSlashTurnsALineIntoABlock() {
         let app = launch()

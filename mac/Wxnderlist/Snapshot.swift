@@ -1080,6 +1080,9 @@ enum Snapshot {
                             await Settle.drain()
                         }
                     }
+                case "pageTab", "pageBacktab":
+                    ((controller.window?.firstResponder as? NSTextView) ?? controller.detail.pageEditor?.textView)?
+                        .doCommand(by: verb == "pageTab" ? #selector(NSResponder.insertTab(_:)) : #selector(NSResponder.insertBacktab(_:)))
                 case "pageReturn":
                     ((controller.window?.firstResponder as? NSTextView) ?? controller.detail.pageEditor?.textView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
                 case "pagePaste":

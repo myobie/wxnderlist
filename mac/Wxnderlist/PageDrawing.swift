@@ -499,8 +499,7 @@ nonisolated final class PageLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         let chars = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
         let text = storage.string as NSString
         let palette = editor.palette
-        var numbers: [String: Int] = [:]
-        var lastBlock: String?
+        var numbering = PageText.Numbering()
         text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: [.byParagraphs, .substringNotRequired]) { _, range, enclosing, stop in
             if range.location > NSMaxRange(chars) + 1 { stop.pointee = true; return }
             let probe = range.length > 0 ? range.location : enclosing.location
@@ -509,7 +508,6 @@ nonisolated final class PageLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
             let block = attrs[.pageBlock] as? String
             let kind = attrs[.pageKind] as? String
             let style = (attrs[.pageStyle] as? String).flatMap(PageBlock.Style.init(rawValue:))
-            defer { lastBlock = block }
             guard kind != nil, range.length > 0 || enclosing.length > 0 else { return }
             let glyphs = self.glyphRange(forCharacterRange: range.length > 0 ? range : NSRange(location: enclosing.location, length: 0), actualCharacterRange: nil)
             var rect = NSRect.null
@@ -534,12 +532,11 @@ nonisolated final class PageLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
             let first = self.lineFragmentUsedRect(forGlyphAt: max(glyphs.location, 0), effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
             switch style {
             case .bullet, .number:
-                let n = (block == lastBlock ? numbers[block ?? ""] ?? 0 : 0) + 1
-                if let block { numbers[block] = n }
-                let marker = style == .bullet ? "•" : "\(n)."
+                let level = PageText.level(text.substring(with: range), style)
+                let marker = PageText.marker(style, level: level, number: numbering.next(block: block, level: level))
                 let s = NSAttributedString(string: marker, attributes: [.font: font, .foregroundColor: palette.fgSecondary])
                 let size = s.size()
-                s.draw(at: NSPoint(x: origin.x + PageEditor.listIndent - 6 - size.width, y: first.minY + (first.height - size.height) / 2))
+                s.draw(at: NSPoint(x: origin.x + PageEditor.listIndent + CGFloat(level) * PageEditor.nestIndent - 6 - size.width, y: first.minY + (first.height - size.height) / 2))
             case .quote:
                 // A quote: a 3 bar in the muted colour.
                 palette.fillBase.setFill()
@@ -569,8 +566,7 @@ nonisolated final class PageLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
             NSRect(x: origin.x + PageEmbedDrawing.writingStart, y: rect.minY + 1, width: 3, height: rect.height - 2).fill()
             return
         }
-        let n = (last.block == lastBlock ? numbers[last.block] ?? 0 : 0) + 1
-        let s = NSAttributedString(string: mark == .bullet ? "•" : "\(n).", attributes: [.font: font, .foregroundColor: palette.fgSecondary])
+        let s = NSAttributedString(string: PageText.marker(mark == .bullet ? .bullet : .number, level: 0, number: numbering.next(block: last.block, level: 0)), attributes: [.font: font, .foregroundColor: palette.fgSecondary])
         let size = s.size()
         s.draw(at: NSPoint(x: origin.x + PageEditor.listIndent - 6 - size.width, y: rect.minY + (rect.height - size.height) / 2))
     }
