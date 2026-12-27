@@ -16,8 +16,9 @@ ICONS = os.path.join(ROOT, "apple/AppIcons")
 PICTURES = os.path.join(ROOT, "apple/AppIconPictures.xcassets")
 DOCK = os.path.join(ROOT, "apple/DockIcons.xcassets")
 
-# On a 1024 canvas, without the icon's outline: the system cuts it.
-ROWS = "M 141 0 L 675 0 C 712.396 0 748.259 14.855 774.702 41.298 C 801.145 67.741 816 103.604 816 141 L 816 216 C 816 226.078 811.996 235.744 804.87 242.87 C 797.744 249.996 788.078 254 778 254 L 38 254 C 27.922 254 18.256 249.996 11.13 242.87 C 4.004 235.744 0 226.078 0 216 L 0 141 C 0 103.604 14.855 67.741 41.298 41.298 C 67.741 14.855 103.604 0 141 0 Z M 38 280 L 778 280 C 788.078 280 797.744 284.004 804.87 291.13 C 811.996 298.256 816 307.922 816 318 L 816 496 C 816 506.078 811.996 515.744 804.87 522.87 C 797.744 529.996 788.078 534 778 534 L 38 534 C 27.922 534 18.256 529.996 11.13 522.87 C 4.004 515.744 0 506.078 0 496 L 0 318 C 0 307.922 4.004 298.256 11.13 291.13 C 18.256 284.004 27.922 280 38 280 Z M 38 560 L 778 560 C 788.078 560 797.744 564.004 804.87 571.13 C 811.996 578.256 816 587.922 816 598 L 816 673 C 816 710.396 801.145 746.259 774.702 772.702 C 748.259 799.145 712.396 814 675 814 L 141 814 C 103.604 814 67.741 799.145 41.298 772.702 C 14.855 746.259 0 710.396 0 673 L 0 598 C 0 587.922 4.004 578.256 11.13 571.13 C 18.256 564.004 27.922 560 38 560 Z"
+# On a 1024 canvas, without the icon's outline: the system cuts it. The rows' outer corners follow it,
+# 104 from it all the way around.
+ROWS = "M 214 0 L 602 0 C 719.39 0 755.58 32.22 769.68 46.32 C 783.78 60.42 816 96.61 816 214 L 816 216.67 C 816 237.65 798.99 254.67 778 254.67 L 38 254.67 C 17.01 254.67 0 237.65 0 216.67 L 0 214 C 0 96.61 32.22 60.42 46.32 46.32 C 60.42 32.22 96.61 0 214 0 Z M 38 280.67 L 778 280.67 C 798.99 280.67 816 297.68 816 318.67 L 816 497.33 C 816 518.32 798.99 535.33 778 535.33 L 38 535.33 C 17.01 535.33 0 518.32 0 497.33 L 0 318.67 C 0 297.68 17.01 280.67 38 280.67 Z M 38 561.33 L 778 561.33 C 798.99 561.33 816 578.35 816 599.33 L 816 602 C 816 719.39 783.78 755.58 769.68 769.68 C 755.58 783.78 719.39 816 602 816 L 214 816 C 96.61 816 60.42 783.78 46.32 769.68 C 32.22 755.58 0 719.39 0 602 L 0 599.33 C 0 578.35 17.01 561.33 38 561.33 Z"
 RIBBON = "M 0 20 C 0 6.667 6.667 0 20 0 L 557 0 C 570.333 0 577 6.667 577 20 L 577 844 C 577 853.333 572.733 856.1 564.2 852.3 L 303.1 736.5 C 293.367 732.167 283.633 732.167 273.9 736.5 L 12.8 852.3 C 4.267 856.1 0 853.333 0 844 L 0 20 Z"
 CROSS = "M 251.45 4.85 C 257.917 -1.617 264.383 -1.617 270.85 4.85 L 320.65 54.65 C 327.117 61.117 327.117 67.583 320.65 74.05 L 232.05 162.75 L 320.65 251.45 C 327.117 257.917 327.117 264.383 320.65 270.85 L 270.85 320.65 C 264.383 327.117 257.917 327.117 251.45 320.65 L 162.75 232.05 L 74.05 320.65 C 67.583 327.117 61.117 327.117 54.65 320.65 L 4.85 270.85 C -1.617 264.383 -1.617 257.917 4.85 251.45 L 93.45 162.75 L 4.85 74.05 C -1.617 67.583 -1.617 61.117 4.85 54.65 L 54.65 4.85 C 61.117 -1.617 67.583 -1.617 74.05 4.85 L 162.75 93.45 L 251.45 4.85 Z"
 
@@ -46,7 +47,7 @@ def layer(path, x, y):
             f'<path transform="translate({x} {y})" fill="#fff" d="{path}"/></svg>\n')
 
 
-LAYERS = {"1-rows.svg": layer(ROWS, 104, 106), "2-ribbon.svg": layer(RIBBON, 223, 83), "3-x.svg": layer(CROSS, 349.25, 315.25)}
+LAYERS = {"1-rows.svg": layer(ROWS, 104, 104), "2-ribbon.svg": layer(RIBBON, 223, 83), "3-x.svg": layer(CROSS, 349.25, 315.25)}
 
 
 def colour(hexes, lighter=0):
@@ -307,7 +308,7 @@ def write_android(light):
     every launcher's mask keeps. Monochrome (themed icons): the ribbon with the cross cut out, on
     the rows, fainter."""
     background, rows, ribbon, x = (android_hex(h) for h in light)
-    paths = {"rows": (ROWS, 104, 106), "ribbon": (RIBBON, 223, 83), "x": (CROSS, 349.25, 315.25)}
+    paths = {"rows": (ROWS, 104, 104), "ribbon": (RIBBON, 223, 83), "x": (CROSS, 349.25, 315.25)}
     paths["cut"] = (RIBBON + " " + moved(CROSS, 349.25 - 223, 315.25 - 83), 223, 83)
 
     def vector(body):
@@ -341,7 +342,7 @@ def write_android(light):
                 '<monochrome android:drawable="@drawable/ic_launcher_monochrome" />\n</adaptive-icon>\n')
     # Before Android 8: a square with round corners, as the Apple icon.
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
-           f'<rect width="1024" height="1024" rx="230" fill="{background}"/>'
+           f'<path d="{OUTLINE}" fill="{background}"/>'
            + "".join(f'<path transform="translate({left} {top})" fill="{fill}" d="{path}"/>' for (path, left, top), fill in
                      ((paths["rows"], rows), (paths["ribbon"], ribbon), (paths["x"], x))) + "</svg>")
     for folder, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
@@ -352,8 +353,8 @@ def write_android(light):
         subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-o", os.path.join(out, "ic_launcher.png")], input=svg.encode(), check=True)
 
 
-# The icon's outline, where no system cuts it.
-OUTLINE = "M 300 0 H 724 C 940 0 1024 84 1024 300 V 724 C 1024 940 940 1024 724 1024 H 300 C 84 1024 0 940 0 724 V 300 C 0 84 84 0 300 0 Z"
+# The icon's outline, where no system cuts it: close to the one the system cuts.
+OUTLINE = "M 350 0 L 674 0 C 757.15 0 870.54 0.08 947.23 76.77 C 1023.92 153.46 1024 266.85 1024 350 L 1024 674 C 1024 757.15 1023.92 870.54 947.23 947.23 C 870.54 1023.92 757.15 1024 674 1024 L 350 1024 C 266.85 1024 153.46 1023.92 76.77 947.23 C 0.08 870.54 0 757.15 0 674 L 0 350 C 0 266.85 0.08 153.46 76.77 76.77 C 153.46 0.08 266.85 0 350 0 Z"
 
 
 def web_svg(looks, square=False, size=1):
@@ -382,7 +383,7 @@ def web_svg(looks, square=False, size=1):
         top, height, strength = (69.5, 16, .5) if look == "dark" else (78, 14, .08)
         parts = [f'<path d="{"M 0 0 H 1024 V 1024 H 0 Z" if square else OUTLINE}" fill="#{background}"/>',
                  f'<g transform="translate({512 - 512 * size:g} {512 - 512 * size:g}) scale({size})">' if size != 1 else "<g>",
-                 f'<path transform="translate(104 106)" d="{ROWS}" fill="#{rows}"/><path {ribbon} filter="url(#shadow-{look})"/>',
+                 f'<path transform="translate(104 104)" d="{ROWS}" fill="#{rows}"/><path {ribbon} filter="url(#shadow-{look})"/>',
                  f'<g style="isolation:isolate"><path class="ribbon" {ribbon} fill="#{light[2]}"/><path {ribbon} fill="url(#lighter)" opacity=".12" style="mix-blend-mode:hard-light"/>',
                  f'<g clip-path="url(#ribbon)"><rect x="199" y="{top}" width="625" height="{height}" opacity="{strength}" filter="url(#soft)"/>',
                  f'<rect x="199" y="89" width="625" height="32" fill="#FFFFFF" opacity=".08" filter="url(#soft)"/></g><path {ribbon} filter="url(#edge-{look})"/></g>']
