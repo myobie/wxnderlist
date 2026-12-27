@@ -751,7 +751,7 @@ struct ListScreen: View {
                 Button { withAnimation { showCompleted.toggle() } } label: {
                     HStack(spacing: 5) {
                         Text("Completed")
-                        WxImage("chevron.right.16", size: 15)
+                        WxImage("chevron.right.bold.16", size: 15)
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
                     }
                     .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)
@@ -836,7 +836,7 @@ extension ListScreen {
         Button(action: fold) {
             HStack(spacing: 5) {
                 Text(line.title)
-                WxImage("chevron.right.16", size: 15)
+                WxImage("chevron.right.bold.16", size: 15)
                     .rotationEffect(.degrees(line.folded ? 0 : 90))
             }
             .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)

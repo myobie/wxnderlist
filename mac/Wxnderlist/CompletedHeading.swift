@@ -68,7 +68,7 @@ final class TurningArrow: NSButton {
     @objc dynamic var turn: CGFloat = 0 { didSet { needsDisplay = true } }
 
     init(color: NSColor) {
-        drawing = NSImage.icon("chevron.right", color: color, side: 16)
+        drawing = NSImage.icon("chevron.right.bold.16", color: color, side: 16)
         super.init(frame: .zero)
         title = ""
         isBordered = false

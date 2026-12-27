@@ -498,7 +498,7 @@ struct Heading: View {
 struct HeadingArrow: View {
     let open: Bool
     var body: some View {
-        WxImage("chevron.right.16", size: 15.25)
+        WxImage("chevron.right.bold.16", size: 15.25)
             .rotationEffect(.degrees(open ? 90 : 0))
             .padding(.leading, 5.4)
             .accessibilityHidden(true)
