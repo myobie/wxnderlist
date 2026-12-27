@@ -13,16 +13,18 @@
   <meta property="og:site_name" content="Wxnderlist">
   <meta property="og:title" content="Wxnderlist for Mac (beta)">
   <meta property="og:description" content="Download the Wxnderlist beta for Mac. It updates itself.">
-  <meta property="og:image" content="https://wxnderlist.app/og-mac.png?v=2">
+  <meta property="og:image" content="https://wxnderlist.app/og-mac.png?v=3">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="The Wxnderlist app icon, a red ribbon with a white X, next to the words Wxnderlist for Mac, Beta, Download.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Wxnderlist for Mac (beta)">
   <meta name="twitter:description" content="Download the Wxnderlist beta for Mac. It updates itself.">
-  <meta name="twitter:image" content="https://wxnderlist.app/og-mac.png?v=2">
+  <meta name="twitter:image" content="https://wxnderlist.app/og-mac.png?v=3">
   <meta name="theme-color" content="#F4F1EC" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="/fonts/google-sans-flex.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/fonts/fonts.css">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -51,7 +53,7 @@
       margin: 0;
       background: var(--ground);
       color: var(--text);
-      font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font: 17px/1.55 var(--text-font);
       -webkit-font-smoothing: antialiased;
     }
     /* The landing page's colours as a soft wash at the top, drawn with gradients only: Safari
