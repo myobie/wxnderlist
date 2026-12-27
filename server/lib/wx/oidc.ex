@@ -67,6 +67,7 @@ defmodule Wx.OIDC do
         client_secret: need.("OIDC_CLIENT_SECRET"),
         name: get.("OIDC_NAME") || "OIDC",
         group: get.("OIDC_ALLOWED_GROUP"),
+        groups_claim: get.("OIDC_GROUPS_CLAIM") || "groups",
         only: get.("OIDC_ONLY") == "on",
         trust_email: get.("OIDC_TRUST_EMAIL") == "on"
       ]
@@ -143,7 +144,13 @@ defmodule Wx.OIDC do
   end
 
   # Providers that have a scope for groups only send them when it's asked for; others refuse one they don't know.
-  defp scopes(supported), do: ["openid", "profile", "email"] ++ if(is_list(supported) and "groups" in supported, do: ["groups"], else: [])
+  defp scopes(supported) do
+    usual = ["openid", "profile", "email"]
+    usual ++ for(scope <- Enum.uniq(["groups", groups_claim()]) -- usual, is_list(supported) and scope in supported, do: scope)
+  end
+
+  # What the provider calls someone's groups (`OIDC_GROUPS_CLAIM`): the exact name, dots and all.
+  defp groups_claim, do: config()[:groups_claim] || "groups"
 
   @doc """
   The browser is back: who the provider says it is, `{:ok, %{sub, email, name, groups}}`. `email`
@@ -191,7 +198,7 @@ defmodule Wx.OIDC do
 
   # Some providers put only the id in the token, or some of the rest, and all of it where you ask for it.
   defp more(claims, token, context) do
-    if Enum.all?(~w(email email_verified groups), &Map.has_key?(claims, &1)) do
+    if Enum.all?(["email", "email_verified", groups_claim()], &Map.has_key?(claims, &1)) do
       {:ok, claims}
     else
       case context.provider_configuration.userinfo_endpoint do
@@ -213,7 +220,7 @@ defmodule Wx.OIDC do
       email: if(verified?, do: email),
       unverified: if(not verified?, do: email),
       name: text(claims["name"]) || text(claims["preferred_username"]),
-      groups: claims["groups"] |> List.wrap() |> Enum.filter(&is_binary/1)
+      groups: claims[groups_claim()] |> List.wrap() |> Enum.filter(&is_binary/1)
     }
   end
 

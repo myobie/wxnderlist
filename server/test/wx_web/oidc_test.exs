@@ -136,6 +136,34 @@ defmodule WxWeb.OIDCTest do
       assert person_of(round_trip()).id == ann.id
     end
 
+    test "groups under another name (OIDC_GROUPS_CLAIM), in the token or where the rest is asked for; `groups` no longer counts" do
+      claim = "https://example.com/groups"
+      FakeOIDC.start!(group: "family", groups_claim: claim)
+      FakeOIDC.answer(claims: %{"groups" => ["family"]})
+      assert said(round_trip()) =~ "you aren&#39;t in the group that can use this server"
+      FakeOIDC.answer(claims: %{claim => ["work"], "groups" => ["family"]})
+      assert said(round_trip()) =~ "you aren&#39;t in the group that can use this server"
+      assert people() == 0
+
+      FakeOIDC.answer(claims: %{claim => ["work", "family"]})
+      assert person_of(round_trip()).email == "ann@example.com"
+
+      # Only the groups are missing from the token.
+      FakeOIDC.answer(claims: %{"sub" => "ben-1", "email" => "ben@example.com"},
+        userinfo: %{"sub" => "ben-1", "email" => "ben@example.com", "email_verified" => true, claim => "family"})
+      assert person_of(round_trip()).email == "ben@example.com"
+      assert people() == 2
+    end
+
+    test "a scope named as the groups' claim is asked for when the provider has it" do
+      asked = fn -> (browser() |> get("/auth/oidc") |> redirected_to() |> URI.parse()).query |> URI.decode_query() |> Map.fetch!("scope") |> String.split() end
+      FakeOIDC.start!([group: "family", groups_claim: "roles"], %{scopes_supported: ~w(openid profile email roles)})
+      assert asked.() == ~w(openid profile email roles)
+      # One it doesn't list isn't: some providers refuse the sign-in.
+      setting(:oidc, Keyword.put(Application.get_env(:wxnderlist, :oidc), :groups_claim, "teams"))
+      assert asked.() == ~w(openid profile email)
+    end
+
     test "with no group named, nobody, whatever groups they're in" do
       FakeOIDC.start!()
       FakeOIDC.answer(claims: %{"groups" => ["family", ""]})
@@ -414,9 +442,11 @@ defmodule WxWeb.OIDCTest do
   test "the settings: what's missing or unsafe is said when the server starts" do
     env = %{"OIDC_ISSUER" => "https://id.example.com", "OIDC_CLIENT_ID" => "wx", "OIDC_CLIENT_SECRET" => "s", "OIDC_ALLOWED_GROUP" => " "}
     assert Wx.OIDC.from_env(%{}) == nil and Wx.OIDC.from_env(%{"OIDC_ISSUER" => " "}) == nil
-    assert Wx.OIDC.from_env(env) == [issuer: "https://id.example.com", client_id: "wx", client_secret: "s", name: "OIDC", group: nil, only: false, trust_email: false]
+    assert Wx.OIDC.from_env(env) == [issuer: "https://id.example.com", client_id: "wx", client_secret: "s", name: "OIDC", group: nil, groups_claim: "groups", only: false, trust_email: false]
     assert Wx.OIDC.from_env(Map.merge(env, %{"OIDC_NAME" => "Home", "OIDC_ALLOWED_GROUP" => "family", "OIDC_ONLY" => "on"}))[:only]
     assert Wx.OIDC.from_env(Map.put(env, "OIDC_TRUST_EMAIL", "on"))[:trust_email]
+    assert Wx.OIDC.from_env(Map.put(env, "OIDC_GROUPS_CLAIM", " roles "))[:groups_claim] == "roles"
+    assert Wx.OIDC.from_env(Map.put(env, "OIDC_GROUPS_CLAIM", ""))[:groups_claim] == "groups"
     assert_raise RuntimeError, ~r/OIDC_CLIENT_SECRET/, fn -> Wx.OIDC.from_env(Map.delete(env, "OIDC_CLIENT_SECRET")) end
     for bad <- ["http://id.example.com", "id.example.com", "https://"], do: assert_raise(RuntimeError, ~r/https/, fn -> Wx.OIDC.from_env(%{env | "OIDC_ISSUER" => bad}) end)
     assert Wx.OIDC.from_env(%{env | "OIDC_ISSUER" => "http://localhost:1411"})

@@ -430,7 +430,8 @@ OIDC_NAME=Pocket ID
 | `OIDC_ISSUER` | The provider's address, exactly as it gives it. Its settings are at this address with `/.well-known/openid-configuration` after it, and `issuer` there has to be the same, also the `/` at the end. |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | From the client you added. |
 | `OIDC_NAME` | What the button calls it. "OIDC", unless you set it. |
-| `OIDC_ALLOWED_GROUP` | People in this group at the provider get an account the first time they sign in. The provider has to send their groups in a claim named `groups`. Without this setting, an admin adds people first ([People](#people)). |
+| `OIDC_ALLOWED_GROUP` | People in this group at the provider get an account the first time they sign in. The provider has to send their groups in a claim named `groups`, or the one in `OIDC_GROUPS_CLAIM`. Without this setting, an admin adds people first ([People](#people)). |
+| `OIDC_GROUPS_CLAIM` | The claim with a person's groups, if your provider doesn't call it `groups`: `roles`, or `https://example.com/groups`. It's the exact name, not a path to something inside another claim. Only use one that people can't change themselves at the provider: someone could put themselves in the group. |
 | `OIDC_ONLY` | `on`: no codes are emailed, so the provider is the way in. Sign-in links from an admin and Add a Device still work. Without email set up, it's the same without this setting. |
 | `OIDC_TRUST_EMAIL` | `on`: every email address from the provider counts as verified. Only turn it on if people can't change their own address at the provider: someone could enter another person's address and get into their account here. |
 
