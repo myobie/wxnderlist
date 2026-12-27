@@ -1314,8 +1314,8 @@ struct TasksView: View {
             if !splitNavigation {
             titleRow
             // 12 under the title before the first row, so the room above it doesn't look larger.
-            // A heading there has room of its own above it: 2 more puts its capitals 32 under the title.
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) && !PillRow.shows(session, selection: selection) ? 2 : 12, trailing: 16))
+            // A heading there has room of its own above it, which puts its capitals 32 under the title.
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) && !PillRow.shows(session, selection: selection) ? 0 : 12, trailing: 16))
             .listRowSeparator(.hidden)
             }
             if let m = invitation {
@@ -1367,7 +1367,7 @@ struct TasksView: View {
                         Text("Completed")
                         HeadingArrow(open: showCompleted)
                     }
-                        .headingRoom()
+                        .headingRoom(underFolded: endsFolded(open))
                         .contentShape(Rectangle())
                 }
                     .buttonStyle(.plain)
@@ -1740,6 +1740,12 @@ struct TasksView: View {
             } }
     }
 
+    /// Whether the last group is folded, so what follows is right under its heading.
+    func endsFolded(_ open: [TaskRecord]) -> Bool {
+        guard let last = groups(open)?.last else { return false }
+        return session.sectionFolds.folded(selection.groupedView, grouping, section: last.id)
+    }
+
     /// Starred, All and Assigned group by list; lists can be reordered.
     @ViewBuilder func openRows(_ open: [TaskRecord]) -> some View {
         if let groups = groups(open) {
@@ -1749,6 +1755,10 @@ struct TasksView: View {
             let lines = groups.flatMap { g in
                 [GroupedLine.heading(g)] + (folds.folded(view, grouping, section: g.id) ? [] : g.rows.map { .row($0, section: g.id, drawn: session.refusedDrops[$0.task.id] ?? 0) })
             }
+            // Only a folded group's heading has another right under it.
+            let underFolded = Set(zip(lines, lines.dropFirst()).compactMap { above, line in
+                if case .heading = above, case .heading = line { line.id } else { nil }
+            })
             ForEach(lines) { line in
                 switch line {
                 case .heading(let group):
@@ -1759,7 +1769,7 @@ struct TasksView: View {
                             header(group.title, owner: group.owner)
                             HeadingArrow(open: shown)
                         }
-                        .headingRoom()
+                        .headingRoom(underFolded: underFolded.contains(line.id))
                         .contentShape(Rectangle())
                     }
                         .buttonStyle(.plain)
