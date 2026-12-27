@@ -67,10 +67,17 @@ p {
 [data-font="rounded"] {
   font-family: var(--round);
 }
+/* The font's shapes for large text, whatever the size. */
+h1,
+h2,
+.brand,
+footer .ask {
+  font-variation-settings: "opsz" 144;
+}
 h1,
 h2,
 .brand {
-  font-weight: 670;
+  font-weight: 710;
   line-height: 1.015;
   letter-spacing: -0.012em;
 }
@@ -100,7 +107,7 @@ footer div,
   align-items: center;
 }
 .brand {
-  font-weight: 720;
+  font-weight: 760;
   font-size: clamp(23px, 2.1vw, 32px);
   letter-spacing: -0.01em;
   gap: 0.32em;
@@ -1568,7 +1575,7 @@ footer .links {
   font-size: min(3.55vw, 5.25svh, 59px);
 }
 .chapter-list button {
-  font-weight: 650;
+  font-weight: 690;
   letter-spacing: -0.012em;
   line-height: 1.14;
   color: var(--fg-tertiary);
@@ -2058,7 +2065,7 @@ footer .ask a {
   align-items: center;
   color: var(--fg-primary);
   font-size: clamp(23px, 3.2vw, 48px);
-  font-weight: 670;
+  font-weight: 710;
   letter-spacing: -0.012em;
   line-height: 1.13;
 }
@@ -2067,6 +2074,7 @@ footer .ask a {
   margin-top: 0.62em;
   font-size: clamp(17px, 1.58vw, 24px);
   font-weight: 580;
+  font-variation-settings: normal;
   letter-spacing: 0;
 }
 .ask .address svg {
