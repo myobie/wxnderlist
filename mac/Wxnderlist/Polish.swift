@@ -341,6 +341,9 @@ final class ToastView: NSView {
     private let icon = NSImageView()
     private let spinner = NSProgressIndicator()
     let label = NSTextField(labelWithString: "")
+    /// As wide as the words are on one line, up to `widest`; less where the list is narrower.
+    private lazy var wordsWidth = label.widthAnchor.constraint(equalToConstant: 0)
+    private static let widest: CGFloat = 360
     private var hideWork: DispatchWorkItem?
 
     override init(frame: NSRect) {
@@ -360,7 +363,9 @@ final class ToastView: NSView {
         stack.edgeInsets = NSEdgeInsets(top: 6, left: 9, bottom: 6, right: 12)
         glass.contentView = stack
         addSubview(glass)
+        wordsWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
+            wordsWidth,
             glass.topAnchor.constraint(equalTo: topAnchor), glass.bottomAnchor.constraint(equalTo: bottomAnchor),
             glass.leadingAnchor.constraint(equalTo: leadingAnchor), glass.trailingAnchor.constraint(equalTo: trailingAnchor),
             heightAnchor.constraint(greaterThanOrEqualToConstant: Self.height),
@@ -376,8 +381,9 @@ final class ToastView: NSView {
         label.stringValue = toast.words
         label.font = palette.font(12, toast.undoes ? .semibold : .medium)
         label.textColor = palette.fgPrimary
-        // Two lines at most, and never wider than this.
-        label.preferredMaxLayoutWidth = min(ceil(label.cell?.cellSize.width ?? 0), 360)
+        wordsWidth.constant = min(ceil(label.cell?.cellSize.width ?? 0), Self.widest)
+        label.preferredMaxLayoutWidth = wordsWidth.constant
+        needsLayout = true
         icon.isHidden = toast.symbol == nil
         icon.image = toast.symbol.flatMap { NSImage.icon($0, side: 16) }
         icon.contentTintColor = toast.kind == .problem ? palette.fgDanger : toast.undoes ? palette.fgPrimary : palette.fgSecondary
@@ -410,6 +416,15 @@ final class ToastView: NSView {
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    /// A narrow list gives the words less than they want: their height follows the width they got.
+    override func layout() {
+        super.layout()
+        layoutSubtreeIfNeeded()
+        guard label.frame.width > 0, abs(label.preferredMaxLayoutWidth - label.frame.width) > 0.5 else { return }
+        label.preferredMaxLayoutWidth = label.frame.width
+        super.layout()
     }
 
     func dismiss() {
