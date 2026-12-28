@@ -491,6 +491,27 @@ enum Snapshot {
                                                                                     windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
                         window.sendEvent(event)
                     }
+                case "beside":
+                    // A Shift-click on a row in the sidebar: that list opens beside the others, or closes.
+                    let outline = controller.sidebar.outline
+                    if let window = controller.window, let row = (0..<outline.numberOfRows).first(where: { (outline.item(atRow: $0) as? SidebarNode)?.title == arg }) {
+                        outline.scrollRowToVisible(row)
+                        let rect = outline.rect(ofRow: row)
+                        // (To the outline itself: a window in the background, as in the checks, keeps clicks to itself.)
+                        if let event = NSEvent.mouseEvent(with: .leftMouseDown, location: outline.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), modifierFlags: .shift, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { outline.mouseDown(with: event) }
+                    }
+                case "besideSelect", "besideDrop":
+                    // "Groceries|Milk" selects a to-do in one of the open lists; besideDrop drops the selected there, above that one.
+                    let parts = arg.components(separatedBy: "|")
+                    if let page = controller.pages.pages.first(where: { $0.titleLabel.stringValue == parts[0] }) {
+                        let row = page.rows.firstIndex { if case .task(let t) = $0 { t.title == parts.dropFirst().first } else { false } }
+                        if verb == "besideDrop" { page.take(controller.activeTasks.model.selectedTaskIDs, above: row ?? -1) }
+                        else if let row {
+                            controller.window?.makeFirstResponder(page.table)
+                            page.table.selectRowIndexes([row], byExtendingSelection: false)
+                        }
+                    }
                 case "sidebarMenu":
                     // A sidebar row's right-click menu: "Groceries" lists its items (sidebar_menu);
                     // "Groceries|Leave Folder…" picks one, its confirmation answered yes.
@@ -1608,7 +1629,7 @@ enum Snapshot {
             _ = controller.tasks.validateMenuItem(item)
             return item.isHidden ? nil : item.title + (item.state == .on ? " ✓" : "")
         }
-        if let data = try? JSONSerialization.data(withJSONObject: Self.more(controller).merging(["rows": rows, "filter_bar": controller.tasks.filterReport, "list_menu": controller.tasks.listMenuReport, "group_pill": controller.tasks.groupReport, "list_history_shown": controller.tasks.listHistoryShown, "row_lines": controller.tasks.rowLines, "selected_rows": controller.tasks.selectedRowLines, "detail_axis": axis, "detail_writing": controller.detail.writingAxis(), "row_menu": rowMenu, "sidebar": sidebar, "sidebar_rows": (0..<controller.sidebar.outline.numberOfRows).compactMap { (controller.sidebar.outline.item(atRow: $0) as? SidebarNode)?.title },
+        if let data = try? JSONSerialization.data(withJSONObject: Self.more(controller).merging(["rows": rows, "pages": controller.pages.report, "filter_bar": controller.tasks.filterReport, "list_menu": controller.tasks.listMenuReport, "group_pill": controller.tasks.groupReport, "list_history_shown": controller.tasks.listHistoryShown, "row_lines": controller.tasks.rowLines, "selected_rows": controller.tasks.selectedRowLines, "detail_axis": axis, "detail_writing": controller.detail.writingAxis(), "row_menu": rowMenu, "sidebar": sidebar, "sidebar_rows": (0..<controller.sidebar.outline.numberOfRows).compactMap { (controller.sidebar.outline.item(atRow: $0) as? SidebarNode)?.title },
             // Each row's icon: a list's emoji, else its symbol's name.
             "sidebar_icons": Dictionary((0..<controller.sidebar.outline.numberOfRows).compactMap { controller.sidebar.outline.item(atRow: $0) as? SidebarNode }.map { ($0.title, $0.emoji ?? $0.symbol) }, uniquingKeysWith: { a, _ in a }),
                                                                    "sort_menu": sortItems,

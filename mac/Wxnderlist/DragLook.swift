@@ -114,6 +114,31 @@ enum DragLook {
         /// every step would show its row and card stretched.)
         func frame(moved: CGVector) -> NSRect { frame.offsetBy(dx: moved.dx, dy: moved.dy) }
 
+        /// The room a turn needs: both looks from the frame's top left, the new row where the old one was.
+        func room(_ turn: Turn) -> NSSize {
+            NSSize(width: max(frame.width, row.minX + turn.row.size.width), height: max(frame.height, row.minY + turn.row.size.height))
+        }
+
+        /// The picture at `progress` on its way to being another row: its box eases to that row's size,
+        /// the new look comes in over the old one, which goes once it's covered. Nothing is stretched,
+        /// and there's always one of the two in full.
+        func picture(_ progress: CGFloat, turning turn: Turn, palette: Palette) -> NSImage {
+            let e = eased(turn.share), from = box(progress), old = picture(progress, palette: palette)
+            func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * e }
+            let to = NSRect(origin: row.origin, size: turn.row.size), size = frame.size
+            let box = NSRect(x: mix(from.minX, to.minX), y: mix(from.minY, to.minY), width: mix(from.width, to.width), height: mix(from.height, to.height))
+            return NSImage(size: room(turn), flipped: true) { _ in
+                NSBezierPath(roundedRect: box, xRadius: compactRadius, yRadius: compactRadius).addClip()
+                if e < 1 {
+                    old.draw(in: NSRect(x: box.minX - from.minX, y: box.midY - from.midY, width: size.width, height: size.height),
+                             from: .zero, operation: .sourceOver, fraction: min(1, 2 - 2 * e), respectFlipped: true, hints: nil)
+                }
+                turn.row.draw(in: NSRect(x: box.minX, y: box.midY - to.height / 2, width: to.width, height: to.height),
+                              from: .zero, operation: .sourceOver, fraction: min(1, 2 * e), respectFlipped: true, hints: nil)
+                return true
+            }
+        }
+
         /// The picture at `progress`, the size of `frame`, the box in its place inside. Nothing
         /// is stretched: the row and the card each slide with the box (their left edges and
         /// middles on its own), clipped to it, the row fading out over the first half and the
@@ -156,6 +181,13 @@ enum DragLook {
                 return true
             }
         }
+    }
+
+    /// A dropped to-do turning into the row it lands in, where that looks different from what was dragged:
+    /// `share` of the way there (0 to 1).
+    struct Turn {
+        let row: NSImage
+        let share: CGFloat
     }
 
     /// The compact card (without the room around it for its shadow).

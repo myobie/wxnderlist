@@ -254,7 +254,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
     }
 
     var context: CommandBar.Context {
-        let model = controller.model
+        let model = controller.model.activePage
         let selected = model.selectedTaskIDs.count == 1 ? model.task(model.selectedTaskIDs[0]) : nil
         let here: String? = switch model.selection {
         case .list(let id)?: "list:" + id
@@ -414,7 +414,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
         dismiss()
         switch result {
         case .command(let c) where c.id.hasPrefix("addto:"):
-            model.quickAdd(adding ?? "", toList: String(c.id.dropFirst(6)))
+            model.activePage.quickAdd(adding ?? "", toList: String(c.id.dropFirst(6)))
         case .command(let c):
             Self.recent = CommandBarSections.remember(result.id, in: Self.recent)
             controller.run(command: c.id)
@@ -427,7 +427,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
             model.selection = .list(task.listID)
             model.selectedTaskIDs = [id]
         case .showAll(let q): model.selection = .search(q)
-        case .add(let text): model.quickAdd(text, toList: nil)
+        case .add(let text): model.activePage.quickAdd(text, toList: nil)
         }
     }
 
@@ -621,7 +621,8 @@ extension MainWindowController {
 
     /// Runs a command bar command by id, on the selected item.
     func run(command id: String) {
-        let model = self.model
+        // On the list in use, of several side by side; going somewhere is the window's.
+        let window = self.model, model = window.activePage, tasks = activeTasks, detail = pages.activeDetail
         let task = model.selectedTaskIDs.count == 1 ? model.task(model.selectedTaskIDs[0]) : nil
         func onTask(_ f: @escaping @Sendable (SyncEngine, String) async throws -> Void) {
             guard let id = task?.id else { return }
@@ -647,9 +648,9 @@ extension MainWindowController {
                 model.addLink(address)
             }
         case "add-link-clipboard": if let address = CommandBarPanel.clipboardURL() { model.addLink(address) }
-        case "go:inbox": if let inbox = (try? model.store.lists())?.first(where: \.isInbox) { model.selection = .list(inbox.id) }
+        case "go:inbox": if let inbox = (try? model.store.lists())?.first(where: \.isInbox) { window.selection = .list(inbox.id) }
         case let s where s.hasPrefix("go:"):
-            if let kind = Store.SmartList(rawValue: String(s.dropFirst(3))) { model.selection = .smart(kind) }
+            if let kind = Store.SmartList(rawValue: String(s.dropFirst(3))) { window.selection = .smart(kind) }
         case "totodo": onTask { try await $0.setKind($1, .todo) }
         case "link": detail.showPlusMenu(detail.plusButton)
         case "delete": tasks.deleteTasks(nil)

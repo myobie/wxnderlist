@@ -513,23 +513,25 @@ public actor SyncEngine {
     /// Applies a local change to an entity: snapshot the merge base the first
     /// time it's edited, apply the change, mark it pending.
     func edit<R: SyncRecord>(_ type: R.Type, _ id: String, _ mutate: (inout R) -> Void) throws {
-        let me = userID
-        try store.write { db in
-            guard var row = try R.fetchOne(db, key: id) else { throw EngineError.notFound(id) }
-            let pending = try Store.pending(db, R.entityType, id)
-            if pending?.kind != .create, try Store.base(db, R.entityType, id) == nil {
-                try Store.setBase(db, R.entityType, id, try row.json())
-            }
-            let before = row
-            mutate(&row)
-            if let task = row as? TaskRecord, let was = before as? TaskRecord, let stamped = Self.stampingWho(task, was: was, me: me) as? R {
-                row = stamped
-            }
-            // Too long is refused here, before it's saved. (Something already too long can still change.)
-            if (try? Self.checkSize(before, limits)) != nil { try Self.checkSize(row, limits) }
-            try row.update(db)
-            try Store.markPending(db, R.entityType, id, .update)
+        try store.write { db in try edit(in: db, type, id, mutate) }
+    }
+
+    /// The same as part of a larger write: several rows change together, or none does.
+    func edit<R: SyncRecord>(in db: Database, _ type: R.Type, _ id: String, _ mutate: (inout R) -> Void) throws {
+        guard var row = try R.fetchOne(db, key: id) else { throw EngineError.notFound(id) }
+        let pending = try Store.pending(db, R.entityType, id)
+        if pending?.kind != .create, try Store.base(db, R.entityType, id) == nil {
+            try Store.setBase(db, R.entityType, id, try row.json())
         }
+        let before = row
+        mutate(&row)
+        if let task = row as? TaskRecord, let was = before as? TaskRecord, let stamped = Self.stampingWho(task, was: was, me: userID) as? R {
+            row = stamped
+        }
+        // Too long is refused here, before it's saved. (Something already too long can still change.)
+        if (try? Self.checkSize(before, limits)) != nil { try Self.checkSize(row, limits) }
+        try row.update(db)
+        try Store.markPending(db, R.entityType, id, .update)
     }
 
     /// Who assigned or completed a to-do, filled in locally the moment we do it,

@@ -29,6 +29,12 @@ export const RowMenu = {
   },
 }
 
+// The to-dos being dragged, and the list (its Rows hook) they're dragged from: other lists that are
+// open, and the sidebar, take them too.
+let dragged = null
+const dropMarks = ["wx-drop-before", "wx-drop-after", "wx-drop-section", "wx-drop-list"]
+const clearRows = within => within.querySelectorAll(dropMarks.map(m => ".wx-main ." + m).join(",")).forEach(r => r.classList.remove(...dropMarks))
+
 export const Rows = {
   mounted() {
     // A right-click (or a Mac's control-click, which some browsers follow with a click)
@@ -65,7 +71,24 @@ export const Rows = {
       if (e.clientY < rect.top + rect.height / 2) return {before: row.dataset.id, edge: "wx-drop-before"}
       return {before: nextRow(row)?.dataset.id ?? null, edge: "wx-drop-after"}
     }
-    const clear = () => this.el.querySelectorAll(".wx-drop-before, .wx-drop-after, .wx-drop-section").forEach(r => r.classList.remove("wx-drop-before", "wx-drop-after", "wx-drop-section"))
+    const clear = () => clearRows(document)
+    // To-dos from another open list: where they'd go here. A place between two rows, a section, or the
+    // list as a whole where its order isn't one to change. `mark` is what shows it, null when they can't.
+    const landing = e => {
+      if (!dragged || dragged.rows === this || !this.el.dataset.takes) return null
+      // A smart list has no place of its own to give them.
+      const places = this.el.dataset.takes === "place"
+      const section = e.target.closest("section[data-drops=true]"), row = e.target.closest("li[data-id]")
+      const to = section ? {section: section.dataset.section} : {}
+      if (places && row && (section ? this.el.dataset.reorderInGroup === "true" : this.el.dataset.reorder === "true")) {
+        const {before, edge} = spot(row, e)
+        return {el: row, mark: edge, to: before ? {...to, before} : to}
+      }
+      if (section) return {el: section, mark: "wx-drop-section", to}
+      // Under the last row: at the end.
+      const last = places && this.el.dataset.reorder === "true" && [...this.el.querySelectorAll("li[data-id]:not(.wx-done)")].pop()
+      return last ? {el: last, mark: "wx-drop-after", to: nextRow(last) ? {before: nextRow(last).dataset.id} : {}} : {el: this.el, mark: "wx-drop-list", to}
+    }
     // Over this row, a drop reorders: ungrouped where the list has an order to change, or grouped
     // within the dragged to-do's own section where that's allowed (data-reorder-in-group).
     const reorders = row => this.from
@@ -87,14 +110,24 @@ export const Rows = {
       // Dragging one of the selected to-dos takes them all, each from the section it's in.
       const rows = row.matches(".wx-multi") ? [...this.el.querySelectorAll("section li.wx-multi")] : [row]
       this.taken = rows.map(r => ({id: r.dataset.id, from: r.closest("section[data-section]")?.dataset.section}))
+      const all = row.matches(".wx-multi") ? [...this.el.querySelectorAll("li.wx-multi")] : [row]
+      dragged = {rows: this, ids: [...new Set(all.map(r => r.dataset.id))]}
       row.classList.add("wx-dragging")
     })
     this.el.addEventListener("dragend", e => {
       e.target.closest("li")?.classList.remove("wx-dragging")
-      this.dragging = this.from = null
+      this.dragging = this.from = dragged = null
       clear()
     })
     this.el.addEventListener("dragover", e => {
+      if (dragged && dragged.rows !== this) {
+        const there = landing(e)
+        clear()
+        if (!there) return
+        e.preventDefault()
+        there.el.classList.add(there.mark)
+        return
+      }
       const section = sectionFor(e)
       if (section) {
         e.preventDefault()
@@ -116,6 +149,15 @@ export const Rows = {
     // Leaving the rows (not just moving between them) takes the line away.
     this.el.addEventListener("dragleave", e => { if (!this.el.contains(e.relatedTarget)) clear() })
     this.el.addEventListener("drop", e => {
+      if (dragged && dragged.rows !== this) {
+        const there = landing(e)
+        clear()
+        if (!there) return
+        e.preventDefault()
+        this.pushEvent("take", {ids: dragged.ids, ...there.to})
+        dragged = null
+        return
+      }
       const section = sectionFor(e)
       if (section) {
         e.preventDefault()
@@ -187,6 +229,22 @@ export const Dialog = {
 // top level, or a list onto the middle of a private folder to file it there.
 export const Sidebar = {
   mounted() {
+    // A Shift-click (or Shift+Return) on a list opens it beside the others, or closes it; a right-click
+    // has its menu. On a phone there's one list at a time.
+    const place = e => !matchMedia(PHONE).matches && e.target.closest("a[data-place]")?.dataset.place
+    const beside = e => e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && place(e)
+    // Shift would select the words up to here.
+    this.el.addEventListener("mousedown", e => { if (beside(e)) e.preventDefault() })
+    this.el.addEventListener("click", e => {
+      if (!beside(e)) return
+      e.preventDefault()
+      this.pushEvent("toggle_beside", {place: place(e)})
+    })
+    this.el.addEventListener("contextmenu", e => {
+      if (!place(e)) return
+      e.preventDefault()
+      this.pushEvent("nav_menu", {place: place(e), x: e.clientX, y: e.clientY})
+    })
     const TASK = "application/x-wx-task", ITEM = "application/x-wx-sidebar"
     const marks = ["wx-drop-target", "wx-drop-before", "wx-drop-after", "wx-drop-into"]
     const clear = () => this.el.querySelectorAll(marks.map(m => "." + m).join(",")).forEach(el => el.classList.remove(...marks))
@@ -243,7 +301,7 @@ export const Sidebar = {
       e.preventDefault()
       if (p.event === "drop_on_list" || p.event === "drop_on_smart") {
         const id = e.dataTransfer.getData(TASK)
-        if (id) this.pushEvent(p.event, {id, ...p.params})
+        if (id) this.pushEvent(p.event, {id, ids: dragged?.ids ?? [id], ...p.params})
       } else {
         this.pushEvent(p.event, p.params)
       }
@@ -321,7 +379,7 @@ window.addEventListener("wx:copy", e => {
     words.textContent = e.target.dataset.copied
     note.append(icon, words)
     // Over the list, as the other messages; over a dialog, in the window's middle.
-    const main = document.querySelector("dialog[open]") ? null : document.querySelector(".wx-main")?.getBoundingClientRect()
+    const main = document.querySelector("dialog[open]") ? null : (e.target.closest(".wx-main") ?? document.querySelector(".wx-main"))?.getBoundingClientRect()
     if (main?.width) note.style.left = `${main.left + main.width / 2}px`
     holder.replaceChildren(note)
     // A popover: the browser draws it over any open dialog.
@@ -387,6 +445,16 @@ export const Keys = {
       if (e.key === "Tab" && !e.shiftKey && document.querySelector(".wx-task.wx-selected")) {
         e.preventDefault()
         return this.pushEvent("key", {key: "Tab"})
+      }
+      // Esc closes an open menu, and only that.
+      if (e.key === "Escape") {
+        if (e.defaultPrevented || document.querySelector(".wx-row-menu")) return
+        const menu = [...document.querySelectorAll("details.wx-more[open]")].pop()
+        if (menu) {
+          e.preventDefault()
+          menu.removeAttribute("open")
+          return menu.querySelector("summary")?.focus()
+        }
       }
       const keys = ["j", "k", "x", "s", "e", "n", "/", "?", "Escape", "ArrowUp", "ArrowDown"]
       if (!keys.includes(e.key)) return

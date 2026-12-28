@@ -106,11 +106,14 @@ nonisolated final class ClosureMenuItem: NSMenuItem {
 extension AppModel {
     /// After blocking from an open invitation: it's declined, so leave it for the Inbox.
     func leaveInvitation(_ membershipID: String) {
-        let open: Bool = switch selection {
+        for page in pages where page.shows(invitation: membershipID) { page.leaveOpenList() }
+    }
+
+    private func shows(invitation membershipID: String) -> Bool {
+        switch selection {
         case .folderInvitation(let id)?: id == membershipID
         case .list(let id)?: ((try? store.myMemberships()) ?? []).contains { $0.id == membershipID && $0.listID == id }
         default: false
         }
-        if open, let inbox = (try? store.lists())?.first(where: \.isInbox) { selection = .list(inbox.id) }
     }
 }

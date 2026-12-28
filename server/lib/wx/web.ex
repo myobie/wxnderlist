@@ -1159,10 +1159,10 @@ defmodule Wx.Web do
   end
 
   @doc "A list's to-dos in its shared order ({id, position}), without `moving_id`."
-  def shared_order(list_id, moving_id) do
-    from(t in Wx.Task, where: t.list_id == ^list_id and is_nil(t.deleted_at) and t.id != ^moving_id, order_by: [t.position, t.id], select: {t.id, t.position})
-    |> Repo.all()
-  end
+  def shared_order(list_id, moving_id), do: list_id |> shared_order() |> Enum.reject(fn {id, _} -> id == moving_id end)
+
+  defp shared_order(list_id),
+    do: Repo.all(from t in Wx.Task, where: t.list_id == ^list_id and is_nil(t.deleted_at), order_by: [t.position, t.id], select: {t.id, t.position})
 
   @doc "The position that puts a to-do before `before_id` (at the end if nil or gone) among `ordered` ({id, position}, without it)."
   def position_among(ordered, before_id) do
@@ -1186,6 +1186,77 @@ defmodule Wx.Web do
         error -> {:halt, error}
       end
     end)
+  end
+
+  @doc """
+  To-dos dragged into a view from another one that's open beside it, in one write: the first
+  before `before_id` (at the end if nil or gone), each next one after it. A list takes them in;
+  Today, Tomorrow, Starred and Assigned to me change them so they belong there, and leave them where
+  they are in their own list. In a list I order by hand the place is in my order, and they go at the end of the shared one; in a list sorted
+  another way there's no place to pick. `extra` is what else changes, by id (a group's section).
+  """
+  def take(%User{} = user, ids, view, before_id, today, extra \\ %{}) do
+    ids = Enum.filter(ids, &Wx.UUIDv7.valid?/1)
+    sort = with {:list, id} <- view, do: list_sort(user, id)
+    inside = MapSet.new(tasks(user, view, today), & &1.id)
+    tasks = for id <- Enum.uniq(ids), t = Repo.get(Wx.Task, id), do: t
+
+    keys =
+      case view do
+        {:list, id} when sort == "shared" -> places(ids, shared_order(id), before_id)
+        {:list, id} when sort == "manual" -> tasks |> Enum.reject(&(&1.list_id == id)) |> Enum.map(& &1.id) |> places(shared_order(id), nil)
+        _ -> %{}
+      end
+
+    changes = Map.new(tasks, fn t -> {t.id, if(t.id in inside, do: %{}, else: belongs(view, user, today)) |> Map.merge(extra[t.id] || %{})} end)
+    changes = Enum.reduce(keys, changes, fn {id, key}, all -> Map.update(all, id, %{"position" => key}, &Map.put(&1, "position", key)) end)
+
+    with {:ok, _} = moved <- update_many(user, changes) do
+      case view do
+        {:list, id} when sort == "manual" ->
+          order = user |> tasks_in_list(id) |> Enum.map(& &1.id) |> Enum.reject(&(&1 in ids))
+          at = (before_id && Enum.find_index(order, &(&1 == before_id))) || length(order)
+          {above, below} = Enum.split(order, at)
+          set_preference(user, id, list_preference(user, id), "manual", above ++ Enum.map(tasks, & &1.id) ++ below)
+
+        _ ->
+          moved
+      end
+    end
+  end
+
+  # What makes a to-do belong in a view.
+  defp belongs({:list, id}, _user, _today), do: %{"list_id" => id}
+  defp belongs({:smart, "today"}, _user, today), do: %{"due_date" => Date.to_iso8601(today)}
+  defp belongs({:smart, "tomorrow"}, _user, today), do: %{"due_date" => today |> Date.add(1) |> Date.to_iso8601()}
+  defp belongs({:smart, "starred"}, _user, _today), do: %{"starred" => true}
+  defp belongs({:smart, "assigned"}, user, _today), do: %{"assignee_id" => user.id}
+
+  # The positions of `ids`, one after the other before `before_id` among `ordered`, and of any others spaced apart for them.
+  defp places(ids, ordered, before_id) do
+    ordered = Enum.reject(ordered, fn {id, _} -> id in ids end)
+
+    {keys, _} =
+      Enum.reduce(ids, {%{}, ordered}, fn id, {keys, ordered} ->
+        {key, respaced} = placing(ordered, before_id)
+        moved = Map.new(respaced)
+        ordered = Enum.map(ordered, fn {other, old} -> {other, moved[other] || old} end)
+        at = Enum.find_index(ordered, fn {other, _} -> other == before_id end) || length(ordered)
+        {keys |> Map.merge(moved) |> Map.put(id, key), List.insert_at(ordered, at, {id, key})}
+      end)
+
+    keys
+  end
+
+  @doc "Changes several to-dos (`%{id => changes}`) in one write, each from its current revision: all of them or none."
+  def update_many(%User{} = user, changes) do
+    rows = Repo.all(from t in Wx.Task, where: t.id in ^Map.keys(changes), select: {t.id, t.revision})
+
+    cond do
+      changes == %{} -> {:ok, nil}
+      length(rows) < map_size(changes) -> {:error, humanize("not_found")}
+      true -> api(user, "PUT", "tasks", %{"tasks" => for({id, revision} <- rows, do: Map.merge(changes[id], %{"id" => id, "revision" => revision}))})
+    end
   end
 
   @doc """

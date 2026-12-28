@@ -138,8 +138,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     var lastMoved = CGVector.zero
     /// Dropped to-dos on their way to their rows (TaskActions.beginLanding).
     var landing: Landing?
-    /// The list's picture over it, from a drop until its rows are drawn in their new order (TaskActions.holdPicture).
-    var heldPicture: CALayer?
+    /// The lists' pictures over them, from a drop until their rows are drawn in their new order (TaskActions.holdPicture).
+    var heldPictures: [HeldPicture] = []
+    /// To-dos are dragged from another list open beside this one: this one holds its rows still too.
+    var heldForDrag = false
     /// The look the dragged to-dos are heading for (DragLook.nextPlace), and how far the morph
     /// there has come (0: rows, 1: cards).
     var dragPlace: DragLook.Place = .list
@@ -180,8 +182,66 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// list side being empty), or under it when the sidebar is hidden (its toggle, the bell and
     /// the arrows are on the list's side then).
     var titleTop: NSLayoutConstraint!
-    /// Told whether the sidebar is showing (the window moves back and forward to match).
-    var onSidebarShown: ((Bool) -> Void)?
+    /// The window's middle, which this list fills or is a card in.
+    weak var listPages: ListPagesViewController?
+    /// How much of a card this is: 1 beside other lists, 0 filling the window's middle.
+    private(set) var card: CGFloat = 0
+    private lazy var titleLeading = titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22)
+    private lazy var menuTrailing = menuButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)
+    private lazy var wellLeading = addWell.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20)
+    private lazy var wellTrailing = addWell.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)
+    /// In a card the header is nearer its top.
+    static let titleInCard: CGFloat = 8
+
+    /// Its header and margins, on the way between filling the window's middle and a card (`tight`: one of three).
+    func place(card: CGFloat, tight: Bool, fullTop: CGFloat) {
+        self.card = card
+        drawPlaceholder()
+        // It's back as the list fills the window again.
+        shareButton.alphaValue = 1 - card
+        func mix(_ full: CGFloat, _ inCard: CGFloat) -> CGFloat { full + (inCard - full) * card }
+        let side: CGFloat = tight ? 12 : 16
+        let top = (mix(fullTop, Self.titleInCard) * 2).rounded() / 2, left = mix(20, side), right = mix(24, side)
+        for (constraint, constant) in [(titleTop!, top), (titleLeading, left + 2), (menuTrailing, -right), (wellLeading, left), (wellTrailing, -right)]
+        where constraint.constant != constant { constraint.constant = constant }
+        guard let scroll = table.enclosingScrollView, scroll.contentInsets.left != left || scroll.contentInsets.right != right else { return }
+        let y = scroll.contentView.bounds.minY
+        scroll.contentInsets = NSEdgeInsets(top: 0, left: left, bottom: scroll.contentInsets.bottom, right: right)
+        scroll.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: -right)
+        scroll.contentView.scroll(to: NSPoint(x: -left, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    /// What the add field says when it's empty: everything it takes, where there's room to say it.
+    private func drawPlaceholder() {
+        let all = model.currentMixedList != nil && (card == 0 || view.bounds.width >= 360)
+        let words = all ? String(localized: "Add a to-do, page, link, or file") : String(localized: "Add a to-do…")
+        // Always in the theme's colour: a plain placeholder would drop it.
+        let palette = model.palette
+        let styled = NSAttributedString(string: words, attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(15)])
+        if addField.placeholderAttributedString != styled { addField.placeholderAttributedString = styled }
+    }
+    private lazy var titleBeforeShare = titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareButton.leadingAnchor, constant: -12)
+
+    /// The first list closed and `page`, open beside it, goes on in this view: scrolled as it was, with what was being typed.
+    func takeOver(_ page: TaskListViewController) {
+        let window = view.window, responder = window?.firstResponder
+        let typing = page.addField.currentEditor() != nil, selected = page.addField.currentEditor()?.selectedRange
+        addChoices = page.addChoices
+        addField.stringValue = page.addField.stringValue
+        drawChrome()
+        view.layoutSubtreeIfNeeded()
+        if let from = page.table.enclosingScrollView?.contentView, let scroll = table.enclosingScrollView {
+            scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: from.bounds.minY))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        if typing {
+            window?.makeFirstResponder(addField)
+            if let selected { addField.currentEditor()?.selectedRange = selected }
+        } else if responder === page.table {
+            window?.makeFirstResponder(table)
+        }
+    }
     /// The header's row (title, people, ⋯) centres on the detail pane's checkbox beside it: 18 from
     /// the top, the 44 title's centre at 40.
     static let titleInRow: CGFloat = DetailLayout.paneInset + DetailLayout.cardPadding + DetailLayout.checkInset
@@ -207,16 +267,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let hidden = min(1, max(0, 1 - listX / sidebarMinimum))
         // On whole pixels (2x), so the title stays sharp while it moves.
         return ((titleInRow + (belowToolbar - titleInRow) * hidden) * 2).rounded() / 2
-    }
-
-    override func viewDidLayout() {
-        super.viewDidLayout()
-        guard let window = view.window else { return }
-        let x = view.convert(NSPoint.zero, to: nil).x
-        let top = Self.titleTop(listX: x, belowToolbar: view.safeAreaInsets.top + 6, fullScreen: window.styleMask.contains(.fullScreen))
-        if let titleTop, titleTop.constant != top { titleTop.constant = top }
-        // Nothing to its left in the window: the sidebar is hidden.
-        onSidebarShown?(x >= 1)
     }
 
     override func loadView() {
@@ -260,6 +310,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         titleLabel.onFocus = { [weak self] in self?.beginTitleEdit() }
         titleLabel.focusRingType = .none
         titleLabel.cell?.isScrollable = true
+        // (Scrolling as you type sets it to cut at the edge.)
+        titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setAccessibilityIdentifier("listTitle")
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -268,7 +320,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         addWell.field = addField
         // Rounded as the rows' cards.
         addWell.radius = LinkRowMark.cardRadius
-        addField.onFocus = { [weak self] in self?.drawAddFieldFocus() }
+        addField.onFocus = { [weak self] in
+            self?.drawAddFieldFocus()
+            self?.model.activate()
+        }
         addField.font = .systemFont(ofSize: 15)
         addField.isBordered = false
         addField.drawsBackground = false
@@ -356,15 +411,16 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         marginClick.delaysPrimaryMouseButtonEvents = false
         root.addGestureRecognizer(marginClick)
         titleTop = titleLabel.topAnchor.constraint(equalTo: root.topAnchor, constant: Self.titleInRow)
+        view = root
         NSLayoutConstraint.activate([
             background.topAnchor.constraint(equalTo: root.topAnchor),
             background.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             background.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             background.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             titleTop,
-            titleLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 22),
+            titleLeading,
             titleLabel.heightAnchor.constraint(equalToConstant: Self.titleHeight),
-            menuButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            menuTrailing,
             menuButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             menuButton.widthAnchor.constraint(equalToConstant: 32),
             menuButton.heightAnchor.constraint(equalToConstant: 32),
@@ -374,10 +430,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             people.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -10),
             people.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: people.leadingAnchor, constant: -12),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareButton.leadingAnchor, constant: -12),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: menuButton.leadingAnchor, constant: -12),
             addWell.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: Self.addBelowTitle),
-            addWell.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            addWell.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            wellLeading,
+            wellTrailing,
             addWell.heightAnchor.constraint(equalToConstant: 44),
             // The + centres on the rows' checkbox column and the text starts where their titles do
             // (the well and the rows share a left edge; TaskCell: a 44 column, then 4).
@@ -408,7 +464,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
-        view = root
     }
 
     /// The add field while you type in it: the row colour, a ring in the primary colour and a primary +.
@@ -442,7 +497,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             Task { await engine.titleLinkItemsFromPages(inList: id) }
         }
         // Another list: the whole of it fades in over the last one, quickly. Rows both have don't slide.
-        let switched = shownSelection != model.selection
+        // (One that was open beside the first, and is the first now, is only moving over.)
+        let switched = shownSelection != model.selection && model.takingOver == nil
         shownSelection = model.selection
         if switched, view.window != nil { Motion.crossfade(view, duration: Motion.listSwitch) }
         drawn = nil
@@ -460,9 +516,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         titleLabel.isEditable = renamableList != nil
         titleLabel.isSelectable = renamableList != nil
         // The list's name is in the header already: the field doesn't repeat it.
-        addField.placeholderString = model.currentMixedList != nil
-            ? String(localized: "Add a to-do, page, link, or file")
-            : String(localized: "Add a to-do…")
+        drawPlaceholder()
         drawFilters()
         // The pill row only when there's something to filter (ItemFilter.bar has pills in a list or Today, or the Agents switcher).
         let pillRow = !filterBar.isHidden
@@ -486,9 +540,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         addField.textColor = palette.fgPrimary
         micButton.contentTintColor = palette.fgSecondary
         drawAddFieldFocus()
-        if let placeholder = addField.placeholderString {
-            addField.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(15)])
-        }
         addWell.isHidden = addField.isHidden
         addIcon.isHidden = addField.isHidden
         micButton.isHidden = addField.isHidden
@@ -506,7 +557,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let others = members.filter { $0 != model.me }
         // ⋯: every list (the Inbox too) and every smart list with something to group by; none while invited.
         menuButton.isHidden = pendingInvitation != nil || listMenuSections().isEmpty
-        shareButton.isHidden = list == nil || !others.isEmpty || pendingInvitation != nil
+        // Beside other lists there's no room for Share: it's in the ⋯.
+        shareButton.isHidden = list == nil || !others.isEmpty || pendingInvitation != nil || model.pages.count > 1
+        titleBeforeShare.isActive = !shareButton.isHidden
         people.isHidden = list == nil || others.isEmpty
         // The list's people: here and active first (a green ring), then here but idle (yellow), then the rest.
         let here = Dictionary(model.present.map { ($0.userID, $0.idle) }, uniquingKeysWith: { a, b in a && b })
@@ -579,7 +632,15 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         return mask
     }
 
-    @objc func shareCurrentList() { (view.window?.windowController as? MainWindowController)?.shareList(nil) }
+    @objc func shareCurrentList() {
+        guard let list = openList, !list.isInbox else { return }
+        SharingWindowController.show(model: model.windowModel, target: .list(list))
+    }
+
+    /// Close, in the ⋯ menu of a list open beside others.
+    @objc func closeOpenPage() {
+        if let selection = model.selection { model.closePage(selection) }
+    }
 
     @objc func openCurrentListInNewWindow() {
         guard let list = openList else { return }
@@ -767,6 +828,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         for (i, section) in listMenuSections().enumerated() {
             if i > 0 { menu.addItem(.separator()) }
             section.forEach(menu.addItem)
+        }
+        if model.pages.count > 1 {
+            menu.addItem(.separator())
+            let close = menu.addItem(withTitle: String(localized: "Close"), action: #selector(closeOpenPage), keyEquivalent: "")
+            close.target = self
+            close.image = NSImage.icon("xmark", side: 16)
         }
         return menu
     }
@@ -980,7 +1047,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     @objc func reload() {
         drawChrome()
         // Drawn again as the drag ends (draggingEnded).
-        if draggingFromList { return }
+        if draggingFromList || heldForDrag { return }
         let (open, completed) = model.visibleTasks()
         var new: [Row] = groupedRows(open)
         if case .smart(.completed) = model.selection {
@@ -1497,7 +1564,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
                 let first = ((try? model.store.sidebar()) ?? []).lazy.compactMap { item -> String? in
                     if case .sharedFolder(let f, _, let lists) = item, f.id == folder { lists.first?.id } else { nil }
                 }.first
-                if let first { model.selection = .list(first) } else if let inbox = (try? model.store.lists())?.first(where: \.isInbox) { model.selection = .list(inbox.id) }
+                if let first { _ = model.go(to: .list(first)) } else { model.leaveOpenList() }
                 await model.coordinator.nudge()
             } catch {
                 model.present(error)
@@ -1527,7 +1594,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     @objc func declineInvitation() {
         guard let invitation = pendingInvitation else { return }
         let id = invitation.membershipID
-        if let inbox = (try? model.store.lists())?.first(where: \.isInbox) { model.selection = .list(inbox.id) }
+        model.leaveOpenList()
         if invitation.isFolder { model.perform { try await $0.removeFolderMembership(id) } } else { model.perform { try await $0.removeMembership(id) } }
     }
 
@@ -1540,7 +1607,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
 
     /// The table makes a row's view anew whenever it draws it again: one still landing stays unseen.
     func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
-        if landing != nil, landingRows().values.contains(row) { rowView.alphaValue = 0 }
+        // They may come from another list beside this one, or be on their way to one.
+        let from = (listPages?.pages ?? [self]).first { $0.landing?.page === self }
+        if let from, from.landingRows().values.contains(row) { rowView.alphaValue = 0 }
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
@@ -1588,6 +1657,14 @@ extension TaskListViewController.Row {
 /// The table, with keyboard handling for the selected to-dos.
 final class TaskTableView: NSTableView {
     weak var model: AppModel?
+    var list: TaskListViewController? { delegate as? TaskListViewController }
+
+    /// The keys are this list's now: it's the one in use.
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took { model?.activate() }
+        return took
+    }
 
     /// No system outline around the right-clicked row: the row the menu acts on draws its own ring.
     @objc(drawContextMenuHighlightForRow:) func drawContextMenuHighlight(forRow row: Int) {}
@@ -1600,7 +1677,7 @@ final class TaskTableView: NSTableView {
     override func hideRows(at indexes: IndexSet, withAnimation rowAnimation: NSTableView.AnimationOptions = []) {
         super.hideRows(at: indexes, withAnimation: rowAnimation)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self, (delegate as? TaskListViewController)?.draggingFromList != true, !hiddenRowIndexes.isEmpty else { return }
+            guard let self, list?.draggingFromList != true, !hiddenRowIndexes.isEmpty else { return }
             unhideRows(at: hiddenRowIndexes, withAnimation: [])
         }
     }
@@ -1612,7 +1689,7 @@ final class TaskTableView: NSTableView {
         if NSTableView.instancesRespond(to: #selector(NSDraggingSource.draggingSession(_:movedTo:))) {
             super.draggingSession(session, movedTo: screenPoint)
         }
-        (delegate as? TaskListViewController)?.draggingMoved(session, to: screenPoint)
+        list?.draggingMoved(session, to: screenPoint)
     }
     private var pendingDeselect: DispatchWorkItem?
 
@@ -1643,6 +1720,8 @@ final class TaskTableView: NSTableView {
         if clicked < 0 {
             window?.makeFirstResponder(self)
             deselectAll(nil)
+            // Nor in a list beside this one.
+            for page in model?.pages ?? [] where page !== model { page.selectedTaskIDs = [] }
             return
         }
         guard afterSelecting || selectedRowIndexes == IndexSet(integer: clicked) else {
@@ -1906,6 +1985,8 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         title.font = .systemFont(ofSize: 14)
         title.setContentCompressionResistancePriority(.init(260), for: .horizontal)
         title.maximumNumberOfLines = 1
+        // Its styled text breaks at words: "…" where that's cut.
+        title.cell?.truncatesLastVisibleLine = true
         meta.lineBreakMode = .byTruncatingTail
         meta.maximumNumberOfLines = 1
         meta.cell?.usesSingleLineMode = true
@@ -1968,7 +2049,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let hit = tagRects.first(where: { $0.rect.contains(point) }) {
-            NotificationCenter.default.post(name: .searchFor, object: model, userInfo: ["query": hit.tag])
+            NotificationCenter.default.post(name: .searchFor, object: model.windowModel, userInfo: ["query": hit.tag])
             return
         }
         super.mouseDown(with: event)

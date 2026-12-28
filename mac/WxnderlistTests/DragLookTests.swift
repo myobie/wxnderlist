@@ -88,6 +88,19 @@ import WxCore
         #expect(DragLook.nextPlace(.sidebar, pointerX: 0, sidebarEdge: nil) == .list)
     }
 
+    /// A slim row (red) landing as a wider, taller one (blue): from the one to the other, no gap in between.
+    @Test func aRowTurnsIntoTheOneItLandsIn() throws {
+        let m = morph()
+        let blue = NSImage(size: NSSize(width: 640, height: 60), flipped: false) { r in NSColor.blue.setFill(); r.fill(); return true }
+        func at(_ share: CGFloat) throws -> (NSPoint) -> NSColor { try pixels(m.picture(0, turning: .init(row: blue, share: share), palette: palette)) }
+        let middle = NSPoint(x: m.row.minX + 280, y: m.row.minY + 22), farRight = NSPoint(x: m.row.minX + 630, y: m.row.minY + 30)
+        #expect(isRed(try at(0)(middle)))
+        #expect(try at(0)(farRight).alphaComponent < 0.05)
+        for share in stride(from: 0.0, through: 1, by: 0.1) { #expect(try at(share)(middle).alphaComponent > 0.95, "\(share)") }
+        let end = try at(1)
+        for point in [middle, farRight] { #expect((end(point).usingColorSpace(.deviceRGB)?.blueComponent ?? 0) > 0.9) }
+    }
+
     /// The morph takes `morphDuration` either way, stops at its ends, eases in and out, and
     /// turns back from wherever it is.
     @Test func theMorphTakesItsTimeAndTurnsBackMidway() {

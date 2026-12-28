@@ -103,6 +103,17 @@ final class SidebarNode: Hashable {
 final class SidebarOutlineView: NSOutlineView {
     override func frameOfOutlineCell(atRow row: Int) -> NSRect { .zero }
 
+    /// A Shift or Command click opens a list beside the others, or closes it. True: it was one.
+    var onBeside: ((_ row: Int) -> Bool)?
+    override func mouseDown(with event: NSEvent) {
+        let held = event.modifierFlags.intersection([.shift, .command, .option, .control])
+        if held == .shift || held == .command {
+            let row = row(at: convert(event.locationInWindow, from: nil))
+            if row >= 0, onBeside?(row) == true { return }
+        }
+        super.mouseDown(with: event)
+    }
+
     /// No system outline around the right-clicked row: the row draws its own ring (SidebarRowView).
     @objc(drawContextMenuHighlightForRow:) func drawContextMenuHighlight(forRow row: Int) {}
 
@@ -172,6 +183,11 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         outline.target = self
         // A click on a folder opens or closes it (its chevron is where a list's icon goes).
         outline.action = #selector(clicked)
+        outline.onBeside = { [weak self] row in
+            guard let self, let selection = (outline.item(atRow: row) as? SidebarNode)?.selection else { return false }
+            model.toggleBeside(selection)
+            return true
+        }
         outline.registerForDraggedTypes([.wxTasks, .wxSidebarItem])
         let menu = NSMenu()
         menu.delegate = self
@@ -250,6 +266,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         super.viewDidLoad()
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .storeDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionMoved), name: .selectionDidChange, object: model)
+        NotificationCenter.default.addObserver(self, selector: #selector(selectionMoved), name: .openListsDidChange, object: model)
         reload()
     }
 
@@ -312,8 +329,8 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
             result.append(SidebarNode(.smart(kind), title: kind.title, count: kind == .completed ? 0 : count))
         }
         // While searching, the search is a place you're in (it goes when you leave it).
-        if case .search(let q)? = model.selection {
-            result.append(SidebarNode(.search(q), title: "“\(q)”", count: model.visibleTasks().open.count))
+        for page in model.pages {
+            if case .search(let q)? = page.selection { result.append(SidebarNode(.search(q), title: "“\(q)”", count: page.visibleTasks().open.count)) }
         }
         if !invitations.isEmpty || items.contains(where: { if case .list(let l, _) = $0 { !l.isInbox } else { true } }) {
             result.append(SidebarNode(.header, title: String(localized: "Lists")))
@@ -358,18 +375,22 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         redrawCells()
     }
 
-    /// Re-colours visible cells (the current list is drawn in the primary colour).
+    /// It's open, alone or beside others.
+    func isOpen(_ node: SidebarNode) -> Bool { node.selection.map { s in model.pages.contains { $0.selection == s } } ?? false }
+
+    /// Re-colours visible cells (the open lists are drawn in the primary colour).
     func redrawCells() {
         let palette = model.palette
         for i in 0..<outline.numberOfRows {
             guard let node = outline.item(atRow: i) as? SidebarNode, let cell = outline.view(atColumn: 0, row: i, makeIfNecessary: false) as? SidebarCell else { continue }
             if node.id == renaming?.id { continue }
-            cell.configure(node, palette: palette, current: node.selection != nil && node.selection == model.selection,
+            cell.configure(node, palette: palette, current: isOpen(node),
                            hideCount: node.isFolder && expanded.contains(node.id), canAdd: canAddList(to: node))
             if let rowView = outline.rowView(atRow: i, makeIfNecessary: false) as? SidebarRowView {
                 rowView.tint = palette.navFill
                 rowView.ring = palette.borderSelected
                 rowView.menuTarget = node.id == menuRingID
+                rowView.open = isOpen(node)
             }
         }
     }
@@ -384,8 +405,10 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
     }
 
     @objc func clicked() {
-        guard let node = outline.item(atRow: outline.clickedRow) as? SidebarNode, node.isFolder,
-              NSApp.currentEvent?.clickCount ?? 1 == 1 else { return }
+        guard let node = outline.item(atRow: outline.clickedRow) as? SidebarNode else { return }
+        // The first of several open lists is the selected row already: a click still shows it alone.
+        if let selection = node.selection, !model.beside.isEmpty { return model.openOnly(selection) }
+        guard node.isFolder, NSApp.currentEvent?.clickCount ?? 1 == 1 else { return }
         toggle(node)
     }
 
@@ -421,7 +444,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         cell.sharedMark.target = self
         cell.addButton.target = self
         // A folder counts its lists while closed, and shows no count when open (the design).
-        cell.configure(node, palette: model.palette, current: node.selection != nil && node.selection == model.selection,
+        cell.configure(node, palette: model.palette, current: isOpen(node),
                        hideCount: node.isFolder && expanded.contains(node.id), canAdd: canAddList(to: node))
         return cell
     }
@@ -431,6 +454,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         row.tint = model.palette.navFill
         row.ring = model.palette.borderSelected
         row.menuTarget = (item as? SidebarNode)?.id == menuRingID
+        row.open = (item as? SidebarNode).map(isOpen) ?? false
         return row
     }
 
@@ -446,7 +470,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !reloading, let node = outline.item(atRow: outline.selectedRow) as? SidebarNode else { return }
         guard let selection = node.selection else { return }
-        model.selection = selection
+        model.openOnly(selection)
     }
 
     func outlineViewItemDidExpand(_ notification: Notification) { rememberExpansion(notification, true) }
@@ -928,6 +952,13 @@ final class SidebarRowView: NSTableRowView {
     /// Right-clicked: its menu is open and acts on this row.
     var menuTarget = false { didSet { if menuTarget != oldValue { needsDisplay = true } } }
     var ring: NSColor = .clear { didSet { needsDisplay = true } }
+    /// Its list is open: the first is the outline's selected row, and those beside it look the same.
+    var open = false { didSet { if open != oldValue { needsDisplay = true } } }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        if open, !isSelected { drawSelection(in: dirtyRect) }
+    }
 
     /// The design: the theme's nav tint, radius 8, 34 high with 2 between rows, 10 in from the sidebar's edges.
     var pill: NSRect { bounds.insetBy(dx: 10, dy: 1) }

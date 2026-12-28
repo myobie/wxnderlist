@@ -62,7 +62,7 @@ import WxCore
 
     /// Nothing unseen, nothing over the list, nothing still ticking.
     func expectOver(_ f: Fixture, sourceLocation: SourceLocation = #_sourceLocation) {
-        #expect(f.list.landing == nil && f.list.heldPicture == nil, sourceLocation: sourceLocation)
+        #expect(f.list.landing == nil && f.list.heldPictures.isEmpty, sourceLocation: sourceLocation)
         #expect(f.list.table.enclosingScrollView?.contentView.alphaValue == 1, sourceLocation: sourceLocation)
         #expect(f.list.liftLayers.isEmpty, sourceLocation: sourceLocation)
         #expect(f.unseen.isEmpty, sourceLocation: sourceLocation)

@@ -11,7 +11,8 @@ export const ResetOnSubmit = {
   mounted() {
     this.el.addEventListener("submit", () => { this.pending = true })
     // A tapped date suggestion takes its words out of the field.
-    this.handleEvent("add_text", ({text}) => {
+    this.handleEvent("add_text", ({text, form}) => {
+      if (form !== this.el.id) return
       const input = this.el.querySelector("input[name=title]")
       if (input) { input.value = text; input.focus() }
     })
@@ -78,9 +79,10 @@ export const CommentForm = {
 // click elsewhere closes it.
 export const AddMenu = {
   mounted() {
-    const menu = () => this.el.querySelector("#add-menu")
+    // Each list that's open has its own (ids begin with the list's).
+    const menu = () => this.el.querySelector("[id$=add-menu]")
     const button = () => this.el.querySelector(".wx-add-menu-button")
-    const field = () => this.el.querySelector("#add-form input[name=title]")
+    const field = () => this.el.querySelector("[id$=add-form] input[name=title]")
     const setOpen = (open) => {
       if (!menu()) return
       menu().hidden = !open
@@ -91,7 +93,7 @@ export const AddMenu = {
     let before = ""
     this.el.addEventListener("click", e => {
       if (e.target.closest(".wx-add-menu-button")) { setOpen(menu()?.hidden); return }
-      const item = e.target.closest("#add-menu button")
+      const item = e.target.closest("[id$=add-menu] button")
       if (!item) return
       if (item.dataset.page !== undefined) {
         setOpen(false)
@@ -99,7 +101,7 @@ export const AddMenu = {
         if (f) { f.value = "/page " + f.value.replace(/^\/page\s*/i, ""); before = f.value; f.focus() }
         return
       }
-      const input = this.el.querySelector("#item-upload input[type=file]")
+      const input = this.el.querySelector("[id$=item-upload] input[type=file]")
       if (input) {
         if (item.dataset.accept) input.accept = item.dataset.accept; else input.removeAttribute("accept")
         if (item.dataset.capture) input.setAttribute("capture", item.dataset.capture); else input.removeAttribute("capture")
@@ -116,7 +118,7 @@ export const AddMenu = {
       before = e.target.value
     })
     this.outside = e => { if (!this.el.contains(e.target)) this.close() }
-    this.escape = e => { if (e.key === "Escape" && menu() && !menu().hidden) { this.close(); field()?.focus() } }
+    this.escape = e => { if (e.key === "Escape" && menu() && !menu().hidden) { e.preventDefault(); this.close(); field()?.focus() } }
     document.addEventListener("click", this.outside)
     document.addEventListener("keydown", this.escape)
   },

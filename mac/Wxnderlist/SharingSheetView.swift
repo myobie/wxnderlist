@@ -36,10 +36,12 @@ final class SharingWindowController: NSWindowController, NSWindowDelegate {
     static func parent(for target: ShareTarget, model: AppModel) -> NSWindow? {
         let mains = NSApp.windows.compactMap { $0.windowController as? MainWindowController }.filter { $0.model === model && $0.window?.isVisible == true }
         let showing = mains.first { main in
-            guard case .list(let shown) = main.model.selection else { return false }
-            switch target {
-            case .list(let l): return shown == l.id
-            case .folder(let f): return main.model.list(shown)?.sharedFolderID == f.id
+            main.model.pages.contains { page in
+                guard case .list(let shown) = page.selection else { return false }
+                switch target {
+                case .list(let l): return shown == l.id
+                case .folder(let f): return main.model.list(shown)?.sharedFolderID == f.id
+                }
             }
         }
         let key = mains.first { $0.window?.isKeyWindow == true }
