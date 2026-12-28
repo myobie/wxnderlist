@@ -1594,6 +1594,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 
   /* Small things to tap reach further than they're drawn. */
   .wx-app :is(.wx-pill, .wx-chip summary, .wx-share, .wx-header-actions .wx-more summary, .wx-add-suggestion, .wx-add-accepted button)::after { content: ""; position: absolute; inset: -4px 0; }
+  .wx-app .wx-pill-round::after { inset: -4px; }
   .wx-app .wx-send::after { content: ""; position: absolute; inset: -6px -4px; }
 
   /* Menus: rows of 44, never taller than the screen. */
