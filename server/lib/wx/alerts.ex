@@ -30,6 +30,9 @@ defmodule Wx.Alerts do
      than 200 processes waiting to run (`@run_queue_max`).
   5. **Rate limits counted per machine**: the shared Mnesia table can't be used, so a machine
      counts on its own (`Wx.Rates.fallback?/0`) until it can.
+  6. **Assistants registered by the thousand**: more than 5,000 (`@assistants_max`) in the
+     last day that nobody connected. Anyone may register one; past 10,000 the oldest go
+     (docs/limits.md), which could be someone's who is still signing in.
 
   Counts are kept per minute in ETS on each machine (from the `[:wx, :email, :sent]` and
   `[:wx, :errors]` telemetry events), for the last hour; a restart starts them empty.
@@ -60,6 +63,8 @@ defmodule Wx.Alerts do
   # 4. A machine's memory, and its run queue (processes waiting for a scheduler), above these.
   @memory_mb 3_000
   @run_queue_max 200
+  # 6. More than this many assistants registered in the last day that nobody connected.
+  @assistants_max 5_000
 
   @doc "The thresholds, for tests and docs."
   def limits do
@@ -71,7 +76,8 @@ defmodule Wx.Alerts do
       errors_minutes: @errors_minutes,
       queue_p95_ms: @queue_p95_ms,
       memory_mb: @memory_mb,
-      run_queue_max: @run_queue_max
+      run_queue_max: @run_queue_max,
+      assistants_max: @assistants_max
     }
   end
 
@@ -166,7 +172,17 @@ defmodule Wx.Alerts do
         _ -> :unknown
       end)
 
-    [local() | remote]
+    # From the database, so one machine asks for all.
+    [Map.put(local(), :assistants, assistants()) | remote]
+  end
+
+  # A database that doesn't answer isn't this alert's business.
+  defp assistants do
+    Wx.MCP.Client.waiting()
+  rescue
+    _ -> nil
+  catch
+    :exit, _ -> nil
   end
 
   @doc "`:ok`, or `{:error, [line]}`: what's wrong across `machines` (from `machines/0`)."
@@ -190,7 +206,8 @@ defmodule Wx.Alerts do
         p95 > limits.queue_p95_ms && "database waiting: p95 queue #{round(p95)} ms",
         Enum.any?(known, &((&1[:memory_mb] || 0) > limits.memory_mb)) && "a machine is low on memory",
         Enum.any?(known, &((&1[:run_queue] || 0) > limits.run_queue_max)) && "a machine is overloaded",
-        Enum.any?(known, &(&1[:rates_alone] == true)) && "rate limits counted per machine (their shared table is down)"
+        Enum.any?(known, &(&1[:rates_alone] == true)) && "rate limits counted per machine (their shared table is down)",
+        total.(:assistants) > limits.assistants_max && "assistants: #{total.(:assistants)} registered in the last day that nobody connected"
       ]
       |> Enum.filter(&is_binary/1)
 

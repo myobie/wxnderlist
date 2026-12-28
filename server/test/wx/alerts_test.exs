@@ -80,6 +80,24 @@ defmodule Wx.AlertsTest do
     assert {:error, ["database waiting: p95 queue 400 ms"]} = Alerts.check([quiet(), %{quiet() | queue_p95_ms: 399.6}])
   end
 
+  test "very many assistants registered in the last day that nobody connected" do
+    register = fn -> {:ok, _} = Wx.MCP.Client.register(%{"redirect_uris" => ["https://many.example/cb"]}) end
+    limits = Map.put(Alerts.limits(), :assistants_max, 2)
+    for _ <- 1..3, do: register.()
+    [client | _] = Wx.Repo.all(Wx.MCP.Client)
+    import Ecto.Query, only: [from: 2]
+    one = from(c in Wx.MCP.Client, where: c.id == ^client.id)
+
+    assert {:error, ["assistants: 3 registered in the last day that nobody connected"]} = Alerts.check(Alerts.machines(), limits)
+    assert Alerts.check(Alerts.machines()) == :ok
+
+    # Connected ones and older ones don't count.
+    Wx.MCP.Client.connected(client.id)
+    assert Alerts.check(Alerts.machines(), limits) == :ok
+    Wx.Repo.update_all(one, set: [connected: false, used_at: DateTime.add(DateTime.utc_now(), -25, :hour)])
+    assert Alerts.check(Alerts.machines(), limits) == :ok
+  end
+
   test "a machine low on memory or overloaded" do
     assert {:error, ["a machine is low on memory"]} = Alerts.check([quiet(), Map.put(quiet(), :memory_mb, 3_500)])
     assert {:error, ["a machine is overloaded"]} = Alerts.check([Map.put(quiet(), :run_queue, 900)])

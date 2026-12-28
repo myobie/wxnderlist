@@ -143,6 +143,12 @@ defmodule Wx.MCP.Client do
     end
   end
 
+  @doc "How many registered in the last day that nobody connected (Wx.Alerts)."
+  def waiting do
+    day = DateTime.add(DateTime.utc_now(), -1, :day)
+    Repo.aggregate(from(c in __MODULE__, where: not c.connected and c.used_at > ^day), :count, timeout: 2_000)
+  end
+
   @doc "Someone allowed this client: it's kept longer."
   def connected(id), do: Repo.update_all(from(c in __MODULE__, where: c.id == ^id and not c.connected), set: [connected: true])
 
