@@ -61,7 +61,9 @@ object Updates {
     }
 
     private fun newest(): Newer {
-        val connection = open(BuildConfig.UPDATES)
+        // Each build asks with its own number: Cloudflare can remember "not found" for hours, and a build that's
+        // tried before anything is published would make it so for everyone.
+        val connection = open("${BuildConfig.UPDATES}?build=${BuildConfig.VERSION_CODE}")
         try {
             val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val url = URL(URL(BuildConfig.UPDATES), json.getString("url")).toString()
