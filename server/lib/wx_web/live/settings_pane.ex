@@ -555,7 +555,7 @@ defmodule WxWeb.SettingsPane do
         <div class="wx-qr wx-device-qr wx-wide-only" role="img" aria-label="QR code of the App Store page">{Phoenix.HTML.raw(Wx.QRCode.svg(@iphone["url"]))}</div>
         <a class="wx-button wx-phone-only" href={@iphone["url"]} target="_blank" rel="noopener">App Store</a>
       </div>
-      <div :for={d <- Wx.OtherDevices.all(), d["id"] != "iphone"} class="wx-setting" id={"device-" <> d["id"]}>
+      <div :for={d <- Enum.reject(Wx.OtherDevices.all(), &(&1["id"] == "iphone"))} class="wx-setting" id={"device-" <> d["id"]}>
         <.icon name={if d["id"] == "mac", do: "icon-hero-computer-desktop-micro", else: "icon-iphone"} class="wx-nav-icon" />
         <div class="wx-setting-words"><span>{d["name"]}</span><small>{d["note"]}</small></div>
         <a class="wx-button" href={d["url"]} target="_blank" rel="noopener" aria-label={"Download for " <> d["name"]}>Download</a>

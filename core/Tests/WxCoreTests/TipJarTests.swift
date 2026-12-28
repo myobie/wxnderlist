@@ -52,8 +52,8 @@ struct TipJarTests {
     @Test func aTipFromStartToThanks() {
         var progress = TipProgress()
         #expect(progress.title == TipJar.title && progress.card("coffee") == .ready)
-        #expect(progress.start("coffee"))
-        #expect(!progress.start("lunch"))
+        let started = progress.start("coffee"), another = progress.start("lunch")
+        #expect(started && !another)
         #expect(progress.card("coffee") == .paying && progress.card("lunch") == .waiting)
         progress.end(.thanked)
         #expect(progress.title == TipJar.thanksTitle && progress.intro == TipJar.thanks)
