@@ -409,7 +409,7 @@ The mail server's certificate must be valid for the name in `SMTP_HOST`. If it i
 
 ### Signing in with OIDC
 
-**Beta.** We've tried it with Pocket ID. Other providers should work, but we haven't tried them.
+This is in beta.
 
 If you run your own sign-in provider, such as [Pocket ID](https://pocket-id.org) or [Authelia](https://www.authelia.com), people can sign in to Wxnderlist with it. The web app shows a "Sign in with…" button.
 
