@@ -632,6 +632,13 @@ final class RoundPillButton: PillButton {
     /// Its icon, already in its colour.
     var icon: NSImage? { didSet { needsDisplay = true } }
 
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        title = ""  // not AppKit's "Button": it has an icon, a tooltip and an accessibility label
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
     override var intrinsicContentSize: NSSize { NSSize(width: Self.height, height: Self.height) }
 
     override func draw(_ dirtyRect: NSRect) {

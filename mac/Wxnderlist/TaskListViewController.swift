@@ -619,8 +619,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let signature = bar.pills.map { "\($0.filter.id)=\($0.count)" }.joined(separator: ",") + "|" + bar.selected.id + "|" + palette.signature
         if filterBar.identifier?.rawValue != signature {
             filterBar.identifier = .init(signature)
-            let was = pillsMove && Motion.animates(in: view.window) && !Motion.reduced ? PillMove.pictures(filterBar) : nil
+            let picked = pillsMove
             pillsMove = false
+            let was = picked && Motion.animates(in: view.window) && !Motion.reduced ? PillMove.pictures(filterBar) : nil
             let ink = { (on: Bool) in on ? palette.onFilterOn : palette.fgSecondary }
             var views: [PillButton] = []
             if bar.clears {
@@ -652,6 +653,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             }
             filterBar.setViews(views, in: .leading)
             if bar.joined, let tag = views.dropLast().last { filterBar.setCustomSpacing(PillButton.cutGap, after: tag) }
+            if picked {
+                // A pill picked further along the row: the row it leaves is seen from its start.
+                filterScroll.layoutSubtreeIfNeeded()
+                filterScroll.contentView.scroll(to: .zero)
+                filterScroll.reflectScrolledClipView(filterScroll.contentView)
+            }
             if let was { PillMove.run(filterBar, from: was) }
         }
         filterBar.isHidden = false
@@ -906,6 +913,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         guard !filterBar.isHidden else { return ["pills": [String](), "on": "", "row_height": Double(filterHeight.constant)] }
         let buttons = filterBar.views.compactMap { $0 as? PillButton }, words = { (b: PillButton) in b is RoundPillButton ? "×" : b.attributedTitle.string }
         return ["pills": buttons.map(words), "on": buttons.filter { $0.state == .on }.map(words).joined(separator: ", "),
+                "scrolled": Double(filterScroll.contentView.bounds.minX),
                 "height": Double(buttons.first?.frame.height ?? 0),
                 "font": Double((buttons.last?.attributedTitle.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0),
                 // The strip's width (the add field's), and the pills' (wider when they scroll sideways).
@@ -2653,16 +2661,17 @@ final class AddChipButton: NSButton {
 /// picked one slides to its place while its colour changes, then the × fades in. Only layers move:
 /// the row itself is already what a fresh draw shows.
 @MainActor enum PillMove {
-    struct Picture { let image: CGImage; let frame: NSRect }
+    struct Picture { let image: CGImage; let frame: NSRect; let fill: NSColor }
 
-    /// Each pill as it's drawn now, by its id.
+    /// Each pill as it's drawn now, by its id, and where: from the left edge of what's scrolled into view.
     static func pictures(_ bar: NSStackView) -> [String: Picture] {
         bar.layoutSubtreeIfNeeded()
+        let scrolled = bar.enclosingScrollView?.contentView.bounds.minX ?? 0
         var out: [String: Picture] = [:]
-        for pill in bar.views {
+        for case let pill as PillButton in bar.views {
             guard let id = pill.identifier?.rawValue, let rep = pill.bitmapImageRepForCachingDisplay(in: pill.bounds) else { continue }
             pill.cacheDisplay(in: pill.bounds, to: rep)
-            if let image = rep.cgImage { out[id] = Picture(image: image, frame: pill.frame) }
+            if let image = rep.cgImage { out[id] = Picture(image: image, frame: pill.frame.offsetBy(dx: -scrolled, dy: 0), fill: pill.fill) }
         }
         return out
     }
@@ -2671,7 +2680,7 @@ final class AddChipButton: NSButton {
         bar.wantsLayer = true
         bar.layoutSubtreeIfNeeded()
         let now = Set(bar.views.compactMap { $0.identifier?.rawValue })
-        for pill in bar.views {
+        for case let pill as PillButton in bar.views {
             pill.wantsLayer = true
             guard let layer = pill.layer else { continue }
             guard let old = pill.identifier.flatMap({ was[$0.rawValue] }) else {
@@ -2687,10 +2696,13 @@ final class AddChipButton: NSButton {
             slide.duration = Motion.standard
             slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.8, 0.3, 1)
             layer.add(slide, forKey: "slide")
-            vanish(old.image, NSRect(origin: .zero, size: old.frame.size), in: layer, after: Motion.standard)
+            // What it was, in the shape it has now: a side that's cut would show past its old round end.
+            let shape = CAShapeLayer()
+            shape.path = PillButton.outline(pill.bounds, cut: pill.cut).cgPath
+            vanish(old, pill.bounds, in: layer, after: Motion.standard, shape: shape)
         }
         guard let layer = bar.layer else { return }
-        for (id, old) in was where !now.contains(id) { vanish(old.image, old.frame, in: layer, after: 0.1) }
+        for (id, old) in was where !now.contains(id) { vanish(old, old.frame, in: layer, after: 0.1) }
     }
 
     private static func fade(_ from: Float, _ to: Float, _ duration: TimeInterval) -> CABasicAnimation {
@@ -2702,11 +2714,17 @@ final class AddChipButton: NSButton {
     }
 
     /// A picture of what was there, fading out over what is.
-    private static func vanish(_ image: CGImage, _ frame: NSRect, in layer: CALayer, after duration: TimeInterval) {
+    private static func vanish(_ old: Picture, _ frame: NSRect, in layer: CALayer, after duration: TimeInterval, shape: CAShapeLayer? = nil) {
         let ghost = CALayer()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        ghost.contents = image
+        ghost.contents = old.image
+        if let shape {
+            ghost.backgroundColor = old.fill.cgColor
+            ghost.contentsGravity = .center
+            ghost.contentsScale = CGFloat(old.image.width) / old.frame.width
+            ghost.mask = shape
+        }
         ghost.frame = frame
         ghost.opacity = 0
         layer.addSublayer(ghost)

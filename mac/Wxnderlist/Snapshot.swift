@@ -394,6 +394,12 @@ enum Snapshot {
                 case "pressPill":
                     // Clicks a filter pill as the mouse does, by its tag or kind (tag:home, links), or the × (clear).
                     controller.tasks.filterBar.views.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == arg }?.performClick(nil)
+                case "scrollPills":
+                    // Scrolls the filter pills this far along (as far as they go), as a trackpad does.
+                    let strip = controller.tasks.filterScroll
+                    let end = max(0, (strip.documentView?.frame.width ?? 0) - strip.contentView.bounds.width)
+                    strip.contentView.scroll(to: NSPoint(x: min(Double(arg) ?? 0, end), y: 0))
+                    strip.reflectScrolledClipView(strip.contentView)
                 case "tap", "tapTwice":
                     // Clicks a visible to-do's checkbox, as the mouse does: the button
                     // toggles itself, then its action runs (TaskCell.toggleCompleted).

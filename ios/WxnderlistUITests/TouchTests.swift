@@ -408,6 +408,23 @@ final class TouchTests: XCTestCase {
         XCTAssert(home.waitForExistence(timeout: 5) && clear.waitForNonExistence(timeout: 5) && !shop.isSelected, "the × didn't bring the others back:\n\(app.debugDescription)")
     }
 
+    /// More tags than fit: one picked further along the row stands at its left, beside the ×.
+    @MainActor func testATagPickedInAScrolledRowComesToTheLeft() {
+        let tags = ["campsite", "ferry", "groceries", "headlamps", "paperwork", "tickets"]
+        let app = launch(then: tags.map { "add-to:Errands=errand #\($0)" }.joined(separator: "; "))
+        let first = app.buttons["filter-tag:campsite"].firstMatch, last = app.buttons["filter-tag:tickets"].firstMatch, clear = app.buttons["filter-clear"].firstMatch
+        XCTAssert(first.waitForExistence(timeout: 10) && last.waitForExistence(timeout: 5), "no tag pills:\n\(app.debugDescription)")
+        let y = first.frame.midY, screen = app.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<3 where !(last.frame.maxX < app.frame.width - 50) {
+            screen.withOffset(CGVector(dx: 280, dy: y)).press(forDuration: 0.05, thenDragTo: screen.withOffset(CGVector(dx: 40, dy: y)))
+        }
+        XCTAssert(last.frame.maxX < app.frame.width - 50 && first.frame.minX < 0, "the row didn't scroll: \(first.frame) \(last.frame)")
+        last.tap()
+        let settled = NSPredicate { _, _ in clear.exists && clear.frame.minX >= 0 && clear.frame.minX < 40 && abs(last.frame.minX - clear.frame.maxX - 6) < 1 }
+        XCTAssert(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 5) == .completed,
+                  "#tickets isn't at the left beside the ×: \(clear.exists ? clear.frame : .zero) \(last.frame)")
+    }
+
     /// Holding a to-do lifts just its card: the preview is no bigger than the row.
     /// (`WX_TOUCH_HOLD` seconds of holding, for screenshots from outside.)
     @MainActor func testHoldingAToDoLiftsItsCard() {

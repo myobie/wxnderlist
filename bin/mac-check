@@ -464,6 +464,9 @@ def check_filter_pills_scroll_sideways():
     expect(len(bar["pills"]) == 12, f"the tag pills: {bar['pills']}")
     expect(abs(bar["strip"] + 8 + pill["width"] - bar["well"]) <= 0.5 and bar["pills_width"] > bar["strip"], f"the strip and its pills: {bar} {pill}")
     expect(pill["fades"] and abs(pill["pills_end_gap"] - 8) <= 0.5, f"the pills don't fade out before Group by: {pill}")
+    # One picked further along: the row is seen from its start again, the × at its left.
+    r, _ = launch("pills-sideways-pick", tags + "; wait:1500; scrollPills:5000; pressPill:tag:somewhere-quite-far-9; wait:500")
+    expect(r["filter_bar"]["pills"] == ["×", "#somewhere-quite-far-9"] and r["filter_bar"]["scrolled"] == 0, f"picked further along: {r['filter_bar']}")
 
 
 def check_filter_pills_tags():
@@ -478,7 +481,7 @@ def check_filter_pills_tags():
     # Added with #shop picked: it gets the tag, so it's in view under the pill.
     r, _ = launch("pills-tags-add", "add:Bread #shop; add:Call Sam; wait:1500; filter:tag:shop; wait:300; add:Eggs; wait:1500")
     expect("Eggs #shop" in str(r["rows"]) and "Call Sam" not in str(r["rows"]), f"added with #shop picked, the rows: {r['rows']}")
-    page = lambda cli: f"add:Bread #shop; add:Call Sam; add:Tiles https://example.com/tiles #shop; wait:1500; {cli('item', 'add', 'Inbox', 'Measurements' + BS + 'nWall: 3.2 m')}; wait:2500"
+    page = lambda cli: f"add:Bread #shop; add:Call Sam; add:Tiles #shop https://example.com/tiles; wait:1500; {cli('item', 'add', 'Inbox', 'Measurements' + BS + 'nWall: 3.2 m')}; wait:2500"
     r, _ = launch("pills-tags-kinds", page)
     expect(r["filter_bar"]["pills"] == ["#shop", "To-dos", "Pages", "Links"] and r["filter_bar"]["on"] == "", f"tags and kinds: {r['filter_bar']}")
     r, _ = launch("pills-tags-both", lambda cli: page(cli) + "; pressPill:tag:shop; wait:300; pressPill:links; wait:300")
@@ -840,7 +843,7 @@ def state_grouped_in_two_windows():
     # Two windows on one list, grouped by tag in one: both are, as after a fresh launch.
     oracle("group-windows", "add:Milk #shop; add:Fence #home; wait:1500", "newWindow:Inbox; wait:1200; group:tag; wait:800")
     live = open(os.path.join(OUT, "group-windows.live.txt")).read()
-    expect(live.count("By tag") >= 2, f"grouped in {live.count('By tag')} of two windows")
+    expect(live.count("Grouped by tag") >= 2, f"grouped in {live.count('Grouped by tag')} of two windows")
 
 
 def check_grouping_is_kept():
