@@ -443,13 +443,44 @@ def file_item():
     picture("fileitem")
 
 
+def download_all():
+    """A to-do with two files: Download All in its ⋯ puts both in the phone's Downloads folder."""
+    mark = uuid.uuid4().hex[:8]
+    names = [f"wx-check-{mark}-{n}.txt" for n in ("one", "two")]
+    saved = lambda: adb("shell", f"ls /sdcard/Download | grep {mark}", check=False).split()
+
+    def setup(cli):
+        cli("add", "Inbox", "Stamps")
+        for name in names:
+            path = os.path.join(OUT, name)
+            with open(path, "w") as f:
+                f.write(name)
+            cli("attach", "Stamps", path)
+
+    def touch():
+        settled("download (files)", expect=names)
+        tap("More")
+        tap("Download All")
+        deadline = time.time() + 30
+        while time.time() < deadline and len(saved()) < 2:
+            time.sleep(0.5)
+
+    oracle("download", "task:Stamps", setup=setup, touch=touch, expect=names)
+    if sorted(saved()) != sorted(names):
+        failures.append(f"download: Downloads has {saved()}, not {names}")
+    for name in names:
+        if name in saved() and adb("shell", "cat", f"/sdcard/Download/{name}") != name:
+            failures.append(f"download: {name} isn't the file that was attached")
+        adb("shell", "rm", "-f", f"/sdcard/Download/{name}")
+
+
 def wx_titles(cli, place):
     out = cli("tasks", place, "--json")
     return [t["title"] for t in json.loads(out)]
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, download_all]
 
 
 def main():

@@ -1518,9 +1518,13 @@ struct TaskScreen: View {
                     Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
                     let markdown = session.pageMarkdown(task.id)
                     if !markdown.isEmpty { Button("Copy Page as Markdown") { UIPasteboard.general.string = markdown } }
+                    let files = (try? session.store.files(forTask: task.id)) ?? []
+                    if let title = FileDownloads.menuTitle(files) {
+                        Button(title) { session.download(FileDownloads.ready(files)) }
+                    }
                     Button("History…") { session.path.append(Session.HistorySubject.task(task.id)) }
                     Divider()
-                    Button("Delete To-Do", role: .destructive) {
+                    Button(task.kind == .todo ? "Delete To-Do" : "Delete", role: .destructive) {
                         session.delete(task.id)
                         dismiss()
                     }
