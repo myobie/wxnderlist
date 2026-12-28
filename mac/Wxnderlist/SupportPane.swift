@@ -160,6 +160,9 @@ final class SupportPaneController: NSViewController {
         code.wantsLayer = true
         code.layer?.backgroundColor = .white
         code.layer?.cornerRadius = 10
+        // Its edge on a white window; on a dark one the white shows it.
+        code.layer?.borderColor = NSColor(white: 0, alpha: 0.1).cgColor
+        code.layer?.borderWidth = 1
         code.imageScaling = .scaleNone
         code.image = QRCode.image(phone.url.absoluteString, side: 84)
         code.setAccessibilityLabel(String(localized: "QR code of the App Store page"))
@@ -218,9 +221,11 @@ final class SupportPaneController: NSViewController {
     }
 
     private static func round(_ picture: NSImage, side: CGFloat) -> NSImage {
-        NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            NSBezierPath(ovalIn: rect).addClip()
-            picture.draw(in: rect)
+        // With a little room before the name.
+        NSImage(size: NSSize(width: side + 4, height: side), flipped: false) { _ in
+            let circle = NSRect(x: 0, y: 0, width: side, height: side)
+            NSBezierPath(ovalIn: circle).addClip()
+            picture.draw(in: circle)
             return true
         }
     }
@@ -262,6 +267,9 @@ final class ActionButton: NSButton {
     }
 
     @objc private func clicked() { run() }
+
+    /// Without a border the title lines up with the words above it: AppKit leaves 2 points beside it.
+    override var alignmentRectInsets: NSEdgeInsets { isBordered ? super.alignmentRectInsets : NSEdgeInsets(top: 0, left: 2, bottom: 0, right: 2) }
 }
 
 /// A tip: its picture, name and price on a card that is one button.
