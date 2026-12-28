@@ -40,7 +40,7 @@ struct RootView: View {
                     .onContinueUserActivity(SpotlightIndex.activityType) { activity in
                         if let id = SpotlightIndex.taskID(from: activity) { session.open(taskID: id) }
                     }
-                    .overlay(alignment: .bottom) { ToastOverlay().environment(session).animation(.default, value: session.toast?.message) }
+                    .background { ToastHost(session: session) }
                     #if DEBUG
                     // Checks (WX_NO_ANIMATIONS): SwiftUI's animations off too (Automation turns off UIKit's),
                     // so what's drawn once automation says so is the screen, not a frame of a movement.
@@ -496,6 +496,8 @@ struct HomeView: View {
                                     default: ContentUnavailableView("Choose a list", icon: "list.bullet")
                                     }
                                 }
+                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { ToastPlace.shared.listMiddle = $0 }
+                                .onDisappear { ToastPlace.shared.listMiddle = nil }
                                 .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { withAnimation { listsShown = .all } })
                                 // The open to-do; none, and the list has its room (as on the Mac). In the split view's
                                 // own pane, so where the lists only fit over the rest, all of the rest is dimmed.
@@ -871,7 +873,7 @@ struct HomeView: View {
             else { (home, placement) = (.top, .bottom) }
         }
         guard canDrop(list, in: home) else {
-            session.showToast("Only the list's owner can move it into or out of a shared folder.")
+            session.showToast(.problem("Only its owner can move this list.", message: "Only the list's owner can move it into or out of a shared folder."))
             return
         }
         let id = list.id

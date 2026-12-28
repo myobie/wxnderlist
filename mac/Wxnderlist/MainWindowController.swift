@@ -99,12 +99,13 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         NotificationCenter.default.addObserver(self, selector: #selector(showToast(_:)), name: .showToast, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(searchFor(_:)), name: .searchFor, object: model)
         // The toast floats over the bottom of the to-do list.
-        toast.undoButton.target = self
+        toast.target = self
         toast.translatesAutoresizingMaskIntoConstraints = false
         tasks.view.addSubview(toast)
         NSLayoutConstraint.activate([
             toast.centerXAnchor.constraint(equalTo: tasks.view.centerXAnchor),
-            toast.bottomAnchor.constraint(equalTo: tasks.view.bottomAnchor, constant: -18),
+            toast.bottomAnchor.constraint(equalTo: tasks.view.bottomAnchor, constant: -14),
+            toast.leadingAnchor.constraint(greaterThanOrEqualTo: tasks.view.leadingAnchor, constant: 16),
         ])
         activityButton.bezelStyle = .texturedRounded
         activityButton.isBordered = false
@@ -372,7 +373,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     @objc func focusSearch(_ sender: Any?) { CommandBarPanel.toggle(self) }
 
     @objc func showToast(_ note: Notification) {
-        toast.show(note.userInfo?["message"] as? String ?? "", undo: note.userInfo?["undo"] as? Bool ?? false)
+        if let new = note.userInfo?["toast"] as? Toast { toast.show(new, palette: model.palette) } else if toast.toast?.kind == .working { toast.dismiss() }
     }
 
     @objc func undoFromToast(_ sender: Any?) {

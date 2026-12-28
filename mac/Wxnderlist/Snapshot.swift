@@ -1951,7 +1951,7 @@ extension Snapshot {
                 "url": TaskLinks.pasteboard.string(forType: .URL) ?? "",
                 "url_name": TaskLinks.pasteboard.string(forType: TaskLinks.urlName) ?? "",
             ],
-            "toast": controller.toast.isHidden ? "" : controller.toast.label.stringValue,
+            "toast": controller.toast.isHidden ? "" : controller.toast.toast?.message ?? "",
             "ids": Dictionary(((try? controller.model.store.fetchAll(TaskRecord.self)) ?? []).map { ($0.title, $0.id) }, uniquingKeysWith: { a, _ in a }),
         ]
     }

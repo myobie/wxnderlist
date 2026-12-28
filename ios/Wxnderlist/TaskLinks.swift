@@ -28,7 +28,7 @@ extension Session {
 
     private func copy(_ link: URL, to title: String) {
         Self.pasteboard.items = [[UTType.url.identifier: link, UTType.utf8PlainText.identifier: link.absoluteString]]
-        showToast("Copied a link to “\(title)”")
+        showToast(.done("Copied", message: "Copied a link to “\(title)”"))
     }
 
     /// A link handed to the app (onOpenURL, after AppState.open(url:) took the sign-in ones; the widget's rows, Copy Link's, the Add widget's, invites).

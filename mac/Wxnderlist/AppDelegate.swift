@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let first = added.first {
                 await MainActor.run {
                     let message = added.count == 1 ? "Added “\(first.title)” from the Share menu" : "Added \(added.count) to-dos from the Share menu"
-                    NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": message])
+                    model.say(.done("Added", message: message))
                 }
             }
         }

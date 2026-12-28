@@ -45,12 +45,13 @@ enum Importer {
         let token = model.account.token
         // A backup can take a while: say it started.
         if source.id == "wxnderlist" {
-            NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": String(localized: "Restoring the backup…")])
+            model.say(.working(String(localized: "Restoring the backup…")))
         }
         Task {
             do {
                 done(model, try await engine.importFiles(source, urls, server: server, token: token))
             } catch {
+                model.say(nil)
                 model.present(error)
             }
         }
@@ -64,8 +65,9 @@ enum Importer {
         if let type = UTType(filenameExtension: Backup.fileExtension) { panel.allowedContentTypes = [type] }
         guard panel.runModal() == .OK, let url = panel.url, let server = URL(string: model.account.server) else { return }
         let token = model.account.token
-        NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": String(localized: "Downloading the backup…")])
+        model.say(.working(String(localized: "Downloading the backup…")))
         Task {
+            defer { model.say(nil) }
             do {
                 let saved = try await Backup.download(server: server, token: token, to: url)
                 if let warning = saved.warning { model.present(AppError(warning)) }
@@ -144,7 +146,7 @@ enum Importer {
     }
 
     static func done(_ model: AppModel, _ result: ImportResult) {
-        NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": result.summary])
+        model.say(result.toast)
     }
 }
 
