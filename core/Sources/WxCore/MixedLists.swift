@@ -259,7 +259,9 @@ extension Store {
         let open = Dictionary(try lists().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         func canOpen(_ listID: String) -> Bool { listID == me.listID || open[listID] != nil }
         return try read { db in
-            let links = try ItemLinkRecord.filter(Column("task_id") == taskID || Column("other_task_id") == taskID).order(Column("id")).fetchAll(db)
+            // SQL, not GRDB's expressions: in a Debug build those take 20 KB of stack a level, and the iPhone
+            // reads this deep inside a screen being drawn (the main thread has 1 MB).
+            let links = try ItemLinkRecord.filter(sql: "task_id = ? OR other_task_id = ?", arguments: [taskID, taskID]).order(sql: "id").fetchAll(db)
             return try links.compactMap { link -> RelatedItem? in
                 if link.taskID == taskID {
                     if let other = try TaskRecord.fetchOne(db, key: link.otherTaskID) {
@@ -291,8 +293,10 @@ extension Store {
         guard let task = try fetch(TaskRecord.self, id: taskID) else { return false }
         let linked = Set(try relatedItems(to: taskID).compactMap { $0.item?.id }).union([taskID])
         let lists = Set(try lists().map(\.id)).union([task.listID])
+        func marks(_ count: Int) -> String { Array(repeating: "?", count: count).joined(separator: ", ") }
         return try read { db in
-            try TaskRecord.filter(lists.contains(Column("list_id")) && Column("completed") == false && !linked.contains(Column("id"))).limit(1).fetchOne(db) != nil
+            try TaskRecord.filter(sql: "list_id IN (\(marks(lists.count))) AND completed = 0 AND id NOT IN (\(marks(linked.count)))",
+                                  arguments: StatementArguments(Array(lists) + Array(linked))).limit(1).fetchOne(db) != nil
         }
     }
 
