@@ -4,7 +4,7 @@ defmodule Wx.RemindersTest do
 
   import Wx.SyncHelpers
   import Ecto.Query, only: [where: 2]
-  alias Wx.{Repeat, Reminders, Tasks, UserItems, UUIDv7}
+  alias Wx.{Repeat, Reminders, Repo, Tasks, UserItems, UUIDv7}
 
   test "setting a reminder schedules delivery; moving it makes the old job a no-op" do
     ann = user!("ann")
@@ -122,6 +122,22 @@ defmodule Wx.RemindersTest do
     t = reload(task)
     {:ok, result} = Tasks.update(user, t.id, Map.put(attrs, "revision", t.revision))
     result
+  end
+
+  test "someone removed from the list doesn't learn the new due date from their reminder" do
+    ann = user!("ann")
+    bob = user!("bob")
+    list = list!(ann, "Shop")
+    m = share!(ann, list, bob)
+    task = task!(ann, list, "Call the assembler", %{"due_date" => "2027-12-14"})
+    his = remind!(bob, task, relative(-1, "18:00"))
+    hers = remind!(ann, task, relative(-1, "18:00"))
+    {:ok, _} = Wx.Api.Router.call("DELETE", "list_memberships/#{m.id}", %{"revision" => reload(m).revision}, ann)
+
+    result = update_task!(ann, task, %{"due_date" => "2027-12-21"})
+    assert reload(his).remind_at == his.remind_at
+    refute bob.id in result.users
+    assert DateTime.compare(reload(hers).remind_at, ~U[2027-12-20 17:00:00Z]) == :eq
   end
 
   test "a relative reminder resolves from the due date and follows it, whoever moves it" do
@@ -273,5 +289,25 @@ defmodule Wx.RemindersTest do
     assert Repeat.next_date(~D[2026-01-31], "month", 1) == ~D[2026-02-28]
     assert Repeat.next_date(~D[2026-11-30], "day", 3) == ~D[2026-12-03]
     assert Repeat.next_date(~D[2024-02-29], "year", 1) == ~D[2025-02-28]
+  end
+
+  test "an email or push still waiting when someone is removed from the list isn't sent" do
+    ann = user!("ann")
+    bob = user!("bob")
+    list = list!(ann, "Shop")
+    m = share!(ann, list, bob)
+    task = task!(ann, list, "Call the assembler", %{"due_date" => "2027-12-14"})
+    r = remind!(bob, task, relative(-1, "18:00"))
+    update_task!(ann, task, %{"assignee_id" => bob.id})
+    assigned = %{"kind" => "assigned", "task_id" => task.id, "to" => bob.id}
+    reminder = %{"kind" => "reminder", "reminder_id" => r.id}
+    assert Wx.Notify.build(assigned) && Wx.Push.note(assigned) && Wx.Notify.build(reminder)
+
+    # Removed, and (as if the job ran between the two) the to-do still says it's theirs.
+    {:ok, _} = Wx.Api.Router.call("DELETE", "list_memberships/#{m.id}", %{"revision" => reload(m).revision}, ann)
+    Repo.update_all(where(Wx.Task, id: ^task.id), set: [assignee_id: bob.id])
+    refute Wx.Notify.build(assigned)
+    refute Wx.Push.note(assigned)
+    refute Wx.Notify.build(reminder)
   end
 end

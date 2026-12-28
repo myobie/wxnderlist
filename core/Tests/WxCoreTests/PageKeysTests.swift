@@ -134,6 +134,8 @@ import Testing
             case "return": .return
             case "backspace": .backspace
             case "delete": .delete
+            case "tab": .tab
+            case "backtab": .backtab
             default: key.hasPrefix("paste:") ? .paste(String(key.dropFirst(6))) : .type(key)
             }
             switch PageKeys.press(k, state, newID: newID) {
@@ -167,6 +169,40 @@ import Testing
             #expect(Set(removed) == Set(deleted.map { "row-" + $0 }), "\(name): rows deleted")
         }
         #expect(lastPlain == (c.plain ?? false), "\(name): the last key is \(lastPlain ? "plain" : "the page's")")
+    }
+
+    /// Tab on a selection: each item in it, the ends where they were in the words; other lines stay.
+    @Test func tabOnSeveralItems() throws {
+        let (lines, a, end) = Self.parseSelection(["A - Fr|uit", "A - Apples", "P ¶ Then", "B 1. Pe‖ars", "B 1. Figs"])
+        let to = try #require(end)
+        let deeper = try #require(PageKeys.indenting(by: 1, from: a, to: to, PageKeys.State(lines: lines, caret: a)))
+        #expect(deeper.state.lines.map(\.text) == ["\tFruit", "\tApples", "Then", "\tPears", "Figs"])
+        #expect(deeper.from == PageKeys.Caret(line: 0, offset: 3))
+        #expect(deeper.to == PageKeys.Caret(line: 3, offset: 3))
+        let back = try #require(PageKeys.indenting(by: -1, from: deeper.from, to: deeper.to, deeper.state))
+        #expect(back.state.lines == lines && back.from == a && back.to == to)
+        // A line the selection only reaches the start of isn't in it.
+        let first = try #require(PageKeys.indenting(by: 1, from: a, to: PageKeys.Caret(line: 1, offset: 0), PageKeys.State(lines: lines, caret: a)))
+        #expect(first.state.lines.map(\.text) == ["\tFruit", "Apples", "Then", "Pears", "Figs"])
+        #expect(PageKeys.indenting(by: 1, from: PageKeys.Caret(line: 2, offset: 0), to: PageKeys.Caret(line: 2, offset: 4), PageKeys.State(lines: lines, caret: a)) == nil)
+    }
+
+    @Test func numbersCountWithinTheirLevel() {
+        var n = PageText.Numbering()
+        #expect([0, 1, 1, 2, 1, 0, 1].map { n.next(block: "a", level: $0) } == [1, 1, 2, 1, 3, 2, 1])
+        #expect(n.next(block: "b", level: 0) == 1)
+        #expect((0...3).map { PageText.marker(.bullet, level: $0, number: 9) } == ["•", "◦", "▪\u{FE0E}", "•"])
+        #expect(PageText.marker(.number, level: 1, number: 2) == "2.")
+    }
+
+    @Test func theCaretGoesPastAnItemsTabs() {
+        let text = "Fruit\n\t\tApples"
+        #expect(PageFlat.pastTabs(7, from: 8, in: text) == 5)   // ← from the words
+        #expect(PageFlat.pastTabs(6, from: 0, in: text) == 8)
+        #expect(PageFlat.pastTabs(7, from: 14, in: text) == 8)
+        #expect(PageFlat.pastTabs(8, from: 9, in: text) == nil)
+        #expect(PageFlat.pastTabs(0, from: 1, in: "\tFruit") == 1)
+        #expect(PageFlat.pastTabs(1, from: 0, in: "a\tb") == nil)
     }
 
     /// The lines a page draws and the blocks they are again.

@@ -60,7 +60,7 @@ defmodule WxWeb.Endpoint do
   # could use them.
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint], log: {__MODULE__, :log_level, []}
 
-  @secret_paths [["sign_in", :secret], ["join", :secret], ["mail", :secret], ["calendar", :secret], ["mcp", :secret]]
+  @secret_paths [["sign_in", :secret], ["join", :secret], ["mail", :secret], ["calendar", :secret], ["mcp", :secret], ["connect", :secret]]
 
   @doc false
   def log_level(conn) do
@@ -75,8 +75,10 @@ defmodule WxWeb.Endpoint do
     if secret?, do: false, else: :info
   end
 
+  # Room for the biggest page (docs/limits.md): Plug's own default for JSON is 1 MB.
+  @most 8_000_000
   plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
+    parsers: [:urlencoded, {:multipart, length: @most, file_length: @most}, {:json, length: @most}],
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 

@@ -242,15 +242,55 @@ defmodule Wx.LinkPreview do
   defp public?({192, 0, 0, _}), do: false
   defp public?({198, b, _, _}) when b in 18..19, do: false
   defp public?({a, _, _, _}) when a >= 224, do: false
-  defp public?(_), do: true
+  defp public?({_, _, _, _}), do: true
+  # Only IPv4 is looked up; anything else is refused.
+  defp public?(_), do: false
+
+  # A name only starts where the one before it ended, so a long run of letters is read once.
+  @attribute ~r/(?<![a-zA-Z:_-])([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/
+
+  # Anyone can write the page, so finding its tags goes through it once, however it's made
+  # (a pattern like <title[^>]*>.*?</title> starts over at every <title).
+  defp tags(html, lower, name), do: for({at, stop} <- places(lower, "<" <> name, 0), do: binary_part(html, at, stop - at))
+
+  defp places(lower, open, from) do
+    case first_place(lower, open, from) do
+      {at, stop} -> [{at, stop} | places(lower, open, stop)]
+      :nomatch -> []
+    end
+  end
+
+  defp title(html, lower) do
+    with {_, start} <- first_place(lower, "<title", 0),
+         {stop, _} <- find(lower, "</title>", start),
+         do: binary_part(html, start, stop - start),
+         else: (_ -> nil)
+  end
+
+  # The next tag that opens with `open` (not one whose name only starts so): where it is, and where it ends.
+  defp first_place(lower, open, from) do
+    with {at, size} <- find(lower, open, from) do
+      if at + size < byte_size(lower) and word?(:binary.at(lower, at + size)) do
+        first_place(lower, open, at + size)
+      else
+        with {close, 1} <- find(lower, ">", at + size), do: {at, close + 1}
+      end
+    end
+  end
+
+  defp find(text, part, from), do: :binary.match(text, part, scope: {from, byte_size(text) - from})
+  defp word?(c), do: c in ?a..?z or c in ?0..?9 or c == ?_
 
   @doc "The preview in a page's HTML (fixtures/link_preview.json)."
   def parse(html, url) do
+    # The same bytes in the same places, to find tags in.
+    lower = String.downcase(html, :ascii)
+
     metas =
-      Regex.scan(~r/<meta\b[^>]*>/i, html)
-      |> Enum.flat_map(fn [tag] ->
+      tags(html, lower, "meta")
+      |> Enum.flat_map(fn tag ->
         attrs =
-          Regex.scan(~r/([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/, tag)
+          Regex.scan(@attribute, tag)
           |> Enum.reduce(%{}, fn m, acc ->
             [_, name | values] = m
             value = Enum.find(values, "", &(&1 != ""))
@@ -269,9 +309,9 @@ defmodule Wx.LinkPreview do
 
     title =
       (meta.("og:title") ||
-         case Regex.run(~r/<title\b[^>]*>(.*?)<\/title>/is, html) do
-           [_, t] -> decode(t)
-           _ -> nil
+         case title(html, lower) do
+           nil -> nil
+           t -> decode(t)
          end)
       |> case do
         nil -> nil
@@ -294,19 +334,19 @@ defmodule Wx.LinkPreview do
         d -> d |> String.split() |> Enum.join(" ") |> then(&if(&1 == "", do: nil, else: &1))
       end
 
-    %{title: title, image: image, description: description, icon: icon(html, url)}
+    %{title: title, image: image, description: description, icon: icon(html, lower, url)}
   rescue
     _ -> %{title: nil, image: nil, description: nil, icon: nil}
   end
 
   # The site's icon (fixtures/link_preview.json): the first apple-touch-icon, else the first
   # rel with the word icon; resolved, http(s) only, SVG skipped.
-  defp icon(html, url) do
+  defp icon(html, lower, url) do
     links =
-      Regex.scan(~r/<link\b[^>]*>/i, html)
-      |> Enum.flat_map(fn [tag] ->
+      tags(html, lower, "link")
+      |> Enum.flat_map(fn tag ->
         attrs =
-          Regex.scan(~r/([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/, tag)
+          Regex.scan(@attribute, tag)
           |> Enum.reduce(%{}, fn m, acc ->
             [_, name | values] = m
             Map.put_new(acc, String.downcase(name), Enum.find(values, "", &(&1 != "")))

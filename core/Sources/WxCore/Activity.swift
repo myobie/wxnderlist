@@ -58,7 +58,7 @@ extension Store {
         try marked(try activityItems(limit: limit), readAt: activityReadAt())
     }
 
-    private func activityReadAt() throws -> Date { ISOTime.date(try setting("activity_read_at")) ?? .distantPast }
+    func activityReadAt() throws -> Date { ISOTime.date(try setting("activity_read_at")) ?? .distantPast }
 
     /// The items, with which are unread.
     private func marked(_ items: [ActivityItem], readAt: Date) throws -> [ActivityItem] {

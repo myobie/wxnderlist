@@ -68,6 +68,7 @@ test-bin:
 	python3 bin/simctl_limits_test.py
 	python3 bin/self_host_test.py
 	python3 bin/files_backup_test.py
+	python3 bin/security_review_test.py
 	python3 bin/ios_environment_test.py
 
 build-core:

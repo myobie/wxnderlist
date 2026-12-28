@@ -32,8 +32,9 @@ extension PageText {
         var start = 0
         return text.components(separatedBy: "\n").map { line in
             let count = line.unicodeScalars.count
+            let words = start + tabs(line)  // (an item's level isn't marked)
             let mine = marks.compactMap { m -> PageMark? in
-                let s = max(m.start, start), e = min(m.end, start + count)
+                let s = max(m.start, words), e = min(m.end, start + count)
                 return e > s ? PageMark(m.name, s - start, e - start) : nil
             }
             start += count + 1

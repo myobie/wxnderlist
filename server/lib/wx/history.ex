@@ -163,10 +163,10 @@ defmodule Wx.History do
 
   # ── Reading ──────────────────────────────────────────────────────────────
 
-  @doc "A to-do's history (the to-do, its notes, comments and files), newest first."
-  def for_task(%User{} = user, task_id) do
+  @doc "A to-do's history (the to-do, its notes, comments and files), newest first: the newest `limit`."
+  def for_task(%User{} = user, task_id, limit \\ 1000) do
     with {:ok, task} <- readable_task(user, task_id) do
-      entries = Repo.all(from e in Entry, where: e.task_id == ^task.id, order_by: [asc: e.id])
+      entries = Repo.all(from e in Entry, where: e.task_id == ^task.id, order_by: [desc: e.id], limit: ^limit) |> Enum.reverse()
       {:ok, describe(entries, user)}
     end
   end
@@ -377,10 +377,10 @@ defmodule Wx.History do
   @doc """
   Puts a list back the way it was at a moment: to-dos made since are deleted, deleted ones come
   back, ones that moved away since come back too, changes are undone. A to-do that wasn't in the
-  list then and isn't now is another list's: it's left as it is.
+  list then and isn't now is another list's: it's left as it is. Only for someone who has joined the list.
   """
   def restore_list(%User{} = user, list_id, %DateTime{} = at) do
-    if Wx.UUIDv7.valid?(list_id) and Wx.Sync.Reads.readable_list?(user, list_id) do
+    if Wx.UUIDv7.valid?(list_id) and Wx.Sync.Reads.member_of_list?(user, list_id) do
       # The latest snapshot of each thing at or before the moment, and the things made after it.
       entities = Repo.all(from e in Entry, where: e.list_id == ^list_id, distinct: e.entity_id, select: {e.entity_id, e.entity})
 

@@ -122,6 +122,7 @@ defmodule Wx.Accounts do
              :ok <- agent_color_allowed(current, params),
              {:ok, _} <- current |> User.changeset(Map.take(params, ["name", "avatar_key"])) |> agent_color(params) |> update_row() do
           old_avatar(current, params)
+          if key = params["avatar_key"], do: Wx.Storage.Deletions.keep(key)
 
           users =
             Tree.bump_lists(Enum.map(lists, & &1.id), access, %{shared_folders: folder_ids, users: [user.id]})
@@ -298,6 +299,7 @@ defmodule Wx.Accounts do
   A signed URL to upload a new profile picture to; set `avatar_key` on the profile after.
   `byte_size` is the picture's size: the URL takes exactly that many bytes, for 15 minutes
   (`Wx.Storage.upload_url/3`), and they count toward the day's uploads (Wx.Rates).
+  An upload that isn't a picture within two days is deleted (`Wx.Storage.Deletions`).
   """
   def avatar_upload(%User{} = user, id, content_type, byte_size) do
     cond do
@@ -308,6 +310,7 @@ defmodule Wx.Accounts do
       true ->
         with :ok <- Wx.Storage.check_running() do
           key = "avatars/#{user.id}/#{UUIDv7.generate()}"
+          :ok = Wx.Storage.Deletions.later([key], DateTime.add(DateTime.utc_now(), 2, :day))
           {:ok, url} = Wx.Storage.upload_url(key, content_type, byte_size)
           {:ok, %{key: key, upload_url: url}}
         end

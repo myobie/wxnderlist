@@ -44,6 +44,30 @@ defmodule WxWeb.DetailPageTest do
     %{conn: sign_in(conn, ann), ann: ann, list: list, task: task, path: "/app/lists/#{list.id}?task=#{task.id}"}
   end
 
+  test "someone removed from the list, or only invited, gets nothing of its to-dos by asking for a selection", %{ann: ann, list: list, task: task} do
+    bob = user!("bob")
+    share!(ann, list, bob)
+    passports = subtask!(ann, task, "Passports", "a0")
+    m = Repo.get_by!(Wx.ListMembership, list_id: list.id, user_id: bob.id)
+    from = %{"kind" => "subtask", "id" => passports.id, "offset" => 0}
+    copy = fn conn ->
+      {:ok, view, _} = live(conn, "/app?task=#{task.id}")
+      render_hook(view, "page_copy_range", %{"from" => from, "to" => %{}})
+      assert_reply(view, %{markdown: markdown})
+      markdown
+    end
+
+    assert copy.(sign_in(build_conn(), bob)) =~ "Passports"
+
+    api!(ann, "DELETE", "list_memberships/#{m.id}", %{"revision" => m.revision})
+    subtask!(ann, task, "Surprise party", "a1")
+    assert copy.(sign_in(build_conn(), bob)) == ""
+
+    cy = user!("cy")
+    api!(ann, "POST", "list_memberships", %{"id" => Wx.UUIDv7.generate(), "list_id" => list.id, "email" => cy.email, "role" => "editor"})
+    assert copy.(sign_in(build_conn(), cy)) == ""
+  end
+
   test "a to-do opens as its page", %{conn: conn, path: path} do
     {:ok, view, _} = live(conn, path)
     assert has_element?(view, "#page-chips summary", "When")
@@ -118,6 +142,26 @@ defmodule WxWeb.DetailPageTest do
     {:ok, view, _} = live(conn, path)
     assert has_element?(view, ".wx-style-heading #page-text-b1", "Tiles")
     assert has_element?(view, ".wx-style-number .wx-page-gutter li", "2.")
+  end
+
+  test "an item under another is set in by its level, each level counting by itself", %{conn: conn, ann: ann, task: task, path: path} do
+    {:ok, _} =
+      Pages.create(ann, task.id, [
+        Map.put(text("b1", "Fruit\n\tApples\n\t\tRed"), "style", "bullet"),
+        Map.put(text("b2", "Pack\n\tCoat\n\tHat\nGo"), "style", "number")
+      ])
+
+    {:ok, _, html} = live(conn, path)
+
+    gutter = fn style ->
+      for li <- html |> LazyHTML.from_document() |> LazyHTML.query(".wx-style-#{style} .wx-page-gutter li") do
+        level = li |> LazyHTML.attribute("style") |> Enum.join() |> then(&Regex.run(~r/--level:\s*(\d+)/, &1))
+        {li |> LazyHTML.text() |> String.trim(), level |> List.last() |> String.to_integer()}
+      end
+    end
+
+    assert gutter.("bullet") == [{"•", 0}, {"◦", 1}, {"▪\uFE0E", 2}]
+    assert gutter.("number") == [{"1.", 0}, {"1.", 1}, {"2.", 1}, {"2.", 0}]
   end
 
   test "typing saves only what changed since editing began: an edit from another device stays", %{conn: conn, ann: ann, task: task, path: path} do

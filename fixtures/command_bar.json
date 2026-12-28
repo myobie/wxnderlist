@@ -1,5 +1,5 @@
 {
-  "description": "The ⌘K command bar's rules. Lists are [id, title, is_inbox]; a selected item is in list l1. `cases`: what a typed query matches among every command for the context (all words in the label, case-insensitive, 8 at most). `defaults`: what an empty bar shows (Recent aside): an item selected, its main commands, New to-do and New page, Go to's first two places and the last list opened; nothing selected, Add (to-do, page, link, file, list), three places and the two lists opened last. Go to skips where you are (`here`: list:<id> or smart:<kind>) and the Inbox and open list among recent lists; `add_to` is where something new goes (the open list, else the Inbox). `drills`: a drill-in's choices (the current appearance and font marked ✓ in `hints`; `appearance` and `font` are the settings as stored, system and theme when not given). WxCore (CommandBar) and the server (Wx.CommandBar) pass the same cases.",
+  "description": "The ⌘K command bar's rules. Lists are [id, title, is_inbox]; a selected item is in list l1. `cases`: what a typed query matches among every command for the context (all words in the label, case-insensitive, 8 at most). `defaults`: what an empty bar shows (Recent aside): an item selected, its main commands, New to-do and New page, Go to's first two places and the last list opened; nothing selected, Add (to-do, page, link, file, list), three places and the two lists opened last. Go to skips where you are (`here`: list:<id> or smart:<kind>) and the Inbox and open list among recent lists; `add_to` is where something new goes (the open list, else the Inbox). `drills`: a drill-in's choices (the current appearance and font marked ✓ in `hints`; `appearance` and `font` are the settings as stored, system and theme when not given). `drill_sections`: a drill-in as drawn, filtered by `query`: [title, whether it is a folder, its results]; the lists are in `groups` ([folder title or null, list ids], as fixtures/list_groups.json makes them), each folder titled, lists after a folder in a section with no title. WxCore (CommandBar) and the server (Wx.CommandBar) pass the same cases.",
   "lists": [["l0", "Inbox", true], ["l1", "Groceries", false], ["l2", "Garden", false], ["l3", "Trip", false]],
   "themes": ["Mint", "Nord Light", "Nord"],
   "cases": [
@@ -56,5 +56,18 @@
     { "drill": "font", "selected": null, "font": "serif", "ids": ["font:theme", "font:rounded", "font:serif", "font:mono", "font:grotesk"],
       "labels": ["The theme’s", "Rounded", "Serif", "Mono", "Grotesk"], "hints": ["", "", "✓", "", ""] },
     { "drill": "add-to", "selected": null, "ids": ["addto:l0", "addto:l1", "addto:l2", "addto:l3"], "labels": ["Inbox", "Groceries", "Garden", "Trip"] }
+  ],
+  "groups": [[null, ["l0"]], ["Home", ["l1", "l2"]], [null, ["l3"]]],
+  "drill_sections": [
+    { "drill": "move", "selected": { "title": "Milk", "kind": "todo", "completed": false, "starred": false }, "query": "",
+      "sections": [["Move to", false, ["move:l0"]], ["Home", true, ["move:l2"]], ["", false, ["move:l3"]]] },
+    { "drill": "move", "selected": { "title": "Milk", "kind": "todo", "completed": false, "starred": false }, "query": "gar",
+      "sections": [["Move to", false, []], ["Home", true, ["move:l2"]]] },
+    { "drill": "move", "selected": { "title": "Milk", "kind": "todo", "completed": false, "starred": false }, "query": "trip",
+      "sections": [["Move to", false, ["move:l3"]]] },
+    { "drill": "move", "selected": { "title": "Milk", "kind": "todo", "completed": false, "starred": false }, "query": "nothing", "sections": [] },
+    { "drill": "add-to", "selected": null, "query": "",
+      "sections": [["Add to", false, ["addto:l0"]], ["Home", true, ["addto:l1", "addto:l2"]], ["", false, ["addto:l3"]]] },
+    { "drill": "theme", "selected": null, "query": "nord", "sections": [["Theme", false, ["theme:Nord Light", "theme:Nord"]]] }
   ]
 }

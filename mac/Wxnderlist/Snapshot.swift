@@ -1080,6 +1080,9 @@ enum Snapshot {
                             await Settle.drain()
                         }
                     }
+                case "pageTab", "pageBacktab":
+                    ((controller.window?.firstResponder as? NSTextView) ?? controller.detail.pageEditor?.textView)?
+                        .doCommand(by: verb == "pageTab" ? #selector(NSResponder.insertTab(_:)) : #selector(NSResponder.insertBacktab(_:)))
                 case "pageReturn":
                     ((controller.window?.firstResponder as? NSTextView) ?? controller.detail.pageEditor?.textView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
                 case "pagePaste":
@@ -1784,9 +1787,10 @@ extension Snapshot {
     static func commandBar() -> [String: Any] {
         guard let bar = CommandBarPanel.current, bar.isVisible else { return ["open": false] }
         let sections: [String] = bar.rows.compactMap { if case .header(let title) = $0 { title } else { nil } }
+        let folders: [String] = bar.rows.compactMap { if case .folder(let title) = $0 { title } else { nil } }
         return ["open": true, "rows": bar.shown.count, "height": bar.card.frame.height, "width": bar.card.frame.width,
                 "chosen": bar.chosen, "scrim": bar.scrim?.isVisible ?? false,
-                "row_height": bar.table.rowHeight, "sections": sections,
+                "row_height": bar.table.rowHeight, "sections": sections, "folders": folders,
                 "fits": bar.fits, "drill": bar.drill ?? "", "ids": bar.shown.map(\.id),
                 "labels": bar.shown.map { bar.parts($0).text }, "scrolls": bar.table.frame.height > bar.scroll.frame.height + 2]
     }

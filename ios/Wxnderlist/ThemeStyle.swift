@@ -479,9 +479,8 @@ struct ScreenTitle: View {
 /// A section heading, as the "Completed" one looks ("Lists", a list's name over its to-dos).
 /// Settings and signing in keep the system's.
 struct Heading: View {
-    /// From the screen's edge. The big title is 20 in, but its larger letters have more room at their left:
-    /// this lines the two up by eye.
-    static let leading: CGFloat = 21.5
+    /// From the screen's edge: 12 in from the cards', which are 16 in (a letter has a little room at its left).
+    static let leading: CGFloat = 27.5
     @CurrentSession private var session
     let text: Text
     init(_ text: String) { self.text = Text(LocalizedStringKey(text)) }
@@ -493,15 +492,28 @@ struct Heading: View {
     }
 }
 
+/// The chevron after a heading that folds: down while its rows show, right while they're hidden.
+/// Pointing down it's 10 across and 8 from the words; it turns around its centre.
+struct HeadingArrow: View {
+    let open: Bool
+    var body: some View {
+        WxImage("chevron.right.bold.16", size: 15.25)
+            .rotationEffect(.degrees(open ? 90 : 0))
+            .padding(.leading, 5.4)
+            .accessibilityHidden(true)
+    }
+}
+
 extension View {
     /// What every section heading looks like: 15 semibold in the buttons' colour, in the case it's written in.
     func headingStyle(_ swatch: Swatch) -> some View {
         font(.subheadline.weight(.semibold)).textCase(nil).foregroundStyle(swatch.buttons)
     }
 
-    /// A heading's place among a list's cards: 22 from the card above to its capitals, 16 from its baseline to the card below.
-    func headingRoom() -> some View {
-        frame(maxWidth: .infinity, minHeight: 39, alignment: .leading).padding(.top, 5.5)
+    /// A heading's place among a list's cards: 24 from the card above to its capitals, 16 from its baseline to the card below.
+    /// `underFolded`: right under a folded heading, 32 from that one's baseline to its capitals.
+    func headingRoom(underFolded: Bool = false) -> some View {
+        frame(maxWidth: .infinity, minHeight: 39, alignment: .leading).padding(.top, underFolded ? 1.5 : 7.5)
     }
 }
 

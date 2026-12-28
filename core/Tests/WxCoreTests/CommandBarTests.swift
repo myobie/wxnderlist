@@ -69,6 +69,9 @@ struct CommandBarFixtures: Decodable {
     let cases: [Case]
     let defaults: [Default]
     let drills: [Drill]
+    struct Sections: Decodable { let drill: String; let selected: Selected?; let query: String; let sections: [[JSONValue]] }
+    let groups: [[JSONValue]]
+    let drill_sections: [Sections]
 }
 
 @Suite struct CommandBarFixtureTests {
@@ -104,6 +107,20 @@ struct CommandBarFixtures: Decodable {
                                              here: c.here, clipboardURL: c.clipboard, recentLists: c.recent_lists)
             #expect(CommandBar.defaults(context).map(\.id) == c.results, "\(c.here ?? "")")
             #expect(context.addTo.map(CommandBar.name) == c.add_to)
+        }
+    }
+
+    @Test func drillInsAsDrawn() throws {
+        let (f, lists) = try load()
+        let groups = f.groups.map { g in
+            ListGroup(folder: g[0].stringValue.map { .init(id: $0, title: $0) }, lists: g[1].arrayValue!.map { id in lists.first { $0.id == id.stringValue }! })
+        }
+        for d in f.drill_sections {
+            let context = CommandBar.Context(selected: task(d.selected), lists: lists, groups: groups, themes: f.themes, soundOn: true)
+            let shown = CommandBar.drillSections(d.drill, query: d.query, context)
+            #expect(shown.map(\.title) == d.sections.map { $0[0].stringValue! }, "\(d.drill) \(d.query)")
+            #expect(shown.map(\.isFolder) == d.sections.map { $0[1].boolValue! }, "\(d.drill) \(d.query)")
+            #expect(shown.map { $0.results.map(\.id) } == d.sections.map { $0[2].arrayValue!.map { "command:" + $0.stringValue! } }, "\(d.drill) \(d.query)")
         }
     }
 

@@ -15,15 +15,22 @@ defmodule Wx.Storage.Deletions do
   schema "storage_deletions" do
     field :attempts, :integer, default: 0
     field :created_at, :utc_datetime_usec
+    field :due_at, :utc_datetime_usec
   end
 
   @batch 2_000
 
-  @doc "These keys' bytes are to go. Call it in the transaction that deletes their rows."
-  def later(keys) do
+  @doc "These keys' bytes are to go (once it's `due_at`, if given). Call it in the transaction that deletes their rows."
+  def later(keys, due_at \\ nil) do
     now = DateTime.utc_now()
-    rows = for key <- Enum.uniq(keys), key != nil, do: %{key: key, attempts: 0, created_at: now}
+    rows = for key <- Enum.uniq(keys), key != nil, do: %{key: key, attempts: 0, created_at: now, due_at: due_at}
     for chunk <- Enum.chunk_every(rows, 5_000), do: Repo.insert_all(__MODULE__, chunk, on_conflict: :nothing)
+    :ok
+  end
+
+  @doc "This key's bytes are in use: they stay. Call it in the transaction that starts using them."
+  def keep(key) do
+    Repo.delete_all(from d in __MODULE__, where: d.key == ^key)
     :ok
   end
 
@@ -32,7 +39,7 @@ defmodule Wx.Storage.Deletions do
   def run([]), do: 0
 
   def run(keys) do
-    query = if keys, do: from(d in __MODULE__, where: d.key in ^keys), else: from(d in __MODULE__, order_by: [d.attempts, d.created_at], limit: @batch)
+    query = if keys, do: from(d in __MODULE__, where: d.key in ^keys), else: from(d in due(), order_by: [d.attempts, d.created_at], limit: @batch)
 
     failed =
       for %{key: key} <- Repo.all(query), not deleted?(key) do
@@ -44,8 +51,10 @@ defmodule Wx.Storage.Deletions do
     length(failed)
   end
 
-  @doc "How many are waiting, and since when."
-  def waiting, do: Repo.one(from d in __MODULE__, select: %{count: count(), oldest: min(d.created_at)})
+  @doc "How many are waiting that could have gone, and since when."
+  def waiting, do: Repo.one(from d in due(), select: %{count: count(), oldest: min(d.created_at)})
+
+  defp due, do: from(d in __MODULE__, where: is_nil(d.due_at) or d.due_at <= ^DateTime.utc_now())
 
   # Bytes that weren't there count as gone (S3 says so itself).
   defp deleted?(key) do

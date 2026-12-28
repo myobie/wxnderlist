@@ -12,8 +12,8 @@ defmodule WxWeb.SettingsPane do
   alias WxWeb.SettingsPage
 
   @smart ~w(assigned starred today tomorrow agents all completed)
-  # Imports from other apps are read into memory; a backup isn't (Wx.Backup).
-  @max_import 500_000_000
+  # Imports from other apps are read into memory (all the files together); a backup isn't (Wx.Backup).
+  @max_import 50_000_000
 
   @impl true
   def mount(socket) do
@@ -132,13 +132,15 @@ defmodule WxWeb.SettingsPane do
     # A backup is restored straight from the uploaded file on disk (it can be
     # gigabytes); other imports are read into memory, so they stay smaller.
     first = List.first(socket.assigns.uploads.wunderlist.entries)
+    # The sizes as the browser gave them; each file is measured again before it's read.
+    too_large = source != "wxnderlist" and socket.assigns.uploads.wunderlist.entries |> Enum.map(& &1.client_size) |> Enum.sum() > @max_import
 
     files =
       consume_uploaded_entries(socket, :wunderlist, fn %{path: path}, entry ->
         cond do
           source == "wxnderlist" and entry.ref == first.ref -> {:ok, %{"name" => entry.client_name, "restored" => Wx.Backup.restore(user, path)}}
           source == "wxnderlist" -> {:ok, %{"name" => entry.client_name}}
-          entry.client_size > @max_import -> {:ok, %{"name" => entry.client_name, "too_large" => true}}
+          too_large or File.stat!(path).size > entry.client_size -> {:ok, %{"name" => entry.client_name, "too_large" => true}}
           true -> {:ok, %{"name" => entry.client_name, "content" => File.read!(path)}}
         end
       end)

@@ -27,6 +27,17 @@ struct LinkPreviewFixtures: Decodable {
         }
     }
 
+    /// Anyone on a shared list can add a link to a page of their own.
+    @Test func aPageMadeToBeSlowToReadIsReadAtOnce() {
+        for part in ["<title>", "<title ", "<titles", "<meta ", "<metas", "<link ", "a"] {
+            for (before, after) in [("", ""), ("<meta ", ">"), ("<link rel=", "='")] {
+                let html = before + String(repeating: part, count: 512 * 1024 / part.utf8.count) + after
+                let took = ContinuousClock().measure { _ = LinkPreview.parse(html: html, url: URL(string: "https://example.com/")!) }
+                #expect(took < .seconds(5), "\(before)\(part)… took \(took)")
+            }
+        }
+    }
+
     @Test func anUnreadablePageIsRememberedAsEmpty() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wx-lp-\(UUID().uuidString)")
         let previews = LinkPreviews(directory: dir)

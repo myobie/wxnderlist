@@ -1,0 +1,3 @@
+MCP tools, assistants and agents. In server/lib/wx/mcp* and wx_web. Read docs/mcp-oauth.md, docs/mcp-apps.md and docs/your-claude.md first, then every tool and resource, its scope in Wx.MCP.Scopes, acting as a person against acting as an agent, creating and removing agents, MCP Apps HTML, and the wx CLI and its own MCP server in core/.
+
+Look for: tools that do more than their scope says; tools without a scope; an agent reaching lists or people it was not given; access kept after a person removes an agent or is removed themselves; tools that skip the checks the sync API makes; injection in the HTML views; text from other people that is passed on as if it were instructions without a label; unbounded results or work.

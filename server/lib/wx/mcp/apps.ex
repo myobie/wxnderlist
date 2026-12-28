@@ -143,8 +143,7 @@ defmodule Wx.MCP.Apps do
     case method do
       "initialize" ->
         supported = supported?(get_in(params, ["capabilities"]) || %{})
-        client = params["clientInfo"] || %{}
-        Logger.info("MCP initialize: client=#{client["name"]}/#{client["version"]} protocol=#{params["protocolVersion"]} apps=#{supported}")
+        Logger.info("MCP initialize: #{client(params)} apps=#{supported}")
 
         with {:ok, result} <- next.() do
           {:ok, if(supported, do: advertise(result), else: result)}
@@ -204,4 +203,13 @@ defmodule Wx.MCP.Apps do
     marks = if(opts[:read_only], do: ~s( data-read-only="true"), else: "") <> if(home, do: ~s( data-home="true"), else: "")
     if marks == "", do: @html, else: String.replace(@html, "<html>", "<html#{marks}>", global: false)
   end
+
+  @doc "What an assistant says it is, for the log: one line, and not a long one, whatever it sent."
+  def client(params) do
+    info = if is_map(params["clientInfo"]), do: params["clientInfo"], else: %{}
+    "client=#{word(info["name"])}/#{word(info["version"])} protocol=#{word(params["protocolVersion"])}"
+  end
+
+  defp word(value) when is_binary(value), do: value |> String.slice(0, 60) |> inspect()
+  defp word(_), do: "?"
 end

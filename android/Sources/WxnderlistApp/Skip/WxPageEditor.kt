@@ -6,6 +6,9 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -19,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -31,6 +35,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -61,6 +71,8 @@ import kotlinx.coroutines.withContext
 
 /// What separates the parts of `labels` and `photos`, one part per line.
 private const val SEP = '\u001F'
+/// How much further in each level of a list is.
+private const val NEST = 24f
 
 /// The page as one text field (`PageOne.swift` keeps its lines and writes them).
 ///
@@ -69,17 +81,21 @@ private const val SEP = '\u001F'
 /// s subtask, S subtask done, d divider, l link, f file, p photo. `labels`: per line, a number's
 /// "1.", a link's title and address (split by \u001E), a file's name and size. `photos`: per line,
 /// a downloaded photo's path. `drawn` counts the times Swift drew the page again (its text replaces
-/// what's shown, the caret at `caret`, or where it was when that's -1). Each new `focusAsks` takes
+/// what's shown, the caret at `caret` (selecting to `caretEnd`), or where it was when that's -1). Each new `focusAsks` takes
 /// the keyboard. `palette`: text, secondary, tertiary, accent, border, fill, on-accent (CSS).
 ///
 /// The field owns its text: each change goes to `edit` (start, end, the text put there, whether it
 /// was Backspace), which applies the page's rules and answers "" (keep the field's own change) or
 /// "caret\u0001text" (show this instead). `tap(line, 0)` is a subtask's box or a link or file;
-/// `tap(line, 1)` its ⋯.
+/// `tap(line, 1)` its ⋯. `place(start, end, 0)`: where the selection is now (-1: the keyboard went);
+/// with 1 or -1, Tab or ⇧Tab on it (true: the page took it).
+///
+/// An item under another starts with a tab for each level (WxCore's PageIndent.swift). They're drawn
+/// as nothing, the paragraph set in that much further, and the caret never goes among them.
 @Composable
 fun WxPageEditor(
-    text: String, kinds: String, labels: String, photos: String, drawn: Int, caret: Int, focusAsks: Int, palette: String,
-    edit: (Int, Int, String, Boolean) -> String, tap: (Int, Int) -> Unit, modifier: Modifier
+    text: String, kinds: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
+    edit: (Int, Int, String, Boolean) -> String, place: (Int, Int, Int) -> Boolean, tap: (Int, Int) -> Unit, modifier: Modifier
 ) {
     val density = LocalDensity.current
     val colors = remember(palette) { palette.split("|").map(::cssColor) }
@@ -89,7 +105,7 @@ fun WxPageEditor(
     if (drawn != shownDrawn) {
         shownDrawn = drawn
         if (caret >= 0) {
-            value = TextFieldValue(text, TextRange(minOf(caret, text.length)))
+            value = TextFieldValue(text, TextRange(minOf(caret, text.length), minOf(maxOf(caret, caretEnd), text.length)))
         } else if (value.text != text) {
             val at = minOf(value.selection.start, text.length)
             value = TextFieldValue(text, TextRange(at))
@@ -97,6 +113,13 @@ fun WxPageEditor(
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusAsks) { if (focusAsks > 0) focus.requestFocus() }
+    var focused by remember { mutableStateOf(false) }
+    // (Only with the keyboard up: a real one has Tab.)
+    @OptIn(ExperimentalLayoutApi::class)
+    val typing = focused && WindowInsets.isImeVisible
+    LaunchedEffect(typing, value.selection, kinds) {
+        if (typing) place(value.selection.min, value.selection.max, 0) else place(-1, -1, 0)
+    }
     val labelList = remember(labels) { labels.split(SEP) }
     val photoList = remember(photos) { photos.split(SEP) }
     val bitmaps = remember { mutableStateMapOf<String, ImageBitmap>() }
@@ -127,6 +150,8 @@ fun WxPageEditor(
                 val t = new.text
                 value = if (new.selection.collapsed && at > 0 && t[at - 1] == '\n' && lineAt(t, at) == tappedLine + 1) {
                     new.copy(selection = TextRange(at - 1))
+                } else if (new.selection.collapsed && kinds.getOrElse(lineAt(t, at)) { 't' }.let { it == 'b' || it == 'n' }) {
+                    new.copy(selection = TextRange(pastTabs(t, at, if (old.selection.collapsed) old.selection.start else -1)))
                 } else new
                 tappedLine = -1
             } else {
@@ -158,6 +183,16 @@ fun WxPageEditor(
         },
         modifier = modifier
             .focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { e ->
+                // Tab in a list; elsewhere it's the system's.
+                val inItem = kinds.getOrElse(lineAt(value.text, value.selection.min)) { 't' }.let { it == 'b' || it == 'n' }
+                if (e.key != Key.Tab || !inItem) false
+                else {
+                    if (e.type == KeyEventType.KeyDown) place(value.selection.min, value.selection.max, if (e.isShiftPressed) -1 else 1)
+                    true
+                }
+            }
             .testTag("page-text")
             .pointerInput(kinds) {
                 awaitEachGesture {
@@ -181,7 +216,7 @@ fun WxPageEditor(
                 val t = value.text
                 val d = density.density
                 var start = 0
-                var number = 0
+                val counts = ArrayList<Int>()
                 for ((i, piece) in t.split('\n').withIndex()) {
                     val end = start + piece.length
                     val kind = kinds.getOrElse(i) { 't' }
@@ -193,12 +228,24 @@ fun WxPageEditor(
                     val bottom = l.getLineBottom(last)
                     val mid = (top + firstBottom) / 2
                     val label = labelList.getOrElse(i) { "" }
-                    if (kind == 'n') number++ else number = 0
+                    val level = if (kind == 'b' || kind == 'n') piece.length - piece.trimStart('\t').length else 0
+                    val nest = level * NEST * d
+                    if (kind == 'n') {
+                        // Each level counts by itself, from 1 again under each item above it.
+                        while (counts.size > level + 1) counts.removeAt(counts.size - 1)
+                        while (counts.size <= level) counts.add(0)
+                        counts[level]++
+                    } else counts.clear()
                     when (kind) {
-                        'b' -> drawCircle(color(1), radius = 3f * d, center = Offset(12f * d, mid))
+                        // •, ◦ and ▪ by level, as on the other clients.
+                        'b' -> when (level % 3) {
+                            0 -> drawCircle(color(1), radius = 3f * d, center = Offset(12f * d + nest, mid))
+                            1 -> drawCircle(color(1), radius = 2.5f * d, center = Offset(12f * d + nest, mid), style = Stroke(1.2f * d))
+                            else -> drawRect(color(1), topLeft = Offset(9.5f * d + nest, mid - 2.5f * d), size = Size(5f * d, 5f * d))
+                        }
                         'n' -> {
-                            val m = measurer.measure(AnnotatedString(label.ifEmpty { "$number." }), TextStyle(color = color(1), fontSize = 16.sp))
-                            drawText(m, topLeft = Offset(24f * d - m.size.width, mid - m.size.height / 2))
+                            val m = measurer.measure(AnnotatedString(label.ifEmpty { "${counts[level]}." }), TextStyle(color = color(1), fontSize = 16.sp))
+                            drawText(m, topLeft = Offset(24f * d + nest - m.size.width, mid - m.size.height / 2))
                         }
                         'q' -> drawRect(color(4), topLeft = Offset(2f * d, top + 2f * d), size = Size(3f * d, bottom - top - 4f * d))
                         's', 'S' -> {
@@ -284,6 +331,18 @@ internal fun change(old: TextFieldValue, b: String): Triple<Int, Int, String> {
     return Triple(p, ea, b.substring(p, eb))
 }
 
+/// Where the caret goes when it's put at `at`, among the tabs before an item's words: to the words, or
+/// (left from the words) to the end of the line above (WxCore's PageFlat.pastTabs).
+internal fun pastTabs(text: String, at: Int, old: Int): Int {
+    if (at !in text.indices || text[at] != '\t') return at
+    var start = at
+    while (start > 0 && text[start - 1] == '\t') start--
+    if (start > 0 && text[start - 1] != '\n') return at
+    var words = at
+    while (words < text.length && text[words] == '\t') words++
+    return if (at == old - 1 && words == old && start > 0) start - 1 else words
+}
+
 /// The line (paragraph) a place in the text is on.
 private fun lineAt(text: String, offset: Int): Int {
     var n = 0
@@ -299,7 +358,10 @@ private fun lineAt(text: String, offset: Int): Int {
 /// in the text (the caret, a selection) are the same in both.
 private fun styled(t: AnnotatedString, kinds: String, colors: List<Color>): AnnotatedString {
     val text = t.text
-    val b = AnnotatedString.Builder(text.replace('\n', '\u200B'))
+    val b = AnnotatedString.Builder(text.split('\n').withIndex().joinToString("\u200B") { (i, line) ->
+        val words = if (kinds.getOrElse(i) { 't' }.let { it == 'b' || it == 'n' }) line.trimStart('\t') else line
+        "\u200B".repeat(line.length - words.length) + words
+    })
     var start = 0
     for ((i, piece) in text.split('\n').withIndex()) {
         val end = start + piece.length
@@ -316,7 +378,7 @@ private fun styled(t: AnnotatedString, kinds: String, colors: List<Color>): Anno
         when (kind) {
             'h' -> { span(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)); para(height(38f)) }
             'H' -> { span(SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)); para(height(32f)) }
-            'b', 'n' -> para(indented(30f, 30f))
+            'b', 'n' -> (piece.length - piece.trimStart('\t').length).let { para(indented(30f, 30f + it * NEST)) }
             's' -> para(indented(38f, 30f))
             'S' -> {
                 para(indented(38f, 30f))

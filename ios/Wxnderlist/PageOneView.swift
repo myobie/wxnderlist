@@ -159,6 +159,18 @@ final class PageOneTextView: PageTextView {
         super.scrollRectToVisible(rect, animated: animated)
     }
 
+    /// Tab and ⇧Tab on a keyboard, in a list (elsewhere they're the system's).
+    override var keyCommands: [UIKeyCommand]? {
+        guard inList else { return super.keyCommands }
+        let tab = UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tabKey(_:)))
+        let back = UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(tabKey(_:)))
+        tab.wantsPriorityOverSystemBehavior = true
+        back.wantsPriorityOverSystemBehavior = true
+        return (super.keyCommands ?? []) + [tab, back]
+    }
+
+    @objc func tabKey(_ command: UIKeyCommand) { _ = editor?.indent(by: command.modifierFlags.contains(.shift) ? -1 : 1) }
+
     override func copy(_ sender: Any?) {
         if editor?.copySelection() == true { return }
         super.copy(sender)
@@ -535,6 +547,7 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
         textView.onBackspace = { [weak self] _ in self?.backspace() ?? false }
         textView.onPaste = { [weak self] pasteboard in self?.paste(pasteboard) ?? false }
         textView.onBlock = { [weak self] item, _ in self?.chooseBlock(item) }
+        textView.onIndent = { [weak self] by in _ = self?.indent(by: by) }
         textView.watchEdges()
         layout.heightsChanged = { [weak self] in self?.relayout() }
         #if DEBUG
@@ -675,8 +688,14 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
         switch line.kind {
         case .text:
             let indent = D.paragraphInset + (line.style?.isList == true ? (line.style == .quote ? D.quoteIndent : D.listIndent) : 0)
+            // An item under another: its tabs, then its words, its other lines under them.
+            let level = PageText.level(line.text, line.style)
             p.firstLineHeadIndent = indent
-            p.headIndent = indent
+            p.headIndent = indent + CGFloat(level) * D.nestIndent
+            if PageText.nests(line.style) {
+                p.tabStops = (0..<level).map { NSTextTab(textAlignment: .left, location: indent + CGFloat($0 + 1) * D.nestIndent) }
+                p.defaultTabInterval = D.nestIndent
+            }
             // (A subtask has its own room above it: as far from the writing above as below.)
             if lastOfBlock { p.paragraphSpacing = next?.kind == .subtask ? D.paragraphPadding : 2 * D.paragraphPadding }
             if previous?.block != line.block {
@@ -722,10 +741,14 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
         programmatic = false
     }
 
+    /// Where the selection was last (which way the caret moved: `settleCaret`).
+    private var lastSelection = NSRange(location: 0, length: 0)
+
     func setSelection(_ range: NSRange) {
         programmatic = true
         textView.selectedRange = range
         programmatic = false
+        lastSelection = range
         textView.typingAttributes = attributes(caretLine)
         publishSelection()
     }
@@ -795,7 +818,7 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
                 layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, _, _ in r = r.union(used.offsetBy(dx: inset.left, dy: inset.top)) }
             }
             // From where its words start (the room beside them isn't the line's).
-            let left = paragraph(i).firstLineHeadIndent
+            let left = paragraph(i).headIndent
             if r.minX < left { r = CGRect(x: left, y: r.minY, width: max(1, r.maxX - left), height: r.height) }
             rects.append(r)
         }
@@ -831,6 +854,7 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
     }
 
     func publishSelection() {
+        textView.inList = lines.indices.contains(caretLine) && PageText.nests(lines[caretLine].style)
         let range = textView.selectedRange
         #if DEBUG
         if layout.selection != range { layout.selection = range }
@@ -857,11 +881,9 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
     /// Bullets, numbers and quotes' bars beside their lines.
     func drawMarks(origin: CGPoint) {
         let starts = PageFlat.starts(lines)
-        var number = 0
-        var lastBlock: String?
+        var numbering = PageText.Numbering()
         let font = PageStyle.font(nil, design: swatch.appearance.font.systemDesign)
         for (i, line) in lines.enumerated() {
-            defer { lastBlock = line.block }
             guard line.isWriting, let style = line.style, style.isList else { continue }
             let start = starts[i]
             var rect: CGRect
@@ -880,11 +902,11 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
                 UIBezierPath(roundedRect: CGRect(x: D.paragraphInset, y: rect.minY, width: D.quoteBar, height: rect.height), cornerRadius: D.quoteBar / 2).fill()
                 continue
             }
-            number = lastBlock == line.block ? number + 1 : 1
-            let marker = style == .bullet ? "•" : "\(number)."
+            let level = PageText.level(line.text, style)
+            let marker = PageText.marker(style, level: level, number: numbering.next(block: line.block, level: level))
             let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(swatch.fgSecondary)]
             let firstLine = start >= storage.length ? rect : layoutManager.lineFragmentUsedRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: start), effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
-            (marker as NSString).draw(at: CGPoint(x: D.paragraphInset + 8, y: firstLine.minY), withAttributes: attrs)
+            (marker as NSString).draw(at: CGPoint(x: D.paragraphInset + 8 + CGFloat(level) * D.nestIndent, y: firstLine.minY), withAttributes: attrs)
         }
     }
 
@@ -929,6 +951,7 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
         let selection = view.selectedRange
         if text.isEmpty, selection.length == 0, range.length > 0, NSMaxRange(range) == selection.location,
            (storage.string as NSString).rangeOfComposedCharacterSequence(at: range.location).length == range.length { return true }
+        if text == "\t", indent(by: 1, range) { return false }
         if text == "\n", range.length == 0, let slash = editing.slash {
             if let first = PageSlash.items(matching: slash.query).first { choose(first) }
             return false
@@ -943,6 +966,25 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
         }
         apply(edit, from: old)
         return false
+    }
+
+    /// Tab (1), ⇧Tab (-1) and the bar's buttons: the item the caret is in, or those in the selection,
+    /// a level deeper or less. False: no list item there.
+    func indent(by step: Int, _ range: NSRange? = nil) -> Bool {
+        guard textView.markedTextRange == nil,
+              let done = PageFlat.indent(range ?? textView.selectedRange, by: step, in: state()) else { return false }
+        apply(done.edit, from: lines)
+        setSelection(done.range)
+        return true
+    }
+
+    /// The caret is never among the tabs before an item's words (`PageFlat.pastTabs`).
+    private func settleCaret() {
+        let now = textView.selectedRange, old = lastSelection
+        lastSelection = now
+        guard now.length == 0, textView.markedTextRange == nil, PageText.nests(lines.indices.contains(caretLine) ? lines[caretLine].style : nil),
+              let at = PageFlat.pastTabs(now.location, from: old.length == 0 ? old.location : -1, in: storage.string) else { return }
+        setSelection(NSRange(location: at, length: 0))
     }
 
     /// Backspace: the page's rules (a selection goes at once, rows and all). True: the page took it.
@@ -1011,6 +1053,7 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
 
     func textViewDidChangeSelection(_ view: UITextView) {
         guard !programmatic else { return }
+        settleCaret()
         // Moving the caret leaves a selected block and a shortcut.
         if editing.selected != nil { editing.selected = nil }
         textView.typingAttributes = attributes(caretLine)

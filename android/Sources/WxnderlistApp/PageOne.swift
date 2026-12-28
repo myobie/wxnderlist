@@ -14,12 +14,15 @@ struct PageOneView: View {
     var subtaskRequest = 0
     /// Link, Photo or File chosen from the "/" menu: the to-do opens its picker.
     var chose: (PageSlashItem) -> Void = { _ in }
+    /// The page while the caret is in a bullet or numbered item (else nil): the to-do shows Outdent and Indent.
+    var inList: (PageOne?) -> Void = { _ in }
     @State var page: PageOne
 
-    init(session: Session, taskID: String, subtaskRequest: Int = 0, chose: @escaping (PageSlashItem) -> Void = { _ in }) {
+    init(session: Session, taskID: String, subtaskRequest: Int = 0, inList: @escaping (PageOne?) -> Void = { _ in }, chose: @escaping (PageSlashItem) -> Void = { _ in }) {
         self.session = session
         self.subtaskRequest = subtaskRequest
         self.chose = chose
+        self.inList = inList
         _page = State(initialValue: PageOne(session: session, taskID: taskID))
     }
 
@@ -43,7 +46,8 @@ struct PageOneView: View {
         }
             .onChange(of: subtaskRequest) { _, _ in page.subtaskAtEnd() }
             .onChange(of: session.version) { _, _ in page.storeChanged() }
-            .onDisappear { page.flush() }
+            .onChange(of: page.inItem) { _, now in inList(now ? page : nil) }
+            .onDisappear { page.flush(); inList(nil) }
             .confirmationDialog(menuTitle, isPresented: Binding(get: { page.menu != nil }, set: { if !$0 { page.menu = nil } })) {
                 if let line = page.menu { menuItems(line) }
             }
@@ -108,7 +112,8 @@ struct PageEditorView: View {
         #if os(Android)
         ComposeView {
             PageEditorComposer(text: page.text, kinds: page.kinds, labels: page.labels, photos: page.photoPaths, drawn: page.drawn,
-                               caret: page.caretAt, focusAsks: page.focusAsks, palette: palette, edit: { a, b, put, back in page.edit(a, b, put, back: back) },
+                               caret: page.caretAt, caretEnd: page.caretEnd, focusAsks: page.focusAsks, palette: palette, edit: { a, b, put, back in page.edit(a, b, put, back: back) },
+                               place: { a, b, step in page.place(a, b, step: step) },
                                tap: { line, spot in page.tap(line, more: spot == 1) })
         }
         #else
@@ -125,28 +130,32 @@ struct PageEditorComposer: ContentComposer {
     let photos: String
     let drawn: Int
     let caret: Int
+    let caretEnd: Int
     let focusAsks: Int
     let palette: String
     let edit: (Int, Int, String, Bool) -> String
+    let place: (Int, Int, Int) -> Bool
     let tap: (Int, Int) -> Void
 
     // Escaping, spelled out: Skip's generated bridge needs it.
-    init(text: String, kinds: String, labels: String, photos: String, drawn: Int, caret: Int, focusAsks: Int, palette: String,
-         edit: @escaping (Int, Int, String, Bool) -> String, tap: @escaping (Int, Int) -> Void) {
+    init(text: String, kinds: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
+         edit: @escaping (Int, Int, String, Bool) -> String, place: @escaping (Int, Int, Int) -> Bool, tap: @escaping (Int, Int) -> Void) {
         self.text = text
         self.kinds = kinds
         self.labels = labels
         self.photos = photos
         self.drawn = drawn
         self.caret = caret
+        self.caretEnd = caretEnd
         self.focusAsks = focusAsks
         self.palette = palette
         self.edit = edit
+        self.place = place
         self.tap = tap
     }
 
     @Composable func Compose(context: ComposeContext) {
-        WxPageEditor(text, kinds, labels, photos, drawn, caret, focusAsks, palette, edit, tap, context.modifier.fillMaxWidth())
+        WxPageEditor(text, kinds, labels, photos, drawn, caret, caretEnd, focusAsks, palette, edit, place, tap, context.modifier.fillMaxWidth())
     }
 }
 #endif
@@ -174,6 +183,12 @@ struct PageEditorComposer: ContentComposer {
     private(set) var slash: PageSlashCommand?
     /// Where the field puts its caret when the page draws again (-1: where it was).
     private(set) var caretAt = -1
+    /// The end of a selection put with it (else the same place).
+    private(set) var caretEnd = -1
+    /// The caret is in a bullet or numbered item.
+    private(set) var inItem = false
+    /// What the field has selected.
+    @ObservationIgnored private var selection = NSRange(location: 0, length: 0)
     /// Counts the times the page asked for the keyboard (the + menu's Subtask).
     private(set) var focusAsks = 0
 
@@ -338,9 +353,33 @@ struct PageEditorComposer: ContentComposer {
     }
 
     /// The page drawn again from `lines`, the caret where it was (or at `caret`).
-    private func redraw(caret: Int = -1) {
+    private func redraw(caret: Int = -1, end: Int = -1) {
         caretAt = caret
+        caretEnd = max(caret, end)
         drawn += 1
+    }
+
+    /// The field's selection (`step` 0; `start` -1: it lost the keyboard), or Tab (1) and ⇧Tab (-1)
+    /// on it. True: the key was the page's.
+    func place(_ start: Int, _ end: Int, step: Int) -> Bool {
+        if start >= 0 { selection = NSRange(location: start, length: max(0, end - start)) }
+        let line = PageFlat.caret(at: max(0, start), in: lines).line
+        let now = start >= 0 && lines.indices.contains(line) && PageText.nests(lines[line].style)
+        if inItem != now { inItem = now }
+        return step != 0 && indent(step)
+    }
+
+    /// The items in the selection a level deeper (1) or less (-1).
+    func indent(_ step: Int) -> Bool {
+        let state = PageKeys.State(lines: lines, caret: PageKeys.Caret(line: 0, offset: 0))
+        guard let done = PageFlat.indent(selection, by: step, in: state) else { return false }
+        selection = done.range
+        guard done.edit.state.lines != lines else { return true }
+        lines = withTrailing(done.edit.state.lines)
+        dirty = true
+        redraw(caret: done.range.location, end: NSMaxRange(done.range))
+        scheduleSave()
+        return true
     }
 
     /// A choice from the "/" menu: the line becomes it (WxCore PageSlashLines). Link, Photo and

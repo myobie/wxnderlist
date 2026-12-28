@@ -203,7 +203,8 @@ defmodule Wx.Notify do
 
   def build(%{"kind" => "assigned", "task_id" => id, "to" => to_id}) do
     with %Wx.Task{deleted_at: nil, assignee_id: ^to_id} = task <- Repo.get(Wx.Task, id),
-         %User{} = to <- Repo.get(User, to_id) do
+         %User{} = to <- Repo.get(User, to_id),
+         true <- Wx.Sync.Reads.member_of_list?(to, task.list_id) do
       Wx.Emails.assigned(to, name(task.assigned_by_id), task)
     else
       _ -> nil
@@ -213,7 +214,8 @@ defmodule Wx.Notify do
   def build(%{"kind" => "reminder", "reminder_id" => id}) do
     with %Wx.Reminder{deleted_at: nil} = r <- Repo.get(Wx.Reminder, id),
          %Wx.Task{deleted_at: nil, completed: false} = task <- Repo.get(Wx.Task, r.task_id),
-         %User{} = to <- Repo.get(User, r.user_id) do
+         %User{} = to <- Repo.get(User, r.user_id),
+         true <- Wx.Sync.Reads.member_of_list?(to, task.list_id) do
       Wx.Emails.reminder(to, task)
     else
       _ -> nil

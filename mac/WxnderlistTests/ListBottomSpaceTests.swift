@@ -25,6 +25,14 @@ import Testing
 
     @Test func theFirstHeadingIsAsFarFromTheAddFieldAsTheOthersFromTheirCards() {
         // The table starts 8 under the add field, so the first heading's row is 8 shorter.
-        #expect(TaskListViewController.headingHeight(row: 0) + 8 == TaskListViewController.headingHeight(row: 3))
+        let rows: [Row] = [.header("Overdue"), .empty("a to-do"), .header("Today")]
+        #expect(TaskListViewController.headingHeight(at: 0, in: rows) + 8 == TaskListViewController.headingHeight(at: 2, in: rows))
+    }
+
+    @Test func aHeadingIsCloserToAFoldedOneThanToACard() {
+        func rows(folded: Bool) -> [Row] { [.header("Home", fold: .init(section: "home", folded: folded)), .header("Work"), .completedToggle(count: 1, shown: false)] }
+        #expect(TaskListViewController.headingHeight(at: 1, in: rows(folded: true)) < TaskListViewController.headingHeight(at: 1, in: rows(folded: false)))
+        // Under "Work", which isn't folded, as far as under a card.
+        #expect(TaskListViewController.headingHeight(at: 2, in: rows(folded: true)) == TaskListViewController.headingHeight)
     }
 }

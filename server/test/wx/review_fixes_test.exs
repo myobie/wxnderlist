@@ -140,7 +140,7 @@ defmodule Wx.ReviewFixesTest do
     end
 
     test "never a private address, even beside a public one", %{port: port} do
-      for addresses <- [[{127, 0, 0, 1}], [{127, 0, 0, 1}, {93, 184, 216, 34}], [{10, 0, 0, 1}], [{224, 0, 0, 1}], [{169, 254, 169, 254}]] do
+      for addresses <- [[{127, 0, 0, 1}], [{127, 0, 0, 1}, {93, 184, 216, 34}], [{10, 0, 0, 1}], [{224, 0, 0, 1}], [{169, 254, 169, 254}], [{0, 0, 0, 0, 0, 0, 0, 1}]] do
         Application.put_env(:wxnderlist, :link_preview_resolver, fn _ -> {:ok, addresses} end)
         assert %{title: nil} = Wx.LinkPreview.fetch("http://rebind.invalid:#{port}/")
       end

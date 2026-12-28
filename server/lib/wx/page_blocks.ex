@@ -14,6 +14,10 @@ defmodule Wx.PageBlocks do
   and note rows aren't children.
   """
 
+  # The styles whose lines can be under one another, and how deep they go (0 is the list itself).
+  @nesting ~w(bullet number)
+  @deepest 4
+
   @kinds ~w(subtask file link)
 
   @doc "The kinds of block that place a row: subtask, file, link."
@@ -124,9 +128,11 @@ defmodule Wx.PageBlocks do
       |> Enum.map_reduce(0, fn line, start ->
         src = String.to_charlist(line)
         count = length(src)
+        # (An item's level isn't marked.)
+        words = start + tabs(line)
 
         mine =
-          for m <- marks, s = max(m["start"], start), e = min(m["end"], start + count), e > s,
+          for m <- marks, s = max(m["start"], words), e = min(m["end"], start + count), e > s,
               do: {m["name"], s - start, e - start}
 
         {markdown_line(List.to_tuple(src), mine), start + count + 1}
@@ -262,6 +268,42 @@ defmodule Wx.PageBlocks do
   def replace_message(:spans_blocks, _count, old),
     do: "\"#{old}\" runs from one block of the page into the next (a heading and the line after it, say). Replace in each block on its own."
 
+  # ── Items under items ──
+  # How deep an item of a bullet or number list is, is how many tabs its line starts with
+  # (WxCore's PageIndent.swift).
+
+  @doc """
+  A list's lines as they're drawn: `{level, number, words}`, the number counted within its
+  level, from 1 again under each item above it.
+  """
+  def items(text, style) when style in @nesting do
+    {items, _} =
+      text
+      |> String.split("\n")
+      |> Enum.map_reduce([], fn line, counts ->
+        level = tabs(line)
+        # `counts`: the deepest first, one for each level so far.
+        counts = Enum.drop(counts, max(length(counts) - level - 1, 0))
+        [n | above] = List.duplicate(0, max(level + 1 - length(counts), 0)) ++ counts
+        {{level, n + 1, flat(line)}, [n + 1 | above]}
+      end)
+
+    items
+  end
+
+  @doc "What's drawn before an item: a bullet by its level, or its number."
+  def marker("number", _level, n), do: "#{n}."
+  def marker("bullet", level, _n), do: Enum.at(["•", "◦", "▪\uFE0E"], rem(level, 3))
+
+  @doc "How deep a line of a block with this style is."
+  def level(line, style) when style in @nesting, do: tabs(line)
+  def level(_line, _style), do: 0
+
+  @doc "A line's words, without the tabs that say how deep it is."
+  def flat(line), do: String.replace(line, ~r/\A\t+/, "")
+
+  defp tabs(line), do: byte_size(line) - byte_size(flat(line))
+
   @doc "The blocks that point at this row (any kind), lowercase compared."
   def blocks_for(blocks, ref) do
     ref = String.downcase(ref)
@@ -286,7 +328,7 @@ defmodule Wx.PageBlocks do
   subtask, "---" (or "***", "___") a divider, an address on its own a link,
   "# " a heading, "## " (and deeper) a subheading, lines starting "- ", "* ",
   "+ ", "1. ", "1) " or "> " a list (side by side ones one block; indented
-  items join the list above). Other lines stay writing, side by side ones one
+  items go under the ones above). Other lines stay writing, side by side ones one
   block, without blank lines at its edges. In writing, **bold**, *italic* and
   `code` become marks (`inline/1`). Lines inside ``` fences stay writing as
   they are. Pieces: `%{"kind" => "text", "text", "style", "marks"?}`,
@@ -334,17 +376,22 @@ defmodule Wx.PageBlocks do
       {nil, false, url, _} when is_binary(url) ->
         put.(%{"kind" => "link", "url" => url})
 
-      {nil, false, nil, {style, rest, _indented}} when style in ["heading", "subheading"] ->
+      {nil, false, nil, {style, rest, _indent}} when style in ["heading", "subheading"] ->
         {words, marks} = rest |> trailing_trimmed() |> inline()
         put.(text_piece(words, style, marks))
 
-      {nil, false, nil, {style, rest, indented}} ->
-        item = rest |> trailing_trimmed() |> inline()
+      {nil, false, nil, {style, rest, indent}} ->
+        words = rest |> trailing_trimmed() |> inline()
 
+        # A list: its style, its lines (reversed) and its levels, by how far in their items are.
         case list do
-          {^style, lines} -> {out, para, {style, [item | lines]}, fenced}
-          {other, lines} when indented -> {out, para, {other, [item | lines]}, fenced}
-          _ -> {out |> end_list(list) |> end_paragraph(para), [], {style, [item]}, fenced}
+          {kind, lines, levels} when kind == style or indent > 0 ->
+            {line, levels} = item(kind, levels, indent, words)
+            {out, para, {kind, [line | lines], levels}, fenced}
+
+          _ ->
+            {line, levels} = item(style, [], indent, words)
+            {out |> end_list(list) |> end_paragraph(para), [], {style, [line], levels}, fenced}
         end
 
       _ ->
@@ -352,12 +399,26 @@ defmodule Wx.PageBlocks do
     end
   end
 
+  # An item's words with its level's tabs before them (its marks moved along), and the list's
+  # levels then (how far in each is, the deepest first).
+  defp item(style, levels, indent, {text, marks}) when style in @nesting do
+    levels = Enum.drop_while(levels, &(&1 > indent))
+    levels = if List.first(levels) == indent, do: levels, else: [indent | levels]
+    level = min(length(levels) - 1, @deepest)
+    # (A tab after "- " isn't a level.)
+    own = tabs(text)
+    marks = Enum.map(marks, &%{&1 | "start" => max(level, &1["start"] + level - own), "end" => &1["end"] + level - own})
+    {{String.duplicate("\t", level) <> binary_part(text, own, byte_size(text) - own), marks}, levels}
+  end
+
+  defp item(_style, levels, _indent, words), do: {words, levels}
+
   defp text_piece(text, style, []), do: %{"kind" => "text", "text" => text, "style" => style}
   defp text_piece(text, style, marks), do: %{"kind" => "text", "text" => text, "style" => style, "marks" => marks}
 
   defp end_list(out, nil), do: out
 
-  defp end_list(out, {style, lines}) do
+  defp end_list(out, {style, lines, _levels}) do
     {text, marks} = lines |> Enum.reverse() |> joined_lines()
     [text_piece(text, style, marks) | out]
   end
@@ -595,13 +656,13 @@ defmodule Wx.PageBlocks do
 
   @styles [{"## ", "subheading"}, {"# ", "heading"}, {"- ", "bullet"}, {"* ", "bullet"}, {"1. ", "number"}, {"> ", "quote"}]
 
-  # A line's Markdown list or heading, the words after it, and whether it's
-  # indented (an item under another: it joins the list above). As typed, and
+  # A line's Markdown list or heading, the words after it, and how far in it is
+  # (an item under another; a tab goes to the next multiple of 4). As typed, and
   # "### " or deeper a subheading, "+ " a bullet, any number then "." or ")" a
   # numbered item.
   defp written_style(line) do
     case Enum.find(@styles, fn {prefix, style} -> String.starts_with?(line, prefix) and not (style == "bullet" and subtask_prefix(line) != nil) end) do
-      {prefix, style} -> {style, String.replace_prefix(line, prefix, ""), false}
+      {prefix, style} -> {style, String.replace_prefix(line, prefix, ""), 0}
       nil -> written_style_more(line)
     end
   end
@@ -609,15 +670,15 @@ defmodule Wx.PageBlocks do
   defp written_style_more(line) do
     case {Regex.run(~r/^\#{3,6} /, line), Regex.run(~r/^(\s*)(?:([-*+])|\d+[.)]) /u, line)} do
       {[m], _} ->
-        {"subheading", String.replace_prefix(line, m, ""), false}
+        {"subheading", String.replace_prefix(line, m, ""), 0}
 
-      {nil, [m, indent | marker]} ->
+      {nil, [m, room | marker]} ->
         marker = if marker in [[], [""]], do: nil, else: hd(marker)
-        indented = indent != ""
+        indent = room |> String.graphemes() |> Enum.reduce(0, &if(&1 == "\t", do: (div(&2, 4) + 1) * 4, else: &2 + 1))
 
-        if not indented and marker not in [nil, "+"],
+        if indent == 0 and marker not in [nil, "+"],
           do: nil,
-          else: {if(marker, do: "bullet", else: "number"), String.replace_prefix(line, m, ""), indented}
+          else: {if(marker, do: "bullet", else: "number"), String.replace_prefix(line, m, ""), indent}
 
       _ ->
         nil
@@ -792,11 +853,16 @@ defmodule Wx.PageBlocks do
   # list or quote as an item ("- ", "1. ", "> ").
   defp styled("heading", text), do: "# " <> text
   defp styled("subheading", text), do: "## " <> text
-  defp styled("bullet", text), do: text |> String.split("\n") |> Enum.map_join("\n", &("- " <> &1))
   defp styled("quote", text), do: text |> String.split("\n") |> Enum.map_join("\n", &("> " <> &1))
 
-  defp styled("number", text),
-    do: text |> String.split("\n") |> Enum.with_index(1) |> Enum.map_join("\n", fn {line, n} -> "#{n}. " <> line end)
+  # An item under another is indented to where the words above it start.
+  defp styled(style, text) when style in @nesting do
+    {room, mark} = if style == "bullet", do: {"  ", fn _ -> "- " end}, else: {"   ", &"#{&1}. "}
+
+    text
+    |> items(style)
+    |> Enum.map_join("\n", fn {level, n, words} -> String.duplicate(room, level) <> mark.(n) <> words end)
+  end
 
   defp styled(_paragraph, text), do: text
 

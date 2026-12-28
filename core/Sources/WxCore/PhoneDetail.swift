@@ -82,6 +82,8 @@ public enum PhoneDetail {
     public static let subheadingLine = 25.0
     public static let subheadingAbove = 10.0
     public static let listIndent = 29.0
+    /// How much further in an item under another is, for each level (`PageText.level`).
+    public static let nestIndent = 24.0
     public static let quoteBar = 3.0
     public static let quoteIndent = 12.0
     public static let dividerMargin = 12.0

@@ -2035,6 +2035,14 @@ def check_command_bar():
                   "commandRun:command:drill:due; wait:400; commandKey:backspace; wait:400")
     bar = r["command_bar"]
     expect(bar["drill"] == "" and bar["sections"][0] == "Plan the trip", f"⌫ didn't go back out of the drill-in: {bar}")
+    # Move to… has the lists in their folders, as the sidebar and the row menu do.
+    r, _ = launch("cmd-move", lambda cli: f"{cli('folder', 'add', 'Home')}; {cli('list', 'add', '--folder', 'Home', 'Garden')}; {cli('list', 'add', 'Trip')}; "
+                  "wait:1500; show:Inbox; wait:300; add:Plan the trip; wait:900; select:Plan the trip; wait:300; menuBar:To-Do>Move to List; openCommand:; wait:400; commandRun:command:drill:move; wait:500")
+    bar = r["command_bar"]
+    # A folder's name isn't a choice (in brackets: disabled).
+    shown = r["menus"]["bar:To-Do>Move to List"]
+    expect(shown[0] == "Inbox" and "Trip" in shown and shown[shown.index("(Home)") + 1] == "Garden", f"Move to List doesn't show the folder over its list: {shown}")
+    expect(bar["folders"] == ["Home"] and sorted(bar["labels"]) == ["Garden", "Trip"], f"Move to… doesn't show the folder over its list: {bar}")
     # Typed, the last row adds it (its date read from the words); ⌥↩ there picks the list.
     r, email = launch("cmd-quick-add", "openCommand:Buy stamps tomorrow; wait:500; commandRun:add:Buy stamps tomorrow; wait:1500")
     expect(r["command_bar"]["open"] is False, "the quick add row left the bar open")
@@ -2869,6 +2877,9 @@ EDITING_RULES = [
     ("backspace-joins-subtask", "pageType:[ ]\\sBuy milk\\n\\nOat; pageLineStart:Oat; pageDelete; pageType:^", ["subtask:[ ] Buy milk^Oat"], ""),
     ("backspace-empty-bullet", "pageType:-\\sOne\\n; pageDelete; pageType:^", ["bullet:One", "text:^"], ""),
     ("backspace-bullet-start", "pageType:-\\sOne\\nTwo; pageLineStart:Two; pageDelete; pageType:^", ["bullet:One", "text:^Two"], ""),
+    ("return-after-backspace-joined-a-bullet", "pageType:-\\sOne\\nA; pageDelete; pageDelete; pageDelete; pageReturn; pageType:^", ["bullet:One", "bullet:^"], ""),
+    ("tab-indents-a-bullet", "pageType:-\\sOne\\nTwo; pageTab; pageReturn; pageType:Three; pageTab; pageBacktab; pageType:^",
+     ["bullet:One", "bullet:\tTwo", "bullet:\tThree^"], ""),
     ("return-empty-middle-item", "pageType:-\\sOne\\nTwo\\nThree; pageSelectWords:Two; pageDelete; pageReturn; pageType:^",
      ["bullet:One", "text:^", "bullet:Three"], ""),
     ("return-empty-middle-quote", "pageType:>\\sOne\\nTwo\\nThree; pageSelectWords:Two; pageDelete; pageReturn; pageType:^",

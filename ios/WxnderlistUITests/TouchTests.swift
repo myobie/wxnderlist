@@ -451,6 +451,23 @@ final class TouchTests: XCTestCase {
         XCTAssert(element(app, "listTitleField").exists, "the menu opened the to-do:\n\(app.debugDescription)")
     }
 
+    /// Long-press ▸ Move to… has the lists as the sidebar does: Garden under its folder, Home, which isn't
+    /// a choice; not the to-do's own list. Garden takes the to-do.
+    @MainActor func testMoveToShowsFolders() {
+        let app = launch(animations: false, then: "new-folder:Home; new-list:Garden; file-list:Home=Garden; new-list:Books")
+        app.buttons["stamps"].firstMatch.press(forDuration: 1.2)
+        let move = app.buttons["Move to…"].firstMatch
+        XCTAssert(move.waitForExistence(timeout: 5), "no Move to… in the menu:\n\(app.debugDescription)")
+        move.tap()
+        let garden = app.buttons["Garden"].firstMatch
+        XCTAssert(garden.waitForExistence(timeout: 5), "no Garden to move to:\n\(app.debugDescription)")
+        XCTAssert(app.staticTexts["Home"].exists && !app.buttons["Home"].exists, "Home isn't the name over its lists:\n\(app.debugDescription)")
+        XCTAssert(app.buttons["Books"].exists && app.buttons["Inbox"].exists, "a list outside folders is missing:\n\(app.debugDescription)")
+        Thread.sleep(forTimeInterval: hold)
+        garden.tap()
+        XCTAssert(app.buttons["stamps"].firstMatch.waitForNonExistence(timeout: 5), "the to-do didn't move:\n\(app.debugDescription)")
+    }
+
     /// Long-press ▸ Due Date… opens When over the list; a day picked there is the to-do's, and the list stays.
     @MainActor func testLongPressSetsAnyDueDate() {
         let app = launch(animations: false)
@@ -1219,26 +1236,31 @@ final class TouchTests: XCTestCase {
         XCTAssert(tile.waitForExistence(timeout: 30), "no tile for the link:\n\(app.debugDescription)")
         let first = pageLine(app, "Some writing for part 1, long enough to wrap onto a second line on a phone.")
         XCTAssert(first.waitForExistence(timeout: 10), "no writing on the page:\n\(app.debugDescription)")
-        // A slow drag up from a point: the page moves with it, and no Delete shows.
-        func dragUp(from start: XCUICoordinate, by points: CGFloat, _ what: String) {
-            let before = first.frame.minY
+        // A slow drag up (or down, below zero) from a point: the page moves with it, and no Delete shows.
+        func drag(from start: XCUICoordinate, up points: CGFloat, watching element: XCUIElement, _ what: String) {
+            let before = element.frame.minY
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -points)), withVelocity: .slow, thenHoldForDuration: 0.2)
             Thread.sleep(forTimeInterval: 0.5)
-            XCTAssertLessThan(first.frame.minY, before - points / 3, "\(what) didn't scroll the page:\n\(app.debugDescription)")
+            let moved = before - element.frame.minY
+            XCTAssertGreaterThan(moved / points, 1.0 / 3, "\(what) didn't scroll the page (\(moved)):\n\(app.debugDescription)")
             XCTAssertFalse(app.buttons["Delete"].exists, "\(what) showed a Delete:\n\(app.debugDescription)")
         }
-        // From the divider under part 1's writing (on screen at first: the tile, then part 1).
+        // From the divider under part 1's writing (on screen at first).
         let second = pageLine(app, "Some writing for part 2, long enough to wrap onto a second line on a phone.")
         let window = app.windows.firstMatch
         let gap = (first.frame.maxY + second.frame.minY) / 2
         XCTAssert(gap > 0 && gap < window.frame.height * 0.7, "the divider isn't on screen (\(gap)):\n\(app.debugDescription)")
-        dragUp(from: window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.midX, dy: gap)), by: 150, "a drag up from a divider")
-        // Back to the top, then from the link's tile.
-        app.scrollViews.firstMatch.swipeDown(velocity: .fast)
-        Thread.sleep(forTimeInterval: 0.5)
-        let tileTop = tile.frame.minY
-        dragUp(from: tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), by: 150, "a drag up from the link's tile")
-        XCTAssertLessThan(tile.frame.minY, tileTop - 50, "the tile didn't move with the page")
+        drag(from: window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.midX, dy: gap)), up: 150, watching: first, "a drag up from a divider")
+        // The link's tile is at the page's end: there first, and at rest, then down from the tile.
+        var last = tile.frame.minY
+        for _ in 0..<12 {
+            app.scrollViews.firstMatch.swipeUp(velocity: .fast)
+            Thread.sleep(forTimeInterval: 0.5)
+            if tile.frame.minY == last { break }
+            last = tile.frame.minY
+        }
+        XCTAssert(tile.isHittable && tile.frame.midY < window.frame.height - 250, "the tile isn't on screen (\(tile.frame)):\n\(app.debugDescription)")
+        drag(from: tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), up: -150, watching: tile, "a drag down from the link's tile")
         // Sideways across the tile: nothing moves, nothing is deleted.
         tile.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).press(forDuration: 0.05,
             thenDragTo: tile.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)), withVelocity: .default, thenHoldForDuration: 0.2)
@@ -1426,6 +1448,28 @@ final class TouchTests: XCTestCase {
         app.buttons["bar:Subtask"].firstMatch.tap()
         XCTAssert(element(app, "page-block:Buy stamps").waitForExistence(timeout: 10), "no subtask from the bar:\n\(app.debugDescription)")
         expectLines(app, ["heading:Plans", "subtask:[ ] Buy stamps"], "the heading changed")
+    }
+
+    /// In a list, the bar above the keyboard starts with Outdent and Indent; outside one it doesn't.
+    @MainActor func testTheKeyboardBarIndentsABullet() {
+        let app = launch()
+        app.buttons["stamps"].firstMatch.tap()
+        let end = element(app, "page-end")
+        XCTAssert(end.waitForExistence(timeout: 10), "no page to write on:\n\(app.debugDescription)")
+        end.tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard for the page")
+        XCTAssert(app.buttons["bar:Heading"].firstMatch.waitForExistence(timeout: 5), "no bar above the keyboard")
+        XCTAssertFalse(app.buttons["bar:Indent"].exists, "Indent outside a list")
+        app.typeText("- Fruit\nApples")
+        let indent = app.buttons["bar:Indent"].firstMatch
+        XCTAssert(indent.waitForExistence(timeout: 5), "no Indent in a list:\n\(app.debugDescription)")
+        indent.tap()
+        app.typeText("\nPears and enough words after them to need another line")
+        expectLines(app, ["bullet:Fruit", "bullet:\tApples", "bullet:\tPears and enough words after them to need another line"], "Apples isn't under Fruit")
+        if hold > 0 { Thread.sleep(forTimeInterval: hold) }
+        app.typeText("\nBread")
+        app.buttons["bar:Outdent"].firstMatch.tap()
+        expectLines(app, ["bullet:Fruit", "bullet:\tApples", "bullet:\tPears and enough words after them to need another line", "bullet:Bread"], "Bread isn't back out")
     }
 
     /// "/" and a name, then Return, turns the line into that block (the first that matches).

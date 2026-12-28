@@ -96,7 +96,7 @@ SwiftUI, in `ios/`, generated from `ios/project.yml` like the Mac app. `make ios
     bin/app-store-screenshots              # seed, then every size
     bin/app-store-screenshots shots duo    # one size again
 
-They go to `.build/app-store-screenshots/<size>/`, numbered in the order App Store Connect shows them. The Duo's set has both: folded (1398×2034) and open (2853×2007, wider than tall). Only a UI test can move the Duo's hinge and take a picture of the open screen, so all the Duo's come from `ios/WxnderlistUITests/DuoShots.swift`, which the script runs.
+They go to `.build/app-store-screenshots/<size>/`, named for the device and numbered in the order App Store Connect shows them (`iPad-13-01-todo-page.png`). The Duo's set has both: folded (1398×2034) and open (2853×2007, wider than tall). Only a UI test can move the Duo's hinge and take a picture of the open screen, so all the Duo's come from `ios/WxnderlistUITests/DuoShots.swift`, which the script runs.
 
 ## Icons
 
@@ -205,6 +205,8 @@ make converge ARGS="--runs 200 --users 3 --devices 2 --steps 120"   # the conver
 ```
 
 **Known advisories.** `bin/osv-check` asks [OSV.dev](https://osv.dev) about every version pinned in the lock files (Hex, the Automerge NIF's crates, npm, Swift) and prints any advisory with its fixed version. It sends only package names and versions. Erlang/OTP, Elixir and the Docker base image aren't in the lock files, so check those by hand.
+
+**Security review.** `bin/security-review` has language models read the code, one area at a time (`bin/security-reviews/*.md` says what each looks for), and writes what they suspect to `~/.wxnderlist/security-reviews/`. It needs [opencode](https://opencode.ai) and [Ollama](https://ollama.com), signed in. The code is sent to the model's servers. The model gets a clean copy of `origin/main` and can only read, search and list files in it; on a Mac a sandbox keeps the rest of the home folder shut. A report is a list of suspicions: check each in the code and prove it with a failing test. Nothing found goes in the repository before it's fixed.
 
 The app checks run against a test server of their own: `bin/test-server start` serves the commit you're on (commit first) on a free port it picks, with its own database, so `make server` and your edits on :4000 don't touch a run (`bin/test-server stop` ends it; `bin/test-server url` says where it is). Every checkout and worktree has its own test server, database and output folder (`~/.wxnderlist/test-servers/<folder>/out`, which `bin/test-server out` prints), so runs in different worktrees never share one. The iPhone checks all use one simulator, "Wx Test iPhone" (made the first time, kept booted, so no run pays a new simulator's first boot), and take turns on it (`bin/with-simulator-lock`). `bin/ios-check` runs the iPhone app's scenarios in the simulator (needs the test server, `make ios` and the CLI built). `make mac-check` does the same for the Mac app: each scenario signs in a fresh account, clicks through the snapshot hooks, and checks what the views show (the real checkbox and title) against what the server stored. Both run the app as last built: `make mac` or `make ios` first.
 

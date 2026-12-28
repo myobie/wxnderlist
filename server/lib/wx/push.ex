@@ -220,7 +220,9 @@ defmodule Wx.Push do
   end
 
   def note(%{"kind" => "assigned", "task_id" => id, "to" => to}) do
-    with %Wx.Task{deleted_at: nil, assignee_id: ^to} = task <- Repo.get(Wx.Task, id) do
+    with %Wx.Task{deleted_at: nil, assignee_id: ^to} = task <- Repo.get(Wx.Task, id),
+         %User{} = user <- Repo.get(User, to),
+         true <- Wx.Sync.Reads.member_of_list?(user, task.list_id) do
       note("assigned", to, "#{name(task.assigned_by_id)} assigned you a to-do", task.title, task.id, task.list_id, task.id)
     else
       _ -> nil

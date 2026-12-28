@@ -357,13 +357,74 @@ def comments_below_the_fold():
     oracle("fold", "task:Plumber", setup=setup, expect=("Plumber", "Bring the spare key"), absent=("Tuesday works",))
 
 
+def move_to_folders(name="movefolders"):
+    """⋯ ▸ Move to List… has the lists as the sidebar does: Garden set in under its folder, Home."""
+    def setup(cli):
+        cli("add", "Inbox", "Plumber")
+        cli("folder", "add", "Home")
+        cli("list", "add", "--folder", "Home", "Garden")
+        cli("list", "add", "Books")
+
+    def touch():
+        tap("More")
+        tap("Move to List…")
+        shown = settled(f"{name} (the menu)", expect=("Home", "Garden", "Books"))
+        left = {text: l for _, l, _, _, text, _, _ in shown}
+        order = [t for t in texts(shown) if t in ("Home", "Garden", "Books")]
+        if order != ["Home", "Garden", "Books"] or not left["Garden"] > left["Home"] == left["Books"]:
+            failures.append(f"{name}: the lists aren't in their folders: {order} at {left}")
+        with open(os.path.join(OUT, f"{name}-menu.png"), "wb") as f:
+            f.write(subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+        tap("Garden")
+        settled(f"{name} (moved)", absent=("Books",))
+
+    def moved(cli):
+        if wx_titles(cli, "Garden") != ["Plumber"]:
+            failures.append(f"{name}: the to-do isn't in Garden")
+
+    oracle(name, "task:Plumber", setup=setup, touch=touch, expect=("Plumber",), check=moved)
+
+
+def list_levels():
+    """A list on a page: Indent puts the item under the one above, Return makes the next as deep, and
+    a keyboard's Shift+Tab takes it back; the server has them, and a fresh launch draws the same."""
+    def setup(cli):
+        cli("add", "Inbox", "Shopping")
+        cli("page", "write", "Shopping", "--text", "- Fruit\n- Apples")
+
+    def touch():
+        # The page is one field: a tap under its last line's words puts the caret at their end.
+        field = next(e for e in screen() if "Apples" in e[4])
+        adb("shell", "input", "tap", str(field[3] - 40), str(field[2] - 30))
+        settled("levels (in the list)", expect=("Indent", "Outdent"))
+        adb("shell", "input", "keyevent", "123")   # the line's end
+        tap("Indent")
+        time.sleep(0.5)
+        adb("shell", "input", "keyevent", "66")
+        adb("shell", "input", "text", "Pears")
+        adb("shell", "input", "keyevent", "66")
+        adb("shell", "input", "text", "Bread")
+        adb("shell", "input", "keycombination", "59", "61")   # Shift+Tab
+        time.sleep(1)
+        with open(os.path.join(OUT, "levels.png"), "wb") as f:
+            f.write(subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+        hide_keyboard()
+
+    def check(cli):
+        got = cli("page", "show", "Shopping").strip()
+        if got != "- Fruit\n  - Apples\n  - Pears\n- Bread":
+            failures.append(f"levels: the page on the server is {got!r}")
+
+    oracle("levels", "task:Shopping", setup=setup, touch=touch, check=check, expect=("Bread",))
+
+
 def wx_titles(cli, place):
     out = cli("tasks", place, "--json")
     return [t["title"] for t in json.loads(out)]
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels]
 
 
 def main():

@@ -268,23 +268,22 @@ defmodule Wx.Import.Common do
   defp put_if(map, _key, nil), do: map
   defp put_if(map, key, value), do: Map.put(map, key, value)
 
-  @doc "A small RFC 4180 CSV reader: quoted fields, doubled quotes, newlines inside quotes."
+  @doc "A small RFC 4180 CSV reader: quoted fields, doubled quotes, newlines inside quotes. Read byte by byte: what separates fields is never part of another character in UTF-8."
   def csv(text) do
     text
     |> String.replace_prefix("﻿", "")
     |> String.replace("\r\n", "\n")
-    |> String.graphemes()
     |> parse_csv([], [], "", false)
   end
 
-  defp parse_csv([], rows, row, field, _q), do: finish(rows, row, field)
-  defp parse_csv(["\"", "\"" | rest], rows, row, field, true), do: parse_csv(rest, rows, row, field <> "\"", true)
-  defp parse_csv(["\"" | rest], rows, row, field, true), do: parse_csv(rest, rows, row, field, false)
-  defp parse_csv(["\"" | rest], rows, row, "", false), do: parse_csv(rest, rows, row, "", true)
-  defp parse_csv([c | rest], rows, row, field, true), do: parse_csv(rest, rows, row, field <> c, true)
-  defp parse_csv(["," | rest], rows, row, field, false), do: parse_csv(rest, rows, [field | row], "", false)
-  defp parse_csv(["\n" | rest], rows, row, field, false), do: parse_csv(rest, [Enum.reverse([field | row]) | rows], [], "", false)
-  defp parse_csv([c | rest], rows, row, field, false), do: parse_csv(rest, rows, row, field <> c, false)
+  defp parse_csv("", rows, row, field, _q), do: finish(rows, row, field)
+  defp parse_csv(<<?", ?", rest::binary>>, rows, row, field, true), do: parse_csv(rest, rows, row, <<field::binary, ?">>, true)
+  defp parse_csv(<<?", rest::binary>>, rows, row, field, true), do: parse_csv(rest, rows, row, field, false)
+  defp parse_csv(<<?", rest::binary>>, rows, row, "", false), do: parse_csv(rest, rows, row, "", true)
+  defp parse_csv(<<c, rest::binary>>, rows, row, field, true), do: parse_csv(rest, rows, row, <<field::binary, c>>, true)
+  defp parse_csv(<<?,, rest::binary>>, rows, row, field, false), do: parse_csv(rest, rows, [field | row], "", false)
+  defp parse_csv(<<?\n, rest::binary>>, rows, row, field, false), do: parse_csv(rest, [Enum.reverse([field | row]) | rows], [], "", false)
+  defp parse_csv(<<c, rest::binary>>, rows, row, field, false), do: parse_csv(rest, rows, row, <<field::binary, c>>, false)
 
   defp finish(rows, [], ""), do: rows |> Enum.reverse() |> Enum.reject(&(&1 == [""]))
   defp finish(rows, row, field), do: finish([Enum.reverse([field | row]) | rows], [], "")

@@ -247,7 +247,12 @@ defmodule WxWeb.ApiController do
   end
 
   @doc "Answers once the owner has (or after 25 seconds, with \"waiting\": ask again)."
-  def wait_agent_sign_in(conn, params), do: json(conn, %{status: Wx.AgentSignIn.wait(params["token"])})
+  def wait_agent_sign_in(conn, params) do
+    case Wx.Rates.check(:agent_sign_in_wait, network: WxWeb.ClientIP.from_conn(conn)) do
+      :ok -> json(conn, %{status: Wx.AgentSignIn.wait(params["token"])})
+      {:error, {:rate_limited, action, wait}} -> conn |> put_status(429) |> json(Wx.Rates.reply(action, wait))
+    end
+  end
 
   @doc """
   The ways to sign in here, asked before anyone has. All true or false:

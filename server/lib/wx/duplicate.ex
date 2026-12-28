@@ -1,8 +1,9 @@
 defmodule Wx.Duplicate do
   @moduledoc """
   Duplicate a list: a new list you own with copies of the open to-dos (title,
-  star, due date, repeat, order) with their pages, links and subtasks. Not the members, comments,
-  files, completed to-dos or assignments: a fresh start.
+  star, due date, repeat, order) with their pages, links and subtasks, and of the pages and links
+  that are items of their own. Not the members, comments, files, completed to-dos or
+  assignments: a fresh start.
 
   Built on the same writes as any client (`Wx.Api.Router`), so permissions,
   locking and revision bumps are the usual ones. The client gives the new
@@ -40,7 +41,7 @@ defmodule Wx.Duplicate do
   defp copy(user, list_id, list, reply, again?) do
     tasks =
       Task
-      |> where([t], t.list_id == ^list_id and is_nil(t.deleted_at) and not t.completed)
+      |> where([t], t.list_id == ^list_id and is_nil(t.deleted_at) and not t.completed and t.kind != "file")
       |> order_by([t], [fragment("? COLLATE \"C\"", t.position), t.id])
       |> Repo.all()
 
@@ -67,6 +68,8 @@ defmodule Wx.Duplicate do
           "id" => new_id,
           "list_id" => list.id,
           "title" => Wx.Task.fit_title(t.title),
+          "kind" => t.kind,
+          "url" => t.url,
           "starred" => t.starred,
           "due_date" => t.due_date && Date.to_iso8601(t.due_date),
           "recurrence_type" => t.recurrence_type,

@@ -176,6 +176,23 @@ defmodule Wx.SecurityReviewTest do
       end)
     end
 
+    test "an upload that's never used is deleted after two days; one in use stays" do
+      ann = user!("ann")
+      {:ok, %{key: used}} = Accounts.avatar_upload(ann, ann.id, "image/png", 3)
+      {:ok, %{key: unused}} = Accounts.avatar_upload(ann, ann.id, "image/png", 3)
+      for key <- [used, unused], do: Wx.Storage.Memory.put(key, "one")
+      {:ok, _} = Accounts.update_profile(ann, ann.id, %{"revision" => reload(ann).revision, "avatar_key" => used})
+
+      # Not yet: it may still be on its way.
+      Wx.Storage.Deletions.run()
+      assert Wx.Storage.Memory.get(unused) == "one"
+      assert Wx.Storage.Deletions.waiting().count == 0
+
+      Repo.update_all(from(d in Wx.Storage.Deletions, where: d.key in ^[used, unused]), set: [due_at: DateTime.add(DateTime.utc_now(), -1)])
+      Wx.Storage.Deletions.run()
+      assert Wx.Storage.Memory.get(unused) == nil and Wx.Storage.Memory.get(used) == "one"
+    end
+
     test "a new one sends the old one's bytes to be deleted" do
       ann = user!("ann")
       {:ok, %{key: first}} = Accounts.avatar_upload(ann, ann.id, "image/png", 3)

@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""A security review of this repository by a language model, one area at a time.
+
+    bin/security-review                       # every area, with each model in MODELS
+    bin/security-review sync web              # only these areas (bin/security-reviews/*.md)
+    bin/security-review --model glm-5.4:cloud # only this model (again for more)
+    bin/security-review --list                # the areas
+    bin/security-review --summary FOLDER      # a run's passes again: tokens, about what it cost, how each ended
+
+It needs opencode and Ollama (signed in, for cloud models). The model reads a clean copy of
+origin/main (--ref for another), and has three tools: read, search and list files there. It has no
+shell, can't write, and on a Mac runs in a sandbox that can't open the rest of your home folder.
+
+Reports go to ~/.wxnderlist/security-reviews/<time>/<area>-<model>.md, outside the repository: this
+repository is public, so nothing found goes in it before it's fixed. A report is a list of
+suspicions. Check each in the code, and prove it with a test that fails, before believing it.
+Different models find different things, so use more than one.
+"""
+import argparse, collections, concurrent.futures, datetime, glob, json, os, re, shutil, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AREAS = os.path.join(ROOT, "bin/security-reviews")
+OUT = os.path.expanduser("~/.wxnderlist/security-reviews")
+MODELS = ["deepseek-v4.1-flash:1214-cloud", "glm-5.4:cloud"]
+AT_ONCE = 2
+# Dollars per million tokens: read, read from the cache, written (ollama.com/pricing, December 2026).
+PRICES = {"deepseek-v4.1-flash": (0.30, 0.006, 1.20), "glm-5.4": (1.40, 0.26, 4.40)}
+
+START = """We want to make this system safe. You are reviewing our own open source project, Wxnderlist, so that we can fix what you find. This is a defensive code review: read only, no exploit code needed.
+
+Area for this pass: """
+
+RULES = """
+Before you report something, follow the code from the request to the database and try to prove yourself wrong. Leave out anything another check already prevents. For each finding give: severity (critical, high, medium, low), file:line, what's wrong, the steps that lead to it, how sure you are, and a concrete fix. As soon as you're sure of one, write it down in full before you read on: you can be cut off at any time. When you're done, list them all, most severe first. Then list briefly what you checked and found fine, naming the files. If you find nothing serious, say so plainly.
+"""
+
+
+def areas():
+    return sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(AREAS, "*.md")))
+
+
+def prompt(area, changed):
+    text = START + open(os.path.join(AREAS, area + ".md")).read() + RULES
+    if changed:
+        text += "\nChanged in the last week (look at these with extra care where they touch this area):\n" + "\n".join("- " + s[:140] for s in changed[:90]) + "\n"
+    return text
+
+
+def config(models):
+    """opencode's settings: Ollama only, and every tool off except reading inside the folder."""
+    return {
+        "$schema": "https://opencode.ai/config.json", "share": "disabled", "autoupdate": False, "snapshot": False,
+        "provider": {"ollama": {"npm": "@ai-sdk/openai-compatible", "name": "Ollama", "options": {"baseURL": "http://localhost:11434/v1"},
+                                "models": {m: {"name": m, "limit": {"context": 400000, "output": 32000}} for m in models}}},
+        "permission": {"*": "deny", "read": {"*": "allow", "*.env": "deny", "*.env.*": "deny"}, "grep": "allow", "glob": "allow", "list": "allow",
+                       "external_directory": "deny", "edit": "deny", "bash": "deny", "webfetch": "deny", "websearch": "deny", "task": "deny"},
+    }
+
+
+def sandbox(home, run):
+    """A Mac sandbox: in the home folder, only the run's own folder can be opened or written."""
+    return f"""(version 1)
+(allow default)
+(deny file-read-data (subpath {json.dumps(home)}))
+(deny file-write* (subpath {json.dumps(home)}))
+(allow file-read-data (literal {json.dumps(home)}) (subpath {json.dumps(run)}))
+(allow file-write* (subpath {json.dumps(run)}))
+"""
+
+
+def one(run, area, model):
+    name = f"{area}-{re.sub(r'[^a-z0-9.]+', '-', model.lower())}"
+    base = os.path.join(run, name)
+    # PWD too: opencode takes its folder from it, and ours is outside the sandbox.
+    env = {**os.environ, "PWD": os.path.join(run, "code"), "OPENCODE_CONFIG": os.path.join(run, "opencode.json")}
+    # Its own settings and history, so it neither reads nor adds to yours.
+    for key, folder in [("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"), ("XDG_CONFIG_HOME", "config")]:
+        env[key] = os.path.join(run, "opencode", name, folder)
+        os.makedirs(env[key], exist_ok=True)
+    command = ["opencode", "run", "--format", "json", "--title", name, "-m", "ollama/" + model, open(os.path.join(run, area + ".prompt")).read()]
+    if sys.platform == "darwin":
+        command = ["sandbox-exec", "-f", os.path.join(run, "sandbox.sb")] + command
+    with open(base + ".jsonl", "w") as out, open(base + ".err", "w") as err:
+        code = subprocess.run(command, cwd=os.path.join(run, "code"), env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err).returncode
+    result = read(base + ".jsonl")
+    with open(base + ".md", "w") as f:
+        f.write(result["text"] + "\n")
+    return line(name, result, code)
+
+
+def read(path):
+    tokens, steps, text, ended, error = collections.Counter(), 0, [], "", ""
+    for row in open(path, errors="replace"):
+        try:
+            event = json.loads(row)
+        except ValueError:
+            continue
+        part = event.get("part") or {}
+        if event.get("type") == "error":
+            error = json.dumps(event.get("error"))[:300]
+        if part.get("type") == "text":
+            text.append(part.get("text", ""))
+        if "tokens" in part:
+            t, steps, ended = part["tokens"], steps + 1, part.get("reason", "")
+            tokens["read"] += t["input"]
+            tokens["cached"] += t["cache"]["read"]
+            tokens["written"] += t["output"] + t.get("reasoning", 0)
+    # Everything it said: the report isn't always the last thing (a closing question can be).
+    text = "\n\n".join(text)
+    # Only an answer that ended by itself is a whole report (one cut off by a usage limit isn't).
+    return {"tokens": tokens, "steps": steps, "text": text, "whole": ended == "stop" and not error and bool(text), "error": error}
+
+
+def cost(name, tokens):
+    price = next((p for model, p in PRICES.items() if model in name), None)
+    return price and sum(tokens[k] * p for k, p in zip(("read", "cached", "written"), price)) / 1e6
+
+
+def line(name, result, code=0):
+    dollars = cost(name, result["tokens"])
+    state = "done" if result["whole"] and code == 0 else f"NOT FINISHED {result['error']}".strip()
+    return f"{name}: {state}, {result['steps']} steps, {sum(result['tokens'].values()) / 1e6:.1f}M tokens" + (f", about ${dollars:.2f}" if dollars is not None else "")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("areas", nargs="*")
+    parser.add_argument("--model", action="append")
+    parser.add_argument("--ref", default="origin/main")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--summary")
+    args = parser.parse_args()
+    if args.list:
+        return print("\n".join(areas()))
+    if args.summary:
+        for path in sorted(glob.glob(os.path.join(args.summary, "*.jsonl"))):
+            print(line(os.path.basename(path)[:-6], read(path)))
+        return
+    unknown = set(args.areas) - set(areas())
+    if unknown:
+        raise SystemExit(f"no such area: {', '.join(sorted(unknown))} (there are: {', '.join(areas())})")
+    for tool in ["opencode", "ollama"]:
+        if not shutil.which(tool):
+            raise SystemExit(f"{tool} isn't installed")
+    models, chosen = args.model or MODELS, args.areas or areas()
+
+    run = os.path.join(os.path.realpath(OUT) if os.path.exists(OUT) else OUT, datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S"))
+    os.makedirs(os.path.join(run, "code"), mode=0o700)
+    subprocess.run(["git", "-C", ROOT, "fetch", "-q"], check=False)
+    archive = subprocess.Popen(["git", "-C", ROOT, "archive", args.ref], stdout=subprocess.PIPE)
+    subprocess.run(["tar", "x", "-C", os.path.join(run, "code")], stdin=archive.stdout, check=True)
+    if archive.wait() != 0:
+        raise SystemExit(f"no commit {args.ref}")
+    # A repository of its own, so opencode takes this folder as the whole project.
+    subprocess.run(["git", "init", "-q", os.path.join(run, "code")], check=True)
+    changed = subprocess.run(["git", "-C", ROOT, "log", "--since=1 week ago", "--no-merges", "--format=%s", args.ref], capture_output=True, text=True).stdout.splitlines()
+    for area in chosen:
+        with open(os.path.join(run, area + ".prompt"), "w") as f:
+            f.write(prompt(area, changed))
+    with open(os.path.join(run, "opencode.json"), "w") as f:
+        json.dump(config(models), f, indent=1)
+    with open(os.path.join(run, "sandbox.sb"), "w") as f:
+        f.write(sandbox(os.path.realpath(os.path.expanduser("~")), os.path.realpath(run)))
+    for model in models:
+        subprocess.run(["ollama", "pull", model], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+    print(f"reports: {run}", flush=True)
+    finished = True
+    with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+        for done in concurrent.futures.as_completed([pool.submit(one, run, a, m) for m in models for a in chosen]):
+            print(done.result(), flush=True)
+            finished = finished and ": done," in done.result()
+    shutil.rmtree(os.path.join(run, "code"))
+    shutil.rmtree(os.path.join(run, "opencode"))
+    raise SystemExit(0 if finished else 1)
+
+
+if __name__ == "__main__":
+    main()

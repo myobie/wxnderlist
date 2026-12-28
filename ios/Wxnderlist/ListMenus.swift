@@ -33,22 +33,30 @@ struct ListTextButtons: View {
     }
 }
 
-/// "Move to…" a to-do's other lists, as in the detail's ⋯ menu. Its own view,
+/// "Move to…" a to-do's other lists, here and in the detail's ⋯ menu. Its own view,
 /// so the lists are read when the menu shows, not with every row.
 struct MoveToListMenu: View {
     @CurrentSession var session
     let taskID: String
     let listID: String
+    var title = "Move to…"
 
     var body: some View {
         Menu {
-            ForEach(((try? session.store.lists()) ?? []).filter { $0.id != listID }, id: \.id) { l in
-                Button(l.displayName) {
-                    let id = taskID, to = l.id
-                    session.perform { try await $0.moveTask(id, toList: to) }
-                }
+            // As the sidebar has them: each folder's lists under its name.
+            ForEach((try? session.store.listGroups(without: listID)) ?? []) { group in
+                if let folder = group.folder { Section(folder.title) { choices(group.lists) } } else { Section { choices(group.lists) } }
             }
-        } label: { Label("Move to…", icon: "arrow.right") }
+        } label: { Label(title, icon: "arrow.right") }
+    }
+
+    func choices(_ lists: [ListRecord]) -> some View {
+        ForEach(lists, id: \.id) { l in
+            Button(l.displayName) {
+                let id = taskID, to = l.id
+                session.perform { try await $0.moveTask(id, toList: to) }
+            }
+        }
     }
 }
 

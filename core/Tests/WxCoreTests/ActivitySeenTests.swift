@@ -82,4 +82,19 @@ struct ActivitySeenTests {
         #expect(seen < now.addingTimeInterval(3601))
     }
 
+    @Test func aCommentSeenInTheActivityIsntUnreadOnItsTodo() throws {
+        let store = try store()
+        let tent = try #require(try store.activity().first { $0.text == "Tent" }?.taskID)
+        #expect(try store.unreadCount(forTask: tent) == 1)
+        try store.write { db in
+            try SettingRecord(id: UUIDv7.generate(), revision: 1, userID: "john", key: "activity_read_at", value: ISO8601DateFormatter().string(from: now)).insert(db)
+        }
+        #expect(try store.unreadCount(forTask: tent) == 0)
+        // One after that is new.
+        try store.write { db in
+            try CommentRecord(id: UUIDv7.generate(now: now.addingTimeInterval(5)), revision: 1, taskID: tent, listID: "trip", authorID: "ann", text: "and pegs", editedAt: nil).insert(db)
+        }
+        #expect(try store.unreadCount(forTask: tent) == 1)
+        #expect(try store.conversations().first?.unread == 1)
+    }
 }

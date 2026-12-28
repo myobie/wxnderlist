@@ -444,8 +444,7 @@ defmodule Wx.ListItems do
   end
 
   def for_task(%User{} = user, type, task_id) do
-    rows = user |> live_query(type) |> where([r], r.task_id == ^task_id) |> order_by(:id) |> Repo.all()
-    Enum.filter(rows, &Reads.readable_list?(user, &1.list_id))
+    user |> readable_query(type) |> where([r], r.task_id == ^task_id) |> order_by(:id) |> Repo.all()
   end
 
   # Live rows whose to-do is live.

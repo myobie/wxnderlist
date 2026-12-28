@@ -58,6 +58,7 @@ A list app for people who share lists. Design docs live in `docs/`:
 - `make converge ARGS="--runs 100"`: convergence harness against a running dev server.
 - `bin/full-run`: every test and check on one commit, with its own server (database `wx_full_run`); results in `~/.wxnderlist/full-runs/`. `bin/full-run install` runs it at 05:00 and 17:00 on origin/main (a LaunchAgent). Its slow checks keep the everyday suites fast.
 - `wx watch [list] --only … --by … --json`: a line per event as it happens; with `--exit-on-event` in a background command, it exits (and wakes Claude) when something happens, and the next run starts where it stopped (`wx skill install` explains `wx` to Claude Code).
+- `bin/security-review [area…]`: models read the code for security holes (docs/developing.md). Check every finding yourself. This repository is public: deploy a fix before pushing it, and never write an unfixed hole anywhere in it.
 - `make reset-db`: drop, create, migrate, seed.
 
 Swift: always use `bin/swift` (it runs `xcrun swift` in `core/`). Never call a bare `swift`: the one on PATH may be a swiftly toolchain that can't build against the Xcode SDK.

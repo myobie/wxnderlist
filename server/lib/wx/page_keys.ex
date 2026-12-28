@@ -206,7 +206,9 @@ defmodule Wx.PageKeys do
   end
 
   # `b` joined onto the end of `a`: `a`'s block and look, `b`'s marks moved with its words.
+  # (An item's level isn't part of its words.)
   defp joined(a, b) do
+    b = if writing?(b), do: cut(b, 0, Wx.PageBlocks.level(b.text, b.style)), else: b
     offset = scalars(a.text)
     marks = if writing?(a) and writing?(b), do: normalized(a.marks ++ Enum.map(b.marks, fn {n, s, e} -> {n, s + offset, e + offset} end)), else: a.marks
     %{a | text: a.text <> b.text, marks: marks}
@@ -260,8 +262,11 @@ defmodule Wx.PageKeys do
         {List.replace_at(lines, l, put_in_text(line, o, words)), {l, o + u16(words)}}
 
       true ->
+        # Return in an item under another: the next is as deep.
+        level = if text == "\n", do: Wx.PageBlocks.level(line.text, line.style), else: 0
+        text = text <> String.duplicate("\t", level)
         [first | more] = String.split(text, "\n")
-        {before, after_} = split_line(line, o)
+        {before, after_} = split_line(line, max(o, level))
 
         case more do
           [] ->

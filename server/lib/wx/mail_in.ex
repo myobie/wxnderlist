@@ -12,8 +12,9 @@ defmodule Wx.MailIn do
 
   @doc "Adds the email as a to-do. Returns `{:ok, task}`, or `{:ok, task, :without_text}` when its text couldn't be kept."
   def add(user, %{subject: subject, text: text}) do
-    subject = subject |> to_string() |> String.trim()
-    text = text |> to_string() |> String.replace("\r\n", "\n") |> strip_signature() |> String.trim()
+    # Postgres takes no NUL characters.
+    subject = subject |> to_string() |> String.replace(<<0>>, "") |> String.trim()
+    text = text |> to_string() |> String.replace(<<0>>, "") |> String.replace("\r\n", "\n") |> strip_signature() |> String.trim()
     title = if subject == "", do: text |> String.split("\n", parts: 2) |> hd() |> String.slice(0, 250), else: subject
 
     if title == "" do

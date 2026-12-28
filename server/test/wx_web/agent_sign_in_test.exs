@@ -175,4 +175,19 @@ defmodule WxWeb.AgentSignInTest do
       true -> Process.sleep(10) && wait_until(check, left - 1)
     end
   end
+
+  test "the page that allows it, with its code in the address, isn't in the request log" do
+    level = fn path -> WxWeb.Endpoint.log_level(Phoenix.ConnTest.build_conn(:get, path)) end
+    assert level.("/connect/ABCD-EFGH") == false
+    assert level.("/connect") == :info
+  end
+
+  test "waiting to be allowed is limited for each network" do
+    ip = {203, 0, 113, 77}
+    wait = fn -> %{build_conn() | remote_ip: ip} |> put_req_header("content-type", "application/json") |> post("/api/sign_in/agent/wait", Jason.encode!(%{token: "nobody's"})) end
+    assert wait.().status == 200
+    # All but one of the rest at once.
+    :ok = Wx.Rates.check(:agent_sign_in_wait, [network: ip], amount: 3998)
+    assert [wait.().status, wait.().status] == [200, 429]
+  end
 end

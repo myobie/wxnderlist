@@ -11,7 +11,7 @@ and saves a screenshot of each screen once it has stopped changing.
     bin/app-store-screenshots shots 6.9    only take one size's shots (already seeded)
 
 Needs: bin/test-server start, make ios (a Debug build: a release ignores automation),
-bin/swift build --product wx. Writes .build/app-store-screenshots/<size>/NN-name.png (gitignored).
+bin/swift build --product wx. Writes .build/app-store-screenshots/<size>/<device>-NN-name.png (gitignored).
 The simulators are its own ("Wx Screens …"), made the first time; other sessions'
 simulators are never touched.
 """
@@ -31,6 +31,8 @@ SIZES = {
     "duo": ("Wx Screens iPhone Duo", "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo", (1398, 2034)),
     "ipad-13": ("Wx Screens iPad 13", "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB", (2064, 2752)),
 }
+# The device, first in each picture's file name: "iPhone-6.3-01-lists.png".
+DEVICES = {"6.9": "iPhone-6.9", "6.3": "iPhone-6.3", "duo": "iPhone-Duo", "ipad-13": "iPad-13"}
 # The sizes App Store Connect asks for (6.9 is optional there; bin/site-screenshots uses it).
 APP_STORE = ["6.3", "duo", "ipad-13"]
 # The Duo open is wider than tall. App Store Connect takes 2853×2007; the simulator's screen is a
@@ -270,7 +272,7 @@ def simulator(size):
     return udid
 
 
-def duo_shots(udid, out, only=None):
+def duo_shots(udid, out, prefix="", only=None):
     """The Duo's screens, open and folded, through ios/WxnderlistUITests/DuoShots.swift (only a UI
     test can move the hinge, and only its screenshots show the open screen). One run per theme."""
     run("xcodegen", "generate", "--spec", os.path.join(ROOT, "ios/project.yml"), "--project", os.path.join(ROOT, "ios"))
@@ -279,7 +281,7 @@ def duo_shots(udid, out, only=None):
     for name, route, theme, is_open in SCREENS_DUO:
         if only and name not in only:
             continue
-        screen = {"name": name, "route": route, "open": is_open}
+        screen = {"name": prefix + name, "route": route, "open": is_open}
         if groups and groups[-1][0] == theme:
             groups[-1][1].append(screen)
         else:
@@ -410,6 +412,7 @@ def shots(size, screens=None, out=None, appearance="light"):
     with open(os.path.join(APP, "Info.plist"), "rb") as f:
         bundle = plistlib.load(f)["CFBundleIdentifier"]
     sim = simulator(size)
+    prefix = "" if out else DEVICES[size] + "-"
     out = out or os.path.join(SHOTS, size)
     os.makedirs(out, exist_ok=True)
     simctl("ui", sim, "appearance", appearance)
@@ -445,12 +448,12 @@ def shots(size, screens=None, out=None, appearance="light"):
                 simctl("terminate", sim, bundle)
             else:
                 raise SystemExit(f"{size} {name}: the app never said it had drawn {route}")
-            path = os.path.join(out, f"{name}.png")
+            path = os.path.join(out, f"{prefix}{name}.png")
             screenshot_when_still(sim, path)
             finish(path, SIZES[size][2])
-            print(f"  {size}/{name}.png")
+            print(f"  {size}/{prefix}{name}.png")
         if size == "duo":
-            duo_shots(sim, out, only=[n for n, *_ in screens] if screens else None)
+            duo_shots(sim, out, prefix, only=[n for n, *_ in screens] if screens else None)
             theme = "Mint"  # the finally below puts Classic back
     finally:
         if theme != "Classic":

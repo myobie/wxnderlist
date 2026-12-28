@@ -2,8 +2,9 @@
 
 The landing page, on Cloudflare Pages. No build step.
 
-- `public/`: the page. `index.html` is the homepage, with the App Store link and the Mac download. `beta.html` (`/beta`) is the iPhone and iPad beta on TestFlight. `mac.html` (`/mac`) is the Mac download itself. Also the app icon (`icon.svg`, with light and dark versions).
+- `public/`: the page. `index.html` is the homepage, with the App Store link and the Mac download. `beta.html` (`/beta`) is the iPhone and iPad beta on TestFlight. `mac.html` (`/mac`) is the Mac download itself. Also the app icon (`icon.svg`, with light and dark versions; `icon.svg#p3` has the apps' stronger red, for screens that can show it). `bin/gen-app-icons --web` writes it and its PNGs, along with the web app's and the Safari extension's.
 - `public/home/` holds the interactive homepage. Load `films.js` (shared artwork and agent demo) before `story.js` (controls and playback). The footer uses a static copy of `server/assets/js/presence_capsule.js` as `presence.js`.
+- `public/fonts/` holds the typeface of the page's own text, Google Sans Flex (Open Font License, `OFL.txt`), and `fonts.css`, which every page loads. The file has only round corners (`ROND` 100), normal width, weights 400 to 800, sizes 18 to 144 (`opsz`) and the Latin letters. Lists and app demos keep the app's font: `--round` in `home/story.css`.
 - `wrangler.toml`: the project (`wx-site`).
 - `public/_redirects`: `/beta` goes to the homepage, and the old addresses of the link preview picture give the current one. `/import/microsoft` goes to the web app's Microsoft To Do import. The same site is served on wxlist.app, so these work there too.
 

@@ -7,6 +7,8 @@
   <meta name="description" content="What Wxnderlist keeps about you, why, who else sees it, and how to take it with you or delete it.">
   <meta name="theme-color" content="#F4F1EC" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="/fonts/google-sans-flex.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/fonts/fonts.css">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -35,7 +37,7 @@
       margin: 0;
       background: var(--ground);
       color: var(--text);
-      font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font: 17px/1.55 var(--text-font);
       -webkit-font-smoothing: antialiased;
     }
     /* A still, soft wash of the landing page's colours at the top. */
@@ -47,6 +49,7 @@
     main { position: relative; max-width: 700px; margin: 0 auto; padding: 40px 24px 24px; }
     header { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
     header a { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; font-weight: 600; }
+    header picture { display: flex; }
     header img { width: 40px; height: 40px; }
     h1 { font-size: 34px; line-height: 1.15; margin: 0 0 6px; letter-spacing: -0.01em; }
     .meta { color: var(--text2); font-size: 15px; margin: 0 0 28px; }
@@ -73,7 +76,7 @@
 <!--email_off-->
   <div class="glow" aria-hidden="true"></div>
   <main>
-    <header><a href="/"><img src="/icon.svg" alt="" width="40" height="40">Wxnderlist</a></header>
+    <header><a href="/"><picture><source media="(color-gamut: p3)" srcset="/icon.svg#p3"><img src="/icon.svg" alt="" width="40" height="40"></picture>Wxnderlist</a></header>
 
     <h1>Privacy Policy</h1>
     <p class="meta">Effective December 26, 2026</p>

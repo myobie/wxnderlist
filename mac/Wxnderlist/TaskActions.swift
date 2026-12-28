@@ -390,10 +390,19 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
     }
 
     func fillMove(_ lists: NSMenu) {
-        for list in (try? model.store.lists()) ?? [] {
-            let item = lists.addItem(withTitle: list.isInbox ? "Inbox" : list.title, action: #selector(moveToList(_:)), keyEquivalent: "")
-            item.representedObject = list.id
-            item.target = self
+        // As the sidebar has them: a folder's name (not a choice), its lists set in under it.
+        for group in (try? model.store.listGroups()) ?? [] {
+            if let folder = group.folder {
+                let name = lists.addItem(withTitle: folder.title, action: nil, keyEquivalent: "")
+                name.image = NSImage.icon("folder", side: 16)
+                name.isEnabled = false
+            }
+            for list in group.lists {
+                let item = lists.addItem(withTitle: list.isInbox ? "Inbox" : list.title, action: #selector(moveToList(_:)), keyEquivalent: "")
+                item.representedObject = list.id
+                item.target = self
+                item.indentationLevel = group.folder == nil ? 0 : 1
+            }
         }
     }
 

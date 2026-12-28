@@ -195,7 +195,8 @@ function data(result) {
 // What the person changed here, so Claude knows next turn (each update replaces the last).
 const changes = [];
 function tellModel(change) {
-  changes.push(change);
+  // One line each: a title with line breaks in it (anyone on the list can write one) stays inside its own.
+  changes.push(change.replace(/\s+/g, " "));
   const text = "In the Wxnderlist view, the person (not you) changed:\n" + changes.slice(-20).map((c) => "- " + c).join("\n");
   request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
 }

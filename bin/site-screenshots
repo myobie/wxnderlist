@@ -59,7 +59,7 @@ def og(which="home"):
     with tempfile.TemporaryDirectory() as tmp:
         # Keep file URLs relative in the temporary copy, including the avatars in story.js.
         shutil.copytree(os.path.join(public, "home"), os.path.join(tmp, "home"))
-        for name in ("icon.svg", "og-home.css", "people"):
+        for name in ("icon.svg", "og-home.css", "people", "fonts"):
             os.symlink(os.path.join(public, name), os.path.join(tmp, name))
         with open(os.path.join(public, "index.html")) as f:
             html = f.read().replace('="/', '="./')
@@ -79,7 +79,7 @@ def og(which="home"):
                 f.write(js)
         raw = os.path.join(tmp, "preview.png")
         run(chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
-            "--window-size=1200,630", "--force-prefers-color-scheme=light", f"--screenshot={raw}",
+            "--window-size=1200,630", "--force-prefers-color-scheme=light", "--force-color-profile=srgb", f"--screenshot={raw}",
             "file://" + os.path.join(tmp, "index.html"))
         run("pngquant", "--force", "--quality", "70-92", "--speed", "1", "--output", dest, raw)
     print(f"  {os.path.basename(dest)} ({os.path.getsize(dest) // 1024} KB)")
@@ -258,7 +258,7 @@ app screens); the smaller ones quality 80;
             for w in MAC_SMALLER:
                 webp(png, os.path.join(SITE_SHOTS, f"{name}-{appearance}-{w}.webp"), width=w)
     for name in IPHONE_SHOTS:
-        webp(os.path.join(IPHONE, f"{name}.png"), os.path.join(SITE_SHOTS, f"iphone-{name[3:]}.webp"), width=IPHONE_WIDTH)
+        webp(os.path.join(IPHONE, f"{store.DEVICES['6.9']}-{name}.png"), os.path.join(SITE_SHOTS, f"iphone-{name[3:]}.webp"), width=IPHONE_WIDTH)
     for name, *_ in IPHONE_OWN:
         src = os.path.join(OUT, f"{name}.png")
         if not os.path.exists(src):

@@ -92,6 +92,17 @@ defmodule WxWeb.SettingsMoreTest do
     assert Wx.Repo.get_by!(Wx.List, created_by_id: ann.id, title: "Garden")
   end
 
+  test "an import that's too big to read into memory isn't read", %{conn: conn} do
+    ann = user!("ann")
+    {:ok, view, _} = live(sign_in(conn, ann), "/app/settings/account")
+    render_change(pane(view), "validate_import", %{"source" => "todoist"})
+    csv = "TYPE,CONTENT\n" <> String.duplicate("task,Buy milk\n", 3_700_000)
+    file = file_input(view, "form[phx-submit=import]", :wunderlist, [%{name: "Garden.csv", content: csv, type: "text/csv"}])
+    render_upload(file, "Garden.csv")
+    assert render_submit(pane(view), "import", %{"source" => "todoist"}) =~ "Imports can be up to 50 MB."
+    refute Wx.Repo.get_by(Wx.List, created_by_id: ann.id, title: "Garden")
+  end
+
   test "security: devices with sign out, recent activity", %{conn: conn} do
     ann = user!("ann")
     _phone = Wx.Accounts.issue_token(ann, "Work iPhone")

@@ -1,0 +1,16 @@
+{
+  "description": "The lists as the sidebar has them, for choosing one (Move to List, the command bar's Move to and Add to). `sidebar` is the sidebar in order, the Inbox (l0) wherever it is: a list's id, or [folder id, its lists' ids]. `without`: a list that isn't a choice. `groups`: [folder id or null, the lists' ids]. WxCore (ListGroup) and the server (Wx.ListGroups) pass the same cases.",
+  "cases": [
+    { "name": "no folders: one group, the Inbox first", "sidebar": ["l1", "l0", "l2"], "without": null,
+      "groups": [[null, ["l0", "l1", "l2"]]] },
+    { "name": "folders where the sidebar has them", "sidebar": ["l0", "l1", ["f1", ["l2", "l3"]], "l4", "l5", ["f2", ["l6"]]], "without": null,
+      "groups": [[null, ["l0", "l1"]], ["f1", ["l2", "l3"]], [null, ["l4", "l5"]], ["f2", ["l6"]]] },
+    { "name": "an empty folder isn't there, and the lists around it are one group", "sidebar": ["l0", "l1", ["f1", []], "l2"], "without": null,
+      "groups": [[null, ["l0", "l1", "l2"]]] },
+    { "name": "without the to-do's own list, and its folder when that was all it held", "sidebar": ["l0", ["f1", ["l2"]], ["f2", ["l3", "l4"]]], "without": "l2",
+      "groups": [[null, ["l0"]], ["f2", ["l3", "l4"]]] },
+    { "name": "a folder first, when the to-do is in the Inbox", "sidebar": ["l0", ["f1", ["l2"]], "l3"], "without": "l0",
+      "groups": [["f1", ["l2"]], [null, ["l3"]]] },
+    { "name": "nothing to choose", "sidebar": ["l0"], "without": "l0", "groups": [] }
+  ]
+}

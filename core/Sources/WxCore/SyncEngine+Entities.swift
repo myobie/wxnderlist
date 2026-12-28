@@ -596,10 +596,15 @@ extension Store {
         return try read { db in try ReminderRecord.filter(Column("task_id") == taskID && Column("user_id") == me).fetchOne(db) }
     }
 
-    /// Comments newer than my read marker for this to-do.
+    /// Comments newer than my read marker for this to-do, and than the last time I saw the
+    /// activity (it shows comments too).
     public func unreadCount(forTask taskID: String) throws -> Int {
         guard let me = try currentUserID() else { return 0 }
         let marker = try read { db in try ReadMarkerRecord.filter(Column("task_id") == taskID && Column("user_id") == me).fetchOne(db) }
-        return try comments(forTask: taskID).filter { $0.authorID != me && $0.id > (marker?.readThroughID ?? "") }.count
+        let new = try comments(forTask: taskID).filter { $0.authorID != me && $0.id > (marker?.readThroughID ?? "") }
+        // Asked for every row: the setting only when there's something to compare it with.
+        guard !new.isEmpty else { return 0 }
+        let seen = try activityReadAt()
+        return new.filter { UUIDv7.date(of: $0.id).map { $0 > seen } ?? true }.count
     }
 }

@@ -52,7 +52,7 @@ Keep `.env` private. To change the address or the ports later, run `bin/self-hos
 
 We recommend using `bin/self-host` for everything here. When Wxnderlist changes, the script changes with it, so setting up, updating, backing up and restoring keep working together. Some sections also show how to do it yourself. Those steps are yours to keep up to date.
 
-To do it by hand, copy [`.env.example`](../.env.example) to `.env`, fill in what's required, and run `docker compose up -d --build --wait`.
+To do it by hand, copy [`.env.example`](../.env.example) to `.env` (`install -m 600 .env.example .env`, so the machine's other users can't read it), fill in what's required, and run `docker compose up -d --build --wait`.
 
 ## Is it working?
 
@@ -252,6 +252,7 @@ A backup has everyone's lists and files, and the server's settings with its pass
 Or do it yourself. `pg_dump` saves the lists, but attached files and passwords are kept outside the database, so save those too:
 
 ```bash
+umask 077                       # only you can read what's saved
 docker compose exec -T db pg_dump -U wx -Fc wxnderlist > database.dump
 docker compose stop storage     # files can't be opened or added until it's started again
 docker run --rm -v wxnderlist_storage:/storage:ro postgres:17 tar cz -C /storage . > files.tgz
@@ -473,7 +474,7 @@ docker run -d --name wxnderlist --restart unless-stopped --stop-timeout 60 \
 
 `WX_HOST` is the address people use. Add yourself with `docker exec wxnderlist /app/people add you@example.com --admin`. It prints a link that signs you in. `/app/people list` and the other commands in [People](#people) work the same way.
 
-**Settings.** Give them with `-e`:
+**Settings.** Give them with `-e`. Put passwords and keys in a file only you can read, one `NAME=value` on each line, and add `--env-file` with its name: what's in the command can be seen by the machine's other users.
 
 | Setting | What it is |
 |---|---|
@@ -502,7 +503,7 @@ docker run -d --name wxnderlist --restart unless-stopped --stop-timeout 60 \
   -e WX_MOVING=1 -e WX_HOST=192.168.1.20 wxnderlist-all-in-one
 ```
 
-At the same address, everyone stays signed in. Settings for email and the other extras are in the old `.env`: give them again with `-e`. Don't start the old server again once people use the new one. An export can't be turned back into three containers.
+At the same address, everyone stays signed in. Settings for email and the other extras are in the old `.env`: give them again (**Settings**, above). Don't start the old server again once people use the new one. An export can't be turned back into three containers.
 
 ## Without Docker
 

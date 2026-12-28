@@ -74,8 +74,9 @@ defmodule Wx.InviteLinks do
     end
   end
 
+  @doc "Changes what the shared link gives. An emailed invitation isn't one: its link is for the person emailed only."
   def update_role(%User{} = user, link_id, role) do
-    with %InviteLink{revoked_at: nil} = link <- Repo.get(InviteLink, link_id) || {:error, :not_found},
+    with %InviteLink{revoked_at: nil, email: nil} = link <- Repo.get(InviteLink, link_id) || {:error, :not_found},
          {kind, id} = target_of(link),
          :ok <- manager(user, kind, id),
          true <- role in @roles || {:error, {:invalid, @roles_error}} do
@@ -212,12 +213,32 @@ defmodule Wx.InviteLinks do
       with %InviteLink{} = link <- working(hash) || {:error, :not_found},
            {kind, id} = target_of(link),
            :ok <- maker_manages(link, kind, id) do
-        join_link(user, link)
+        if link.email, do: join_once(user, hash), else: join_link(user, link)
       end
     end
   end
 
   def join(_user, _token), do: {:error, :not_found}
+
+  # An emailed invitation works once: its row is locked, and looked at again, so of two people at
+  # the same moment one joins.
+  defp join_once(user, hash) do
+    Repo.transaction(fn ->
+      Repo.one(from l in InviteLink, where: l.token_hash == ^hash, lock: "FOR UPDATE", select: l.id)
+
+      with %InviteLink{} = link <- working(hash) || {:error, :not_found},
+           {:ok, joined} <- join_link(user, link) do
+        joined
+      else
+        {:error, status, body} -> Repo.rollback({status, body})
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+    |> case do
+      {:error, {status, body}} when is_integer(status) -> {:error, status, body}
+      result -> result
+    end
+  end
 
   defp join_link(user, link) do
     {kind, id} = target_of(link)
@@ -394,6 +415,10 @@ defmodule Wx.InviteLinks do
   def emailed_url(_link), do: nil
 
   def json(nil), do: nil
+
+  # An emailed invitation's link proves the address is theirs, so nobody is shown it.
+  def json(%InviteLink{email: email} = l) when is_binary(email),
+    do: %{id: l.id, role: l.role, list_id: l.list_id, shared_folder_id: l.shared_folder_id, token: nil, url: nil}
 
   def json(%InviteLink{} = l) do
     # Only owners and admins are shown a link (get/2 checks); if the server's secret changed, the link can't be shown.

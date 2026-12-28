@@ -2,7 +2,8 @@
 """Selecting across blocks on a to-do's page on the web, in headless Chrome against a real server,
 with real keys and a real mouse: ⌘A twice selects the whole page, Shift and the arrows and a drag
 carry a selection out of a field across subtasks, links and dividers, ⌘C copies it as Markdown,
-and ⌘X, Backspace and typing take it all out at once (the rows too).
+and ⌘X, Backspace and typing take it all out at once (the rows too). And a list's levels: Tab,
+Shift+Tab, Return and Backspace on an item under another.
 server/assets/scripts/select-check.mjs is the part in the browser.
 
   make build-core && bin/test-server start && bin/web-select-check [server]
@@ -42,6 +43,9 @@ seeded = {
     "server": server, "wx": wx, "home": home, "out": out,
     "all": task("Packing", "Intro words\n\n[ ] Pack bags\n\n---\n\nAfter text"),
     "keys": task("Trip", "Intro words\n\n[ ] Pack bags\n\n---\n\nAfter text"),
+    "list": task("Shopping", "- Fruit\n- Apples\n- Pears"),
+    "joined": task("Fruit", "- One\n- A"),
+    "long": task("Steps", "1. Pack\n   1. " + "a long line that wraps " * 12 + "\n   2. Coat\n2. Go"),
     "mouse": task("Notes", "Hello there\n\n[ ] Pack bags\nhttps://example.com/gate\n\nLast line here"),
 }
 page = post("/sign_in", get("/sign_in"), email=email)

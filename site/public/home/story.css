@@ -8,6 +8,7 @@
   --solid-base: #e62e1e;
   --bg-raised: white;
   --curve: cubic-bezier(0.22, 0.74, 0.18, 1);
+  /* The app's own font, for the lists and demos. The page's text is --text-font (fonts/fonts.css). */
   --round: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
   --gutter: clamp(22px, 5.4vw, 108px);
   scroll-behavior: smooth;
@@ -17,7 +18,7 @@ body {
   margin: 0;
   color: var(--fg-primary);
   background: var(--bg-base);
-  font: 500 17px/1.45 var(--round);
+  font: 500 17px/1.45 var(--text-font);
   -webkit-tap-highlight-color: transparent;
 }
 button,
@@ -59,12 +60,26 @@ h2,
 p {
   margin: 0;
 }
+.list,
+.collection,
+.film,
+.deck,
+[data-font="rounded"] {
+  font-family: var(--round);
+}
+/* The font's shapes for large text, whatever the size. */
+h1,
+h2,
+.brand,
+footer .ask {
+  font-variation-settings: "opsz" 144;
+}
 h1,
 h2,
 .brand {
-  font-weight: 720;
+  font-weight: 710;
   line-height: 1.015;
-  letter-spacing: -0.032em;
+  letter-spacing: -0.012em;
 }
 em {
   font-style: normal;
@@ -92,14 +107,17 @@ footer div,
   align-items: center;
 }
 .brand {
-  font-weight: 800;
+  font-weight: 760;
   font-size: clamp(23px, 2.1vw, 32px);
-  letter-spacing: -0.026em;
+  letter-spacing: -0.01em;
   gap: 0.32em;
 }
 /* Tuck the x under the W. */
 .brand .x {
   margin-left: -0.04em;
+}
+.brand picture {
+  display: flex;
 }
 .brand img {
   width: 1.52em;
@@ -334,7 +352,7 @@ p {
   font-size: clamp(19px, 1.67vw, 28px);
   font-weight: 460;
   line-height: 1.39;
-  letter-spacing: -0.012em;
+  letter-spacing: 0;
 }
 #answer p {
   max-width: 23em;
@@ -1557,8 +1575,8 @@ footer .links {
   font-size: min(3.55vw, 5.25svh, 59px);
 }
 .chapter-list button {
-  font-weight: 680;
-  letter-spacing: -0.032em;
+  font-weight: 690;
+  letter-spacing: -0.012em;
   line-height: 1.14;
   color: var(--fg-tertiary);
   text-align: left;
@@ -2047,8 +2065,8 @@ footer .ask a {
   align-items: center;
   color: var(--fg-primary);
   font-size: clamp(23px, 3.2vw, 48px);
-  font-weight: 730;
-  letter-spacing: -0.032em;
+  font-weight: 710;
+  letter-spacing: -0.012em;
   line-height: 1.13;
 }
 .ask .address {
@@ -2056,6 +2074,7 @@ footer .ask a {
   margin-top: 0.62em;
   font-size: clamp(17px, 1.58vw, 24px);
   font-weight: 580;
+  font-variation-settings: normal;
   letter-spacing: 0;
 }
 .ask .address svg {
@@ -2121,7 +2140,7 @@ footer .ask a {
 .selection .name {
   font-size: clamp(22px, 2.1vw, 34px);
   line-height: 1.15;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.008em;
 }
 .selection .mode {
   font-size: clamp(14px, 1.15vw, 18px);

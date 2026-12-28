@@ -296,6 +296,12 @@ enum Place: Hashable {
         return once("sidebar") { ((try? store.sidebar()) ?? []).filter { if case .list(let l, _) = $0 { !l.isInbox } else { true } } }
     }
 
+    /// The lists in their folders, for choosing one (WxCore's rule).
+    func listGroups(without listID: String) -> [ListGroup] {
+        _ = version
+        return (try? store.listGroups(without: listID)) ?? []
+    }
+
     func openCounts() -> [String: Int] {
         _ = version
         return once("open counts") { (try? store.openCounts()) ?? [:] }

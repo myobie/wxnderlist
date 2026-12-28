@@ -74,6 +74,8 @@ defmodule Wx.Api.Router do
   # A profile picture: its bytes count like a file's.
   defp rate("POST", ["users", _id, "avatar"], %{"byte_size" => size}) when is_integer(size), do: {:upload_bytes, size}
   defp rate("POST", ["tasks", _id, "restore"], _params), do: {:task, 1}
+  # Goes through everything that was ever in the list.
+  defp rate("POST", ["lists", _id, "restore"], _params), do: {:list_restore, 1}
 
   defp rate(_method, _segments, _params), do: nil
 
@@ -266,7 +268,7 @@ defmodule Wx.Api.Router do
   # Older apps call it "inbox".
   defp route("GET", ["agents", id, queue], _params, user) when queue in ["work_queue", "inbox"] do
     case Wx.Agents.self_or_owned(user, id) do
-      {:ok, agent} -> {:ok, %{agent: Json.encode(agent), waiting: Enum.map(Wx.AgentWork.waiting(agent), &Wx.AgentWork.json/1)}}
+      {:ok, agent} -> {:ok, %{agent: Json.encode(agent), waiting: Enum.map(Wx.AgentWork.waiting_seen_by(user, agent), &Wx.AgentWork.json/1)}}
       error -> write(error)
     end
   end

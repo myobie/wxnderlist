@@ -749,9 +749,9 @@ struct ListScreen: View {
             }
             if !done.isEmpty, !isCompleted {
                 Button { withAnimation { showCompleted.toggle() } } label: {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 5) {
                         Text("Completed")
-                        WxImage("chevron.right.16", size: 18)
+                        WxImage("chevron.right.bold.16", size: 15)
                             .rotationEffect(.degrees(showCompleted ? 90 : 0))
                     }
                     .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)
@@ -834,9 +834,9 @@ extension ListScreen {
     /// A group's heading folds as Completed does: its chevron turns, and only the heading stays.
     func groupHeading(_ line: GroupedLine, fold: @escaping () -> Void) -> some View {
         Button(action: fold) {
-            HStack(spacing: 3) {
+            HStack(spacing: 5) {
                 Text(line.title)
-                WxImage("chevron.right.16", size: 18)
+                WxImage("chevron.right.bold.16", size: 15)
                     .rotationEffect(.degrees(line.folded ? 0 : 90))
             }
             .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)
@@ -1306,6 +1306,8 @@ struct TaskScreen: View {
     @State var addingLink = false
     /// Each new value: the page adds an untitled subtask at its end.
     @State var subtaskRequest = 0
+    /// The page while its caret is in a list: Outdent and Indent show above the comment field.
+    @State var listPage: PageOne?
     /// How many of the comments' rows are drawn now: none, and the newest shows at the bottom.
     @State var commentsInView = 0
     /// Measured, so the comments start below the fold (WxCore CommentsFold, as on the iPhone): the
@@ -1318,6 +1320,14 @@ struct TaskScreen: View {
         if CommentsFold.moved(fold.above[key] ?? .infinity, height) { fold.above[key] = height }
     }
     @Environment(\.dismiss) var dismiss
+
+    func indentButton(_ title: String, _ symbol: String, _ page: PageOne, _ step: Int) -> some View {
+        Button { _ = page.indent(step) } label: {
+            WxImage(symbol, size: 24).foregroundStyle(Color(css: session.colors.fgPrimary)).frame(width: 52, height: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+    }
 
     var body: some View {
         let _ = session.version
@@ -1390,7 +1400,7 @@ struct TaskScreen: View {
                 .pageRow()
                 .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { measured("title", $0) }
                 // The whole page: one text field (PageOne), its "/" menu under it.
-                PageOneView(session: session, taskID: task.id, subtaskRequest: subtaskRequest) { item in
+                PageOneView(session: session, taskID: task.id, subtaskRequest: subtaskRequest, inList: { listPage = $0 }) { item in
                     switch item {
                     case .link: addingLink = true
                     case .photo, .file: attaching = true
@@ -1448,6 +1458,15 @@ struct TaskScreen: View {
             .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { if CommentsFold.moved(fold.list, $0) { fold.list = $0 } }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
+                    if let page = listPage {
+                        // Keyboards on a phone have no Tab.
+                        HStack(spacing: 0) {
+                            indentButton("Outdent", "decrease.indent", page, -1)
+                            indentButton("Indent", "increase.indent", page, 1)
+                        }
+                        .background(Capsule().fill(Color(css: colors.bgBase)))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     // The newest comment while none is in view (the iPhone's LatestCommentBubble): a tap shows them.
                     if commentsInView <= 0, let latest = comments.last {
                         LatestComment(session: session, latest: latest, count: comments.count, time: commentTime(latest.createdAt)) {
@@ -1481,8 +1500,15 @@ struct TaskScreen: View {
                         Button("Turn Into Page") { session.setKind(task.id, .page) }
                     }
                     Menu("Move to List…") {
-                        ForEach(session.lists().filter { $0.id != task.listID }, id: \.id) { l in
-                            Button(l.sidebarName) { session.move(task.id, to: l.id) }
+                        // As the sidebar has them: a folder's name (not a choice), its lists set in under it.
+                        // (Not a Section: Skip draws a line after each, also the last.)
+                        ForEach(session.listGroups(without: task.listID), id: \.id) { group in
+                            if let folder = group.folder { Button(folder.title) {}.disabled(true) } // faint; a Text looks like a choice
+                            ForEach(group.lists, id: \.id) { l in
+                                Button { session.move(task.id, to: l.id) } label: {
+                                    Text(l.sidebarName).padding(.leading, group.folder == nil ? 0 : 16)
+                                }
+                            }
                         }
                     }
                     Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }

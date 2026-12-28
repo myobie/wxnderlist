@@ -6,17 +6,19 @@ bin/gen-app-icons --pictures   also the pictures, which need a Mac with Xcode 26
                                which Settings shows, and apple/DockIcons.xcassets, which the Mac app sets in the Dock
 bin/gen-app-icons --android    also the Android app's icon (android/Android/app/src/main/res): an adaptive icon of vector
                                drawables, flat, and ic_launcher.png for Android before 8, which rsvg-convert draws
+bin/gen-app-icons --web        also the website's, the web app's and the Safari extension's, which rsvg-convert draws
 
 Classic's is AppIcon, the app's own; the others are AppIcon-<theme id>, chosen in Settings (WxCore's AppIconChoice)."""
-import itertools, json, math, os, shutil, struct, subprocess, sys, zlib
+import base64, itertools, json, math, os, shutil, struct, subprocess, sys, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ICONS = os.path.join(ROOT, "apple/AppIcons")
 PICTURES = os.path.join(ROOT, "apple/AppIconPictures.xcassets")
 DOCK = os.path.join(ROOT, "apple/DockIcons.xcassets")
 
-# On a 1024 canvas, without the icon's outline: the system cuts it.
-ROWS = "M 141 0 L 675 0 C 712.396 0 748.259 14.855 774.702 41.298 C 801.145 67.741 816 103.604 816 141 L 816 216 C 816 226.078 811.996 235.744 804.87 242.87 C 797.744 249.996 788.078 254 778 254 L 38 254 C 27.922 254 18.256 249.996 11.13 242.87 C 4.004 235.744 0 226.078 0 216 L 0 141 C 0 103.604 14.855 67.741 41.298 41.298 C 67.741 14.855 103.604 0 141 0 Z M 38 280 L 778 280 C 788.078 280 797.744 284.004 804.87 291.13 C 811.996 298.256 816 307.922 816 318 L 816 496 C 816 506.078 811.996 515.744 804.87 522.87 C 797.744 529.996 788.078 534 778 534 L 38 534 C 27.922 534 18.256 529.996 11.13 522.87 C 4.004 515.744 0 506.078 0 496 L 0 318 C 0 307.922 4.004 298.256 11.13 291.13 C 18.256 284.004 27.922 280 38 280 Z M 38 560 L 778 560 C 788.078 560 797.744 564.004 804.87 571.13 C 811.996 578.256 816 587.922 816 598 L 816 673 C 816 710.396 801.145 746.259 774.702 772.702 C 748.259 799.145 712.396 814 675 814 L 141 814 C 103.604 814 67.741 799.145 41.298 772.702 C 14.855 746.259 0 710.396 0 673 L 0 598 C 0 587.922 4.004 578.256 11.13 571.13 C 18.256 564.004 27.922 560 38 560 Z"
+# On a 1024 canvas, without the icon's outline: the system cuts it. The rows' outer corners follow it,
+# 104 from it all the way around.
+ROWS = "M 214 0 L 602 0 C 719.39 0 755.58 32.22 769.68 46.32 C 783.78 60.42 816 96.61 816 214 L 816 216.67 C 816 237.65 798.99 254.67 778 254.67 L 38 254.67 C 17.01 254.67 0 237.65 0 216.67 L 0 214 C 0 96.61 32.22 60.42 46.32 46.32 C 60.42 32.22 96.61 0 214 0 Z M 38 280.67 L 778 280.67 C 798.99 280.67 816 297.68 816 318.67 L 816 497.33 C 816 518.32 798.99 535.33 778 535.33 L 38 535.33 C 17.01 535.33 0 518.32 0 497.33 L 0 318.67 C 0 297.68 17.01 280.67 38 280.67 Z M 38 561.33 L 778 561.33 C 798.99 561.33 816 578.35 816 599.33 L 816 602 C 816 719.39 783.78 755.58 769.68 769.68 C 755.58 783.78 719.39 816 602 816 L 214 816 C 96.61 816 60.42 783.78 46.32 769.68 C 32.22 755.58 0 719.39 0 602 L 0 599.33 C 0 578.35 17.01 561.33 38 561.33 Z"
 RIBBON = "M 0 20 C 0 6.667 6.667 0 20 0 L 557 0 C 570.333 0 577 6.667 577 20 L 577 844 C 577 853.333 572.733 856.1 564.2 852.3 L 303.1 736.5 C 293.367 732.167 283.633 732.167 273.9 736.5 L 12.8 852.3 C 4.267 856.1 0 853.333 0 844 L 0 20 Z"
 CROSS = "M 251.45 4.85 C 257.917 -1.617 264.383 -1.617 270.85 4.85 L 320.65 54.65 C 327.117 61.117 327.117 67.583 320.65 74.05 L 232.05 162.75 L 320.65 251.45 C 327.117 257.917 327.117 264.383 320.65 270.85 L 270.85 320.65 C 264.383 327.117 257.917 327.117 251.45 320.65 L 162.75 232.05 L 74.05 320.65 C 67.583 327.117 61.117 327.117 54.65 320.65 L 4.85 270.85 C -1.617 264.383 -1.617 257.917 4.85 251.45 L 93.45 162.75 L 4.85 74.05 C -1.617 67.583 -1.617 61.117 4.85 54.65 L 54.65 4.85 C 61.117 -1.617 67.583 -1.617 74.05 4.85 L 162.75 93.45 L 251.45 4.85 Z"
 
@@ -45,7 +47,7 @@ def layer(path, x, y):
             f'<path transform="translate({x} {y})" fill="#fff" d="{path}"/></svg>\n')
 
 
-LAYERS = {"1-rows.svg": layer(ROWS, 104, 106), "2-ribbon.svg": layer(RIBBON, 223, 83), "3-x.svg": layer(CROSS, 349.25, 315.25)}
+LAYERS = {"1-rows.svg": layer(ROWS, 104, 104), "2-ribbon.svg": layer(RIBBON, 223, 83), "3-x.svg": layer(CROSS, 349.25, 315.25)}
 
 
 def colour(hexes, lighter=0):
@@ -212,12 +214,23 @@ def shadow(path, left, top, width, height, shadows, strengths):
                 for strength, picture in zip(strengths, light):
                     picture[y][max(0, start):start + len(row)] = [
                         v * (1 - strength * opacity * dark) for v, dark in zip(picture[y][max(0, start):], row[max(0, -start):])]
-    return [png(1024, 1024, [b"".join(bytes((0, 0, 0, round((1 - v) * 255))) for v in row) for row in picture]) for picture in light]
+    return light
+
+
+def black(light):
+    """A shadow as a picture: black, as see-through as `light` (1 is clear) says."""
+    return png(len(light[0]), len(light), [b"".join(bytes((0, 0, 0, round((1 - v) * 255))) for v in row) for row in light])
+
+
+def halved(rows):
+    """Half as wide and high, each number the mean of four."""
+    return [[(a + b + c + d) / 4 for a, b, c, d in zip(up[::2], up[1::2], down[::2], down[1::2])] for up, down in zip(rows[::2], rows[1::2])]
 
 
 # Half as strong in dark. The cross has one in dark only.
-SHADOWS = dict(zip(("ribbon-shadow-light.png", "ribbon-shadow-dark.png"), shadow(RIBBON, 223, 83, 577, 854, RIBBON_SHADOWS, (1, .5))))
-SHADOWS["x-shadow-dark.png"], = shadow(CROSS, 349, 315, 326, 326, CROSS_SHADOWS, (1,))
+SHADOW_LIGHT = dict(zip(("ribbon-shadow-light.png", "ribbon-shadow-dark.png"), shadow(RIBBON, 223, 83, 577, 854, RIBBON_SHADOWS, (1, .5))))
+SHADOW_LIGHT["x-shadow-dark.png"], = shadow(CROSS, 349, 315, 326, 326, CROSS_SHADOWS, (1,))
+SHADOWS = {name: black(light) for name, light in SHADOW_LIGHT.items()}
 
 
 def looks(light, dark, mono):
@@ -306,7 +319,7 @@ def write_android(light):
     every launcher's mask keeps. Monochrome (themed icons): the ribbon with the cross cut out, on
     the rows, fainter."""
     background, rows, ribbon, x = (android_hex(h) for h in light)
-    paths = {"rows": (ROWS, 104, 106), "ribbon": (RIBBON, 223, 83), "x": (CROSS, 349.25, 315.25)}
+    paths = {"rows": (ROWS, 104, 104), "ribbon": (RIBBON, 223, 83), "x": (CROSS, 349.25, 315.25)}
     paths["cut"] = (RIBBON + " " + moved(CROSS, 349.25 - 223, 315.25 - 83), 223, 83)
 
     def vector(body):
@@ -340,7 +353,7 @@ def write_android(light):
                 '<monochrome android:drawable="@drawable/ic_launcher_monochrome" />\n</adaptive-icon>\n')
     # Before Android 8: a square with round corners, as the Apple icon.
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
-           f'<rect width="1024" height="1024" rx="230" fill="{background}"/>'
+           f'<path d="{OUTLINE}" fill="{background}"/>'
            + "".join(f'<path transform="translate({left} {top})" fill="{fill}" d="{path}"/>' for (path, left, top), fill in
                      ((paths["rows"], rows), (paths["ribbon"], ribbon), (paths["x"], x))) + "</svg>")
     for folder, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
@@ -349,6 +362,95 @@ def write_android(light):
             if os.path.exists(os.path.join(out, old)):
                 os.remove(os.path.join(out, old))
         subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-o", os.path.join(out, "ic_launcher.png")], input=svg.encode(), check=True)
+
+
+# The icon's outline, where no system cuts it: close to the one the system cuts.
+OUTLINE = "M 350 0 L 674 0 C 757.15 0 870.54 0.08 947.23 76.77 C 1023.92 153.46 1024 266.85 1024 350 L 1024 674 C 1024 757.15 1023.92 870.54 947.23 947.23 C 870.54 1023.92 757.15 1024 674 1024 L 350 1024 C 266.85 1024 153.46 1023.92 76.77 947.23 C 0.08 870.54 0 757.15 0 674 L 0 350 C 0 266.85 0.08 153.46 76.77 76.77 C 153.46 0.08 266.85 0 350 0 Z"
+
+
+def web_svg(looks, square=False, size=1):
+    """Classic's icon for browsers, in each of `looks`: with both, the browser's light or dark picks one.
+    In sRGB; the address icon.svg#p3 gives the ribbon the apps' red, which only some screens can show.
+    No SVG filters: Safari blurs them too much when the icon is small. The shadows are pictures inside the SVG.
+    `square` fills the corners, for systems that cut their own; `size` is how much of it the icon takes up."""
+    light, dark = (THEMES["classic"][look] for look in (0, 1))
+    red = "color(display-p3 " + " ".join(f"{int(light[2][i:i + 2], 16) / 255:.4f}" for i in (0, 2, 4)) + ")"
+    ribbon, x = f'transform="translate(223 83)" d="{RIBBON}"', f'transform="translate(349.25 315.25)" d="{CROSS}"'
+
+    def shadow_picture(title):
+        data = base64.b64encode(black(halved(SHADOW_LIGHT[title]))).decode()
+        return f'<image width="1024" height="1024" preserveAspectRatio="none" href="data:image/png;base64,{data}"/>'
+
+    def band(title, top, bottom, colour, strength):
+        """A blurred stripe across the ribbon, as shade() draws it: a gradient from 24 above it to 24 below."""
+        first, last = top - 24, bottom + 24
+        ys = [first + (last - first) * n / 24 for n in range(25)]
+        stops = "".join(f'<stop offset="{n / 24:.4f}" stop-color="{colour}" stop-opacity="{strength * (below((y - top) / 7.5) - below((y - bottom) / 7.5)):.4f}"/>' for n, y in enumerate(ys))
+        return f'<linearGradient id="{title}" gradientUnits="userSpaceOnUse" x1="0" y1="{first}" x2="0" y2="{last}">{stops}</linearGradient>'
+
+    def edge(blur, strength):
+        """The thin dark line inside the ribbon's outline: strokes one over another, each wider and fainter."""
+        steps, under, strokes = 6, 0, []
+        for n in reversed(range(steps)):
+            line = strength * (1 - below(2 * (n + .5) / steps))
+            strokes.append(f'<path {ribbon} stroke-width="{4 * blur * (n + 1) / steps:.2f}" stroke-opacity="{1 - (1 - line) / (1 - under):.4f}"/>')
+            under = line
+        return '<g fill="none" stroke="#000000">' + "".join(strokes) + "</g>"
+
+    def drawing(look):
+        background, rows, _, cross = dark if look == "dark" else light
+        parts = [f'<path d="{"M 0 0 H 1024 V 1024 H 0 Z" if square else OUTLINE}" fill="#{background}"/>',
+                 f'<g transform="translate({512 - 512 * size:g} {512 - 512 * size:g}) scale({size})">' if size != 1 else "<g>",
+                 f'<path transform="translate(104 104)" d="{ROWS}" fill="#{rows}"/>' + shadow_picture(f"ribbon-shadow-{look}.png"),
+                 f'<g style="isolation:isolate"><path class="ribbon" {ribbon} fill="#{light[2]}"/><path {ribbon} fill="url(#lighter)" opacity=".12" style="mix-blend-mode:hard-light"/>',
+                 f'<g clip-path="url(#ribbon)"><rect x="223" y="83" width="577" height="70" fill="url(#fold-{look})"/><rect x="223" y="83" width="577" height="70" fill="url(#highlight)"/>',
+                 edge(*((1.75, .9) if look == "dark" else (1.2, .4))) + "</g></g>"]
+        if look == "dark":
+            parts.append(shadow_picture("x-shadow-dark.png"))
+        parts.append(f'<path {x} fill="{"url(#cross)" if look == "dark" else "#" + cross}"/></g>')
+        if look == "dark" and not square:
+            # A faint line, or the icon's edge is lost on a dark page.
+            parts.append(f'<path d="{OUTLINE}" fill="none" stroke="#FFFFFF" stroke-opacity=".05" stroke-width="2" vector-effect="non-scaling-stroke"/>')
+        clip = "" if square else ' clip-path="url(#outline)"'
+        return f'<g class="{look}"{clip}>' + "".join(parts) + "</g>"
+
+    style = f":root:target .ribbon{{fill:{red}}}"
+    if len(looks) == 2:
+        style += ".dark{display:none}@media (prefers-color-scheme: dark){.light{display:none}.dark{display:inline}}"
+    return ('<svg xmlns="http://www.w3.org/2000/svg" id="p3" width="1024" height="1024" viewBox="0 0 1024 1024"><!-- Written by bin/gen-app-icons (its web step). -->'
+            f'<style>{style}</style><defs><clipPath id="outline"><path d="{OUTLINE}"/></clipPath><clipPath id="ribbon"><path {ribbon}/></clipPath>'
+            '<linearGradient id="lighter" gradientUnits="userSpaceOnUse" x1="0" y1="34.3" x2="0" y2="736.2"><stop stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>'
+            '<linearGradient id="cross" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#F5F5F5"/></linearGradient>'
+            + band("fold-light", 78, 92, "#000000", .08) + (band("fold-dark", 69.5, 85.5, "#000000", .5) if "dark" in looks else "")
+            + band("highlight", 89, 121, "#FFFFFF", .08) + "</defs>" + "".join(map(drawing, looks)) + "</svg>\n")
+
+
+def write_web():
+    """The website's (site/public), the web app's (server/priv/static) and the Safari extension's own icon.
+    The SVGs have both looks, the pictures only the light one."""
+    site, server, safari = (os.path.join(ROOT, path) for path in ("site/public", "server/priv/static", "safari-extension/Resources/images"))
+
+    def picture(pixels, **kind):
+        return subprocess.run(["rsvg-convert", "-w", str(pixels), "-h", str(pixels)], input=web_svg(("light",), **kind).encode(), check=True, stdout=subprocess.PIPE).stdout
+
+    both = web_svg(("light", "dark")).encode()
+    touch, tab = picture(180, square=True), picture(32)
+    files = {(site, "icon.svg"): both, (site, "favicon-32.png"): tab, (site, "apple-touch-icon.png"): touch,
+             (server, "favicon.svg"): both, (server, "favicon-32.png"): tab, (server, "apple-touch-icon.png"): touch,
+             (server, "icon-192.png"): picture(192), (server, "icon-512.png"): picture(512),
+             # Android cuts this one to a circle or another shape, so the icon keeps to its middle.
+             (server, "icon-maskable-512.png"): picture(512, square=True, size=.78),
+             (safari, "icon-48.png"): picture(48), (safari, "icon-128.png"): picture(128)}
+    # An .ico file is a list of pictures: each one's size and place, then the PNGs.
+    sizes = {16: picture(16), 32: tab, 48: picture(48)}
+    ico, at = struct.pack("<HHH", 0, 1, len(sizes)), 6 + 16 * len(sizes)
+    for pixels, data in sizes.items():
+        ico += struct.pack("<BBBBHHII", pixels, pixels, 0, 0, 1, 32, len(data), at)
+        at += len(data)
+    files[server, "favicon.ico"] = ico + b"".join(sizes.values())
+    for path, data in files.items():
+        with open(os.path.join(*path), "wb") as f:
+            f.write(data)
 
 
 shutil.rmtree(ICONS, ignore_errors=True)
@@ -367,3 +469,5 @@ if "--pictures" in sys.argv[1:]:
             write_pictures(DOCK, f"dock-icon-{theme}", theme, "macOS", 412)
 if "--android" in sys.argv[1:]:
     write_android(THEMES["classic"][0])
+if "--web" in sys.argv[1:]:
+    write_web()

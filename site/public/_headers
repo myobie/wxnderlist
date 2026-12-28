@@ -1,2 +1,4 @@
 /.well-known/apple-app-site-association
   Content-Type: application/json
+/fonts/*.woff2
+  Cache-Control: public, max-age=604800

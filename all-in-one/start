@@ -107,7 +107,8 @@ before_update() {
   local now was made
   now=${WX_GIT_SHA:-unknown} was=$(cat "$data/version" 2>/dev/null)
   if [ -n "$was" ] && { [ "$was" != "$now" ] || [ "$now" = unknown ]; }; then
-    mkdir -p "$data/backups"
+    # Only root opens it: on a mounted folder, the machine's other users could read the copies.
+    mkdir -p "$data/backups" && chmod 700 "$data/backups"
     made=$data/backups/before-update-$(date +%Y-%m-%d-%H%M%S).dump
     say "Saving the database before the update"
     sql -d wxnderlist -c "select 1" >/dev/null && as_postgres pg_dump -h /var/run/postgresql -U postgres -Fc wxnderlist > "$made.part" && mv "$made.part" "$made" || {
