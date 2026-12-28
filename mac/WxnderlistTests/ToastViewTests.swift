@@ -36,12 +36,16 @@ import WxCore
         }
     }
 
-    @Test func aLongMessageTakesTwoLinesInsideTheList() {
-        for width: CGFloat in [800, 300] {
-            let view = shown(refused, listWidth: width)
-            let line = ceil(palette.font(12, .medium).boundingRectForFont.height)
-            #expect(view.frame.minX >= 16 && view.frame.maxX <= width - 16)
-            #expect(view.frame.height > ToastView.height && view.frame.height < 3 * line + 12, "\(view.frame)")
+    @Test func aLongMessageHasRoomAroundItsLinesAndIsNeverCut() {
+        // Over a wide list two even lines; over a narrow one a third.
+        for (width, lines) in [(800, 2), (300, 3)] as [(CGFloat, CGFloat)] {
+            let view = shown(refused, listWidth: width), label = view.label
+            let words = label.convert(label.bounds, to: view)
+            #expect(view.frame.minX >= 16 && view.frame.maxX <= width - 16, "\(view.frame)")
+            #expect(words.minY >= 7 && view.bounds.maxY - words.maxY >= 7, "words \(words) in \(view.bounds)")
+            let needed = label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: words.width, height: 1000)).height
+            #expect(words.height >= needed - 0.5, "\(words.height) of \(needed)")
+            #expect((needed / 15.5).rounded() == lines, "\(needed)")
         }
     }
 

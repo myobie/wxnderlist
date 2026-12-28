@@ -192,7 +192,7 @@
 .wx-app { position: relative; }
 .wx-app > .wx-toasts { position: absolute; grid-column: 2 / 3; grid-row: 1; }
 .wx-toasts > .wx-toast:has(~ .wx-toast:not([hidden])) { display: none; }
-.wx-toast { box-sizing: border-box; display: flex; align-items: center; gap: 5px; width: max-content; max-width: min(420px, calc(100% - 32px)); min-height: 28px; margin: 0; padding: 4px 12px 4px 9px; border: none; border-radius: 14px;
+.wx-toast { box-sizing: border-box; display: flex; align-items: center; gap: 5px; width: max-content; max-width: min(420px, calc(100% - 32px)); min-height: 28px; margin: 0; padding: 6px 12px 6px 9px; border: none; border-radius: 14px;
   color: var(--fg-primary, CanvasText); font-size: 12px; font-weight: 600; line-height: 16px; text-align: left; pointer-events: auto;
   background: color-mix(in srgb, var(--bg-raised, Canvas) 72%, transparent); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
   box-shadow: 0 0 0 .5px color-mix(in srgb, var(--fg-primary, CanvasText) 14%, transparent), 0 2px 12px rgba(0,0,0,.14); }
@@ -1650,7 +1650,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-toasts, .wx-app > .wx-toasts, .wx-toast.wx-copied { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
   /* Over the to-do's comment field, and the lists' New List and Search. */
   .wx-app:is([data-screen=detail], [data-screen=home]) > .wx-toasts { bottom: calc(76px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
-  .wx-toast { min-height: 36px; padding: 6px 15px 6px 12px; border-radius: 18px; font-size: 15px; line-height: 20px; }
+  .wx-toast { min-height: 36px; padding: 8px 15px 8px 12px; border-radius: 18px; font-size: 15px; line-height: 20px; }
   .wx-toast-icon { width: 18px; height: 18px; }
   /* 44 to tap, though it's drawn smaller. */
   button.wx-toast { position: relative; } button.wx-toast::after, .wx-toast button::after { content: ""; position: absolute; inset: -4px 0; }

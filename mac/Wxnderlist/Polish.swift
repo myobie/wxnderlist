@@ -341,9 +341,16 @@ final class ToastView: NSView {
     private let icon = NSImageView()
     private let spinner = NSProgressIndicator()
     let label = NSTextField(labelWithString: "")
-    /// As wide as the words are on one line, up to `widest`; less where the list is narrower.
+    /// The widest the words get before they wrap; three lines at most.
+    static let widest: CGFloat = 320
+    /// As wide as the words are, wrapped into even lines when they need more than one; less where the list is narrower.
     private lazy var wordsWidth = label.widthAnchor.constraint(equalToConstant: 0)
-    private static let widest: CGFloat = 360
+    /// Around the words: a little more when they wrap, so the round corners don't crowd them.
+    private lazy var over = label.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor)
+    private lazy var before = icon.leadingAnchor.constraint(equalTo: content.leadingAnchor)
+    private lazy var between = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor)
+    private lazy var after = content.trailingAnchor.constraint(equalTo: label.trailingAnchor)
+    private let content = NSView()
     private var hideWork: DispatchWorkItem?
 
     override init(frame: NSRect) {
@@ -354,22 +361,32 @@ final class ToastView: NSView {
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
-        label.maximumNumberOfLines = 2
+        label.maximumNumberOfLines = 3
         label.lineBreakMode = .byWordWrapping
         label.cell?.truncatesLastVisibleLine = true
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let stack = NSStackView(views: [icon, spinner, label])
-        stack.spacing = 5
-        stack.edgeInsets = NSEdgeInsets(top: 6, left: 9, bottom: 6, right: 12)
-        glass.contentView = stack
+        label.setContentCompressionResistancePriority(.required, for: .vertical)
+        for view in [icon, spinner, label] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        content.translatesAutoresizingMaskIntoConstraints = false
+        glass.contentView = content
         addSubview(glass)
         wordsWidth.priority = .defaultHigh
+        // No taller than it has to be.
+        let low = content.heightAnchor.constraint(equalToConstant: Self.height)
+        low.priority = .defaultLow
         NSLayoutConstraint.activate([
-            wordsWidth,
+            wordsWidth, over, before, between, after, low,
             glass.topAnchor.constraint(equalTo: topAnchor), glass.bottomAnchor.constraint(equalTo: bottomAnchor),
             glass.leadingAnchor.constraint(equalTo: leadingAnchor), glass.trailingAnchor.constraint(equalTo: trailingAnchor),
-            heightAnchor.constraint(greaterThanOrEqualToConstant: Self.height),
+            content.topAnchor.constraint(equalTo: topAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.height),
+            label.centerYAnchor.constraint(equalTo: content.centerYAnchor), icon.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16), icon.heightAnchor.constraint(equalToConstant: 16),
+            spinner.centerXAnchor.constraint(equalTo: icon.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
             spinner.widthAnchor.constraint(equalToConstant: 16), spinner.heightAnchor.constraint(equalToConstant: 16),
         ])
     }
@@ -378,11 +395,13 @@ final class ToastView: NSView {
 
     func show(_ toast: Toast, palette: Palette) {
         self.toast = toast
-        label.stringValue = toast.words
-        label.font = palette.font(12, toast.undoes ? .semibold : .medium)
-        label.textColor = palette.fgPrimary
-        wordsWidth.constant = min(ceil(label.cell?.cellSize.width ?? 0), Self.widest)
-        label.preferredMaxLayoutWidth = wordsWidth.constant
+        let lines = NSMutableParagraphStyle()
+        lines.lineBreakMode = .byWordWrapping
+        lines.lineSpacing = 1
+        label.attributedStringValue = NSAttributedString(string: toast.words, attributes: [
+            .font: palette.font(12, toast.undoes ? .semibold : .medium), .foregroundColor: palette.fgPrimary, .paragraphStyle: lines])
+        wordsWidth.constant = evenWidth()
+        fit(wordsWidth.constant)
         needsLayout = true
         icon.isHidden = toast.symbol == nil
         icon.image = toast.symbol.flatMap { NSImage.icon($0, side: 16) }
@@ -418,12 +437,35 @@ final class ToastView: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
+    private func wordsHeight(_ width: CGFloat) -> CGFloat {
+        label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0
+    }
+
+    /// The words' width on one line or, past `widest`, the narrowest that takes no more lines than `widest` does.
+    private func evenWidth() -> CGFloat {
+        let whole = ceil(label.cell?.cellSize.width ?? 0)
+        guard whole > Self.widest else { return whole }
+        let height = wordsHeight(Self.widest)
+        var width = Self.widest
+        while width > Self.widest / 2, wordsHeight(width - 4) <= height { width -= 4 }
+        return width
+    }
+
+    private func fit(_ width: CGFloat) {
+        label.preferredMaxLayoutWidth = width
+        let wraps = width < ceil(label.cell?.cellSize.width ?? 0)
+        over.constant = wraps ? 8 : 6
+        before.constant = wraps ? 12 : 9
+        between.constant = wraps ? 7 : 5
+        after.constant = wraps ? 14 : 12
+    }
+
     /// A narrow list gives the words less than they want: their height follows the width they got.
     override func layout() {
         super.layout()
         layoutSubtreeIfNeeded()
         guard label.frame.width > 0, abs(label.preferredMaxLayoutWidth - label.frame.width) > 0.5 else { return }
-        label.preferredMaxLayoutWidth = label.frame.width
+        fit(label.frame.width)
         super.layout()
     }
 
