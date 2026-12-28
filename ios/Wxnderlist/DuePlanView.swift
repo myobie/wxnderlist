@@ -584,9 +584,8 @@ struct DuePlanView: View {
 }
 
 /// A month: two-letter weekdays (28 tall), then as many 46-point weeks as the month
-/// has, in seven columns. Today in the theme accent (semibold, no ring), the due day a filled
-/// 42-point circle (both: filled, and said as both), the months either side dimmed.
-/// Today is solid.base, not `buttons`: that is grey in Classic and Notes, so today read dimmer than other days.
+/// has, in seven columns. Today has a light 42-point circle in the theme accent (solid.base), its number
+/// semibold; the due day a full one (both: full, and said as both), the months either side dimmed.
 /// A tap picks that day ("yyyy-MM-dd"); the parent takes the due date off when it's
 /// the due day already.
 struct MonthGridView: View {
@@ -623,10 +622,11 @@ struct MonthGridView: View {
                             Text("\(Int(day.suffix(2)) ?? 0)")
                                 .font(.title3.weight(isDue || isToday ? .semibold : .regular))
                                 .monospacedDigit()
-                                .foregroundStyle(isDue ? swatch.onSolid : isToday ? swatch.solidBase : outside || past ? swatch.fgTertiary : swatch.fgPrimary)
+                                .foregroundStyle(isDue ? swatch.onSolid : isToday ? swatch.fgPrimary : outside || past ? swatch.fgTertiary : swatch.fgPrimary)
                                 .opacity(past && !isDue ? 0.5 : 1)
                                 .frame(width: 42, height: 42)
-                                .background(Circle().fill(isDue ? swatch.solidBase : .clear)) // the set day: a selected tab (solid.base, on.solid)
+                                // The set day: a selected tab (solid.base, on.solid). Today: the same circle, light.
+                                .background(Circle().fill(isDue ? swatch.solidBase : isToday ? swatch.solidBase.opacity(When.todayTint(dark: swatch.dark)) : .clear))
                                 .frame(maxWidth: .infinity, minHeight: 46)
                                 .contentShape(Rectangle())
                         }
