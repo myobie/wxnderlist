@@ -210,7 +210,7 @@ final class AppModel {
             await engineForRefusals.setRefusalHandler { refusal in
                 DispatchQueue.main.async {
                     guard let model = toastFor.model else { return }
-                    model.say(.problem(refusal.message))
+                    model.say(refusal.toast)
                 }
             }
         }

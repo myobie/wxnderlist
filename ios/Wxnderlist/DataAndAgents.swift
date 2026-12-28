@@ -97,7 +97,7 @@ struct BackupRow: View {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(Backup.fileName())
         do {
             let saved = try await Backup.download(server: server, token: session.account.token, to: url)
-            if let warning = saved.warning { session.showToast(warning) }
+            if let toast = saved.toast { session.showToast(toast) }
             file = BackupFile(url: url)
             saving = true
         } catch {

@@ -918,7 +918,7 @@ defmodule WxWeb.AppLive do
 
         case length(reply[:skipped] || []) do
           0 -> {:noreply, socket}
-          n -> {:noreply, put_flash(socket, :info, "#{n} list#{if n == 1, do: "", else: "s"} belong#{if n == 1, do: "s", else: ""} to someone else and stayed out of the shared folder.")}
+          n -> {:noreply, put_flash(socket, :info, if(n == 1, do: "1 list stayed out: it's someone else's.", else: "#{n} lists stayed out: they're someone else's."))}
         end
 
       error ->
@@ -1832,7 +1832,7 @@ defmodule WxWeb.AppLive do
 
     case Wx.History.restore(user, id) do
       :ok -> handle_event("show_history", %{"kind" => socket.assigns.history.kind}, load(socket))
-      _ -> {:noreply, put_flash(socket, :error, "Couldn't restore that; it may have changed meanwhile.")}
+      _ -> {:noreply, put_flash(socket, :error, "Couldn't restore that.")}
     end
   end
 
@@ -1840,7 +1840,7 @@ defmodule WxWeb.AppLive do
     case Wx.Api.Router.request("POST", "lists/#{current_list_id(socket)}/restore", %{"at" => at}, socket.assigns.current_user) do
       {:ok, _} -> handle_event("show_history", %{"kind" => "list"}, load(socket))
       {:error, 429, %{message: message}} -> {:noreply, put_flash(socket, :error, message)}
-      _ -> {:noreply, put_flash(socket, :error, "Some things couldn't be restored; try again.")}
+      _ -> {:noreply, put_flash(socket, :error, "Some things couldn't be restored.")}
     end
   end
 
@@ -1920,7 +1920,7 @@ defmodule WxWeb.AppLive do
     emailed = for {_who, {:ok, %{emailed: email}}} <- problems, do: email
     problems = for {who, {:error, message}} <- problems, do: invite_problem(who, message)
     socket = assign(socket, invite_not_here: not_here)
-    socket = if emailed == [], do: socket, else: put_flash(socket, :info, "Emailed an invitation to #{Enum.join(emailed, ", ")}. They join with the link in it.")
+    socket = if emailed == [], do: socket, else: put_flash(socket, :info, if(match?([_], emailed), do: "Emailed an invitation to #{hd(emailed)}.", else: "Emailed #{length(emailed)} invitations."))
 
     cond do
       emails == [] and agents == [] -> {:noreply, socket}

@@ -146,7 +146,7 @@ enum Importer {
     }
 
     static func done(_ model: AppModel, _ result: ImportResult) {
-        model.say(.done(result.summary))
+        model.say(result.toast)
     }
 }
 

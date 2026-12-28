@@ -40,7 +40,16 @@ public struct Toast: Equatable, Sendable {
     /// `message` when the whole sentence says more than what's drawn.
     public static func done(_ words: String, message: String? = nil) -> Toast { Toast(.done, words: words, message: message ?? words) }
     public static func working(_ words: String) -> Toast { Toast(.working, words: words, message: words) }
-    public static func problem(_ words: String) -> Toast { Toast(.problem, words: words, message: words) }
+    /// `message` when the whole sentence says more than what's drawn. A long "Couldn't …: why" is drawn without the why.
+    public static func problem(_ words: String, message: String? = nil) -> Toast {
+        Toast(.problem, words: glance(words), message: message ?? words)
+    }
+
+    /// "Couldn't export: Needs a connection to the server." is "Couldn't export."
+    private static func glance(_ words: String) -> String {
+        guard words.count > 40, let why = words.range(of: ": ") else { return words }
+        return String(words[..<why.lowerBound]) + "."
+    }
 
     private static func undoable(_ kind: Kind, _ verb: String, _ items: [Item]) -> Toast {
         let one = items.count == 1

@@ -27,7 +27,20 @@ public struct Refusal: Sendable, Equatable {
         return error.code
     }
 
-    /// What the app shows. A setting the server doesn't allow (an older server that doesn't know
+    /// What the small message shows; `message` is the whole of it.
+    public var toast: Toast { .problem(words, message: message) }
+
+    private var words: String {
+        if let named = ["theme", "appearance", "font"].first(where: { settings[$0] != nil }) { return "Couldn't save the \(named)." }
+        if settings.keys.contains(where: { $0.hasPrefix("group_by") }) { return "Couldn't save Group By." }
+        if !settings.isEmpty { return "Couldn't save that setting." }
+        if type == .file, status == 0 { return "A file couldn't be added." }
+        // The server's own sentence (a limit, not allowed any more); a field's error isn't one.
+        if let reason, reason.hasSuffix(".") { return reason }
+        return "Couldn't save your change."
+    }
+
+    /// The whole of it. A setting the server doesn't allow (an older server that doesn't know
     /// a newer theme) says the server may need updating; anything else gives the server's reason.
     public var message: String {
         let key = ["theme", "appearance", "font"].first { settings[$0] != nil } ?? settings.keys.sorted().first

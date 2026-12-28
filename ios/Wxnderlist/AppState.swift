@@ -244,7 +244,7 @@ final class Session {
                     if let first = try? store.lists().first(where: { $0.sharedFolderID == id }) { path = [.list(first.id)] }
                 }
             } catch {
-                showToast("Couldn’t join: " + Session.describe(error))
+                showToast(.problem(Session.describe(error), message: "Couldn’t join: " + Session.describe(error)))
             }
         }
     }
@@ -412,7 +412,7 @@ final class Session {
         let engineForRefusals = engine
         Task { [weak self] in
             await engineForRefusals.setRefusalHandler { refusal in
-                DispatchQueue.main.async { self?.showToast(refusal.message) }
+                DispatchQueue.main.async { self?.showToast(refusal.toast) }
             }
         }
         Task {

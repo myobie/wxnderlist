@@ -33,6 +33,19 @@ struct ToastTests {
         #expect(Toast.working("Restoring the backup…").seconds == nil)
     }
 
+    /// A short message is drawn; the whole sentence stays for VoiceOver.
+    @Test func aProblemIsShort() {
+        let theme = Refusal(type: .setting, settings: ["theme": "Classic"], reason: "is not allowed for theme", status: 422)
+        #expect(theme.toast.words == "Couldn't save the theme." && theme.toast.message == theme.message)
+        #expect(Refusal(type: .listPreference, settings: ["group_by": "due"], reason: "is not known", status: 200).toast.words == "Couldn't save Group By.")
+        #expect(Refusal(type: .task, reason: "can't be blank", status: 422).toast.words == "Couldn't save your change.")
+        #expect(Refusal(type: .task, reason: "This list is full.", status: 422).toast.words == "This list is full.")
+        let export = Toast.problem("Couldn't export: Needs a connection to the server.")
+        #expect(export.words == "Couldn't export." && export.message == "Couldn't export: Needs a connection to the server.")
+        #expect(Toast.problem("That list isn't in this account").words == "That list isn't in this account")
+        #expect(ImportResult.restored(Backup.Restored(lists: 1)).toast.words == "Backup restored")
+    }
+
     @Test func severalSoonAfterEachOtherAreOneUndo() {
         let milk = Toast.Item(id: "a", title: "Milk"), eggs = Toast.Item(id: "b", title: "Eggs")
         let both = Toast.completed([milk]).followed(by: .completed([eggs]))
