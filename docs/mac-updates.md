@@ -44,6 +44,7 @@ R2_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
 `bin/release-helpers/r2-upload` uses them, installed as `/usr/local/libexec/r2-upload` and run as `release` by a sudo rule. It takes one file from the drop folder (`/Users/Shared/apple-release`) and nothing else:
 
 - `Wxnderlist-VERSION-BUILD.zip` goes to `mac/`, cached for a year. One that's there already is refused: a zip never changes.
+- An Android release's files go to `android/` the same way (docs/android.md, "Releases").
 - `appcast-BUILD.xml` goes to `mac/appcast.xml`, cached for 5 minutes, only if the zip it names is there; then that zip is copied (inside the bucket) to `mac/Wxnderlist.zip`, also 5 minutes, for the download page.
 
 The keys go to curl on stdin (S3 signing, `--aws-sigv4`), never on a command line. To install it, or after changing it (with your own user name):

@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- The source of og-android.png (the link preview of /android). The landing page's
+     preview, with the name and "for Android · Beta", at 1200×630. To remake it:
+     serve site/public (python3 -m http.server -d site/public 8123), then
+     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars --force-color-profile=srgb \
+       --window-size=1200,630 --screenshot=site/public/og-android.png http://localhost:8123/og-android.html -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Always the light icon, whatever the machine taking the screenshot prefers. -->
+  <meta name="color-scheme" content="light">
+  <title>Wxnderlist for Android preview</title>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <style>
+    html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+    body {
+      position: relative;
+      background: #F4F1EC;
+      color: #1C1B1A;
+      font-family: var(--text-font);
+      -webkit-font-smoothing: antialiased;
+    }
+    /* The landing page's glow, stopped at a nice moment. */
+    .glow { position: absolute; inset: -200px; filter: blur(70px) saturate(1.1); opacity: 0.55; }
+    .glow span { position: absolute; border-radius: 50%; }
+    .glow span:nth-child(1) { background: #E8341C; width: 620px; height: 620px; left: 60px; top: 300px; }
+    .glow span:nth-child(2) { background: #FF8A5C; width: 640px; height: 640px; right: 160px; top: 40px; }
+    .glow span:nth-child(3) { background: #FFC9A8; width: 700px; height: 700px; left: 560px; bottom: -60px; }
+    .glow span:nth-child(4) { background: #F7A1B4; width: 460px; height: 460px; right: 20px; bottom: 140px; }
+    main { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; gap: 64px; }
+    img { width: 300px; height: 300px; filter: drop-shadow(0 24px 40px rgba(120, 30, 10, 0.25)); }
+    .words { display: flex; flex-direction: column; gap: 14px; }
+    h1 { margin: 0; font-size: 92px; line-height: 1; font-weight: 710; font-variation-settings: "opsz" 144; letter-spacing: -0.01em; }
+    .for { margin: 0; font-size: 50px; line-height: 1.1; font-weight: 600; color: #3A3835; }
+    .beta { align-self: flex-start; margin-top: 18px; font-size: 24px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+            color: #fff; background: #E8341C; border-radius: 999px; padding: 10px 22px; box-shadow: 0 10px 24px rgba(160, 40, 15, 0.25); }
+  </style>
+</head>
+<body>
+  <div class="glow"><span></span><span></span><span></span><span></span></div>
+  <main>
+    <img src="/icon.svg" alt="">
+    <div class="words">
+      <h1>Wxnderlist</h1>
+      <p class="for">for Android</p>
+      <span class="beta">Beta · Download</span>
+    </div>
+  </main>
+</body>
+</html>

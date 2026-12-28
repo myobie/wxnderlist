@@ -281,7 +281,7 @@ defmodule WxWeb.AgentsPane do
           <strong>{title}</strong>
           <p :if={text} class="wx-quiet">{text}</p>
           <div :if={i == 0} class="wx-row">
-            <input readonly value={OAuth.resource()} id="mcp-url" aria-label="Connector address" class="wx-grow" onclick="this.select()" />
+            <input readonly value={OAuth.resource()} id="mcp-url" data-copied="Copied" aria-label="Connector address" class="wx-grow" onclick="this.select()" />
             <button type="button" phx-click={JS.dispatch("wx:copy", to: "#mcp-url")}>Copy</button>
           </div>
           <a :if={i == 1 && @app.open} href={elem(@app.open, 1)} target="_blank" rel="noopener" id="open-app" class="wx-button"><AppLogo.mark name={@app.name} />{elem(@app.open, 0)} <.icon name="icon-arrow-up-right" /></a>
@@ -407,7 +407,7 @@ defmodule WxWeb.AgentsPane do
         </div>
         <div :if={@shown[:token]} class="wx-created-url" id={"agent-token-" <> @agent.id}>
           <div class="wx-row">
-            <input readonly value={@shown.token} id={"agent-token-value-" <> @agent.id} class="wx-grow" onclick="this.select()" />
+            <input readonly value={@shown.token} id={"agent-token-value-" <> @agent.id} data-copied="Copied" class="wx-grow" onclick="this.select()" />
             <button type="button" phx-click={JS.dispatch("wx:copy", to: "#agent-token-value-" <> @agent.id)}>Copy</button>
           </div>
           <p class="wx-hint">Shown only now: it goes when you leave this page. Anyone with it can act as {@agent.name} in its lists.</p>

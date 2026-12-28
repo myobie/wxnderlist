@@ -132,11 +132,11 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
             target.model.perform { engine in for _ in ids { try await engine.undoDelete() } }
         }
         undoManager?.setActionName(ids.count == 1 ? "Delete To-Do" : "Delete \(ids.count) To-Dos")
-        let title = ids.count == 1 ? "Deleted “\(model.task(ids[0])?.title ?? "to-do")”" : "Deleted \(ids.count) to-dos"
+        let deleted = ids.map { Toast.Item(id: $0, title: model.task($0)?.title ?? "to-do") }
         // What's deleted leaves the selection (a right-clicked row outside it leaves it as it is).
         if model.selectedTaskIDs.contains(where: ids.contains) { model.selectedTaskIDs.removeAll(where: ids.contains) }
         model.perform { engine in for id in ids { try await engine.deleteTask(id) } }
-        NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": title, "undo": true])
+        model.say(.deleted(deleted))
     }
 
     /// Tags in these to-dos, for "Search #tag" in the context menu.
@@ -180,7 +180,7 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
         let engine = model.engine, model = model
         Task { @MainActor in
             guard await engine.refreshLinkItem(item.id) == false else { return }
-            NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": String(localized: "Couldn't read that page")])
+            model.say(.problem(String(localized: "Couldn't read that page")))
         }
     }
 

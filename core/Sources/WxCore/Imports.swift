@@ -58,6 +58,14 @@ public enum ImportResult: Equatable, Sendable {
             counts.summary
         }
     }
+
+    /// The small message; what the server noted about a restored backup is drawn, its counts aren't.
+    public var toast: Toast {
+        switch self {
+        case .imported: .done(summary)
+        case .restored(let counts): .done(counts.note ?? "Backup restored", message: summary)
+        }
+    }
 }
 
 extension SyncEngine {

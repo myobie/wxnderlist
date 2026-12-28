@@ -263,6 +263,56 @@ defmodule WxWeb.MCPOAuthTest do
     assert Wx.Repo.get(Client, c.p["client_id"])
   end
 
+  test "an app that registered and never connected is deleted after a week", c do
+    days = fn n -> DateTime.add(DateTime.utc_now(), -n, :day) end
+    register = fn -> elem(Client.register(%{"redirect_uris" => ["https://never.example/cb"]}), 1).client_id end
+    {week, new} = {register.(), register.()}
+    tokens(request(c, %{}))
+    Wx.Repo.delete_all(Wx.MCP.RefreshToken)
+    Wx.Repo.delete_all(Wx.MCP.Grant)
+    Wx.Repo.update_all(from(x in Client, where: x.id == ^week), set: [used_at: days.(8)])
+    Wx.Repo.update_all(from(x in Client, where: x.id == ^new), set: [used_at: days.(6)])
+    Wx.Repo.update_all(from(x in Client, where: x.id == ^c.p["client_id"]), set: [used_at: days.(80)])
+    Client.prune(DateTime.utc_now())
+    refute Wx.Repo.get(Client, week)
+    assert Wx.Repo.get(Client, new)
+    # It was connected once: 90 days, so it can connect again.
+    assert Wx.Repo.get(Client, c.p["client_id"])
+  end
+
+  test "only so many apps nobody connected are kept, and a new one is never refused", c do
+    limits = Application.get_env(:wxnderlist, :limits, %{})
+    on_exit(fn -> Application.put_env(:wxnderlist, :limits, limits) end)
+    Application.put_env(:wxnderlist, :limits, Map.put(limits, :assistants_not_connected, 3))
+    tokens(request(c, %{}))
+    # The connected one is the oldest of all, and doesn't count.
+    Wx.Repo.update_all(from(x in Client, where: x.id == ^c.p["client_id"]), set: [used_at: DateTime.add(DateTime.utc_now(), -80, :day)])
+
+    ids =
+      for _ <- 1..5 do
+        (build_conn() |> post("/oauth/register", %{client_name: "Claude", redirect_uris: ["https://many.example/cb"]}) |> json_response(201))["client_id"]
+      end
+
+    assert Enum.map(ids, &(Wx.Repo.get(Client, &1) != nil)) == [false, false, true, true, true]
+    assert Wx.Repo.get(Client, c.p["client_id"])
+  end
+
+  test "a person connects only so many assistants an hour; others at the same address aren't held up", c do
+    max = Wx.Rates.all().oauth_allow.person.max
+    :ok = Wx.Rates.check(:oauth_allow, [person: c.user.id], amount: max - 1)
+    tokens(request(c, %{}))
+
+    allow = fn session ->
+      conn = build_conn() |> init_test_session(token: session) |> get("/oauth/authorize", c.p)
+      [_, ticket] = Regex.run(~r/name="ticket" value="([^"]+)"/, html_response(conn, 200))
+      conn |> recycle() |> post("/oauth/consent", %{ticket: ticket, decision: "allow", mode: "self"})
+    end
+
+    assert html_response(allow.(c.session), 200) =~ "Try again in an hour"
+    assert [_] = OAuth.connections(c.user)
+    assert redirected_to(allow.(Wx.Accounts.issue_token(user!("Ben"), "Browser"))) =~ "code="
+  end
+
   test "a person has only so many connections, and the page says what to do", c do
     limits = Application.get_env(:wxnderlist, :limits, %{})
     on_exit(fn -> Application.put_env(:wxnderlist, :limits, limits) end)

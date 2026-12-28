@@ -19,6 +19,7 @@
   "agents_per_person": 10,
   "mcp_urls_per_person": 20,
   "connections_per_person": 100,
+  "assistants_not_connected": 10000,
   "title_length": 255,
   "name_length": 255,
   "position_length": 2000,

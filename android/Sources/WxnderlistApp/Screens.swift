@@ -1341,12 +1341,15 @@ struct TaskScreen: View {
             List {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 12) {
-                        Button { session.setCompleted(task.id, !task.completed) } label: {
-                            ThemeCheckbox(session: session, checked: task.completed, side: 24)
+                        // A page, link or file has no box, as on the iPhone.
+                        if task.kind == .todo {
+                            Button { session.setCompleted(task.id, !task.completed) } label: {
+                                ThemeCheckbox(session: session, checked: task.completed, side: 24)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 5)
+                            .accessibilityLabel(Text(task.completed ? "Mark as Not Done" : "Complete"))
                         }
-                        .buttonStyle(.plain)
-                        .padding(.top, 5)
-                        .accessibilityLabel(Text(task.completed ? "Mark as Not Done" : "Complete"))
                         TitleField(session: session, task: task)
                         Button { session.setStarred(task.id, !task.starred) } label: {
                             StarShape().fill(Color(css: task.starred ? colors.ribbon : colors.fillBase)).frame(width: 24, height: 24)
@@ -1394,7 +1397,8 @@ struct TaskScreen: View {
                         }
                         Spacer()
                     }
-                    .padding(.leading, 36)
+                    .padding(.leading, task.kind == .todo ? 36 : 0)
+                    ItemPreview(session: session, task: task)
                 }
                 .padding(.top, 8)
                 .pageRow()
@@ -1514,9 +1518,13 @@ struct TaskScreen: View {
                     Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
                     let markdown = session.pageMarkdown(task.id)
                     if !markdown.isEmpty { Button("Copy Page as Markdown") { UIPasteboard.general.string = markdown } }
+                    let files = (try? session.store.files(forTask: task.id)) ?? []
+                    if let title = FileDownloads.menuTitle(files) {
+                        Button(title) { session.download(FileDownloads.ready(files)) }
+                    }
                     Button("History…") { session.path.append(Session.HistorySubject.task(task.id)) }
                     Divider()
-                    Button("Delete To-Do", role: .destructive) {
+                    Button(task.kind == .todo ? "Delete To-Do" : "Delete", role: .destructive) {
                         session.delete(task.id)
                         dismiss()
                     }
@@ -1616,38 +1624,43 @@ struct CommentField<Plus: View>: View {
     @State var caret = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             // An "@…" before the caret: the people it could be, to tap (WxCore Mention). Above the
-            // field, as on the iPhone: below it, the keyboard covers them.
-            if let typing = Mention.typing(newComment, caret: caret) {
-                let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
-                let offers = Mention.offers(typing.query, names: names).map { names[$0] }
-                if !offers.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
-                            ForEach(offers, id: \.self) { name in
-                                Button {
-                                    let done = Mention.complete(newComment, typing, name: name)
-                                    newComment = done.text
-                                    let at = min(done.caret, newComment.count)
-                                    let index = newComment.index(newComment.startIndex, offsetBy: at)
-                                    #if os(Android)
-                                    selection = TextSelection(insertionPoint: TextSelectionIndex(index, in: newComment))
-                                    #else
-                                    selection = TextSelection(insertionPoint: index)
-                                    #endif
-                                    caret = at
-                                } label: {
-                                    Text("@" + name)
-                                        .font(.subheadline).fontWeight(.medium)
-                                        .foregroundStyle(Color(css: session.colors.onButtons))
-                                        .padding(.horizontal, 16)
-                                        .frame(height: 32)
-                                        .background(Capsule().fill(Color(css: session.colors.buttons)))
+            // field, as on the iPhone: below it, the keyboard covers them. In a stack of their own that's
+            // always here: Skip knows a stack's views by their place, so if the names came and went
+            // beside the field, the field would be made again and lose the keyboard.
+            VStack(spacing: 0) {
+                if let typing = Mention.typing(newComment, caret: caret) {
+                    let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
+                    let offers = Mention.offers(typing.query, names: names).map { names[$0] }
+                    if !offers.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 8) {
+                                ForEach(offers, id: \.self) { name in
+                                    Button {
+                                        let done = Mention.complete(newComment, typing, name: name)
+                                        newComment = done.text
+                                        let at = min(done.caret, newComment.count)
+                                        let index = newComment.index(newComment.startIndex, offsetBy: at)
+                                        #if os(Android)
+                                        selection = TextSelection(insertionPoint: TextSelectionIndex(index, in: newComment))
+                                        #else
+                                        selection = TextSelection(insertionPoint: index)
+                                        #endif
+                                        caret = at
+                                    } label: {
+                                        Text("@" + name)
+                                            .font(.subheadline).fontWeight(.medium)
+                                            .foregroundStyle(Color(css: session.colors.onButtons))
+                                            .padding(.horizontal, 16)
+                                            .frame(height: 32)
+                                            .background(Capsule().fill(Color(css: session.colors.buttons)))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
+                        .padding(.bottom, 8)
                     }
                 }
             }
@@ -1790,32 +1803,66 @@ struct LinkItemSheet: View {
     }
 }
 
-/// A link on a page: its page's picture filling a tile when it has one (WxCore LinkPreviews: read
-/// on this phone, kept by address, never synced), then its title and site, as the iPhone's LinkTile.
+/// Under When and Who, as on the iPhone: a link's web page (also when it was turned into a to-do or
+/// a page), or a file item's file. Nothing for others.
+struct ItemPreview: View {
+    let session: Session
+    let task: TaskRecord
+
+    var body: some View {
+        let _ = session.version
+        if let address = task.previewAddress, let url = URL(string: address) {
+            LinkTile(session: session, address: address, url: url)
+        } else if let file = (try? session.store.ownFile(of: task)) ?? nil {
+            FileTile(session: session, file: file)
+        }
+    }
+}
+
+/// A web page: its picture filling a tile (WxCore LinkPreviews: read on this phone, kept by address,
+/// never synced), or a globe and its address when it has none; its site and description under it, as
+/// the iPhone's LinkTile. A tap opens it.
 struct LinkTile: View {
     let session: Session
     let address: String
-    let name: String?
+    let url: URL
+    @Environment(\.openURL) var openURL
     @State var loaded: (address: String, preview: LinkPreview, image: URL?)?
 
     var body: some View {
+        let colors = session.colors
         let found = loaded?.address == address ? loaded : nil
-        let host = URL(string: address)?.host ?? address
-        VStack(alignment: .leading, spacing: 4) {
-            if let image = found?.image {
-                AsyncImage(url: image) { picture in
-                    picture.resizable().scaledToFill()
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 12).fill(Color(css: session.colors.fillBase))
+        let host = url.host ?? LinkRecord.shortAddress(address)
+        let about = found?.preview.description ?? ""
+        Button { openURL(url) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(Color(css: colors.bgBase))
+                    if let image = found?.image {
+                        AsyncImage(url: image) { picture in
+                            picture.resizable().scaledToFill()
+                        } placeholder: {
+                            EmptyView()
+                        }
+                    } else {
+                        VStack(spacing: 6) {
+                            WxImage("globe", size: 24)
+                            Text(LinkRecord.shortAddress(address)).font(.caption).fontWeight(.medium).lineLimit(1)
+                        }
+                        .foregroundStyle(Color(css: colors.fgTertiary))
+                        .padding(.horizontal, 12)
+                    }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 160)
+                .frame(height: 200)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                Text(about.isEmpty ? host : "\(host) · \(about)").font(.caption).foregroundStyle(Color(css: colors.fgSecondary)).lineLimit(1)
             }
-            Text(name ?? found?.preview.title ?? address).lineLimit(2)
-            Text(host).font(.caption).foregroundStyle(.secondary)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Open \(host)"))
         .task(id: address) {
+            guard ["http", "https"].contains(url.scheme ?? "") else { return }
             if let kept = await LinkPreviews.shared.cached(address) { loaded = (address, kept.preview, kept.image) }
             let read = await LinkPreviews.shared.preview(address)
             loaded = (address, read.preview, read.image)
@@ -1890,7 +1937,19 @@ struct FileTile: View {
                     Text("\(file.name) · \(size)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             } else {
-                LabeledContent(file.name, value: size)
+                // As a page draws a file: a grey box with its name, and its size under it.
+                HStack(spacing: 12) {
+                    WxImage("doc", size: 24).foregroundStyle(Color(css: session.colors.fgSecondary))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(file.name).font(.subheadline).fontWeight(.semibold).lineLimit(1)
+                            .foregroundStyle(Color(css: session.colors.fgPrimary))
+                        Text(size).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 60)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color(css: session.colors.fillArea)))
             }
         }
         .buttonStyle(.plain)

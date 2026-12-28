@@ -213,6 +213,9 @@ defmodule Wx.MCP.OAuth do
                do: Repo.rollback(:replacement)
       end
 
+      # A person, not an address: everyone on Claude.ai comes from the same few.
+      if Wx.Rates.check(:oauth_allow, person: user.id) != :ok, do: Repo.rollback(:too_often)
+
       code = random()
 
       Repo.insert!(%Grant{
@@ -230,6 +233,7 @@ defmodule Wx.MCP.OAuth do
         created_at: DateTime.utc_now()
       })
 
+      Client.connected(request.client_id)
       code
     end)
   end

@@ -418,13 +418,107 @@ def list_levels():
     oracle("levels", "task:Shopping", setup=setup, touch=touch, check=check, expect=("Bread",))
 
 
+def picture(name):
+    with open(os.path.join(OUT, f"{name}.png"), "wb") as f:
+        f.write(subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+
+
+def link_item():
+    """A link item's page shows its web page, and has no box. (.example never answers: no picture or title comes.)"""
+    oracle("linkitem", "task:Soup", setup=lambda cli: cli("item", "add", "Inbox", "Soup https://soup.example/tomato"),
+           expect=("Open soup.example", "soup.example/tomato"), absent=("Complete",))
+    picture("linkitem")
+
+
+def file_item():
+    """A file item's page shows its file once, above the page, and has no box."""
+    path = os.path.join(OUT, "Shopping.txt")
+    with open(path, "w") as f:
+        f.write("Milk\n")
+    oracle("fileitem", "task:Shopping.txt", setup=lambda cli: cli("item", "file", "Inbox", path),
+           expect=("5 bytes",), absent=("Complete",))
+    shown = sum("5 bytes" in t for t in texts(screen()))
+    if shown != 1:
+        failures.append(f"fileitem: the file shows {shown} times")
+    picture("fileitem")
+
+
+def photo_item():
+    """A photo's page shows the photo, not a plain file (`wx item file` gives it its type)."""
+    shutil.copy(os.path.join(ROOT, "site/public/og-android.png"), os.path.join(OUT, "hero.png"))
+    oracle("photoitem", "task:hero.png", setup=lambda cli: cli("item", "file", "Inbox", os.path.join(OUT, "hero.png")),
+           expect=("hero.png ·",), absent=("Complete",))
+    picture("photoitem")
+
+
+def download_all():
+    """A to-do with two files: Download All in its ⋯ puts both in the phone's Downloads folder."""
+    mark = uuid.uuid4().hex[:8]
+    names = [f"wx-check-{mark}-{n}.txt" for n in ("one", "two")]
+    saved = lambda: adb("shell", f"ls /sdcard/Download | grep {mark}", check=False).split()
+
+    def setup(cli):
+        cli("add", "Inbox", "Stamps")
+        for name in names:
+            path = os.path.join(OUT, name)
+            with open(path, "w") as f:
+                f.write(name)
+            cli("attach", "Stamps", path)
+
+    def touch():
+        tap("More")
+        tap("Download All")
+        deadline = time.time() + 30
+        while time.time() < deadline and len(saved()) < 2:
+            time.sleep(0.5)
+
+    oracle("download", "task:Stamps", setup=setup, touch=touch)
+    if sorted(saved()) != sorted(names):
+        failures.append(f"download: Downloads has {saved()}, not {names}")
+    for name in names:
+        if name in saved() and adb("shell", "cat", f"/sdcard/Download/{name}") != name:
+            failures.append(f"download: {name} isn't the file that was attached")
+        adb("shell", "rm", "-f", f"/sdcard/Download/{name}")
+
+
+def mention():
+    """Picking a name for an "@…" in a comment keeps the keyboard up, and typing goes on after the name."""
+    def setup(cli):
+        cli("list", "add", "Trip")
+        cli("add", "Trip", "Tent")
+        email = f"android-ben-{uuid.uuid4().hex[:8]}@example.com"
+        ben = f"ben-{uuid.uuid4().hex[:6]}"
+        run(WX, "login", "-p", ben, "--dev", "--server", SERVER, "--email", email, "--name", "Ben Brooks", env={"WX_HOME": CLI_HOME})
+        cli("share", "Trip", email)
+        wx(ben, "accept", wx(ben, "invites").split()[0])
+
+    def touch():
+        tap("Add a comment…")
+        time.sleep(1)
+        adb("shell", "input", "text", "Ask%s@Be")
+        settled("mention (offered)", expect=("@Ben Brooks",))
+        if not keyboard_shown():
+            failures.append("mention: the keyboard went down when the names came up")
+        tap("@Ben Brooks")
+        time.sleep(1)
+        if not keyboard_shown():
+            failures.append("mention: picking a name put the keyboard away")
+        adb("shell", "input", "text", "today")
+        settled("mention (typed on)", expect=("Ask @Ben Brooks today",))
+        tap("Send")
+        time.sleep(1)
+        hide_keyboard()
+
+    oracle("mention", "task:Tent", setup=setup, touch=touch, expect=("Ask @Ben Brooks today",))
+
+
 def wx_titles(cli, place):
     out = cli("tasks", place, "--json")
     return [t["title"] for t in json.loads(out)]
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention]
 
 
 def main():

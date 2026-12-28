@@ -24,12 +24,21 @@ android {
     }
     packaging {
         jniLibs {
-            keepDebugSymbols.add("**/*.so")
             pickFirsts.add("**/*.so")
-            // this option would compress JNI .so files and reduce overall size for Skip Fuse apps, but cost more at install time
-            //useLegacyPackaging = true
+            // Compressed: Swift's libraries are most of the app.
+            useLegacyPackaging = true
         }
     }
+
+    // Strips the libraries' debug symbols, with the NDK in Swift's Android SDK. Without its exact
+    // version Gradle ignores it, and strips nothing.
+    File(System.getProperty("user.home"), "Library/org.swift.swiftpm/swift-sdks").listFiles().orEmpty()
+        .map { File(it, "swift-android") }.flatMap { it.listFiles().orEmpty().toList() }
+        .firstOrNull { it.name.startsWith("android-ndk") }?.let { ndk ->
+            ndkPath = ndk.path
+            File(ndk, "source.properties").readLines().firstOrNull { it.startsWith("Pkg.Revision") }
+                ?.let { ndkVersion = it.substringAfter("=").trim() }
+        }
 
     defaultConfig {
         minSdk = libs.versions.android.sdk.min.get().toInt()
@@ -37,6 +46,11 @@ android {
         // Skip's plugin takes the id and versions from Skip.env; the id there is a placeholder.
         // bin/android passes the real one (WX_BUNDLE_ID in Signing.local.xcconfig, as on the iPhone).
         System.getenv("WX_BUNDLE_ID")?.takeIf { it.isNotEmpty() }?.let { applicationId = it }
+        // bin/android-release: the version, a build number that goes up with every release, and where the
+        // app looks for a newer one (Updates.kt). Empty, as in any other build: it never looks.
+        System.getenv("WX_ANDROID_BUILD")?.toIntOrNull()?.let { versionCode = it }
+        System.getenv("WX_ANDROID_VERSION")?.takeIf { it.isNotEmpty() }?.let { versionName = it }
+        buildConfigField("String", "UPDATES", "\"" + (System.getenv("WX_ANDROID_UPDATES") ?: "") + "\"")
     }
 
     buildFeatures {
@@ -55,10 +69,10 @@ android {
         includeInBundle = false
     }
 
-    // default signing configuration tries to load from keystore.properties
-    // see: https://skip.dev/docs/deployment/#export-signing
+    // The app's own key, made once by bin/android-key and kept outside the repository. Without it a release
+    // is signed with this Mac's debug key: fine to try, never to give out (bin/android-release refuses it).
     signingConfigs {
-        val keystorePropertiesFile = file("keystore.properties")
+        val keystorePropertiesFile = File(System.getProperty("user.home"), (System.getenv("WX_ANDROID_KEY_DIR") ?: ".config/wxnderlist/android") + "/keystore.properties")
         create("release") {
             if (keystorePropertiesFile.isFile) {
                 val keystoreProperties = Properties()
@@ -80,6 +94,8 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")
+            // Every phone it runs well on, and the emulator on Apple's chips.
+            ndk { abiFilters += "arm64-v8a" }
             isMinifyEnabled = true
             isShrinkResources = true
             isDebuggable = false // can be set to true for debugging release build, but needs to be false when uploading to store

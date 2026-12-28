@@ -6,6 +6,10 @@ import Foundation
 /// Repeat to-do choices, and the words for a reminder. Dates are local
 /// calendar days ("yyyy-MM-dd"), never a truncated UTC instant.
 public enum When {
+    /// How strongly the calendar's circle on today takes solid.base: a light version of the set
+    /// day's full one, a little stronger on dark. The web's `.wx-when-today` has the same numbers.
+    public static func todayTint(dark: Bool) -> Double { dark ? 0.28 : 0.18 }
+
     /// Today, Tomorrow and Next week (the next Monday strictly after today), worked out
     /// when tapped from the local `today`. On a Sunday the last two are both Monday.
     public struct Shortcuts: Equatable, Sendable {

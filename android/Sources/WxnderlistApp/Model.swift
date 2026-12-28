@@ -469,6 +469,27 @@ enum Place: Hashable {
         }
     }
 
+    /// Download and Download All in an item's ⋯: its files, in the phone's Downloads folder (FileShare.kt).
+    func download(_ files: [FileRecord]) {
+        let engine = self.engine
+        Task {
+            var local: [[String: String]] = []
+            for file in files {
+                guard let url = try? await FileCache.shared.file(file, engine: engine) else { continue }
+                local.append(["path": url.path, "type": file.contentType, "name": file.safeName])
+            }
+            #if os(Android)
+            do {
+                let json = String(decoding: try JSONSerialization.data(withJSONObject: local), as: UTF8.self)
+                let share = try AnyDynamicObject(forStaticsOfClassName: "wxnderlist.app.FileShare")
+                try share.save(json, files.count) as Void
+            } catch {
+                print("download: \(error)")
+            }
+            #endif
+        }
+    }
+
     /// Opens an address (set by the root view from its openURL).
     var opener: ((URL) -> Void)?
 

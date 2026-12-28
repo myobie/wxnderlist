@@ -15,9 +15,13 @@ defmodule WxWeb.Layouts do
   attr :id, :string, default: "flash-group", doc: "the optional id of flash container"
   attr :connection, :boolean, default: true, doc: "toasts when the connection drops (the app shows an icon instead)"
 
+  slot :before, doc: "messages under any flash (the last one there is the one shown)"
+  slot :inner_block, doc: "messages over any flash"
+
   def flash_group(assigns) do
     ~H"""
-    <div id={@id} aria-live="polite">
+    <div id={@id} class="wx-toasts" aria-live="polite">
+      {render_slot(@before)}
       <.flash kind={:info} flash={@flash} />
       <.flash kind={:error} flash={@flash} />
 
@@ -46,6 +50,7 @@ defmodule WxWeb.Layouts do
         Attempting to reconnect
         <.icon name="icon-hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
       </.flash>
+      {render_slot(@inner_block)}
     </div>
     """
   end

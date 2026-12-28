@@ -11,6 +11,8 @@ defmodule Wx.MCP.Client do
     field :secret_hash, :binary
     field :expires_at, :utc_datetime_usec
     field :used_at, :utc_datetime_usec
+    # Someone allowed it once (see prune/1).
+    field :connected, :boolean, default: false
   end
 
   @methods ~w(none client_secret_post client_secret_basic)
@@ -34,6 +36,8 @@ defmodule Wx.MCP.Client do
         secret_hash: secret && hash(secret),
         used_at: DateTime.utc_now()
       })
+
+      make_room()
 
       result = %{
         client_id: id,
@@ -127,12 +131,40 @@ defmodule Wx.MCP.Client do
     end
   end
 
-  @doc "Deletes clients with no connection that nobody has signed in with for 90 days: anyone may register one."
+  # Everyone on Claude.ai registers from the same few addresses, so nobody is refused here: past
+  # the limit, the oldest that nobody ever connected go.
+  defp make_room do
+    waiting = from c in __MODULE__, where: not c.connected
+    over = Repo.aggregate(waiting, :count) - Wx.Limits.get(:assistants_not_connected)
+
+    if over > 0 do
+      oldest = from c in waiting, order_by: [c.used_at, c.id], limit: ^over, lock: "FOR UPDATE SKIP LOCKED", select: c.id
+      Repo.delete_all(from c in __MODULE__, where: c.id in subquery(oldest))
+    end
+  end
+
+  @doc "How many registered in the last day that nobody connected (Wx.Alerts)."
+  def waiting do
+    day = DateTime.add(DateTime.utc_now(), -1, :day)
+    Repo.aggregate(from(c in __MODULE__, where: not c.connected and c.used_at > ^day), :count, timeout: 2_000)
+  end
+
+  @doc "Someone allowed this client: it's kept longer."
+  def connected(id), do: Repo.update_all(from(c in __MODULE__, where: c.id == ^id and not c.connected), set: [connected: true])
+
+  @doc """
+  Deletes clients with no connection that nobody has signed in with: for 90 days, or for a week
+  when nobody ever allowed it. Anyone may register one.
+  """
   def prune(now) do
-    cutoff = DateTime.add(now, -90, :day)
+    {week, cutoff} = {DateTime.add(now, -7, :day), DateTime.add(now, -90, :day)}
 
     connected = from g in Wx.MCP.Grant, select: g.client_id
-    Repo.delete_all(from c in __MODULE__, where: c.used_at < ^cutoff and c.id not in subquery(connected))
+    Repo.delete_all(
+      from c in __MODULE__,
+        where: c.used_at < ^cutoff or (c.used_at < ^week and not c.connected),
+        where: c.id not in subquery(connected)
+    )
   end
 
   # A published list declares the supported methods. The singular field can be

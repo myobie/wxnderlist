@@ -309,16 +309,39 @@ window.addEventListener("wx:copy", e => {
   if (e.target.dataset.copy === undefined) e.target.select?.()
   // A copy from a menu closes the menu.
   else e.target.closest("details.wx-more[open]")?.removeAttribute("open")
-  // data-copied: a moment's note that it worked (Copy Link's "Link copied").
+  // data-copied: a moment's note that it worked (Copy Link's "Copied").
   if (e.target.dataset.copied) {
+    const holder = document.getElementById("copied-note")
     const note = document.createElement("div")
     note.className = "wx-toast wx-copied"
-    note.setAttribute("role", "status")
-    note.textContent = e.target.dataset.copied
-    front().appendChild(note)
-    setTimeout(() => note.remove(), 1600)
+    const icon = document.createElement("span")
+    icon.className = "icon-checkmark wx-toast-icon"
+    const words = document.createElement("span")
+    words.className = "wx-toast-words"
+    words.textContent = e.target.dataset.copied
+    note.append(icon, words)
+    // Over the list, as the other messages; over a dialog, in the window's middle.
+    const main = document.querySelector("dialog[open]") ? null : document.querySelector(".wx-main")?.getBoundingClientRect()
+    if (main?.width) note.style.left = `${main.left + main.width / 2}px`
+    holder.replaceChildren(note)
+    // A popover: the browser draws it over any open dialog.
+    note.popover = "manual"
+    note.showPopover?.()
+    setTimeout(() => note.remove(), 2000)
   }
 })
+
+// A message that goes by itself: after data-seconds, as a click on it does.
+export const Toast = {
+  mounted() { this.wait() },
+  updated() { if (this.el.textContent !== this.words) this.wait() },
+  destroyed() { clearTimeout(this.timer) },
+  wait() {
+    clearTimeout(this.timer)
+    this.words = this.el.textContent
+    this.timer = setTimeout(() => this.js().exec(this.el.getAttribute("phx-click")), this.el.dataset.seconds * 1000)
+  },
+}
 
 // Download All (⋯ on an item with several files): each in a frame of its own. As links, each
 // would stop the one before it.

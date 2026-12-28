@@ -990,8 +990,8 @@ final class WhenSwitch: NSView {
 }
 
 /// A month: two-letter weekdays (24 tall), then as many 34-point weeks as the
-/// month has (four to six), in seven columns. Today is ringed in the accent (1.4),
-/// the due day a filled 30-point circle (both: filled, and said as both), days of
+/// month has (four to six), in seven columns. Today has a light
+/// circle in the accent, the due day a full one (both: full, and said as both), days of
 /// the months either side dimmed. A click picks that day (`onPick`, "yyyy-MM-dd");
 /// arrows move a day or a week, Page Up/Down a month (browsing calls `onBrowse`).
 final class MonthGrid: NSView {
@@ -1147,10 +1147,10 @@ final class DayCell: NSButton {
         guard let palette else { return }
         let side: CGFloat = 23
         let circle = NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
-        // The set day as a selected tab: solid.base with the number in on.solid. Today in the theme
-        // accent, solid.base (the design: no ring; `buttons` is grey in Classic and Notes).
-        if isDue {
-            palette.solidBase.setFill()
+        // The set day as a selected tab: solid.base with the number in on.solid. Today the same
+        // circle, light; its number stays fg.primary, which reads in every theme.
+        if isDue || isToday {
+            (isDue ? palette.solidBase : palette.solidBase.withAlphaComponent(When.todayTint(dark: palette.dark))).setFill()
             NSBezierPath(ovalIn: circle).fill()
         }
         if window?.firstResponder === self {
@@ -1159,7 +1159,7 @@ final class DayCell: NSButton {
             ring.lineWidth = 2
             ring.stroke()
         }
-        let ink: NSColor = isDue ? palette.onSolid : isToday ? palette.solidBase : outside || isPast ? palette.fgTertiary : palette.fgPrimary
+        let ink: NSColor = isDue ? palette.onSolid : isToday ? palette.fgPrimary : outside || isPast ? palette.fgTertiary : palette.fgPrimary
         let font = palette.font(13, isDue || isToday ? DueDatePopover.w650 : .regular)
         let text = NSAttributedString(string: number, attributes: [.font: font, .foregroundColor: ink, .kern: -0.21])
         let size = text.size()

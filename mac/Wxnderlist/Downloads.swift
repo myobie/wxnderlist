@@ -24,7 +24,6 @@ import WxCore
     static func save(_ files: [FileRecord], model: AppModel) {
         let engine = model.engine
         Task { @MainActor in
-            @MainActor func say(_ message: String) { NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": message]) }
             do {
                 // The app checks use a folder of their own.
                 let test = Checks.running ? ProcessInfo.processInfo.environment["WX_DOWNLOADS"] : nil
@@ -32,9 +31,9 @@ import WxCore
                 var saved: [URL] = []
                 for file in files { saved.append(try copy(try await FileCache.shared.file(file, engine: engine), into: folder)) }
                 guard let first = saved.first else { return }
-                say(saved.count == 1 ? String(localized: "Saved \(first.lastPathComponent) to Downloads") : String(localized: "Saved \(saved.count) files to Downloads"))
+                model.say(.done(String(localized: "Saved to Downloads"), message: saved.count == 1 ? String(localized: "Saved \(first.lastPathComponent) to Downloads") : String(localized: "Saved \(saved.count) files to Downloads")))
             } catch {
-                say(String(localized: "Couldn't download it: \(error.localizedDescription)"))
+                model.say(.problem(String(localized: "Couldn't download it: \(error.localizedDescription)")))
             }
         }
     }

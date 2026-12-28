@@ -130,28 +130,6 @@ struct AgentFaceView: View {
     }
 }
 
-// MARK: - Toast
-
-struct ToastOverlay: View {
-    @CurrentSession var session
-
-    var body: some View {
-        if let toast = session.toast {
-            HStack {
-                Text(toast.message).lineLimit(1)
-                if toast.undo != nil {
-                    Button("Undo") { session.undoToast() }.bold()
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.regularMaterial, in: Capsule())
-            .padding(.bottom, 70)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-}
-
 // MARK: - Tags
 
 /// Titles with #tags tinted; the tags themselves are links to a tag search.

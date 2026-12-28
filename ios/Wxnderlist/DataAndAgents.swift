@@ -97,7 +97,7 @@ struct BackupRow: View {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(Backup.fileName())
         do {
             let saved = try await Backup.download(server: server, token: session.account.token, to: url)
-            if let warning = saved.warning { session.showToast(warning) }
+            if let toast = saved.toast { session.showToast(toast) }
             file = BackupFile(url: url)
             saving = true
         } catch {
@@ -344,7 +344,7 @@ struct ConnectAppView: View {
                             Text(address ?? error ?? "…").font(.footnote.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                                 .accessibilityIdentifier("connector-address")
                             Spacer()
-                            Button { UIPasteboard.general.string = address; session.showToast("Copied the address") } label: { Label("Copy", icon: "doc.on.doc") }
+                            Button { UIPasteboard.general.string = address; session.showToast(.done("Copied", message: "Copied the address")) } label: { Label("Copy", icon: "doc.on.doc") }
                                 .buttonStyle(.borderless).disabled(address == nil)
                         }
                     }
@@ -569,7 +569,7 @@ struct AgentView: View {
                         }
                         if let token = shown.token {
                             Text(token).font(.footnote.monospaced()).textSelection(.enabled).accessibilityIdentifier("agent-token")
-                            Button { UIPasteboard.general.string = token; session.showToast("Copied the token") } label: { Label("Copy", icon: "doc.on.doc") }
+                            Button { UIPasteboard.general.string = token; session.showToast(.done("Copied", message: "Copied the token")) } label: { Label("Copy", icon: "doc.on.doc") }
                             Text("Shown only now: it goes when you close Settings. Anyone with it can act as \(agent.name).").font(.footnote).foregroundStyle(.secondary)
                         } else {
                             Button("It can't sign in? Make a token instead") { Task { await pane.newToken(agent, session) } }

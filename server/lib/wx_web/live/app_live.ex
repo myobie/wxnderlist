@@ -39,7 +39,7 @@ defmodule WxWeb.AppLive do
      |> assign(reporting: nil)
      # The add field's date to tap ({label, quick}) and the one tapped (it's what the add uses).
      |> assign(add_suggestion: nil, add_accepted: nil, add_declined: nil, add_dates: [], add_typed: false, add_starred: false, add_assignee: nil)
-     |> assign(selected: MapSet.new(), last_clicked: nil, undo_ids: [], undo_completed: [], confirm_delete: nil, row_menu: nil, device_open: false, device: nil, device_problem: nil, activity_open: false, activity_expanded: MapSet.new(), help_open: false, history: nil)
+     |> assign(selected: MapSet.new(), last_clicked: nil, undo_ids: [], undo_completed: [], undo_timer: nil, reminders: [], confirm_delete: nil, row_menu: nil, device_open: false, device: nil, device_problem: nil, activity_open: false, activity_expanded: MapSet.new(), help_open: false, history: nil)
      # Settings: what its address shows (SettingsPage.at/2; nil when it's closed), its sections,
      # and how often this page has read everything again, which is when Settings does too.
      |> assign(settings: nil, settings_nav: [], loads: 0)
@@ -421,7 +421,9 @@ defmodule WxWeb.AppLive do
     # A long list's link rows each bring one: coalesced into one reload, like live changes.
     {:noreply, queue_refresh(socket)}
   end
-  def handle_info({:wx_reminder, payload}, socket), do: {:noreply, put_flash(socket, :info, "Reminder: #{payload.title}")}
+  def handle_info({:wx_reminder, payload}, socket), do: {:noreply, assign(socket, reminders: socket.assigns.reminders ++ [payload])}
+  # Undo's time is up (a newer one has a timer of its own).
+  def handle_info({:undo_over, timer}, socket), do: {:noreply, if(timer == socket.assigns.undo_timer, do: offer_undo(socket, []), else: socket)}
   def handle_info(:refresh, socket), do: {:noreply, socket |> assign(refresh_queued: false) |> load()}
   # Settings ▸ People (Wx.People.topic) and ▸ Account (a sign-in link's time is up).
   def handle_info(:people_changed, socket), do: {:noreply, reload_settings(socket)}
@@ -643,8 +645,9 @@ defmodule WxWeb.AppLive do
       task ->
         result = Web.update(socket.assigns.current_user, Wx.Task, "tasks", id, %{"completed" => not task.completed})
         # Completed: a message with Undo (it reopens it). Reopened: that message goes.
-        undo = if task.completed, do: socket.assigns.undo_completed -- [id], else: [id]
-        socket = if match?({:ok, _}, result), do: assign(socket, undo_completed: undo, undo_ids: []), else: socket
+        # Several soon after each other: one Undo for all of them.
+        undo = if task.completed, do: socket.assigns.undo_completed -- [id], else: Enum.uniq(socket.assigns.undo_completed ++ [id])
+        socket = if match?({:ok, _}, result), do: offer_undo(socket, undo_completed: undo), else: socket
         action_write(socket, result, id, !task.completed && "complete")
     end
   end
@@ -686,8 +689,8 @@ defmodule WxWeb.AppLive do
         tasks = Enum.filter(tasks, &(&1.kind == "todo"))
         done = Enum.any?(tasks, &(not &1.completed))
         changed = for t <- tasks, t.completed != done, match?({:ok, _}, Web.update(user, Wx.Task, "tasks", t.id, %{"completed" => done})), do: t.id
-        undo = if done, do: changed, else: socket.assigns.undo_completed -- changed
-        {:noreply, socket |> assign(selected: MapSet.new(), undo_completed: undo, undo_ids: if(done, do: [], else: socket.assigns.undo_ids)) |> load()}
+        undo = if done, do: Enum.uniq(socket.assigns.undo_completed ++ changed), else: socket.assigns.undo_completed -- changed
+        {:noreply, socket |> assign(selected: MapSet.new()) |> offer_undo(undo_completed: undo) |> load()}
 
       "star" ->
         starred = Enum.any?(tasks, &(not &1.starred))
@@ -776,16 +779,21 @@ defmodule WxWeb.AppLive do
 
   def handle_event("undo", _, socket) do
     for id <- socket.assigns.undo_ids, do: Wx.Api.Router.request("POST", "tasks/#{id}/restore", %{}, socket.assigns.current_user)
-    {:noreply, socket |> assign(undo_ids: []) |> load()}
+    {:noreply, socket |> offer_undo([]) |> load()}
   end
 
-  def handle_event("dismiss_undo", _, socket), do: {:noreply, assign(socket, undo_ids: [], undo_completed: [])}
+  # The reminder shown: Open goes to its to-do, × only closes it. The next one waiting shows then.
+  def handle_event("open_reminder", _, %{assigns: %{reminders: [r | rest]}} = socket),
+    do: {:noreply, socket |> assign(reminders: rest) |> push_patch(to: "/app/lists/#{r.list_id}?task=#{r.task_id}")}
+
+  def handle_event("open_reminder", _, socket), do: {:noreply, socket}
+  def handle_event("close_reminder", _, socket), do: {:noreply, assign(socket, reminders: Enum.drop(socket.assigns.reminders, 1))}
 
   # Undo after completing: the to-dos it completed open again.
   def handle_event("undo_complete", _, socket) do
     user = socket.assigns.current_user
     results = for id <- socket.assigns.undo_completed, do: Web.update(user, Wx.Task, "tasks", id, %{"completed" => false})
-    write(assign(socket, undo_completed: []), Enum.find(results, {:ok, nil}, &match?({:error, _}, &1)))
+    write(offer_undo(socket, []), Enum.find(results, {:ok, nil}, &match?({:error, _}, &1)))
   end
 
   # The answer to "Delete …?" (asked by ⌘⌫): the to-dos it named go (with Undo), or nothing does.
@@ -927,7 +935,7 @@ defmodule WxWeb.AppLive do
 
         case length(reply[:skipped] || []) do
           0 -> {:noreply, socket}
-          n -> {:noreply, put_flash(socket, :info, "#{n} list#{if n == 1, do: "", else: "s"} belong#{if n == 1, do: "s", else: ""} to someone else and stayed out of the shared folder.")}
+          n -> {:noreply, put_flash(socket, :info, if(n == 1, do: "1 list stayed out: it's someone else's.", else: "#{n} lists stayed out: they're someone else's."))}
         end
 
       error ->
@@ -1841,7 +1849,7 @@ defmodule WxWeb.AppLive do
 
     case Wx.History.restore(user, id) do
       :ok -> handle_event("show_history", %{"kind" => socket.assigns.history.kind}, load(socket))
-      _ -> {:noreply, put_flash(socket, :error, "Couldn't restore that; it may have changed meanwhile.")}
+      _ -> {:noreply, put_flash(socket, :error, "Couldn't restore that.")}
     end
   end
 
@@ -1849,7 +1857,7 @@ defmodule WxWeb.AppLive do
     case Wx.Api.Router.request("POST", "lists/#{current_list_id(socket)}/restore", %{"at" => at}, socket.assigns.current_user) do
       {:ok, _} -> handle_event("show_history", %{"kind" => "list"}, load(socket))
       {:error, 429, %{message: message}} -> {:noreply, put_flash(socket, :error, message)}
-      _ -> {:noreply, put_flash(socket, :error, "Some things couldn't be restored; try again.")}
+      _ -> {:noreply, put_flash(socket, :error, "Some things couldn't be restored.")}
     end
   end
 
@@ -1929,7 +1937,7 @@ defmodule WxWeb.AppLive do
     emailed = for {_who, {:ok, %{emailed: email}}} <- problems, do: email
     problems = for {who, {:error, message}} <- problems, do: invite_problem(who, message)
     socket = assign(socket, invite_not_here: not_here)
-    socket = if emailed == [], do: socket, else: put_flash(socket, :info, "Emailed an invitation to #{Enum.join(emailed, ", ")}. They join with the link in it.")
+    socket = if emailed == [], do: socket, else: put_flash(socket, :info, if(match?([_], emailed), do: "Emailed an invitation to #{hd(emailed)}.", else: "Emailed #{length(emailed)} invitations."))
 
     cond do
       emails == [] and agents == [] -> {:noreply, socket}
@@ -2030,7 +2038,14 @@ defmodule WxWeb.AppLive do
     user = socket.assigns.current_user
     deleted = for id <- ids, match?({:ok, _}, Web.delete(user, Wx.Task, "tasks", id)), do: id
     socket = if socket.assigns.task_id in deleted, do: push_patch(socket, to: app_path(socket, task: nil)), else: socket
-    {:noreply, socket |> assign(selected: MapSet.new(), undo_ids: deleted, undo_completed: []) |> load()}
+    {:noreply, socket |> assign(selected: MapSet.new()) |> offer_undo(undo_ids: socket.assigns.undo_ids ++ deleted) |> load()}
+  end
+
+  # Shows Undo for what was just completed (undo_completed) or deleted (undo_ids), for a few seconds; [] takes it away.
+  defp offer_undo(socket, what) do
+    timer = if Enum.any?(what, fn {_, ids} -> ids != [] end), do: make_ref()
+    if timer, do: Process.send_after(self(), {:undo_over, timer}, Wx.Toast.seconds(:undo, "Undo") * 1000)
+    socket |> assign(undo_completed: [], undo_ids: [], undo_timer: timer) |> assign(what)
   end
 
   defp move_selection(socket, [], _), do: {:noreply, socket}
@@ -2069,15 +2084,14 @@ defmodule WxWeb.AppLive do
 
   # Only the initiating client celebrates a successful action. The list row may be
   # removed in this very patch, so give it its exit transition before patching.
-  # "Completed “Paint the door”", or how many.
-  defp completed_words([id], tasks) do
-    case Enum.find(tasks, &(&1.id == id)) do
-      nil -> "Completed 1 to-do"
-      t -> "Completed “#{t.title}”"
+  # "Completed “Paint the door”", or how many (one that isn't in the rows any more has no title here).
+  defp undo_sentence(verb, ids, tasks) do
+    case for(t <- tasks, t.id in ids, do: t.title) do
+      [] when length(ids) == 1 -> "#{verb} 1 to-do"
+      [title] when length(ids) == 1 -> Wx.Toast.sentence(verb, [title])
+      _ -> Wx.Toast.sentence(verb, ids)
     end
   end
-
-  defp completed_words(ids, _), do: "Completed #{length(ids)} to-dos"
 
   defp action_write(socket, {:ok, _} = result, id, action) when is_binary(action) do
     socket = if action == "complete", do: push_event(socket, "completing", %{id: id}, dispatch: :before), else: socket
@@ -3353,7 +3367,6 @@ defmodule WxWeb.AppLive do
     assigns = assign(assigns, :open_list, open_list(assigns))
 
     ~H"""
-    <Layouts.flash_group :if={!@settings} flash={@flash} connection={false} />
     <div class={["wx-app", @sidebar_hidden && "wx-no-sidebar"]} id="wx-app" data-screen={screen(@home, @detail)} phx-hook="Keys" data-sound={@theme_sound} data-complete-exit={JS.transition("wx-finishing", time: 460)}>
       <%!-- The theme: built from the built-in themes and fonts only, so it's safe unescaped (a style element doesn't decode entities). --%>
       <style id="wx-theme"><%= Phoenix.HTML.raw(@theme_style) %></style>
@@ -3506,7 +3519,7 @@ defmodule WxWeb.AppLive do
                 <option :for={by <- @group_choices} value={by} selected={by == @group_by}>{Wx.Grouping.label(by)}</option>
               </select>
             </form>
-            <button :if={@open_list} id="copy-list-link" type="button" class="wx-quiet" data-copy={@origin <> Wx.ListLink.web_path(@open_list.id)} data-copied="Link copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
+            <button :if={@open_list} id="copy-list-link" type="button" class="wx-quiet" data-copy={@origin <> Wx.ListLink.web_path(@open_list.id)} data-copied="Copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
             <button :if={@list_text} id="copy-list-text" type="button" class="wx-quiet" data-copy={@list_text} phx-click={JS.dispatch("wx:copy")}>Copy List as Text</button>
             <button phx-click="show_history" phx-value-kind="list" class="wx-quiet">History</button>
             <button phx-click="duplicate_list" class="wx-quiet">Duplicate</button>
@@ -3690,28 +3703,11 @@ defmodule WxWeb.AppLive do
              phx-click-away="close_row_menu" phx-window-keydown="close_row_menu" phx-key="Escape">
           <%= for item <- row_menu_items(@row_menu.task) do %>
             <hr :if={item == :separator} />
-            <button :if={match?({"copy-link", _}, item)} type="button" role="menuitem" data-copy={@origin <> Wx.TaskLink.web_path(@row_menu.task.id)} data-copied="Link copied"
+            <button :if={match?({"copy-link", _}, item)} type="button" role="menuitem" data-copy={@origin <> Wx.TaskLink.web_path(@row_menu.task.id)} data-copied="Copied"
                     phx-click={JS.dispatch("wx:copy") |> JS.push("close_row_menu")}>Copy Link</button>
             <button :if={is_tuple(item) and elem(item, 0) != "copy-link"} type="button" role="menuitem" phx-click="row_menu_do" phx-value-do={elem(item, 0)}
                     class={elem(item, 0) == "delete" && "wx-menu-danger"}>{elem(item, 1)}</button>
           <% end %>
-        </div>
-
-        <%!-- ⌘⌫ asks here, in place (no browser dialog): Delete has the focus, so Return deletes and Esc doesn't. --%>
-        <div :if={@confirm_delete} class="wx-toast wx-confirm" id="confirm-delete" role="alertdialog" aria-labelledby="confirm-delete-ask">
-          <span id="confirm-delete-ask">{delete_question(@confirm_delete, @open ++ @done)}</span>
-          <button phx-click="cancel_delete" id="confirm-delete-no" class="wx-quiet">Cancel</button>
-          <button phx-click="confirm_delete" id="confirm-delete-yes" class="wx-danger" phx-mounted={JS.focus()}>Delete</button>
-        </div>
-        <div :if={@undo_completed != [] and @undo_ids == []} class="wx-toast" id="undo-complete">
-          {completed_words(@undo_completed, @open ++ @done)}
-          <button phx-click="undo_complete">Undo</button>
-          <button phx-click="dismiss_undo" class="wx-quiet"><.icon name="icon-hero-x-mark" /></button>
-        </div>
-        <div :if={@undo_ids != []} class="wx-toast">
-          Deleted {length(@undo_ids)} to-do{if length(@undo_ids) == 1, do: "", else: "s"}
-          <button phx-click="undo">Undo</button>
-          <button phx-click="dismiss_undo" class="wx-quiet"><.icon name="icon-hero-x-mark" /></button>
         </div>
       </main>
 
@@ -3896,7 +3892,7 @@ defmodule WxWeb.AppLive do
                 <label for="detail-list"><.icon name="icon-list-bullet" /> List</label>
                 <select name="list_id" id="detail-list"><option :for={{id, l} <- Enum.sort_by(@lists, fn {_, l} -> {not l.is_inbox, l.title} end)} value={id} selected={id == @detail.task.list_id}>{if l.is_inbox, do: "Inbox", else: l.title}</option></select>
               </form>
-              <button type="button" id="copy-task-link" data-copy={@origin <> Wx.TaskLink.web_path(@detail.task.id)} data-copied="Link copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
+              <button type="button" id="copy-task-link" data-copy={@origin <> Wx.TaskLink.web_path(@detail.task.id)} data-copied="Copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
               <button :if={@page && @page.markdown != ""} type="button" id="copy-page-markdown" data-copy={@page.markdown} data-copied="Page copied" phx-click={JS.dispatch("wx:copy")}>Copy Page as Markdown</button>
               <button :if={length(downloads(@detail)) > 1} type="button" id="download-all" data-files={Enum.join(downloads(@detail), " ")} phx-click={JS.dispatch("wx:download-all")}>Download All</button>
               <button phx-click="show_history" phx-value-kind="task">History</button>
@@ -4006,9 +4002,48 @@ defmodule WxWeb.AppLive do
         <p :if={said = Phoenix.Flash.get(@flash, :info)} class="wx-notice" role="status" id="settings-said">{said}</p>
         <.live_component module={@settings.pane} id="settings-open" at={@settings} current_user={@current_user} token={@token} origin={@origin} loads={@loads} />
         <%!-- Messages go over the dialog, not under it. --%>
-        <Layouts.flash_group flash={@flash} />
+        <.toasts connection flash={@flash} reminders={@reminders} undo_completed={@undo_completed} undo_ids={@undo_ids} confirm_delete={@confirm_delete} tasks={@open ++ @done} />
       </SettingsPage.dialog>
+
+      <.toasts :if={!@settings} connection={false} flash={@flash} reminders={@reminders} undo_completed={@undo_completed} undo_ids={@undo_ids} confirm_delete={@confirm_delete} tasks={@open ++ @done} />
+      <%!-- "Copied" (interactions.js puts it here: in the theme's colours, over any dialog). --%>
+      <div id="copied-note" role="status" phx-update="ignore"></div>
     </div>
+    """
+  end
+
+  # The messages at the bottom, one at a time: the last of these that's there is the one shown (app.css).
+  attr :connection, :boolean, required: true
+  attr :flash, :map, required: true
+  attr :reminders, :list, required: true
+  attr :undo_completed, :list, required: true
+  attr :undo_ids, :list, required: true
+  attr :confirm_delete, :any, required: true
+  attr :tasks, :list, required: true, doc: "the rows, for their titles"
+  defp toasts(assigns) do
+    ~H"""
+    <Layouts.flash_group flash={@flash} connection={@connection}>
+      <:before>
+        <div :for={r <- Enum.take(@reminders, 1)} class="wx-toast" id="reminder" role="status">
+          <.icon name="icon-bell" class="wx-toast-icon" />
+          <span class="wx-toast-words"><span class="wx-sr">Reminder: </span>{r.title}</span>
+          <button type="button" phx-click="open_reminder">Open</button>
+          <button type="button" phx-click="close_reminder" class="wx-toast-close" aria-label="Close"><.icon name="icon-hero-x-mark" class="wx-toast-icon" /></button>
+        </div>
+        <button :if={@undo_completed != []} type="button" class="wx-toast" id="undo-complete" phx-click="undo_complete">
+          <span class="wx-sr">{undo_sentence("Completed", @undo_completed, @tasks)}. </span><.icon name="icon-arrow-uturn-backward" class="wx-toast-icon" />{Wx.Toast.undo(length(@undo_completed))}
+        </button>
+        <button :if={@undo_ids != []} type="button" class="wx-toast" id="undo-delete" phx-click="undo">
+          <span class="wx-sr">{undo_sentence("Deleted", @undo_ids, [])}. </span><.icon name="icon-arrow-uturn-backward" class="wx-toast-icon" />{Wx.Toast.undo(length(@undo_ids))}
+        </button>
+      </:before>
+      <%!-- ⌘⌫ asks here, in place (no browser dialog): Delete has the focus, so Return deletes and Esc doesn't. --%>
+      <div :if={@confirm_delete} class="wx-toast wx-confirm" id="confirm-delete" role="alertdialog" aria-labelledby="confirm-delete-ask">
+        <span id="confirm-delete-ask" class="wx-toast-words">{delete_question(@confirm_delete, @tasks)}</span>
+        <button type="button" phx-click="cancel_delete" id="confirm-delete-no">Cancel</button>
+        <button type="button" phx-click="confirm_delete" id="confirm-delete-yes" class="wx-danger" phx-mounted={JS.focus()}>Delete</button>
+      </div>
+    </Layouts.flash_group>
     """
   end
 

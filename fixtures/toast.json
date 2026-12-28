@@ -1,0 +1,22 @@
+{
+  "undo": [
+    {"count": 1, "words": "Undo"},
+    {"count": 2, "words": "Undo 2"},
+    {"count": 14, "words": "Undo 14"}
+  ],
+  "completed": [
+    {"titles": ["Buy milk"], "message": "Completed “Buy milk”"},
+    {"titles": ["Buy milk", "Water the plants"], "message": "Completed 2 to-dos"}
+  ],
+  "deleted": [
+    {"titles": ["Buy milk"], "message": "Deleted “Buy milk”"},
+    {"titles": ["Buy milk", "Water the plants"], "message": "Deleted 2 to-dos"}
+  ],
+  "seconds": [
+    {"kind": "undo", "words": "Undo", "seconds": 6},
+    {"kind": "done", "words": "Copied", "seconds": 2},
+    {"kind": "done", "words": "Saved to Downloads", "seconds": 2},
+    {"kind": "done", "words": "Emailed an invitation to ann@example.com.", "seconds": 6},
+    {"kind": "problem", "words": "That didn't work. Try again.", "seconds": 8}
+  ]
+}

@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Ships the Android app to people who get it from the website (docs/android.md, "Releases").
+#   bin/android-release              build what's committed, signed with the app's key
+#   bin/android-release --publish    and ship it
+#   bin/android-release --publish-only BUILD   ship one that's built and tested already
+# The key comes from bin/android-key. Uploading runs as the release user (bin/release-helpers/r2-upload).
+# WX_ANDROID_HOST (the environment, or Signing.local.xcconfig): a Mac to build on, over ssh. Without it, this one.
+# WX_ANDROID_VERSION: another version (default: the iPhone app's). WX_ANDROID_BUILD: another build number.
+# WX_ANDROID_UPDATES: another address the app looks for updates at (to try an update).
+# WX_ANDROID_KEY_DIR: another key (to try things), as for bin/android-key.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+local_setting() { sed -n "s/^ *$1 *= *//p" "$root/Signing.local.xcconfig" 2>/dev/null | tr -d ' '; }
+host="${WX_ANDROID_HOST-$(local_setting WX_ANDROID_HOST)}"
+# Ours: change these for your own releases (and in bin/release-helpers/r2-upload).
+drop=/Users/Shared/apple-release
+public=https://downloads.wxlist.app/android
+updates="${WX_ANDROID_UPDATES:-$public/latest.json}"
+version="${WX_ANDROID_VERSION:-$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\}/\1/p' "$root/ios/project.yml" | head -1)}"
+folder=.wxnderlist/android-release   # the build's own, in the home folder of the Mac that builds
+die() { echo "$*" >&2; exit 1; }
+
+# Through a pipe: the helper is another user, who can't write to a log file of yours.
+upload() { sudo -n -u release /usr/local/libexec/r2-upload "$1" 2>&1 | cat; }
+hash_of() { shasum -a 256 | cut -d' ' -f1; }
+
+publish() {
+  local build=$1 json="$drop/android-$1.json" name apk
+  [[ "$build" =~ ^[0-9]{10}$ && -f "$json" ]] || die "No build $build in $drop."
+  name="$(sed -n 's/.*"url": "\([^"]*\)".*/\1/p' "$json")"; apk="$drop/$name"
+  [[ -n "$name" && -f "$apk" ]] || die "No $name in $drop."
+  # There already, from a publish that stopped halfway: fine if it's the same file. Asked with a query, because
+  # Cloudflare can remember "not found" for hours for an address asked for too early.
+  if [[ "$(curl -fsS "$public/$name?before=$(date +%s)" 2>/dev/null | hash_of)" != "$(hash_of < "$apk")" ]]; then upload "$apk"; fi
+  upload "$json"
+  echo "Published build $build. Installed apps offer it within six hours of being used."
+}
+
+case "${1:-}" in
+  ""|--publish) ;;
+  --publish-only) publish "${2:?which build}"; exit ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
+
+cd "$root"
+parts=(android apple bin core fixtures Signing.xcconfig)
+[[ -z "$(git status --porcelain -- "${parts[@]}")" ]] || die "Commit first: it builds what's committed."
+signer="$("$root/bin/android-key" --check)" || die "No key: bin/android-key"
+id="$(local_setting WX_BUNDLE_ID)"; [[ -n "$id" ]] || die "Signing.local.xcconfig needs WX_BUNDLE_ID, the app's id."
+[[ "$version" =~ ^[0-9.]+$ ]] || die "Not a version: $version"
+# The time, in seconds since 1970: it must go up with every release, or phones refuse it. Android's largest is
+# 2147483647 (January 2038; Google Play's is 2100000000, July 2036). The next free number when the drop folder
+# has that one (another app's).
+build="${WX_ANDROID_BUILD:-$(date +%s)}"
+[[ -n "${WX_ANDROID_BUILD:-}" ]] || while compgen -G "$drop/*-$build.*" > /dev/null; do build=$((build + 1)); done
+[[ "$build" =~ ^[0-9]{10}$ ]] || die "Not a build number: $build"
+apk="$drop/Wxnderlist-$version-$build.apk"; json="$drop/android-$build.json"
+[[ ! -e "$apk" && ! -e "$json" ]] || die "Build $build is in $drop already."
+
+src="$(mktemp -d)"; trap 'rm -rf "$src"; [[ -s "$json" ]] || rm -f "$json"' EXIT
+# An empty file holds the number while it builds; a build that fails gives it back.
+(set -o noclobber; : > "$json") 2>/dev/null || die "Build $build was just taken: try again."
+git archive HEAD "${parts[@]}" | tar -x -C "$src"
+there() { if [[ -n "$host" ]]; then ssh "$host" bash -s -- "$@"; else bash -s -- "$@"; fi; }
+there "$folder" <<'R'
+mkdir -p "$HOME/$1"
+R
+to="$HOME/$folder"; [[ -z "$host" ]] || to="$host:$folder"
+for d in android apple bin core fixtures; do
+  rsync -rlpt --checksum --delete --exclude .build --exclude .build-android --exclude .gradle --exclude .kotlin --exclude build \
+    --exclude local.properties --exclude .swiftpm --exclude Package.resolved --exclude /Sources/WxnderlistApp/Resources/Module.xcassets/Icons \
+    "$src/$d/" "$to/$d/"
+done
+built="$(there "$folder" "$id" "$version" "$build" "$updates" "${WX_ANDROID_KEY_DIR:-.config/wxnderlist/android}" <<'R'
+set -euo pipefail
+cd "$HOME/$1"
+export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH" JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk}"
+export WX_BUNDLE_ID="$2" WX_ANDROID_VERSION="$3" WX_ANDROID_BUILD="$4" WX_ANDROID_UPDATES="$5" WX_ANDROID_KEY_DIR="$6"
+bin/android build release < /dev/null >&2
+apk="$1/android/.build/Android/app/outputs/apk/release/app-release.apk"
+tools="$(ls -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/build-tools/* | sort -V | tail -1)"
+"$tools/apksigner" verify --print-certs "$HOME/$apk" | sed -n 's/.*certificate SHA-256 digest: /signer /p'
+"$tools/aapt2" dump badging "$HOME/$apk" | sed -n "s/^package: name='\([^']*\)' versionCode='\([^']*\)' versionName='\([^']*\)'.*/app \1 \2 \3/p"
+"$tools/aapt2" dump badging "$HOME/$apk" | grep -q application-debuggable && echo debuggable || true
+echo "apk $apk"
+R
+)"
+# Signed with our key, ours by name and number, and not a debug build: anything else is never given out.
+grep -qx "signer $signer" <<<"$built" || die "Signed with the wrong key: $(grep signer <<<"$built")"
+grep -qx "app $id $build $version" <<<"$built" || die "Not the build asked for: $(grep '^app' <<<"$built")"
+! grep -qx debuggable <<<"$built" || die "It's a debug build."
+from="$(sed -n 's/^apk //p' <<<"$built")"
+if [[ -n "$host" ]]; then scp -q "$host:$from" "$apk"; else cp "$HOME/$from" "$apk"; fi
+printf '{"build": %s, "version": "%s", "url": "%s", "size": %s, "sha256": "%s"}\n' \
+  "$build" "$version" "$(basename "$apk")" "$(stat -f %z "$apk")" "$(hash_of < "$apk")" > "$json"
+chmod 644 "$apk" "$json"
+echo "$apk ($(( $(stat -f %z "$apk") / 1000000 )) MB)"
+[[ "${1:-}" != --publish ]] || publish "$build"
