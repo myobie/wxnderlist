@@ -83,7 +83,9 @@ enum TodayWidget {
         let look = snapshot.look
         func palette(_ dark: Bool) -> [String: Int] {
             let c = look.colors(systemDark: dark)
-            return ["background": argb(c.bgBase), "text": argb(c.fgPrimary), "secondary": argb(c.fgSecondary), "overdue": argb(c.fgDanger)]
+            return ["background": argb(c.bgBase), "text": argb(c.fgPrimary), "secondary": argb(c.fgSecondary), "overdue": argb(c.fgDanger),
+                    // The update dialog's (Updates.kt).
+                    "raised": argb(c.bgRaised), "accent": argb(c.buttons)]
         }
         let all = ["light": palette(false), "dark": palette(true)]
         guard let data = try? JSONSerialization.data(withJSONObject: all, options: [.sortedKeys]) else { return "{}" }

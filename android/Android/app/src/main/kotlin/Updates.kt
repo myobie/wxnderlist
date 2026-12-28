@@ -1,16 +1,20 @@
 package wxnderlist.app
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -82,13 +86,36 @@ object Updates {
                 kept(activity).edit().putLong("later", newer.build).putLong("laterAt", System.currentTimeMillis()).apply()
             }
             .setCancelable(false)
-            .show()
+            .show().also { dress(it) }
+    }
+
+    /// Android's dialog, looking like the app's: round corners, and the account's theme (the colours the app
+    /// sends the widget) with dark or light as it is now.
+    private fun dress(dialog: AlertDialog) {
+        val context = dialog.context
+        val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val colors = context.getSharedPreferences("widget", Context.MODE_PRIVATE).getString("colors", null)
+            ?.let { runCatching { JSONObject(it).getJSONObject(if (night) "dark" else "light") }.getOrNull() }
+        fun color(role: String, classic: Long) = (colors?.takeIf { it.has(role) }?.optLong(role) ?: classic).toInt()
+        val dp = context.resources.displayMetrics.density
+        val back = GradientDrawable()
+        back.cornerRadius = 28 * dp
+        back.setColor(color("raised", if (night) 0xFF2A2A29 else 0xFFFFFFFF))
+        dialog.window?.setBackgroundDrawable(InsetDrawable(back, (24 * dp).toInt()))
+        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(color("text", if (night) 0xFFECECEC else 0xFF1F1F1F))
+        dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(color("secondary", if (night) 0xFF9A9A9A else 0xFF7A7A7A))
+        for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE)) {
+            val button = dialog.getButton(which) ?: continue
+            button.isAllCaps = false
+            button.textSize = 16f
+            button.setTextColor(if (which == AlertDialog.BUTTON_POSITIVE) color("accent", 0xFFDB2D20) else color("secondary", if (night) 0xFF9A9A9A else 0xFF7A7A7A))
+        }
     }
 
     private fun download(activity: Activity, newer: Newer) {
         busy = true
         val app = activity.applicationContext
-        val progress = AlertDialog.Builder(activity).setTitle("Updating Wxnderlist").setMessage("Downloading…").setCancelable(false).show()
+        val progress = AlertDialog.Builder(activity).setTitle("Updating Wxnderlist").setMessage("Downloading…").setCancelable(false).show().also { dress(it) }
         thread {
             val file = File(app.cacheDir, "update.apk")
             try {
