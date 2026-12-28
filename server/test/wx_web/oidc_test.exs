@@ -61,6 +61,24 @@ defmodule WxWeb.OIDCTest do
       assert people() == 1
     end
 
+    test "with an unverified email, the answer is the same whether or not the address has an account" do
+      person!("Ann")
+      FakeOIDC.start!()
+
+      for group <- [nil, "family"] do
+        setting(:oidc, Keyword.put(Application.get_env(:wxnderlist, :oidc), :group, group))
+
+        [ann, nobody] =
+          for email <- ["ann@example.com", "nobody@example.com"] do
+            FakeOIDC.answer(claims: %{"email" => email, "email_verified" => false, "groups" => ["other"]})
+            said(round_trip())
+          end
+
+        assert ann =~ "hasn&#39;t checked your email address"
+        assert nobody =~ "hasn&#39;t checked your email address"
+      end
+    end
+
     test "with OIDC_TRUST_EMAIL, an email the provider doesn't call verified counts, but still never for an admin's account" do
       FakeOIDC.start!(group: "family", trust_email: true)
       ann = person!("Ann")

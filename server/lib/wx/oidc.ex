@@ -280,7 +280,8 @@ defmodule Wx.OIDC do
 
   defp linked(sub), do: Repo.one(from u in User, where: u.oidc_issuer == ^config()[:issuer] and u.oidc_sub == ^sub and is_nil(u.deleted_at) and u.kind == "person")
 
-  defp by_email(%{email: nil, unverified: email}), do: if(email && Accounts.get_user_by_email(email), do: {:error, :unverified})
+  # The same whether or not the address has an account here: anyone at the provider could ask.
+  defp by_email(%{email: nil, unverified: email}), do: if(email, do: {:error, :unverified})
 
   defp by_email(%{email: email}) do
     case Accounts.get_user_by_email(email) do
