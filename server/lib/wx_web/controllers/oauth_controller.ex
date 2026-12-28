@@ -3,7 +3,8 @@ defmodule WxWeb.OAuthController do
   alias Wx.MCP.{Client, OAuth}
   plug :private_response
   # An assistant's servers share a few addresses, so everyone's token requests come from the same ones.
-  plug :limit, :oauth when action in [:register, :authorize]
+  plug :limit, :oauth when action in [:authorize]
+  plug :limit, :oauth_register when action in [:register]
   plug :limit, :oauth_token when action in [:token, :revoke]
 
   defp private_response(conn, _) do

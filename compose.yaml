@@ -12,10 +12,18 @@
 # The volumes keep this name, whatever the folder is called.
 name: wxnderlist
 
+# Each container keeps its last 30 MB of log.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   db:
     image: postgres:17
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: wx
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}
@@ -35,6 +43,7 @@ services:
     # garage/ has which version, and its settings.
     build: ./garage
     restart: unless-stopped
+    logging: *logging
     command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
       GARAGE_DEFAULT_BUCKET: wxnderlist
@@ -55,6 +64,7 @@ services:
   app:
     build: .
     restart: unless-stopped
+    logging: *logging
     depends_on:
       db:
         condition: service_healthy

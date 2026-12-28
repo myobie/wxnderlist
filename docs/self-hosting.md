@@ -427,6 +427,7 @@ Build it in a checkout of the repository (about 10 minutes the first time), then
 docker build -t wxnderlist --build-arg GIT_SHA=$(git rev-parse --short HEAD) .
 docker build -t wxnderlist-all-in-one all-in-one
 docker run -d --name wxnderlist --restart unless-stopped --stop-timeout 60 \
+  --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
   -p 4000:4000 -v wxnderlist:/data -e WX_HOST=192.168.1.20 wxnderlist-all-in-one
 ```
 
@@ -457,6 +458,7 @@ The [optional extras](#optional-extras) work too.
 bin/self-host stop
 bin/self-host export ../wxnderlist-export
 docker run -d --name wxnderlist --restart unless-stopped --stop-timeout 60 \
+  --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
   -p 4000:4000 -v wxnderlist:/data -v "$PWD/../wxnderlist-export:/import:ro" \
   -e WX_MOVING=1 -e WX_HOST=192.168.1.20 wxnderlist-all-in-one
 ```

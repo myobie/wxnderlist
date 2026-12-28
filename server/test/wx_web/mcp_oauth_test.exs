@@ -263,6 +263,32 @@ defmodule WxWeb.MCPOAuthTest do
     assert Wx.Repo.get(Client, c.p["client_id"])
   end
 
+  test "an app that registered and never connected is deleted after a week", c do
+    days = fn n -> DateTime.add(DateTime.utc_now(), -n, :day) end
+    register = fn -> elem(Client.register(%{"redirect_uris" => ["https://never.example/cb"]}), 1).client_id end
+    {week, new} = {register.(), register.()}
+    tokens(request(c, %{}))
+    Wx.Repo.delete_all(Wx.MCP.RefreshToken)
+    Wx.Repo.delete_all(Wx.MCP.Grant)
+    Wx.Repo.update_all(from(x in Client, where: x.id == ^week), set: [used_at: days.(8)])
+    Wx.Repo.update_all(from(x in Client, where: x.id == ^new), set: [used_at: days.(6)])
+    Wx.Repo.update_all(from(x in Client, where: x.id == ^c.p["client_id"]), set: [used_at: days.(80)])
+    Client.prune(DateTime.utc_now())
+    refute Wx.Repo.get(Client, week)
+    assert Wx.Repo.get(Client, new)
+    # It was connected once: 90 days, so it can connect again.
+    assert Wx.Repo.get(Client, c.p["client_id"])
+  end
+
+  test "registering is limited for each network, apart from signing in" do
+    ip = {203, 0, 113, 78}
+    register = fn -> post(%{build_conn() | remote_ip: ip}, "/oauth/register", %{client_name: "Claude", redirect_uris: ["https://many.example/cb"]}) end
+    assert register.().status == 201
+    :ok = Wx.Rates.check(:oauth_register, [network: ip], amount: 298)
+    assert [register.().status, register.().status] == [201, 429]
+    refute get(%{build_conn() | remote_ip: ip}, "/oauth/authorize", %{}).status == 429
+  end
+
   test "a person has only so many connections, and the page says what to do", c do
     limits = Application.get_env(:wxnderlist, :limits, %{})
     on_exit(fn -> Application.put_env(:wxnderlist, :limits, limits) end)

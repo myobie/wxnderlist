@@ -11,6 +11,8 @@ defmodule Wx.MCP.Client do
     field :secret_hash, :binary
     field :expires_at, :utc_datetime_usec
     field :used_at, :utc_datetime_usec
+    # Someone allowed it once (see prune/1).
+    field :connected, :boolean, default: false
   end
 
   @methods ~w(none client_secret_post client_secret_basic)
@@ -127,12 +129,22 @@ defmodule Wx.MCP.Client do
     end
   end
 
-  @doc "Deletes clients with no connection that nobody has signed in with for 90 days: anyone may register one."
+  @doc "Someone allowed this client: it's kept longer."
+  def connected(id), do: Repo.update_all(from(c in __MODULE__, where: c.id == ^id and not c.connected), set: [connected: true])
+
+  @doc """
+  Deletes clients with no connection that nobody has signed in with: for 90 days, or for a week
+  when nobody ever allowed it. Anyone may register one.
+  """
   def prune(now) do
-    cutoff = DateTime.add(now, -90, :day)
+    {week, cutoff} = {DateTime.add(now, -7, :day), DateTime.add(now, -90, :day)}
 
     connected = from g in Wx.MCP.Grant, select: g.client_id
-    Repo.delete_all(from c in __MODULE__, where: c.used_at < ^cutoff and c.id not in subquery(connected))
+    Repo.delete_all(
+      from c in __MODULE__,
+        where: c.used_at < ^cutoff or (c.used_at < ^week and not c.connected),
+        where: c.id not in subquery(connected)
+    )
   end
 
   # A published list declares the supported methods. The singular field can be

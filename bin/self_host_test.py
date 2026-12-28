@@ -796,6 +796,17 @@ class SelfHost(unittest.TestCase):
         self.assertNotRegex(compose, r"(?m)^\s*(configs|content|dockerfile_inline):|^\s*- \.{1,2}/")
         self.assertIn("build: ./garage\n", compose)
 
+    def test_no_container_fills_the_disk_with_its_log(self):
+        with open(f"{REPO}/compose.yaml") as f:
+            compose = f.read()
+        self.assertRegex(compose, r"max-size: \d+m\n +max-file:")
+        services = compose.split("\nservices:\n")[1].split("\nvolumes:\n")[0]
+        names = re.findall(r"(?m)^  [a-z]+:$", services)
+        self.assertEqual(services.count("    logging: *logging\n"), len(names), names)
+        with open(f"{REPO}/docs/self-hosting.md") as f:
+            guide = f.read()
+        self.assertEqual(guide.count("docker run -d"), guide.count("--log-opt max-size="))
+
     # --- messages
 
     def test_email_addresses_reach_the_server_as_data(self):

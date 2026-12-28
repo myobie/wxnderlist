@@ -230,6 +230,7 @@ defmodule Wx.MCP.OAuth do
         created_at: DateTime.utc_now()
       })
 
+      Client.connected(request.client_id)
       code
     end)
   end
