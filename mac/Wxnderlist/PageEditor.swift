@@ -163,6 +163,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticLinkDetectionEnabled = false
+        view.isContinuousSpellCheckingEnabled = PageTextView.checksSpelling
         view.isAutomaticTextReplacementEnabled = false
         view.isVerticallyResizable = false
         view.isHorizontallyResizable = false
@@ -2471,6 +2472,12 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         return DetailDesign.isOnSubtaskBox(x: Double(hit.x))
     }
 
+    /// Whether it's on a subtask, past its box.
+    func isOnSubtaskWords(_ event: NSEvent, in view: PageTextView) -> Bool {
+        guard let hit = block(at: event, in: view), hit.kind == .subtask else { return false }
+        return !DetailDesign.isOnSubtaskBox(x: Double(hit.x))
+    }
+
     /// The × of an attached thing, 24 round: in the top-right corner, 8 in from the top and the right.
     /// A one-line row is too short for that, so there it's in the middle of the row's height.
     static func removeRect(in row: NSRect) -> NSRect {
@@ -2959,7 +2966,31 @@ final class PageTextView: NSTextView, DumpDescribed {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         if isEnd { return super.menu(for: event) }
-        return editor?.menu(for: event, in: self) ?? (isLeftovers ? nil : super.menu(for: event))
+        guard let own = editor?.menu(for: event, in: self) else { return isLeftovers ? nil : super.menu(for: event) }
+        // A subtask's words are writing too: spelling, Cut, Copy and Paste, and what the subtask can do.
+        guard !isLeftovers, editor?.isOnSubtaskWords(event, in: self) == true, let menu = super.menu(for: event) else { return own }
+        return Self.adding(own, to: menu)
+    }
+
+    /// The text's menu with `own`'s items in a group of their own after Paste (at the end without one).
+    static func adding(_ own: NSMenu, to menu: NSMenu) -> NSMenu {
+        let paste = menu.items.firstIndex { $0.action == #selector(NSText.paste(_:)) }
+        var at = paste.flatMap { from in menu.items[from...].firstIndex(where: \.isSeparatorItem) } ?? menu.numberOfItems
+        menu.insertItem(.separator(), at: at)
+        for item in own.items {
+            own.removeItem(item)
+            at += 1
+            menu.insertItem(item, at: at)
+        }
+        return menu
+    }
+
+    /// Check Spelling While Typing, from the right-click menu: kept for every page (on until it's turned off).
+    static let spellingKey = "page_check_spelling"
+    static var checksSpelling: Bool { UserDefaults.standard.object(forKey: spellingKey) as? Bool ?? true }
+    override func toggleContinuousSpellChecking(_ sender: Any?) {
+        super.toggleContinuousSpellChecking(sender)
+        UserDefaults.standard.set(isContinuousSpellCheckingEnabled, forKey: Self.spellingKey)
     }
 
     override func paste(_ sender: Any?) {
