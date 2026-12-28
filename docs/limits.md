@@ -67,7 +67,7 @@ These stop abuse, and are far above what anyone does by hand. These are the defa
 | Putting a list back the way it was (`list_restore`) | 20 an hour | 100 an hour |
 | Uploads (bytes; files and profile pictures) | 5 GB a day | 20 GB a day |
 | Opening an assistant's sign-in (`oauth`) | – | 300 a minute |
-| Registering an assistant, which happens once for each connection (`oauth_register`) | – | 300 an hour |
+| Registering an assistant, which happens once for each connection (`oauth_register`; everyone on Claude.ai comes from a few addresses) | – | 20 an hour |
 | An assistant's token requests (`oauth_token`; everyone on Claude.ai comes from a few addresses) | – | 3,000 a minute |
 | `wx login --agent` asking to be allowed (`agent_sign_in`) | – | 100 an hour |
 | `wx login --agent` waiting for the answer (`agent_sign_in_wait`; it asks every 25 seconds) | – | 4,000 an hour |

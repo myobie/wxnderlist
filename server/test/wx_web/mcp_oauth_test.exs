@@ -281,11 +281,14 @@ defmodule WxWeb.MCPOAuthTest do
   end
 
   test "registering is limited for each network, apart from signing in" do
+    # The number people get: the other tests share one address, so theirs is higher.
+    rates = Application.get_env(:wxnderlist, :rates)
+    on_exit(fn -> Application.put_env(:wxnderlist, :rates, rates) end)
+    Application.put_env(:wxnderlist, :rates, Map.delete(Map.new(rates), :oauth_register))
     ip = {203, 0, 113, 78}
     register = fn -> post(%{build_conn() | remote_ip: ip}, "/oauth/register", %{client_name: "Claude", redirect_uris: ["https://many.example/cb"]}) end
-    assert register.().status == 201
-    :ok = Wx.Rates.check(:oauth_register, [network: ip], amount: 298)
-    assert [register.().status, register.().status] == [201, 429]
+    statuses = for _ <- 1..21, do: register.().status
+    assert statuses == List.duplicate(201, 20) ++ [429]
     refute get(%{build_conn() | remote_ip: ip}, "/oauth/authorize", %{}).status == 429
   end
 

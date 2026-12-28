@@ -1,6 +1,6 @@
 {
   "oauth": {"network": {"seconds": 60, "max": 300}},
-  "oauth_register": {"network": {"seconds": 3600, "max": 300}},
+  "oauth_register": {"network": {"seconds": 3600, "max": 20}},
   "oauth_token": {"network": {"seconds": 60, "max": 3000}},
   "agent_sign_in": {"network": {"seconds": 3600, "max": 100}},
   "guest": {
