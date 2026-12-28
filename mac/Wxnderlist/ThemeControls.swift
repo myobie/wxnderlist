@@ -620,9 +620,9 @@ class PillButton: NSButton {
         fill.setFill()
         Self.outline(bounds, cut: cut).fill()
         guard cut != .none else { return super.draw(dirtyRect) }
-        // The words, 10 from the round end.
+        // The words as far from the round end as in a whole pill: 1 off the middle, to the cut.
         let words = attributedTitle.size()
-        let x = cut == .right ? Self.sidePadding : bounds.maxX - Self.sidePadding - words.width
+        let x = (bounds.width - words.width) / 2 + (cut == .right ? 1 : -1)
         attributedTitle.draw(at: NSPoint(x: x, y: ((bounds.height - words.height) / 2).rounded()))
     }
 }
