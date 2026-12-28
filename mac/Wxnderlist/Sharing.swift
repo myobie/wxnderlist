@@ -48,6 +48,24 @@ extension SidebarViewController: NSMenuDelegate {
             item.representedObject = node
         }
         let me = model.me
+        // A list or smart list opens alone or beside the others.
+        if node.selection != nil {
+            func pick(_ title: String, _ action: Selector, _ symbol: String) {
+                let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+                item.target = self
+                item.representedObject = node
+                item.image = NSImage.icon(symbol, side: 16)
+            }
+            let open = isOpen(node)
+            if !open {
+                pick(String(localized: "Open"), #selector(openOnly(_:)), node.symbol)
+                pick(String(localized: "Open Beside"), #selector(toggleBeside(_:)), "plus")
+            } else if !model.beside.isEmpty {
+                pick(String(localized: "Show Only This"), #selector(openOnly(_:)), node.symbol)
+                pick(String(localized: "Close"), #selector(toggleBeside(_:)), "xmark")
+            }
+            if !menu.items.isEmpty, case .list = node.kind { menu.addItem(.separator()) }
+        }
         switch node.kind {
         case .list(let list):
             // The list's ⋯ menu without Group By and Sort By (WxCore ListMenu).
@@ -99,6 +117,14 @@ extension SidebarViewController: NSMenuDelegate {
         case .inbox, .smart, .header, .search:
             break
         }
+    }
+
+    @objc func openOnly(_ sender: NSMenuItem) {
+        if let selection = (sender.representedObject as? SidebarNode)?.selection { model.openOnly(selection) }
+    }
+
+    @objc func toggleBeside(_ sender: NSMenuItem) {
+        if let selection = (sender.representedObject as? SidebarNode)?.selection { model.toggleBeside(selection) }
     }
 
     /// What a list's menus are about (its ⋯ and a right-click on it).
@@ -381,7 +407,7 @@ extension SidebarViewController: NSMenuDelegate {
     }
 
     @objc func shareList(_ sender: Any?) {
-        guard case .list(let id) = model.selection, let list = model.list(id), !list.isInbox else { return }
+        guard case .list(let id) = model.activePage.selection, let list = model.list(id), !list.isInbox else { return }
         SharingWindowController.show(model: model, target: .list(list))
     }
 

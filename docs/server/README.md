@@ -88,7 +88,7 @@ flowchart LR
 | `/calendar` | `GET /:secret` | `CalendarController` → `Wx.Calendar` |
 | `/dev` (dev only) | `/mailbox` | Swoosh preview |
 
-The API paths themselves (`GET /tasks/revisions?list_id=…`, `PUT /tasks/:id`, …) are the `route/4` clauses in `server/lib/wx/api/router.ex`. A `v1/` prefix is accepted and stripped (`router.ex`). Unknown paths are a 404 `no_route`.
+The API paths themselves (`GET /tasks/revisions?list_id=…`, `PUT /tasks/:id`, `PUT /tasks` for several in one write, …) are the `route/4` clauses in `server/lib/wx/api/router.ex`. A `v1/` prefix is accepted and stripped (`router.ex`). Unknown paths are a 404 `no_route`.
 
 ### The socket (`server/lib/wx_web/channels/`)
 
@@ -101,6 +101,8 @@ The API paths themselves (`GET /tasks/revisions?list_id=…`, `PUT /tasks/:id`, 
 ### LiveView
 
 `WxWeb.AppLive` (`server/lib/wx_web/live/app_live.ex`, the largest file) is the web app. It subscribes to the user's topic, reads everything it renders in `load/1` (`app_live.ex`) through `Wx.Web`, and writes through `Wx.Web.api/4`, `Wx.Web.update/5` or `Wx.Api.Router.call/4` directly. Settings is a dialog in it. `WxWeb.SettingsPage` reads its addresses, has the list of sections and draws what is around the open one; live components draw that: `WxWeb.SettingsPane`, `WxWeb.AgentsPane` (Settings ▸ Agents) or `WxWeb.PeoplePane` (People and This Server). They read again when `AppLive` does (`reload_settings`).
+
+With several lists open (`/app/lists/<id>?beside=<id>,today`), `AppLive` is the first list, the sidebar, the open to-do, the dialogs and the toasts. Each list beside it is a `WxWeb.PaneLive`, a nested LiveView that runs `AppLive`'s code for one list and tells the page what to open, close or say (`{:pane, …}` messages). `Wx.OpenLists` has the rules, and `assets/js/pages.js` the motion.
 
 ## Module map
 
@@ -177,7 +179,7 @@ The API paths themselves (`GET /tasks/revisions?list_id=…`, `PUT /tasks/:id`, 
 | `Wx.LinkPreview` | `lib/wx/link_preview.ex` | Titles and pictures of linked pages |
 | `Wx.Reports`, `Wx.Diagnostics`, `Wx.TipJar` | `lib/wx/reports.ex`, `diagnostics.ex`, `tip_jar.ex` | Reports and diagnostic reports, sent by email; the tip jar |
 | `Wx.Status`, `Wx.Errors`, `Wx.Alerts`, `Wx.Metrics`, `Wx.ClusterWatch` | `lib/wx/` | How the server is doing ([operations.md](../operations.md)) |
-| `Wx.QuickAdd`, `Wx.MixedAdd`, `Wx.Mention`, `Wx.CommandBar`, `Wx.Theme`, `Wx.ColorSystem`, `Wx.Grouping`, `Wx.ActivityFeed`, `Wx.SharingSheet`, `Wx.ShareMark` | `lib/wx/*.ex` | Elixir ports of WxCore logic, each checked against a shared fixture in `fixtures/` |
+| `Wx.QuickAdd`, `Wx.MixedAdd`, `Wx.Mention`, `Wx.CommandBar`, `Wx.Theme`, `Wx.ColorSystem`, `Wx.Grouping`, `Wx.ActivityFeed`, `Wx.SharingSheet`, `Wx.ShareMark`, `Wx.OpenLists` | `lib/wx/*.ex` | Elixir ports of WxCore logic, each checked against a shared fixture in `fixtures/` |
 | `Wx.SampleList` | `lib/wx/sample_list.ex` | The first list a new account gets |
 
 ### Web
@@ -188,7 +190,7 @@ The API paths themselves (`GET /tasks/revisions?list_id=…`, `PUT /tasks/:id`, 
 | `WxWeb.Auth` | `lib/wx_web/auth.ex` | Browser session (a device token), `fetch_user`, `on_mount :require_user`; also `SessionController`, `SessionHTML`, `JoinController` |
 | `WxWeb.ApiController`, `WxWeb.Plugs.BearerAuth` | `lib/wx_web/controllers/api_controller.ex` | HTTP door to the router, sign-in JSON endpoints |
 | `WxWeb.UserSocket`, `UserChannel`, `ListChannel`, `NoteChannel`, `PageChannel` | `lib/wx_web/channels/` | See above |
-| `WxWeb.AppLive`, `WxWeb.SettingsPane`, `WxWeb.AgentsPane`, `WxWeb.PeoplePane`, `WxWeb.Reporting` | `lib/wx_web/live/` | The web app |
+| `WxWeb.AppLive`, `WxWeb.PaneLive`, `WxWeb.SettingsPane`, `WxWeb.AgentsPane`, `WxWeb.PeoplePane`, `WxWeb.Reporting` | `lib/wx_web/live/` | The web app |
 | `WxWeb.OAuthController`, `WxWeb.ConnectController`, `WxWeb.AppleWebController` | `lib/wx_web/controllers/` | Connecting assistants, allowing `wx login --agent`, Apple's web sign-in |
 | `WxWeb.CoreComponents`, `WxWeb.Layouts` | `lib/wx_web/components/` | Components and layouts |
 

@@ -46,68 +46,131 @@ defmodule Wx.Tasks do
     end
   end
 
-  def update(%User{} = user, id, params) do
-    with {:ok, base} <- Params.revision(params) do
+  def update(%User{} = user, id, params), do: update_many(user, [Map.put(params, "id", id)])
+
+  @most_at_once 1_000
+
+  @doc """
+  Changes several to-dos in one write: all of them, or none when one can't be. Each is what
+  `update/3` takes, with its `id` (each to-do once). The result's value is the first one.
+  """
+  def update_many(%User{} = user, [first | _] = changes) do
+    with :ok <- each_once(changes), {:ok, bases} <- collect(changes, &Params.revision/1) do
       Result.transact(fn ->
-        with {:ok, task} <- locked_live_task(id),
-             new_list_id = Map.get(params, "list_id", task.list_id),
-             true <- Wx.UUIDv7.valid?(new_list_id) || {:error, {:invalid, "list_id is not a UUID"}},
-             list_ids = Enum.uniq([task.list_id, new_list_id]),
-             moving? = new_list_id != task.list_id,
-             children = if(moving?, do: Wx.ListItems.lock_children(id), else: []),
+        with {:ok, tasks} <- changes |> Enum.map(& &1["id"]) |> Enum.sort() |> collect(&locked_live_task/1),
+             by_id = Map.new(tasks, &{&1.id, &1}),
+             moves = for({params, base} <- Enum.zip(changes, bases), do: move(by_id[params["id"]], params, base)),
+             true <- Enum.all?(moves, &Wx.UUIDv7.valid?(&1.to)) || {:error, {:invalid, "list_id is not a UUID"}},
+             in_order = Enum.sort_by(moves, & &1.task.id),
+             children = Map.new(in_order, &{&1.task.id, if(&1.moving?, do: Wx.ListItems.lock_children(&1.task.id), else: [])}),
              # Everyone's reminders follow a new due date and are carried to a repeat's next to-do.
              # (Completing a to-do that doesn't repeat needs none: nothing is carried.)
-             carries? = params["completed"] in [true, "true"] and not is_nil(Map.get(params, "recurrence_type", task.recurrence_type)),
-             reminders = if(Map.has_key?(params, "due_date") or carries?, do: Wx.Reminders.lock_for_task(id), else: []),
+             reminders = Map.new(in_order, &{&1.task.id, if(Map.has_key?(&1.params, "due_date") or &1.carries?, do: Wx.Reminders.lock_for_task(&1.task.id), else: [])}),
+             list_ids = moves |> Enum.flat_map(&[&1.task.list_id, &1.to]) |> Enum.uniq(),
              lists = Tree.lock_lists(list_ids),
              :ok <- all_live(lists, list_ids),
              access = Tree.lock_access(lists),
-             :ok <- authorize_in(access, user, task.list_id),
-             :ok <- authorize_in(access, user, new_list_id),
-             :ok <- Params.check_revision(task, base),
-             # Completing a repeat makes its next to-do (once): both need room.
-             makes_next? = carries? and not task.completed and is_nil(task.next_occurrence_id),
-             :ok <- if(moving? or makes_next?, do: Wx.Limits.task(new_list_id, Enum.count([moving?, makes_next?], & &1)), else: :ok),
-             new_list = Enum.find(lists, &(&1.id == new_list_id)),
-             fields = Enum.map(Task.editable_fields(), &to_string/1),
-             {:ok, changeset} <- task_changeset(task, new_list, Map.take(params, fields), user, access, new_list_id),
-             # Nothing changed (a field saved as it was): no write, no bumps for every member.
-             :changed <- if(changeset.valid? and changeset.changes == %{}, do: {:unchanged, task}, else: :changed),
-             # The change and the to-do's revision in one UPDATE (the row is locked: one more is right).
-             {:ok, updated} <- update_row(Ecto.Changeset.change(changeset, revision: task.revision + 1)) do
-          Tree.record_written(Task, updated)
-          # A to-do's notes, comments and files move with it.
-          moved = Wx.ListItems.move_children(children, new_list_id)
-          # Relative reminders (anyone's in the list) move with the due date: private rows, bumped for their
-          # owners only. Not those of someone who was removed or left: theirs would tell them the new date.
-          readers = access |> Access.members_of(new_list_id) |> Enum.filter(&is_nil(&1.deleted_at)) |> MapSet.new(& &1.user_id)
+             {:ok, _} <- collect(list_ids, &with(:ok <- authorize_in(access, user, &1), do: {:ok, &1})),
+             {:ok, _} <- collect(moves, &with(:ok <- Params.check_revision(&1.task, &1.base), do: {:ok, &1})),
+             :ok <- room(moves),
+             {:ok, written} <- collect(moves, &write_one(&1, user, access, children, reminders)) do
+          case Enum.filter(written, & &1.changed?) do
+            # Nothing changed (a field saved as it was): no write, no bumps for every member.
+            [] ->
+              %Result{value: by_id[first["id"]], changes: [], users: []}
 
-          {followed, owners} =
-            if Ecto.Changeset.changed?(changeset, :due_date),
-              do: reminders |> Enum.filter(&(&1.user_id in readers)) |> Wx.Reminders.follow_due_date(updated.due_date),
-              else: {[], []}
-
-          # Completing a repeating to-do creates the next one (once), with each member's reminder carried to it.
-          {next_rows, carried} =
-            if Ecto.Changeset.get_change(changeset, :completed) == true do
-              members = access |> Access.members_of(new_list_id) |> Enum.filter(&(&1.status == "accepted" and is_nil(&1.deleted_at))) |> Enum.map(& &1.user_id)
-              current = Enum.map(reminders, &Repo.get!(Wx.Reminder, &1.id))
-              Wx.Repeat.maybe_create_next(updated, user, current, members)
-            else
-              {[], []}
-            end
-
-          users = Tree.bump_lists(list_ids, access, %{rows: moved ++ followed, users: owners ++ Enum.map(carried, & &1.user_id)})
-          moved_rows = Enum.map(moved, fn {schema, child_id} -> Repo.get!(schema, child_id) end)
-          # Reminders that followed the due date or were carried to the next to-do: live to their
-          # owners only, so an app that applies this change without a walk has them.
-          mine = Enum.map(followed, fn {schema, rid} -> Repo.get!(schema, rid) end) ++ carried
-          %Result{value: updated, changes: [updated | moved_rows] ++ next_rows, users: users, private: mine}
-        else
-          {:unchanged, task} -> %Result{value: task, changes: [], users: []}
-          error -> error
+            some ->
+              lists = some |> Enum.flat_map(& &1.lists) |> Enum.uniq()
+              all = fn key -> Enum.flat_map(some, & &1[key]) end
+              users = Tree.bump_lists(lists, access, %{rows: all.(:moved) ++ all.(:followed), users: all.(:owners) ++ Enum.map(all.(:carried), & &1.user_id)})
+              rows = &Enum.map(&1, fn {schema, id} -> Repo.get!(schema, id) end)
+              # Reminders that followed the due date or were carried to the next to-do: live to their
+              # owners only, so an app that applies this change without a walk has them.
+              private = rows.(all.(:followed)) ++ all.(:carried)
+              %Result{value: hd(written).task, changes: Enum.map(some, & &1.task) ++ rows.(all.(:moved)) ++ all.(:next), users: users, private: private}
+          end
         end
       end)
+    end
+  end
+
+  def update_many(_user, _changes), do: {:error, {:invalid, "Say which to-dos change."}}
+
+  defp each_once(changes) do
+    ids = Enum.map(changes, &(is_map(&1) && &1["id"]))
+
+    cond do
+      length(ids) > @most_at_once -> {:error, {:invalid, "Change at most #{@most_at_once} to-dos at a time."}}
+      not Enum.all?(ids, &is_binary/1) or Enum.uniq(ids) != ids -> {:error, {:invalid, "Each to-do needs its id, once."}}
+      true -> :ok
+    end
+  end
+
+  # Each one's `{:ok, value}`, or the first error.
+  defp collect(items, fun) do
+    Enum.reduce_while(items, {:ok, []}, fn item, {:ok, done} ->
+      case fun.(item) do
+        {:ok, value} -> {:cont, {:ok, [value | done]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> then(&with {:ok, done} <- &1, do: {:ok, Enum.reverse(done)})
+  end
+
+  # What a change asks of its to-do: where it goes, and whether it makes a repeat's next one.
+  defp move(task, params, base) do
+    to = Map.get(params, "list_id", task.list_id)
+    carries? = params["completed"] in [true, "true"] and not is_nil(Map.get(params, "recurrence_type", task.recurrence_type))
+    %{task: task, params: params, base: base, to: to, moving?: to != task.list_id, carries?: carries?}
+  end
+
+  # A list needs room for what moves there, and for the next to-do that completing a repeat makes (once).
+  defp room(moves) do
+    adding =
+      for m <- moves, reduce: %{} do
+        lists ->
+          n = Enum.count([m.moving?, m.carries? and not m.task.completed and is_nil(m.task.next_occurrence_id)], & &1)
+          if n == 0, do: lists, else: Map.update(lists, m.to, n, &(&1 + n))
+      end
+
+    with {:ok, _} <- collect(Map.to_list(adding), fn {list, n} -> with(:ok <- Wx.Limits.task(list, n), do: {:ok, list}) end), do: :ok
+  end
+
+  # One to-do's change and what goes with it; the bump comes after, once for all of them.
+  defp write_one(%{task: task, to: to} = move, user, access, children, reminders) do
+    fields = Enum.map(Task.editable_fields(), &to_string/1)
+    reminders = reminders[task.id]
+
+    with {:ok, changeset} <- task_changeset(task, nil, Map.take(move.params, fields), user, access, to),
+         :changed <- if(changeset.valid? and changeset.changes == %{}, do: :unchanged, else: :changed),
+         # The change and the to-do's revision in one UPDATE (the row is locked: one more is right).
+         {:ok, updated} <- update_row(Ecto.Changeset.change(changeset, revision: task.revision + 1)) do
+      Tree.record_written(Task, updated)
+      # A to-do's notes, comments and files move with it.
+      moved = Wx.ListItems.move_children(children[task.id], to)
+      # Relative reminders (anyone's in the list) move with the due date: private rows, bumped for their
+      # owners only. Not those of someone who was removed or left: theirs would tell them the new date.
+      readers = access |> Access.members_of(to) |> Enum.filter(&is_nil(&1.deleted_at)) |> MapSet.new(& &1.user_id)
+
+      {followed, owners} =
+        if Ecto.Changeset.changed?(changeset, :due_date),
+          do: reminders |> Enum.filter(&(&1.user_id in readers)) |> Wx.Reminders.follow_due_date(updated.due_date),
+          else: {[], []}
+
+      # Completing a repeating to-do creates the next one (once), with each member's reminder carried to it.
+      {next, carried} =
+        if Ecto.Changeset.get_change(changeset, :completed) == true do
+          members = access |> Access.members_of(to) |> Enum.filter(&(&1.status == "accepted" and is_nil(&1.deleted_at))) |> Enum.map(& &1.user_id)
+          current = Enum.map(reminders, &Repo.get!(Wx.Reminder, &1.id))
+          Wx.Repeat.maybe_create_next(updated, user, current, members)
+        else
+          {[], []}
+        end
+
+      {:ok, %{changed?: true, task: updated, lists: Enum.uniq([task.list_id, to]), moved: moved, followed: followed, owners: owners, next: next, carried: carried}}
+    else
+      :unchanged -> {:ok, %{changed?: false, task: task}}
+      error -> error
     end
   end
 

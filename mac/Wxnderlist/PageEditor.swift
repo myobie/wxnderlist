@@ -1214,7 +1214,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             if playingVideo != nil { stopVideo(); return true }
             if selectedBlock != nil { selectedBlock = nil; textView.needsDisplay = true; return true }
             // Leaves the page: the to-dos have the keys again, so the next Esc closes the detail.
-            textView.window?.makeFirstResponder((textView.window?.windowController as? MainWindowController)?.tasks.table)
+            textView.window?.makeFirstResponder((textView.window?.windowController as? MainWindowController)?.activeTasks.table)
             return true
         default:
             if selectedBlock != nil { selectedBlock = nil; textView.needsDisplay = true }

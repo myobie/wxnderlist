@@ -327,7 +327,7 @@ extension Notification.Name {
 extension AppModel {
     /// Shows the small message over the list; nil takes away one that says something is under way.
     func say(_ toast: Toast?) {
-        NotificationCenter.default.post(name: .showToast, object: self, userInfo: toast.map { ["toast": $0] })
+        NotificationCenter.default.post(name: .showToast, object: windowModel, userInfo: toast.map { ["toast": $0] })
     }
 }
 

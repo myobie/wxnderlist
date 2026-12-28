@@ -1,0 +1,20 @@
+{
+  "_doc": "Lists open side by side: what opening, closing and losing one does to the row of open lists (WxCore's OpenLists, core/Tests/WxCoreTests/OpenListsTests.swift; the web's Wx.OpenLists, server/test/wx/open_lists_test.exs). 'open' is the row, left to right, never empty, at most three. 'do' is 'only' (a plain click), 'toggle' (a Shift or Command click), 'close', 'close_last' (Esc) or 'keep' (the lists that still exist). 'then' is the row after.",
+  "most": 3,
+  "cases": [
+    { "name": "a second list opens on the right", "open": ["list:a"], "do": "toggle", "with": "list:b", "then": ["list:a", "list:b"] },
+    { "name": "a smart list opens beside a list", "open": ["list:a"], "do": "toggle", "with": "smart:today", "then": ["list:a", "smart:today"] },
+    { "name": "a third", "open": ["list:a", "list:b"], "do": "toggle", "with": "list:c", "then": ["list:a", "list:b", "list:c"] },
+    { "name": "a fourth takes the last place", "open": ["list:a", "list:b", "list:c"], "do": "toggle", "with": "list:d", "then": ["list:a", "list:b", "list:d"] },
+    { "name": "an open one closes", "open": ["list:a", "list:b", "list:c"], "do": "toggle", "with": "list:b", "then": ["list:a", "list:c"] },
+    { "name": "the first closes: the next one is first", "open": ["list:a", "list:b"], "do": "toggle", "with": "list:a", "then": ["list:b"] },
+    { "name": "the only one stays", "open": ["list:a"], "do": "toggle", "with": "list:a", "then": ["list:a"] },
+    { "name": "a plain click shows just that list", "open": ["list:a", "list:b", "list:c"], "do": "only", "with": "list:d", "then": ["list:d"] },
+    { "name": "a plain click on an open one too", "open": ["list:a", "list:b"], "do": "only", "with": "list:b", "then": ["list:b"] },
+    { "name": "Esc closes the last", "open": ["list:a", "list:b", "list:c"], "do": "close_last", "then": ["list:a", "list:b"] },
+    { "name": "Esc with one open does nothing", "open": ["list:a"], "do": "close_last", "then": ["list:a"] },
+    { "name": "closing one that isn't open does nothing", "open": ["list:a", "list:b"], "do": "close", "with": "list:c", "then": ["list:a", "list:b"] },
+    { "name": "a deleted list's place closes", "open": ["list:a", "list:b", "list:c"], "do": "keep", "existing": ["list:b", "list:c"], "then": ["list:b", "list:c"] },
+    { "name": "all of them gone: the row says so by staying as it was, and the client falls back to the Inbox", "open": ["list:a", "list:b"], "do": "keep", "existing": [], "then": ["list:a", "list:b"] }
+  ]
+}

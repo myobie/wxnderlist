@@ -11,6 +11,8 @@ extension Notification.Name {
     static let pendingCompletionsDidChange = Notification.Name("WxPendingCompletionsDidChange")
     /// The sidebar selection changed.
     static let selectionDidChange = Notification.Name("WxSelectionDidChange")
+    /// The lists open side by side changed, or which of them is in use.
+    static let openListsDidChange = Notification.Name("WxOpenListsDidChange")
     /// The selected to-do(s) changed.
     static let taskSelectionDidChange = Notification.Name("WxTaskSelectionDidChange")
     static let syncStatusDidChange = Notification.Name("WxSyncStatusDidChange")
@@ -24,6 +26,23 @@ nonisolated enum Selection: Equatable, Sendable {
     /// A shared folder you're invited to and haven't answered (its folder membership's id):
     /// the window asks Accept or Decline, as for a list.
     case folderInvitation(String)
+
+    /// How it's kept for the next launch (nil: it isn't).
+    var saved: String? {
+        switch self {
+        case .list(let id): LastPlace.list(id).saved
+        case .smart(let kind): LastPlace.smart(kind).saved
+        case .search, .folderInvitation: nil
+        }
+    }
+
+    init?(saved: String) {
+        switch LastPlace(saved: saved) {
+        case .list(let id)?: self = .list(id)
+        case .smart(let kind)?: self = .smart(kind)
+        case nil: return nil
+        }
+    }
 }
 
 /// The app's one model: the engine, the store, and what's selected. Edits go
@@ -89,6 +108,9 @@ final class AppModel {
     struct Place: Equatable {
         let selection: Selection
         let taskIDs: [String]
+        /// The lists open beside it, and which of them all the to-dos are selected in (0: the first).
+        var beside: [Selection] = []
+        var page = 0
     }
     private(set) var backStack: [Place] = []
     private(set) var forwardStack: [Place] = []
@@ -103,17 +125,181 @@ final class AppModel {
     private func travel(back: Bool) {
         // Places whose list is gone are skipped.
         while let place = back ? backStack.popLast() : forwardStack.popLast() {
-            if case .list(let id) = place.selection, list(id) == nil { continue }
-            if let here = selection {
-                let current = Place(selection: here, taskIDs: selectedTaskIDs)
+            guard exists(place.selection) else { continue }
+            if let current = selection.map(here(at:)) {
                 if back { forwardStack.append(current) } else { backStack.append(current) }
             }
             navigating = true
-            selection = place.selection
-            selectedTaskIDs = place.taskIDs.filter { task($0) != nil }
+            if selection == nil { selection = place.selection }
+            arrange(OpenLists(place.selection, beside: place.beside.filter(exists)))
+            for page in pages { page.selectedTaskIDs = [] }
+            let wanted = ([place.selection] + place.beside).dropFirst(place.page).first
+            (pages.first { $0.selection == wanted } ?? self).selectedTaskIDs = place.taskIDs.filter { task($0) != nil }
             navigating = false
             NotificationCenter.default.post(name: .selectionDidChange, object: self)
             return
+        }
+    }
+
+    /// This window as it is, for the way back, its first list being `first`.
+    private func here(at first: Selection) -> Place {
+        let page = pages.firstIndex { !$0.selectedTaskIDs.isEmpty } ?? 0
+        return Place(selection: first, taskIDs: pages[page].selectedTaskIDs, beside: beside.compactMap(\.selection), page: page)
+    }
+
+    private func remember(_ place: Place) {
+        backStack.append(place)
+        if backStack.count > 100 { backStack.removeFirst() }
+        forwardStack = []
+    }
+
+    // MARK: Lists side by side
+
+    /// The lists open beside this window's first (`selection`), left to right, each with a model of its own.
+    private(set) var beside: [AppModel] = []
+    /// For a list open beside another: the window's model, which holds them all.
+    private(set) weak var host: AppModel?
+    var windowModel: AppModel { host ?? self }
+    /// Every list open in the window.
+    var pages: [AppModel] { [windowModel] + windowModel.beside }
+    /// The one in use: where a to-do was last selected or something typed. Commands act on it.
+    var activePage: AppModel { pages.first { $0 === windowModel.lastActive } ?? windowModel }
+    private weak var lastActive: AppModel?
+    /// The first list closed and this one, open beside it, is becoming the first (`arrange`).
+    private(set) weak var takingOver: AppModel?
+    private var arranging = false
+    /// Told before the open lists change (the window: what's on screen is where they move from).
+    var willArrange: ((OpenLists<Selection>) -> Void)?
+
+    var openLists: OpenLists<Selection>? {
+        windowModel.selection.map { OpenLists($0, beside: windowModel.beside.compactMap(\.selection)) }
+    }
+
+    /// The list open here goes: beside others its page closes; alone, the Inbox opens.
+    func leaveOpenList() {
+        if pages.count > 1, let selection { return closePage(selection) }
+        if let inbox = (try? store.lists())?.first(where: \.isInbox) { selection = .list(inbox.id) }
+    }
+
+    func exists(_ selection: Selection) -> Bool {
+        if case .list(let id) = selection { list(id) != nil } else { true }
+    }
+
+    /// Opens a list on its own, as a click in the sidebar does. One that's open already stays as it is.
+    func openOnly(_ selection: Selection) { change(selection) { $0.only(selection) } }
+
+    /// Opens a list beside the others, or closes it (a Shift or Command click).
+    func toggleBeside(_ selection: Selection) { change(selection) { $0.toggle(selection) } }
+
+    func closePage(_ selection: Selection) { change(selection) { $0.close(selection) } }
+
+    /// Esc with nothing selected. False when there's only one.
+    func closeLastPage() -> Bool {
+        guard var lists = openLists, lists.open.count > 1 else { return false }
+        lists.closeLast()
+        windowModel.arrange(lists)
+        return true
+    }
+
+    /// Goes to a list from a page: to it if it's open, else in that page's place.
+    func go(to selection: Selection) -> AppModel {
+        if let open = pages.first(where: { $0.selection == selection }) { return open }
+        guard let host, var open = openLists?.open, let at = open.firstIndex(where: { $0 == self.selection }) else {
+            if !beside.isEmpty { arrange(OpenLists(selection, beside: beside.compactMap(\.selection))) } else { self.selection = selection }
+            return self
+        }
+        open[at] = selection
+        host.arrange(OpenLists(open[0], beside: Array(open.dropFirst())))
+        return pages.first { $0.selection == selection } ?? host
+    }
+
+    private func change(_ selection: Selection, _ how: (inout OpenLists<Selection>) -> Void) {
+        let window = windowModel
+        guard var lists = openLists else { return window.selection = selection }
+        how(&lists)
+        window.arrange(lists)
+    }
+
+    /// Shows these lists. Those that stay open keep their model, and so what's selected, filtered and scrolled.
+    func arrange(_ lists: OpenLists<Selection>, remembered: Bool = true) {
+        guard let selection, let now = openLists, now != lists else { return }
+        // One list for another: as ever.
+        if beside.isEmpty, lists.beside.isEmpty { return self.selection = lists.first }
+        willArrange?(lists)
+        if remembered, !navigating { remember(here(at: selection)) }
+        let had = beside
+        beside = lists.beside.map { place in had.first { $0.selection == place } ?? AppModel(beside: self, showing: place) }
+        let added = beside.last { page in !had.contains { $0 === page } }
+        if lists.first != selection {
+            let next = had.first { $0.selection == lists.first }
+            takingOver = next
+            arranging = true
+            self.selection = lists.first
+            if let next {
+                let ids = next.selectedTaskIDs, wasActive = lastActive === next
+                itemFilter = next.itemFilter
+                agentsScope = next.agentsScope
+                pendingCompletions = next.pendingCompletions
+                next.selectedTaskIDs = []
+                selectedTaskIDs = ids
+                if wasActive { lastActive = self }
+            }
+            arranging = false
+            takingOver = nil
+        }
+        for page in had where !beside.contains(where: { $0 === page }) { page.leave() }
+        if let added { lastActive = added }
+        openListsChanged()
+    }
+
+    private func openListsChanged() {
+        keepBeside()
+        NotificationCenter.default.post(name: .openListsDidChange, object: self)
+    }
+
+    /// What's open beside it next time (`selection` keeps the first).
+    private func keepBeside() {
+        guard selection?.saved != nil else { return }
+        UserDefaults.standard.set(beside.compactMap { $0.selection?.saved }, forKey: "lastBeside")
+    }
+
+    /// A to-do was selected in this page, or something is being typed in it.
+    func activate() {
+        let window = windowModel
+        guard window.activePage !== self else { return }
+        window.lastActive = self
+        NotificationCenter.default.post(name: .openListsDidChange, object: window)
+    }
+
+    /// As the window opens again: the lists that were open and are still there, the first the one in use.
+    func openAgain(_ saved: [String]) {
+        let open = saved.compactMap(Selection.init(saved:)).filter(exists)
+        guard let first = open.first else { return }
+        selection = first
+        arrange(OpenLists(first, beside: Array(open.dropFirst())), remembered: false)
+        lastActive = self
+    }
+
+    /// Closes the open lists that are gone. True when the window still has one.
+    private func closeGonePages() -> Bool {
+        guard var lists = openLists, lists.open.contains(where: exists) else { return false }
+        lists.keep(exists)
+        arrange(lists, remembered: false)
+        return true
+    }
+
+    /// A list open beside this window's: the same account and store, with its own selection and presence.
+    private convenience init(beside host: AppModel, showing place: Selection) {
+        self.init(windowOf: host.primary ?? host, beside: host)
+        selection = place
+    }
+
+    /// It closed: nobody sees you in it any more.
+    private func leave() {
+        let presence = presence
+        Task {
+            await presence?.open(listID: nil, taskID: nil)
+            await stop()
         }
     }
 
@@ -127,25 +313,35 @@ final class AppModel {
     var selection: Selection? {
         didSet {
             guard selection != oldValue else { return }
+            // A list open beside the window's: the window remembers where you've been.
+            if host != nil {
+                if case .list(let id)? = selection { CommandBarPanel.opened(list: id) }
+                return tellPresence()
+            }
             if !repairing { startsNewAccount = false }
-            if !navigating, let old = oldValue {
-                backStack.append(Place(selection: old, taskIDs: selectedTaskIDs))
-                if backStack.count > 100 { backStack.removeFirst() }
-                forwardStack = []
+            if !arranging, !navigating, let old = oldValue { remember(here(at: old)) }
+            // Going somewhere shows that alone.
+            let closed = arranging ? [] : beside
+            if !closed.isEmpty {
+                willArrange?(OpenLists(selection ?? oldValue!))
+                beside = []
             }
             if case .search = selection {} else { lastNonSearchSelection = selection }
             // Reopen where you were next time.
             switch selection {
             case .list(let id)?:
                 UserDefaults.standard.set("list:" + id, forKey: "lastSelection")
-                CommandBarPanel.opened(list: id)
+                if takingOver == nil { CommandBarPanel.opened(list: id) }
             case .smart(let kind)?: UserDefaults.standard.set("smart:" + kind.rawValue, forKey: "lastSelection")
             default: break
             }
+            keepBeside()
             selectedTaskIDs = []
             itemFilter = .all
             tellPresence()
             NotificationCenter.default.post(name: .selectionDidChange, object: self)
+            closed.forEach { $0.leave() }
+            if !closed.isEmpty { openListsChanged() }
         }
     }
     private(set) var lastNonSearchSelection: Selection?
@@ -153,6 +349,11 @@ final class AppModel {
     var selectedTaskIDs: [String] = [] {
         didSet {
             guard selectedTaskIDs != oldValue else { return }
+            // To-dos are selected in one list at a time.
+            if !selectedTaskIDs.isEmpty {
+                for page in pages where page !== self && !page.selectedTaskIDs.isEmpty { page.selectedTaskIDs = [] }
+                activate()
+            }
             NotificationCenter.default.post(name: .taskSelectionDidChange, object: self)
             tellPresence()
         }
@@ -237,9 +438,7 @@ final class AppModel {
     private var idleTimer: Timer?
     func watchIdle() {
         for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.checkIdle() }
-            }
+            observe(name, of: nil) { $0.checkIdle() }
         }
         idleTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkIdle() }
@@ -256,33 +455,35 @@ final class AppModel {
 
     /// Another window's model: the same account, store, engine and sync (and the
     /// same presence), with its own selection, filter and completions in progress.
-    init(windowOf primary: AppModel) {
+    /// `host`: a list open beside that window's, with a presence of its own.
+    init(windowOf primary: AppModel, beside host: AppModel? = nil) {
         account = primary.account
         store = primary.store
         transport = primary.transport
         engine = primary.engine
         coordinator = primary.coordinator
         self.primary = primary
+        self.host = host
         observer = store.observeChanges { [weak self] change in
             DispatchQueue.main.async { self?.storeChanged(change) }
         }
-        presence = primary.presence
-        present = primary.present
-        NotificationCenter.default.addObserver(forName: .storeDidChange, object: primary, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let primary = self.primary else { return }
-                self.present = primary.present
+        if host != nil {
+            presence = ListPresence(transport: transport, me: account.userID) { [weak self] people in
+                DispatchQueue.main.async { self?.present = people }
             }
+            watchIdle()
+        } else {
+            presence = primary.presence
+            present = primary.present
+            observe(.storeDidChange, of: primary) { $0.present = $0.primary?.present ?? $0.present }
         }
         // Only the first window's model hears the coordinator: a window's own follows it.
         watchSystemAppearance()
         syncStatus = primary.syncStatus
-        NotificationCenter.default.addObserver(forName: .syncStatusDidChange, object: primary, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let primary = self.primary else { return }
-                self.syncStatus = primary.syncStatus
-                NotificationCenter.default.post(name: .syncStatusDidChange, object: self)
-            }
+        observe(.syncStatusDidChange, of: primary) { model in
+            guard let primary = model.primary else { return }
+            model.syncStatus = primary.syncStatus
+            NotificationCenter.default.post(name: .syncStatusDidChange, object: model)
         }
         startClock()
     }
@@ -294,11 +495,8 @@ final class AppModel {
     /// relative times ("5 minutes ago") depend on it. A new minute or a new
     /// day is posted like any other change, and views redraw what differs.
     private func startClock() {
-        let center = NotificationCenter.default
         for name in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.storeChanged() }
-            }
+            observe(name, of: nil) { $0.storeChanged() }
         }
         let now = Date()
         let nextMinute = (now.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60 + 60
@@ -310,6 +508,15 @@ final class AppModel {
     }
 
     private var clock: Timer?
+
+    /// What it listens to, until it stops: lists open and close beside each other all day.
+    private var observations: [NSObjectProtocol] = []
+
+    private func observe(_ name: Notification.Name, of object: AppModel?, _ then: @escaping @MainActor (AppModel) -> Void) {
+        observations.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { then(self) } }
+        })
+    }
 
     func start() {
         Task {
@@ -342,7 +549,12 @@ final class AppModel {
 
     func stop() async {
         clock?.invalidate()
+        idleTimer?.invalidate()
+        pruneTimer?.invalidate()
+        observations.forEach(NotificationCenter.default.removeObserver)
+        observations = []
         observer?.cancel()
+        for page in beside { await page.stop() }
         // Sync belongs to the first window's model.
         if primary == nil { await coordinator.stop() }
     }
@@ -378,6 +590,9 @@ final class AppModel {
     /// (the window opened before the Inbox was in the store, as on a first
     /// sync) becomes the Inbox as soon as it arrives.
     func repairSelection() {
+        // With several lists open, one that's gone closes, and the others stay.
+        if host != nil || !beside.isEmpty, windowModel.closeGonePages() { return }
+        if host != nil { return }
         let places = startsNewAccount ? StartingPlace.lists(in: store) : []
         if let id = StartingPlace.forNewAccount(places) {
             if selection != .list(id) {
@@ -417,11 +632,12 @@ final class AppModel {
     func perform(_ edit: @escaping @Sendable (SyncEngine) async throws -> Void, then: (() -> Void)? = nil) {
         let engine = engine, coordinator = coordinator
         // Counted until it's written: quitting waits for it (finishEditing).
-        writing += 1
+        let window = windowModel
+        window.writing += 1
         Task {
             defer {
-                writing -= 1
-                if writing == 0 { NotificationCenter.default.post(name: .deferredDidFinish, object: nil) }
+                window.writing -= 1
+                if window.writing == 0 { NotificationCenter.default.post(name: .deferredDidFinish, object: nil) }
             }
             do {
                 try await edit(engine)
@@ -481,6 +697,17 @@ final class AppModel {
         perform { engine in for id in ids { try await engine.updateTask(id) { $0.starred = value } } }
     }
 
+    /// Moves to-dos to a place in a list, in one write; with `undo`, Edit ▸ Undo puts them back where they were.
+    func move(_ ids: [String], toList listID: String, _ placement: SyncEngine.Placement, privately: Bool, undo: UndoManager?) {
+        let before = ids.compactMap(task).map { (id: $0.id, listID: $0.listID, position: $0.position) }
+        undo?.registerUndo(withTarget: self) { model in
+            undo?.registerUndo(withTarget: model) { $0.move(ids, toList: listID, placement, privately: privately, undo: undo) }
+            model.perform { try await $0.putBack(before) }
+        }
+        undo?.setActionName(String(localized: "Move"))
+        perform { try await $0.moveTasks(ids, toList: listID, placement, privately: privately) }
+    }
+
     /// To-dos ticked and about to be written. With the stored to-dos, the only
     /// input to how a row looks (`TaskRowState`); cells keep no state of their own.
     var pendingCompletions = PendingCompletions() {
@@ -496,8 +723,8 @@ final class AppModel {
         feedback(ids.map(ActionMotion.Action.check))
         var tokens: [String: Int] = [:]
         for id in ids { tokens[id] = pendingCompletions.begin(id) }
-        Deferred.after(pause, DispatchWorkItem { [weak self] in
-            guard let self else { return }
+        // Held until it's written: the list may close beside another in the meantime.
+        Deferred.after(pause, DispatchWorkItem { [self] in
             let current = ids.filter { id in tokens[id].map { self.pendingCompletions.isCurrent(id, token: $0) } ?? false }
             guard !current.isEmpty else { return }
             perform({ engine in for id in current { try await engine.completeTask(id, true) } },

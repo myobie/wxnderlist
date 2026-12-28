@@ -114,6 +114,59 @@ extension SyncEngine {
         try setPreference(listID: task.listID, sort: "manual", manualOrder: order)
     }
 
+    /// Moves to-dos to a list, to a place in it: the first at `placement`, each next one after the one
+    /// before, in one write. In a list I order by hand (`privately`) the place is in my order, and they
+    /// go at the end of the shared one.
+    public func moveTasks(_ ids: [String], toList listID: String, _ placement: Placement, privately: Bool = false) throws {
+        var ordered = try store.tasks(inList: listID).map { (id: $0.id, key: $0.position) }
+        var mine = privately ? try store.sortedTasks(inList: listID).map(\.id).filter { !ids.contains($0) } : []
+        if privately {
+            let at: Int =
+                switch placement {
+                case .top: 0
+                case .bottom: mine.count
+                case .before(let target): try mine.firstIndex(of: target) ?? { throw EngineError.notFound(target) }()
+                case .after(let target): (try mine.firstIndex(of: target) ?? { throw EngineError.notFound(target) }()) + 1
+                }
+            mine.insert(contentsOf: ids, at: at)
+        }
+        var keys: [String: String] = [:]
+        var next = privately ? .bottom : placement
+        for id in ids {
+            let (key, respaced) = try Self.placing(next, moving: id, among: ordered)
+            for other in respaced {
+                keys[other.id] = other.key
+                if let i = ordered.firstIndex(where: { $0.id == other.id }) { ordered[i].key = other.key }
+            }
+            keys[id] = key
+            ordered.removeAll { $0.id == id }
+            ordered.insert((id, key), at: ordered.firstIndex { $0.key > key } ?? ordered.count)
+            next = .after(id)
+        }
+        let pref = privately ? try store.preference(forList: listID)?.id : nil
+        try store.write { db in
+            for (id, key) in keys {
+                try edit(in: db, TaskRecord.self, id) {
+                    if ids.contains(id) { $0.listID = listID }
+                    $0.position = key
+                }
+            }
+            if let pref { try edit(in: db, ListPreferenceRecord.self, pref) { $0.manualOrder = mine } }
+        }
+    }
+
+    /// Puts to-dos back where they were, in one write (undoing a move).
+    public func putBack(_ tasks: [(id: String, listID: String, position: String)]) throws {
+        try store.write { db in
+            for task in tasks {
+                try edit(in: db, TaskRecord.self, task.id) {
+                    $0.listID = task.listID
+                    $0.position = task.position
+                }
+            }
+        }
+    }
+
     /// How I sort a list: `shared`, `alpha`, `recent`, `due` or `manual` (`ListSort`).
     public func setSort(listID: String, _ sort: String) throws {
         let current = try store.preference(forList: listID)
