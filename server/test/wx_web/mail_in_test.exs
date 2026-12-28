@@ -69,6 +69,14 @@ defmodule WxWeb.MailInTest do
     assert note(cafe) == "Café receipts for taxes\nfrom last year"
   end
 
+  test "an email with NUL characters in it is a to-do without them", %{conn: conn} do
+    ann = user!("ann")
+    body = Jason.encode!(%{"Subject" => "Water\0 plants", "TextBody" => "Twice\0 a week."})
+    assert json_response(conn |> put_req_header("content-type", "application/json") |> post(mail_path(ann), body), 200)
+    assert [%{title: "Water plants"} = task] = inbox_tasks(ann)
+    assert note(task) == "Twice a week."
+  end
+
   test "an unknown or replaced secret is refused; calendar and MCP secrets don't work here", %{conn: conn} do
     ann = user!("ann")
     old = mail_path(ann)

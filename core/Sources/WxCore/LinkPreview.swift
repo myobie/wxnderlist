@@ -24,17 +24,8 @@ public struct LinkPreview: Equatable, Sendable, Codable {
 
     public static func parse(html: String, url: URL) -> LinkPreview {
         var metas: [(key: String, content: String)] = []
-        let tag = try! NSRegularExpression(pattern: "<meta\\b[^>]*>", options: [.caseInsensitive])
-        let attr = try! NSRegularExpression(pattern: "([a-zA-Z:_-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)')", options: [])
         let ns = html as NSString
-        for m in tag.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
-            let text = ns.substring(with: m.range) as NSString
-            var attrs: [String: String] = [:]
-            for a in attr.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
-                let name = text.substring(with: a.range(at: 1)).lowercased()
-                let value = a.range(at: 3).location != NSNotFound ? text.substring(with: a.range(at: 3)) : text.substring(with: a.range(at: 4))
-                if attrs[name] == nil { attrs[name] = value }
-            }
+        for attrs in tags("meta", in: ns) {
             if let key = (attrs["property"] ?? attrs["name"])?.lowercased(), let content = attrs["content"] {
                 metas.append((key, decode(content)))
             }
@@ -44,8 +35,10 @@ public struct LinkPreview: Equatable, Sendable, Codable {
         }
         var title = meta("og:title")
         if title == nil {
-            let t = try! NSRegularExpression(pattern: "<title\\b[^>]*>(.*?)</title>", options: [.caseInsensitive, .dotMatchesLineSeparators])
-            if let m = t.firstMatch(in: html, range: NSRange(location: 0, length: ns.length)) { title = decode(ns.substring(with: m.range(at: 1))) }
+            if let open = nextTag("title", in: ns, from: 0) {
+                let end = ns.range(of: "</title>", options: [.caseInsensitive, .literal], range: NSRange(location: open.upperBound, length: ns.length - open.upperBound))
+                if end.location != NSNotFound { title = decode(ns.substring(with: NSRange(location: open.upperBound, length: end.location - open.upperBound))) }
+            }
         }
         title = title.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.flatMap { $0.isEmpty ? nil : $0 }
         let raw = meta("og:image") ?? meta("og:image:url") ?? meta("twitter:image")
@@ -60,18 +53,9 @@ public struct LinkPreview: Equatable, Sendable, Codable {
     /// (`rel` holds the word icon, so "shortcut icon" too); resolved against the page, http(s)
     /// only; SVG skipped (by type or by a path ending .svg), as the apps can't draw it small.
     static func icon(html: String, url: URL) -> URL? {
-        let tag = try! NSRegularExpression(pattern: "<link\\b[^>]*>", options: [.caseInsensitive])
-        let attr = try! NSRegularExpression(pattern: "([a-zA-Z:_-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)')", options: [])
         let ns = html as NSString
         var touch: URL?, plain: URL?
-        for m in tag.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
-            let text = ns.substring(with: m.range) as NSString
-            var attrs: [String: String] = [:]
-            for a in attr.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
-                let name = text.substring(with: a.range(at: 1)).lowercased()
-                let value = a.range(at: 3).location != NSNotFound ? text.substring(with: a.range(at: 3)) : text.substring(with: a.range(at: 4))
-                if attrs[name] == nil { attrs[name] = value }
-            }
+        for attrs in tags("link", in: ns) {
             guard let rel = attrs["rel"]?.lowercased().split(whereSeparator: \.isWhitespace).map(String.init),
                   let href = attrs["href"].map({ decode($0).trimmingCharacters(in: .whitespaces) }), !href.isEmpty,
                   attrs["type"]?.lowercased() != "image/svg+xml",
@@ -82,6 +66,42 @@ public struct LinkPreview: Equatable, Sendable, Codable {
             if plain == nil, rel.contains("icon") { plain = resolved }
         }
         return touch ?? plain
+    }
+
+    /// A name only starts where the one before it ended, so a long run of letters is read once.
+    private static let attribute = try! NSRegularExpression(pattern: "(?<![a-zA-Z:_-])([a-zA-Z:_-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)')", options: [])
+
+    /// The attributes of every `<name …>`. Anyone can write the page, so finding its tags goes
+    /// through it once, however it's made (a pattern like <title[^>]*>.*?</title> starts over at every <title).
+    private static func tags(_ name: String, in html: NSString) -> [[String: String]] {
+        var found: [[String: String]] = []
+        var from = 0
+        while let tag = nextTag(name, in: html, from: from) {
+            from = tag.upperBound
+            let text = html.substring(with: tag) as NSString
+            var attrs: [String: String] = [:]
+            for a in attribute.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
+                let name = text.substring(with: a.range(at: 1)).lowercased()
+                let value = a.range(at: 3).location != NSNotFound ? text.substring(with: a.range(at: 3)) : text.substring(with: a.range(at: 4))
+                if attrs[name] == nil { attrs[name] = value }
+            }
+            found.append(attrs)
+        }
+        return found
+    }
+
+    /// The next `<name …>` (not a tag whose name only starts so), from `<` to `>`.
+    private static func nextTag(_ name: String, in html: NSString, from: Int) -> NSRange? {
+        var from = from
+        while true {
+            let open = html.range(of: "<" + name, options: [.caseInsensitive, .literal], range: NSRange(location: from, length: html.length - from))
+            guard open.location != NSNotFound else { return nil }
+            from = open.upperBound
+            if from < html.length, let c = Unicode.Scalar(html.character(at: from)), c == "_" || (c.isASCII && c.properties.isAlphabetic) || ("0"..."9").contains(c) { continue }
+            let close = html.range(of: ">", options: .literal, range: NSRange(location: from, length: html.length - from))
+            guard close.location != NSNotFound else { return nil }
+            return NSRange(location: open.location, length: close.upperBound - open.location)
+        }
     }
 
     static func decode(_ s: String) -> String {

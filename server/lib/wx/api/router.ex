@@ -268,7 +268,7 @@ defmodule Wx.Api.Router do
   # Older apps call it "inbox".
   defp route("GET", ["agents", id, queue], _params, user) when queue in ["work_queue", "inbox"] do
     case Wx.Agents.self_or_owned(user, id) do
-      {:ok, agent} -> {:ok, %{agent: Json.encode(agent), waiting: Enum.map(Wx.AgentWork.waiting(agent), &Wx.AgentWork.json/1)}}
+      {:ok, agent} -> {:ok, %{agent: Json.encode(agent), waiting: Enum.map(Wx.AgentWork.waiting_seen_by(user, agent), &Wx.AgentWork.json/1)}}
       error -> write(error)
     end
   end

@@ -12,6 +12,16 @@ defmodule Wx.LinkPreviewTest do
     end
   end
 
+  test "a page made to be slow to read is read at once" do
+    n = 512 * 1024
+    fill = fn part -> String.duplicate(part, div(n, byte_size(part))) end
+
+    for part <- ["<title>", "<title ", "<titles", "<meta ", "<metas", "<link ", "a"], {before, rest} <- [{"", ""}, {"<meta ", ">"}, {"<link rel=", "='"}] do
+      {us, _} = :timer.tc(fn -> Wx.LinkPreview.parse(before <> fill.(part) <> rest, "https://example.com/") end)
+      assert us < 2_000_000, "#{before}#{part}… took #{div(us, 1000)} ms"
+    end
+  end
+
   test "private and loopback addresses aren't fetched" do
     assert Wx.LinkPreview.fetch("http://127.0.0.1:4002/") == %{title: nil, image: nil, description: nil, icon: nil}
     assert Wx.LinkPreview.fetch("http://localhost/") == %{title: nil, image: nil, description: nil, icon: nil}

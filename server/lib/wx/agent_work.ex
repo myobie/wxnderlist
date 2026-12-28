@@ -301,6 +301,18 @@ defmodule Wx.AgentWork do
     end
   end
 
+  @doc "An agent's queue as `user` may see it: its owner doesn't see what's in lists they aren't in (an agent can make a list for someone else)."
+  def waiting_seen_by(%User{id: id}, %User{id: id} = agent), do: waiting(agent)
+
+  def waiting_seen_by(user, agent) do
+    case waiting(agent) do
+      [] -> []
+      items ->
+        mine = Repo.all(from m in Wx.ListMembership, where: m.user_id == ^user.id and m.status == "accepted" and is_nil(m.deleted_at), select: m.list_id)
+        Enum.filter(items, &(&1.task.list_id in mine))
+    end
+  end
+
   @doc "An item as JSON for runners and MCP."
   def json(%{task: t} = item) do
     list = Repo.get(Wx.List, t.list_id)

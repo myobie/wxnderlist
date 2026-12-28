@@ -6,6 +6,7 @@
     "network": {"seconds": 86400, "max": 5},
     "everyone": {"seconds": 86400, "max": 2000}
   },
+  "agent_sign_in_wait": {"network": {"seconds": 3600, "max": 4000}},
   "agent_sign_in_code": {"person": {"seconds": 3600, "max": 100}},
   "invitation": {
     "person": {"seconds": 3600, "max": 50},

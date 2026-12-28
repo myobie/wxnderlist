@@ -129,6 +129,8 @@
       "image": "https://shop.example.de/coat.jpg",
       "description": null,
       "icon": "https://shop.example.de/fav.png"
-    }
+    },
+    {"name": "tags in capitals; a tag whose name only starts the same isn't one", "url": "https://example.com/", "html": "<titlebar>Bar</titlebar><METADATA name=\"description\" content=\"No\"><TITLE lang=\"en\">Real &amp; true</TITLE><Meta Name=\"Description\" Content=\"a < b\">", "title": "Real & true", "image": null, "description": "a < b", "icon": null},
+    {"name": "a title and a tag that never end are nothing", "url": "https://example.com/", "html": "<meta name=\"description\" content=\"Kept\"><title>Never closed <meta name=\"og:title\" content=\"Cut off", "title": null, "image": null, "description": "Kept", "icon": null}
   ]
 }

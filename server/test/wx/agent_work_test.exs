@@ -269,6 +269,32 @@ defmodule Wx.AgentWorkTest do
     assert {:ok, %{created: %{id: _}}} = MCP.call("create_list", %{"title" => "Mine", "for" => "bob"}, ann)
   end
 
+  test "an agent's owner sees its queue without what's in lists they aren't in" do
+    ann = user!("ann")
+    bob = user!("bob")
+    claude = agent!(ann)
+    {:ok, _} = Router.call("PUT", "agents/#{claude.id}", %{"revision" => reload(claude).revision, "pickup_from" => "anyone"}, ann)
+    hers = list!(ann, "House")
+    add!(ann, hers, claude)
+    comment!(ann, task!(ann, hers, "Plan the garden"), "@claude please")
+    # On Bob's list the agent is a member and Ann isn't (as on a list it made for him).
+    his = list!(bob, "Surprise")
+    now = DateTime.utc_now()
+    Wx.Repo.insert!(%Wx.ListMembership{id: Wx.UUIDv7.generate(), list_id: his.id, user_id: claude.id, role: "editor", status: "accepted", sidebar_position: "a0", created_at: now, updated_at: now})
+    comment!(bob, task!(bob, his, "Buy the cake"), "@claude which one?")
+
+    queue = fn who -> {:ok, %{waiting: w}} = Router.call("GET", "agents/#{claude.id}/work_queue", %{}, who); w |> Enum.map(& &1.title) |> Enum.sort() end
+    assert queue.(reload(claude)) == ["Buy the cake", "Plan the garden"]
+    assert queue.(ann) == ["Plan the garden"]
+  end
+
+  test "an assistant's name can't start a line of its own in the log" do
+    line = Wx.MCP.Apps.client(%{"clientInfo" => %{"name" => "Chat\nforged line", "version" => String.duplicate("9", 500)}, "protocolVersion" => %{}})
+    refute line =~ "\n"
+    assert line =~ ~S(client="Chat\nforged line"/"999) and String.length(line) < 200
+    assert Wx.MCP.Apps.client(%{"clientInfo" => "odd"}) == "client=?/? protocol=?"
+  end
+
   test "the server tells assistants exactly what wx mcp does (fixtures/mcp_instructions.txt)" do
     fixture = File.read!(Path.expand("../../../fixtures/mcp_instructions.txt", __DIR__))
     assert String.trim(MCP.instructions()) == String.trim(fixture)
