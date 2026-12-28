@@ -11,7 +11,7 @@ bin/android test   # WxCore's tests on the running emulator or phone
 WX_SERVER_URL=http://10.0.2.2:<port> bin/android test   # and the integration tests, against a test server
                                                          # started with S3_PUBLIC_HOST=10.0.2.2
 bin/android build  # the app's debug APK
-bin/android build release  # optimised (R8), for 64-bit phones; signed with the debug key without Android/keystore.properties
+bin/android build release  # optimised (R8), for 64-bit phones; signed with the debug key unless bin/android-key made the app's
 bin/android run    # build, install on the running emulator or phone, open
 bin/android-check  # the app's "live equals fresh" checks (docs/ui-state.md), with a test server
 ```
@@ -31,6 +31,17 @@ It needs:
 **Speed.** Measure it on a release build: a debug build runs Compose's code interpreted and is several times slower. Install it over the debug build (same key; going back to debug needs `adb uninstall` first), let Android compile it as it would overnight (`adb shell cmd package compile -m speed-profile -f <app id>`), then scroll and read `adb shell dumpsys gfxinfo <app id>` (reset it first with `… gfxinfo <app id> reset`). Flinging through a list of 400 to-dos on a Nothing Phone: about 1% of frames late, the slowest 1% in under 20 ms. The release build doesn't take the launch-time automation, so `bin/android-check` needs the debug build. Rows are slow to make the first time (about ten reads of the store each), so the session keeps rows and the colours until the store changes; without that, 15–19% of frames were late. `baseline-prof.txt` names the code Android compiles ahead of time (the app, Skip, Compose); Android does it on its own while the phone is idle and charging, so an app installed from a file runs slower until then (`adb shell dumpsys package dexopt` says `verify` before, `speed-profile` after). An emulator's gfxinfo percentiles vary from run to run: compare the UI thread's time for each frame (`dumpsys gfxinfo <app id> framestats`, SyncQueued less HandleInputStart), taking turns between the two builds. The manifest's `profileable` lets `simpleperf record --app <app id>` sample a release build. Date formatters are slow to make, so WxCore keeps one for each format (`DueLabel`). Measure with an account that has a long history too: the home screen is drawn again under every screen above it, so whatever it asks the store for is paid for at each tap (the bell's unread count reads only what's newer than the last look, WxCore `unreadActivityCount`). `Session.once` keeps what the screens ask the store for until it changes, so a screen sliding over another doesn't read it all again. A to-do's row is one Kotlin view (`Skip/WxTaskRow.kt`), written as a line of text by `TaskRowSpec`: as SwiftUI views, each row passed through Skip's layers some thirty times. Opening a to-do marks its comments read half a second later, once it has slid in. The slowest frame of each change of screen on a Nothing Phone, compiled: 20 ms into a list, 30 to 47 into a to-do, 45 out of it, 36 out of the list, which is mostly Skip making the screen that slides in. After installing a build, open it once before compiling it: the app writes the profile on its first run.
 
 To start an emulator without a window: `~/Library/Android/sdk/emulator/emulator -avd <name> -no-window -no-audio &`.
+
+## Releases
+
+People get the app from https://wxnderlist.app/android: an APK, not from a store.
+
+- **The key:** `bin/android-key` makes it once, in `~/.config/wxnderlist/android` (outside the repository), with a copy to keep safe. A phone only takes an update signed with the same key, so it's never replaced. `bin/android-key --check` prints its fingerprint.
+- **A release:** `bin/android-release` builds what's committed and puts the APK in the drop folder, `/Users/Shared/apple-release`. It refuses one with the wrong key, id or number, or a debug build. `--publish` ships it; `--publish-only BUILD` ships one you've tried. The build number is the UTC hour (YYMMDDHH), so it goes up. The version is the iPhone app's.
+- **Another Mac can build it:** `WX_ANDROID_HOST` in `Signing.local.xcconfig`, a name `ssh` knows. The key is made and stays there.
+- **Uploading** is `bin/release-helpers/r2-upload`, run as the `release` user (docs/mac-updates.md, "Publishing"): the APK under its own name, then `android/latest.json`, which names it, and a copy as `android/Wxnderlist.apk`, the page's link.
+- **Updating:** when the app comes to the front it reads `latest.json`, at most every six hours, and offers a newer build (`Updates.kt`). It checks the download's hash and hands it to Android, which checks the key. Android asks the person the first time; from Android 12 later ones can go in without asking. Only a build from `bin/android-release` looks.
+- **Trying an update:** build one with `WX_ANDROID_BUILD` lower and `WX_ANDROID_UPDATES=http://127.0.0.1:8099/latest.json`, serve a folder with `latest.json` and the newer APK on port 8099, and `adb reverse tcp:8099 tcp:8099`.
 
 ## What's different on Android
 

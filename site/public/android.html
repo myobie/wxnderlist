@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Wxnderlist for Android (beta)</title>
+  <meta name="description" content="Download the Wxnderlist beta for Android. It tells you when there’s a new version.">
+  <!-- The link preview: the homepage's picture. -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://wxnderlist.app/android">
+  <meta property="og:site_name" content="Wxnderlist">
+  <meta property="og:title" content="Wxnderlist for Android (beta)">
+  <meta property="og:description" content="Download the Wxnderlist beta for Android. It tells you when there’s a new version.">
+  <meta property="og:image" content="https://wxnderlist.app/og-home.png?v=6">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Wxnderlist for Android (beta)">
+  <meta name="twitter:description" content="Download the Wxnderlist beta for Android. It tells you when there’s a new version.">
+  <meta name="twitter:image" content="https://wxnderlist.app/og-home.png?v=6">
+  <meta name="theme-color" content="#F4F1EC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="/fonts/google-sans-flex.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <style>
+    :root {
+      --ground: #F4F1EC;
+      --text: #1C1B1A;
+      --text2: #6B6863;
+      --a: #E8341C;
+      --b: #FF8A5C;
+      --card: rgba(255, 255, 255, 0.55);
+      --rule: rgba(28, 27, 26, 0.12);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ground: #121214;
+        --text: #F2F0ED;
+        --text2: #9C9893;
+        --card: rgba(255, 255, 255, 0.05);
+        --rule: rgba(242, 240, 237, 0.14);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--ground);
+      color: var(--text);
+      font: 17px/1.55 var(--text-font);
+      -webkit-font-smoothing: antialiased;
+    }
+    /* The landing page's colours as a soft wash at the top, drawn with gradients only: Safari
+       paints a dark box for a blurred, masked layer. */
+    .glow { position: absolute; inset: 0 0 auto 0; height: 480px; pointer-events: none; z-index: -1; opacity: 0.35;
+            background: radial-gradient(min(60vmax, 960px) min(40vmax, 640px) at 0% 0%, var(--a), transparent 70%),
+                        radial-gradient(min(60vmax, 960px) min(40vmax, 640px) at 100% 0%, var(--b), transparent 70%); }
+    main { position: relative; max-width: 700px; margin: 0 auto; padding: 40px 24px 24px; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
+    header a { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; font-weight: 600; }
+    header picture { display: flex; }
+    header img { width: 40px; height: 40px; }
+    h1 { font-size: 34px; line-height: 1.15; margin: 0 0 6px; letter-spacing: -0.01em; }
+    .meta { color: var(--text2); font-size: 15px; margin: 0 0 28px; }
+    .download { display: inline-block; background: var(--a); color: #fff; text-decoration: none; font-weight: 600;
+                padding: 12px 22px; border-radius: 12px; margin: 0 0 8px; }
+    .download:hover { filter: brightness(1.06); }
+    .card { background: var(--card); border: 1px solid var(--rule); border-radius: 16px; padding: 6px 22px; margin: 28px 0; }
+    h2 { font-size: 22px; line-height: 1.25; margin: 18px 0 10px; }
+    p, ol, ul { margin: 0 0 14px; }
+    ol, ul { padding-left: 22px; }
+    li { margin: 0 0 6px; }
+    a { color: var(--a); }
+    footer { max-width: 700px; margin: 48px auto 0; padding: 20px 24px calc(32px + env(safe-area-inset-bottom)); border-top: 1px solid var(--rule); color: var(--text2); font-size: 15px; display: flex; gap: 18px; flex-wrap: wrap; }
+    footer a { color: var(--text2); }
+    @media (max-width: 520px) { h1 { font-size: 28px; } }
+  </style>
+</head>
+<body>
+<!--email_off-->
+  <div class="glow" aria-hidden="true"></div>
+  <main>
+    <header><a href="/"><picture><source media="(color-gamut: p3)" srcset="/icon.svg#p3"><img src="/icon.svg" alt="" width="40" height="40"></picture>Wxnderlist</a></header>
+
+    <h1>Wxnderlist for Android</h1>
+    <p class="meta">Beta · for Android 9 or later</p>
+
+    <p><a class="download" href="https://downloads.wxlist.app/android/Wxnderlist.apk">Download for Android</a></p>
+    <p class="meta">It's a beta: things may break, and your feedback shapes it.</p>
+
+    <section class="card">
+      <h2>Installing</h2>
+      <ol>
+        <li>On your phone, tap <strong>Download for Android</strong>, and open the file when it's there.</li>
+        <li>The first time, Android asks if your browser may install apps. Tap <strong>Settings</strong>, allow it, and go back. It may offer to scan the app too.</li>
+        <li>Tap <strong>Install</strong>, open Wxnderlist, and sign in with your email.</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2>Updates</h2>
+      <p>When there's a new version, Wxnderlist tells you as you open it. Tap <strong>Update</strong>. The first time, Android asks if Wxnderlist may install apps: allow it, so it can update itself.</p>
+    </section>
+
+    <section class="card">
+      <h2>Not in it yet</h2>
+      <p>Push notifications, and signing in with Apple. Reminders do work.</p>
+    </section>
+
+    <section class="card">
+      <h2>On your other devices</h2>
+      <p>There's <a href="https://apps.apple.com/app/wxnderlist/id6844573358">Wxnderlist for iPhone and iPad</a>, <a href="/mac">for Mac</a>, and <a href="https://app.wxnderlist.app">in your browser</a>. Your lists sync between them.</p>
+    </section>
+
+    <p>Something wrong, or an idea? <a href="mailto:support@wxnderlist.app">support@wxnderlist.app</a></p>
+  </main>
+  <footer>
+    <a href="/">Wxnderlist</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+  </footer>
+<!--/email_off-->
+</body>
+</html>

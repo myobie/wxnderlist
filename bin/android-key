@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Makes the key that signs the Android app, once and for good. A phone only takes an update signed
+# with the same key: if it's lost, everyone has to uninstall the app and start over.
+#   bin/android-key            make it, and put a copy in your home folder to keep safe
+#   bin/android-key --check    is it there, and which key is it (its fingerprint isn't secret)
+# It never prints the password, and never replaces a key. The key stays out of the repository:
+# ~/.config/wxnderlist/android, readable only by you (android/Android/app/build.gradle.kts reads it).
+# WX_ANDROID_HOST (the environment, or Signing.local.xcconfig): the Mac that builds releases, over
+# ssh. The key is made there. Without it, this Mac. WX_ANDROID_KEY_DIR: another folder in the home folder (to try things).
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+host="${WX_ANDROID_HOST-$(sed -n 's/^ *WX_ANDROID_HOST *= *//p' "$root/Signing.local.xcconfig" 2>/dev/null | tr -d ' ')}"
+dir="${WX_ANDROID_KEY_DIR:-.config/wxnderlist/android}"   # in the home folder there
+copy="${WX_ANDROID_KEY_COPY:-$HOME/Wxnderlist Android signing key}"
+[[ "$dir" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "not a folder name: $dir" >&2; exit 2; }
+
+there() { if [[ -n "$host" ]]; then ssh -o ConnectTimeout=15 "$host" bash -s -- "$@"; else bash -s -- "$@"; fi; }
+work() { there "$dir" "$1" <<'R'
+set -euo pipefail
+dir="$HOME/$1"; what="$2"; umask 077
+keytool=""
+for k in "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" /opt/homebrew/opt/openjdk/bin/keytool; do
+  [[ -x "$k" ]] && { keytool="$k"; break; }
+done
+[[ -n "$keytool" ]] || { echo "No keytool: install Android Studio, or brew install openjdk." >&2; exit 1; }
+fingerprint() {
+  local p; p="$(mktemp)"; sed -n 's/^storePassword=//p' "$dir/keystore.properties" | tr -d '\n' > "$p"
+  "$keytool" -list -v -keystore "$dir/wxnderlist.jks" -alias wxnderlist -storepass:file "$p" 2>/dev/null \
+    | sed -n 's/^.*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f'
+  rm -f "$p"
+}
+if [[ "$what" == check ]]; then
+  [[ -f "$dir/wxnderlist.jks" && -f "$dir/keystore.properties" ]] || { echo "No key yet." >&2; exit 1; }
+  fingerprint; exit 0
+fi
+[[ ! -e "$dir/wxnderlist.jks" && ! -e "$dir/keystore.properties" ]] || { echo "There is a key already, and it's never replaced. bin/android-key --check shows it." >&2; exit 1; }
+mkdir -p "$dir"; chmod 700 "$dir"
+new="$(mktemp -d "$dir/.new.XXXXXX")"; trap 'rm -rf "$new"' EXIT
+openssl rand -hex 24 | tr -d '\n' > "$new/password"
+"$keytool" -genkeypair -keystore "$new/wxnderlist.jks" -storetype PKCS12 -alias wxnderlist -keyalg RSA -keysize 4096 \
+  -validity 18250 -dname "CN=Wxnderlist" -storepass:file "$new/password" -keypass:file "$new/password" >/dev/null 2>&1 \
+  || { echo "keytool couldn't make the key." >&2; exit 1; }
+{ echo "storeFile=$dir/wxnderlist.jks"; echo "keyAlias=wxnderlist"
+  echo "storePassword=$(cat "$new/password")"; echo "keyPassword=$(cat "$new/password")"; } > "$new/keystore.properties"
+mv "$new/wxnderlist.jks" "$new/keystore.properties" "$dir/"
+fingerprint
+R
+}
+
+case "${1:-}" in
+  --check) work check; exit ;;
+  "") ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
+
+[[ ! -e "$copy" ]] || { echo "\"$copy\" is there already: move it away first." >&2; exit 1; }
+print="$(work make)"
+umask 077
+mkdir -p "$copy"
+if [[ -n "$host" ]]; then scp -q "$host:$dir/wxnderlist.jks" "$host:$dir/keystore.properties" "$copy/"
+else cp "$HOME/$dir/wxnderlist.jks" "$HOME/$dir/keystore.properties" "$copy/"; fi \
+  || { echo "The key is made, in ~/$dir${host:+ on the build Mac}, but copying it failed: copy that folder yourself." >&2; exit 1; }
+cat <<T
+
+Made the Android key: $print
+
+Now keep it safe:
+  1. Put both files from "$copy" into your password manager.
+     keystore.properties has the password: don't paste it anywhere else.
+  2. Then delete that folder and empty the Trash.
+
+The Mac that builds releases keeps its own copy in ~/$dir.
+T

@@ -2,8 +2,8 @@
 # Ours: releases Wxnderlist's own builds; read it for how, change the names for
 # yours (the names below the comments).
 #
-# Uploads one file of a Mac release to the wx-downloads R2 bucket
-# (https://downloads.wxlist.app/mac/). It runs as the `release` user, the only
+# Uploads one file of a Mac or Android release to the wx-downloads R2 bucket
+# (https://downloads.wxlist.app/mac/ and /android/). It runs as the `release` user, the only
 # one that can read the R2 keys (docs/mac-updates.md).
 # Installed as /usr/local/libexec/r2-upload, owned by root; bin/mac-release --publish runs it:
 #
@@ -14,6 +14,9 @@
 # it never changes; one that's there already is refused). A feed goes to
 # mac/appcast.xml, cached for 5 minutes, only once the zip it names is there;
 # then that zip is copied to mac/Wxnderlist.zip (5 minutes), the download page's link.
+#
+# Android (bin/android-release) is the same: Wxnderlist-VERSION-BUILD.apk goes to android/<its name>, then
+# android-BUILD.json, which names it, to android/latest.json, and the APK is copied to android/Wxnderlist.apk.
 set -euo pipefail
 # Ours: change these for your own releases. Fixed here, never read from the
 # environment: whoever runs this through sudo mustn't choose them.
@@ -22,15 +25,37 @@ KEYS=$RELEASE_HOME/.config/wx/r2.env        # the R2 keys, readable only by the 
 BUCKET=wx-downloads                         # the R2 bucket
 DROP=/Users/Shared/apple-release            # where bin/mac-release hands files over
 PUBLIC=https://downloads.wxlist.app/mac     # where the bucket's mac/ folder is served
+ANDROID=https://downloads.wxlist.app/android   # and its android/ folder
+APK=application/vnd.android.package-archive
 
 export HOME=$RELEASE_HOME
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
-[ "$#" -eq 1 ] || { echo "usage: r2-upload $DROP/Wxnderlist-VERSION-BUILD.zip | $DROP/appcast-BUILD.xml" >&2; exit 64; }
+[ "$#" -eq 1 ] || { echo "usage: r2-upload $DROP/Wxnderlist-VERSION-BUILD.zip | $DROP/appcast-BUILD.xml | $DROP/Wxnderlist-VERSION-BUILD.apk | $DROP/android-BUILD.json" >&2; exit 64; }
 f=$1
 [ "$(dirname "$f")" = "$DROP" ] || { echo "r2-upload: the file must be directly in $DROP" >&2; exit 64; }
-[ -f "$f" ] && [ ! -L "$f" ] || { echo "r2-upload: not a regular file: $f" >&2; exit 66; }
 name=$(basename "$f")
+# Plain names only: they go into web addresses as they are.
+[[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "r2-upload: only letters, digits, dots, dashes and underscores in the name" >&2; exit 64; }
+
+# From here on it's a copy only the release user can touch. Whoever runs this owns the folder and could
+# swap the file after a check, for a link to the keys: so it's opened once, never through a link, and it
+# has to be a file of theirs.
+work=$(/usr/bin/mktemp -d /tmp/r2-upload.XXXXXXXX); trap '/bin/rm -rf "$work"' EXIT
+/usr/bin/python3 -I - "$f" "$work/file" "${SUDO_UID:?run it with sudo}" <<'PY' || { echo "r2-upload: not a regular file of yours: $f" >&2; exit 66; }
+import os, shutil, stat, sys
+source, copy, owner = sys.argv[1:]
+try:
+    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+except OSError:
+    sys.exit(1)
+s = os.fstat(fd)
+if not stat.S_ISREG(s.st_mode) or s.st_uid != int(owner):
+    sys.exit(1)
+with os.fdopen(fd, "rb") as a, open(copy, "xb") as b:
+    shutil.copyfileobj(a, b)
+PY
+f=$work/file
 
 key() { /usr/bin/sed -n "s/^$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*\$/\1/p" "$KEYS" | /usr/bin/head -1; }
 id=$(key R2_ACCESS_KEY_ID); secret=$(key R2_SECRET_ACCESS_KEY); endpoint=$(key R2_ENDPOINT)
@@ -40,7 +65,7 @@ endpoint=${endpoint%/}
 # A signed request to the bucket. The keys go to curl on stdin, never on its command line.
 s3() {
   local object=$1; shift
-  printf 'user = "%s:%s"\n' "$id" "$secret" | /usr/bin/curl -K - --silent --show-error --aws-sigv4 "aws:amz:auto:s3" \
+  printf 'user = "%s:%s"\n' "$id" "$secret" | /usr/bin/curl -K - --globoff --silent --show-error --aws-sigv4 "aws:amz:auto:s3" \
     -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" "$@" "$endpoint/$BUCKET/$object"
 }
 there() { [ "$(s3 "$1" --head --output /dev/null --write-out '%{http_code}')" = 200 ]; }
@@ -57,7 +82,7 @@ case "$name" in
     echo "$PUBLIC/$name"
     ;;
   appcast-[0-9]*.xml)
-    zip=$(/usr/bin/sed -n "s|.*url=\"$PUBLIC/\(Wxnderlist-[^\"/]*\.zip\)\".*|\1|p" "$f" | /usr/bin/head -1)
+    zip=$(/usr/bin/sed -n "s|.*url=\"$PUBLIC/\(Wxnderlist-[A-Za-z0-9._-]*\.zip\)\".*|\1|p" "$f" | /usr/bin/head -1)
     [ -n "$zip" ] || { echo "r2-upload: the feed must name a zip at $PUBLIC/Wxnderlist-….zip" >&2; exit 65; }
     there "mac/$zip" || { echo "r2-upload: the feed names mac/$zip, which isn't there: upload the zip first" >&2; exit 65; }
     put mac/appcast.xml "$f" "application/xml; charset=utf-8" "public, max-age=300"
@@ -67,6 +92,22 @@ case "$name" in
     echo "$PUBLIC/appcast.xml"
     echo "$PUBLIC/Wxnderlist.zip"
     ;;
+  Wxnderlist-*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].apk)
+    ! there "android/$name" || { echo "r2-upload: android/$name is there already (an APK never changes: make a new build)" >&2; exit 73; }
+    put "android/$name" "$f" "$APK" "public, max-age=31536000, immutable"
+    echo "$ANDROID/$name"
+    ;;
+  android-[0-9]*.json)
+    apk=$(/usr/bin/sed -n 's|.*"url": "\(Wxnderlist-[A-Za-z0-9._-]*\.apk\)".*|\1|p' "$f" | /usr/bin/head -1)
+    [ -n "$apk" ] || { echo "r2-upload: it must name an APK, Wxnderlist-….apk" >&2; exit 65; }
+    there "android/$apk" || { echo "r2-upload: it names android/$apk, which isn't there: upload the APK first" >&2; exit 65; }
+    put android/latest.json "$f" application/json "public, max-age=300"
+    code=$(s3 android/Wxnderlist.apk -X PUT --data-binary "" -H "x-amz-copy-source: /$BUCKET/android/$apk" -H "x-amz-metadata-directive: REPLACE" \
+      -H "Content-Type: $APK" -H "Cache-Control: public, max-age=300" --output /dev/null --write-out '%{http_code}')
+    [ "$code" = 200 ] || { echo "r2-upload: copying android/$apk to android/Wxnderlist.apk failed (HTTP $code)" >&2; exit 1; }
+    echo "$ANDROID/latest.json"
+    echo "$ANDROID/Wxnderlist.apk"
+    ;;
   *)
-    echo "r2-upload: only Wxnderlist-VERSION-BUILD.zip or appcast-BUILD.xml" >&2; exit 64 ;;
+    echo "r2-upload: only Wxnderlist-VERSION-BUILD.zip, appcast-BUILD.xml, Wxnderlist-VERSION-BUILD.apk or android-BUILD.json" >&2; exit 64 ;;
 esac

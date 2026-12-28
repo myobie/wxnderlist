@@ -97,6 +97,7 @@ open class MainActivity: AppCompatActivity {
         super.onResume()
         ReminderAlarms.activity = java.lang.ref.WeakReference(this)
         AppDelegate.shared.onResume()
+        Updates.check(this)
     }
 
     override fun onPause() {

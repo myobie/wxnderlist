@@ -1,6 +1,6 @@
 # Wxnderlist
 
-A list app for you and the people you share lists with. There are apps for the iPhone, iPad and Mac, a web app, a command line (`wx`), and agents: your AI assistant can be a member of a list, pick up to-dos and comment.
+A list app for you and the people you share lists with. There are apps for the iPhone, iPad, Mac and Android, a web app, a command line (`wx`), and agents: your AI assistant can be a member of a list, pick up to-dos and comment.
 
 Wxnderlist is in beta: it works, but expect some bugs and changes.
 
@@ -9,6 +9,7 @@ Wxnderlist is free, open source, and run by volunteers. Use it at https://wxnder
 ## Install
 
 - **iPhone and iPad:** on the App Store, https://apps.apple.com/app/wxnderlist/id6844573358. The beta, with new versions sooner: https://wxnderlist.app/beta.
+- **Android:** the beta, for Android 9 or later: https://wxnderlist.app/android. It tells you when there's a new version.
 - **Mac:** get the beta at https://wxnderlist.app. Drag Wxnderlist to Applications and open it; it updates itself.
 - **Web:** nothing to install. Open https://app.wxnderlist.app.
 - **Command line (`wx`):** in the Mac app, choose Wxnderlist ▸ Install Command Line Tool… and run the command it shows. `wx` then updates with the app. Then sign in: `wx login -p me --server default --email you@example.com`.

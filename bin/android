@@ -105,12 +105,13 @@ case "${1:-}" in
     rsync -a --delete "$root/apple/Icons.xcassets/Icons/" Sources/WxnderlistApp/Resources/Module.xcassets/Icons/
     log="$out/gradle.log"
     # The app's id: the iPhone's (WX_BUNDLE_ID in the gitignored Signing.local.xcconfig), else Skip.env's placeholder.
-    id=$(sed -n 's/^ *WX_BUNDLE_ID *= *//p' "$root/Signing.local.xcconfig" 2>/dev/null | tr -d ' ')
+    # bin/android-release gives it in the environment.
+    id="${WX_BUNDLE_ID:-$(sed -n 's/^ *WX_BUNDLE_ID *= *//p' "$root/Signing.local.xcconfig" 2>/dev/null | tr -d ' ')}"
     [ -n "$id" ] || id=$(sed -n 's/^PRODUCT_BUNDLE_IDENTIFIER *= *//p' Skip.env)
     export WX_BUNDLE_ID="$id"
     # Not WX_ANDROID: Skip's first pass builds for the Mac, with the Mac's Automerge.
-    # `build release`: optimised (R8), as people would get it; signed with the debug key unless
-    # Android/keystore.properties says otherwise. Measure speed with this one: a debug build runs
+    # `build release`: optimised (R8), as people would get it; signed with this Mac's debug key unless
+    # bin/android-key has made the app's own. Measure speed with this one: a debug build runs
     # Compose interpreted, several times slower.
     variant=debug; [ "${2:-}" = release ] && variant=release
     task=assembleDebug; [ "$variant" = release ] && task=assembleRelease
