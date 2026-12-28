@@ -85,17 +85,19 @@ defmodule Wx.AlertsTest do
     limits = Map.put(Alerts.limits(), :assistants_max, 2)
     for _ <- 1..3, do: register.()
     [client | _] = Wx.Repo.all(Wx.MCP.Client)
+    # Only this number: other tests' errors are in this machine's others.
+    now = fn -> [Map.put(quiet(), :assistants, hd(Alerts.machines()).assistants)] end
     import Ecto.Query, only: [from: 2]
     one = from(c in Wx.MCP.Client, where: c.id == ^client.id)
 
-    assert {:error, ["assistants: 3 registered in the last day that nobody connected"]} = Alerts.check(Alerts.machines(), limits)
-    assert Alerts.check(Alerts.machines()) == :ok
+    assert {:error, ["assistants: 3 registered in the last day that nobody connected"]} = Alerts.check(now.(), limits)
+    assert Alerts.check(now.()) == :ok
 
     # Connected ones and older ones don't count.
     Wx.MCP.Client.connected(client.id)
-    assert Alerts.check(Alerts.machines(), limits) == :ok
+    assert Alerts.check(now.(), limits) == :ok
     Wx.Repo.update_all(one, set: [connected: false, used_at: DateTime.add(DateTime.utc_now(), -25, :hour)])
-    assert Alerts.check(Alerts.machines(), limits) == :ok
+    assert Alerts.check(now.(), limits) == :ok
   end
 
   test "a machine low on memory or overloaded" do
