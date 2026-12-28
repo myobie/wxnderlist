@@ -29,8 +29,9 @@ publish() {
   [[ "$build" =~ ^[0-9]{8}$ && -f "$json" ]] || die "No build $build in $drop."
   name="$(sed -n 's/.*"url": "\([^"]*\)".*/\1/p' "$json")"; apk="$drop/$name"
   [[ -n "$name" && -f "$apk" ]] || die "No $name in $drop."
-  # There already, from a publish that stopped halfway: fine if it's the same file.
-  if [[ "$(curl -fsS "$public/$name" 2>/dev/null | hash_of)" != "$(hash_of < "$apk")" ]]; then upload "$apk"; fi
+  # There already, from a publish that stopped halfway: fine if it's the same file. Asked with a query, because
+  # Cloudflare can remember "not found" for hours for an address asked for too early.
+  if [[ "$(curl -fsS "$public/$name?before=$(date +%s)" 2>/dev/null | hash_of)" != "$(hash_of < "$apk")" ]]; then upload "$apk"; fi
   upload "$json"
   echo "Published build $build. Installed apps offer it within six hours of being used."
 }
@@ -47,11 +48,13 @@ parts=(android apple bin core fixtures Signing.xcconfig)
 signer="$("$root/bin/android-key" --check)" || die "No key: bin/android-key"
 id="$(local_setting WX_BUNDLE_ID)"; [[ -n "$id" ]] || die "Signing.local.xcconfig needs WX_BUNDLE_ID, the app's id."
 [[ "$version" =~ ^[0-9.]+$ ]] || die "Not a version: $version"
-# The UTC hour: it must go up with every release, or phones refuse it (and fit in 31 bits).
+# The UTC hour: it must go up with every release, or phones refuse it (and fit in 31 bits). The next free number
+# when the drop folder has that one: a second build in an hour, or another app's.
 build="${WX_ANDROID_BUILD:-$(date -u +%y%m%d%H)}"
+[[ -n "${WX_ANDROID_BUILD:-}" ]] || while compgen -G "$drop/*-$build.*" > /dev/null; do build=$((build + 1)); done
 [[ "$build" =~ ^[0-9]{8}$ ]] || die "Not a build number: $build"
 apk="$drop/Wxnderlist-$version-$build.apk"; json="$drop/android-$build.json"
-[[ ! -e "$apk" ]] || die "$apk is there already: one build an hour."
+[[ ! -e "$apk" && ! -e "$json" ]] || die "Build $build is in $drop already."
 
 src="$(mktemp -d)"; trap 'rm -rf "$src"' EXIT
 git archive HEAD "${parts[@]}" | tar -x -C "$src"
