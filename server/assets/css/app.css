@@ -602,8 +602,10 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-sub-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--bg-base); color: var(--fg-secondary); font-size: 12px; font-weight: 600; }
 
 /* Mixed lists: pills, kind marks, related items. */
-.wx-app .wx-pills { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; }
-.wx-app .wx-pill-list { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.wx-app .wx-pills { position: relative; display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; }
+/* Pills on their way out, under the row. */
+.wx-app .wx-pills-gone { position: absolute; inset: 0; pointer-events: none; }
+.wx-app .wx-pill-list { position: relative; flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .wx-app .wx-pill { height: 30px; padding: 0 12px; border-radius: 15px; background: var(--bg-sunken); color: var(--fg-secondary); font-size: 13px; font-weight: 600; }
 /* Filter pills: unselected bg.sunken with fg.secondary; selected filterOn (Wx.ColorSystem). */
 .wx-app .wx-pill.wx-on { background: var(--filter-on); color: var(--on-filter-on); }

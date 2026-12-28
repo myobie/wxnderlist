@@ -82,7 +82,7 @@ struct ItemFilterBarTests {
     }
 
     @Test func idsRoundTrip() {
-        for f in [ItemFilter.all, .todos, .pages, .links, .files("PDF"), .tag("home"), .both(tag: "home", kind: .links), .both(tag: "home", kind: .files("PDF"))] {
+        for f in [ItemFilter.all, .todos, .pages, .links, .files("PDF"), .tag("home"), .both(tag: "home", kind: .links), .both(tag: "home", kind: .files("PDF")), .both(tag: "home", kind: .links, kindFirst: true)] {
             #expect(ItemFilter(id: f.id) == f)
         }
         #expect(ItemFilter(id: "notes") == .pages)

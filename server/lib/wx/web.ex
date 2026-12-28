@@ -440,8 +440,8 @@ defmodule Wx.Web do
   The filter pills above a list (WxCore's `ItemFilter.bar`, `fixtures/item_filters.json`),
   from its open items: a pill per tag ("#home"), then one per kind (To-dos, Pages, Links, then
   each file type) where there are two kinds or more. A picked one stands alone, with what
-  narrows it once more beside it: a tag's kinds, or a kind's tags. At most one tag and one kind
-  (`"tag:food|links"`).
+  narrows it once more beside it: a tag's kinds, or a kind's tags. At most one tag and one kind,
+  in the order they were picked (`"tag:food|links"`, `"links|tag:food"`).
 
   `%{pills: [%{id, label, count, on, pick}], selected: id}`. `pick` is what a click picks (on a
   picked one, what's left without it). `selected` is the filter that applies, "all" for none: a
@@ -456,7 +456,7 @@ defmodule Wx.Web do
     tag = if tag in tags, do: tag
     kind = if several and kind in kinds, do: kind
     kind = if Enum.any?(tasks, &item_matches?(&1, filter_id(tag, kind), types)), do: kind
-    selected = filter_id(tag, kind)
+    selected = if kind_first?(chosen), do: filter_id_kind_first(tag, kind), else: filter_id(tag, kind)
     shown = Enum.filter(tasks, &item_matches?(&1, selected, types))
 
     on = fn id, leaves -> %{id: id, label: filter_label(id), count: length(shown), on: true, pick: leaves} end
@@ -468,14 +468,15 @@ defmodule Wx.Web do
     pills =
       cond do
         tag && kind ->
-          [on.("tag:" <> tag, kind), on.(kind, "tag:" <> tag)]
+          two = [on.("tag:" <> tag, kind), on.(kind, "tag:" <> tag)]
+          if kind_first?(chosen), do: Enum.reverse(two), else: two
 
         tag ->
           its = item_kinds(shown, types)
           [on.("tag:" <> tag, "all") | if(length(its) > 1, do: Enum.map(its, &off.(&1, filter_id(tag, &1))), else: [])]
 
         kind ->
-          [on.(kind, "all") | Enum.map(item_tags(shown), &off.("tag:" <> &1, filter_id(&1, kind)))]
+          [on.(kind, "all") | Enum.map(item_tags(shown), &off.("tag:" <> &1, filter_id_kind_first(&1, kind)))]
 
         true ->
           Enum.map(tags, &off.("tag:" <> &1, "tag:" <> &1)) ++ if(several, do: Enum.map(kinds, &off.(&1, &1)), else: [])
@@ -500,15 +501,30 @@ defmodule Wx.Web do
     end
   end
 
-  defp filter_parts("notes"), do: {nil, "pages"}
-  defp filter_parts("file:" <> _ = kind), do: {nil, kind}
-  defp filter_parts(kind) when kind in ~w(todos pages links), do: {nil, kind}
+  # "links|tag:food": the kind was picked first.
+  defp filter_parts(id) when is_binary(id) do
+    case kind_first?(id) && Regex.run(~r/\A(.*)\|tag:(.*)\z/s, id) do
+      [_, kind, tag] -> {String.downcase(tag), kind |> kind_part() |> elem(1)}
+      _ -> kind_part(id)
+    end
+  end
+
   defp filter_parts(_), do: {nil, nil}
+
+  defp kind_first?(id), do: is_binary(id) and not String.starts_with?(id, "tag:") and String.contains?(id, "|tag:")
+
+  defp kind_part("notes"), do: {nil, "pages"}
+  defp kind_part("file:" <> _ = kind), do: {nil, kind}
+  defp kind_part(kind) when kind in ~w(todos pages links), do: {nil, kind}
+  defp kind_part(_), do: {nil, nil}
 
   defp filter_id(nil, nil), do: "all"
   defp filter_id(nil, kind), do: kind
   defp filter_id(tag, nil), do: "tag:" <> tag
   defp filter_id(tag, kind), do: "tag:" <> tag <> "|" <> kind
+
+  defp filter_id_kind_first(tag, kind) when is_nil(tag) or is_nil(kind), do: filter_id(tag, kind)
+  defp filter_id_kind_first(tag, kind), do: kind <> "|tag:" <> tag
 
   defp filter_label("todos"), do: "To-dos"
   defp filter_label("pages"), do: "Pages"

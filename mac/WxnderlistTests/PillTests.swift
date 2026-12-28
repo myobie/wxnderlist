@@ -6,7 +6,7 @@ import Testing
 @MainActor @Suite struct PillTests {
     func pill(_ cut: PillButton.Cut) -> PillButton {
         let pill = PillButton()
-        pill.attributedTitle = NSAttributedString(string: "#food", attributes: [.font: NSFont.systemFont(ofSize: PillButton.fontSize, weight: .semibold)])
+        pill.say("#food", font: .systemFont(ofSize: PillButton.fontSize, weight: .semibold), ink: .black)
         pill.cut = cut
         return pill
     }

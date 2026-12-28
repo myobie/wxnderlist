@@ -86,12 +86,14 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// The list's ⋯: its menu (Group By, Sort By, History, Share, the list as text, Delete or Leave).
     let menuButton = GlassButton()
     let people = NSStackView()
-    let filterBar = NSStackView()
+    let filterBar = PillRow()
     /// The pills scroll sideways when there are more than fit.
     let filterScroll = SidewaysScrollView()
     /// Group by: a round button pinned at the right end of the pills' row (WxCore GroupPill), there
     /// only with the row. Its menu is the ⋯'s Group By.
     let groupPill = RoundPillButton()
+    /// The view the button was last drawn for.
+    var groupPillView: GroupedView?
     /// A pill was clicked: the row moves to what it shows next (`drawFilters`).
     var pillsMove = false
     /// The filter pills run under the Group by button when it's there, to the field's end otherwise.
@@ -308,7 +310,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         people.addGestureRecognizer(peopleClick)
         people.toolTip = String(localized: "Members")
 
-        filterBar.spacing = 6
+        filterBar.spacing = PillButton.gap
         filterBar.isHidden = true
         for (button, symbol, label, action) in [(micButton, "mic", String(localized: "Dictate"), #selector(dictateIntoAddField))] {
             button.image = NSImage.icon(symbol, label)
@@ -621,45 +623,35 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             filterBar.identifier = .init(signature)
             let picked = pillsMove
             pillsMove = false
-            let was = picked && Motion.animates(in: view.window) && !Motion.reduced ? PillMove.pictures(filterBar) : nil
-            let ink = { (on: Bool) in on ? palette.onFilterOn : palette.fgSecondary }
-            var views: [PillButton] = []
-            if bar.clears {
-                let clear = RoundPillButton()
-                clear.fill = palette.bgSunken
-                clear.icon = NSImage.icon("xmark", color: palette.fgSecondary, side: 17)
-                clear.identifier = .init("clear")
-                clear.setButtonType(.momentaryChange)
-                clear.setAccessibilityLabel(String(localized: "Show everything"))
-                clear.toolTip = String(localized: "Show everything")
-                views.append(clear)
-            }
-            for (i, pill) in bar.pills.enumerated() {
-                let button = PillButton()
-                button.cut = !bar.joined ? .none : i == 0 ? .right : .left
-                button.fill = pill.on ? palette.filterOn : palette.bgSunken
-                button.attributedTitle = NSAttributedString(string: pill.label, attributes: [
-                    .foregroundColor: ink(pill.on), .font: palette.font(PillButton.fontSize, .semibold)])
-                button.identifier = .init(pill.filter.id)
-                button.pick = pill.pick
-                button.setButtonType(.toggle)
-                button.state = pill.on ? .on : .off
-                button.setAccessibilityLabel("\(pill.label), \(pill.count)")
-                views.append(button)
-            }
-            for button in views {
+            let pills = Dictionary(uniqueKeysWithValues: bar.pills.enumerated().map { ($1.filter.id, (place: $0, pill: $1)) })
+            filterBar.show((bar.clears ? ["clear"] : []) + bar.pills.map(\.filter.id), moves: picked && Motion.animates(in: view.window), inPlace: Motion.reduced) { id in
+                let button = id == "clear" ? RoundPillButton() : PillButton()
+                button.setButtonType(id == "clear" ? .momentaryChange : .toggle)
                 button.target = self
                 button.action = #selector(pickFilter(_:))
-            }
-            filterBar.setViews(views, in: .leading)
-            if bar.joined, let tag = views.dropLast().last { filterBar.setCustomSpacing(PillButton.cutGap, after: tag) }
-            if picked {
+                return button
+            } update: { button, id in
+                guard let (place, pill) = pills[id] else {
+                    button.fill = palette.bgSunken
+                    (button as? RoundPillButton)?.show("xmark", side: 17, ink: palette.fgSecondary)
+                    button.pick = .all
+                    button.setAccessibilityLabel(String(localized: "Show everything"))
+                    button.toolTip = String(localized: "Show everything")
+                    return
+                }
+                button.cut = !bar.joined ? .none : place == 0 ? .right : .left
+                button.fill = pill.on ? palette.filterOn : palette.bgSunken
+                button.say(pill.label, font: palette.font(PillButton.fontSize, .semibold), ink: pill.on ? palette.onFilterOn : palette.fgSecondary)
+                button.pick = pill.pick
+                button.state = pill.on ? .on : .off
+                button.setAccessibilityLabel("\(pill.label), \(pill.count)")
+            } placed: {
+                guard picked else { return }
                 // A pill picked further along the row: the row it leaves is seen from its start.
                 filterScroll.layoutSubtreeIfNeeded()
                 filterScroll.contentView.scroll(to: .zero)
                 filterScroll.reflectScrolledClipView(filterScroll.contentView)
             }
-            if let was { PillMove.run(filterBar, from: was) }
         }
         filterBar.isHidden = false
     }
@@ -670,19 +662,19 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let signature = "scope|\(scope.rawValue)|\(palette.signature)"
         if filterBar.identifier?.rawValue != signature {
             filterBar.identifier = .init(signature)
-            filterBar.setViews(AgentsList.Scope.allCases.map { s -> NSView in
-                let on = s == scope
+            filterBar.show(AgentsList.Scope.allCases.map { "scope:" + $0.rawValue }, moves: false) { _ in
                 let button = PillButton()
-                button.fill = on ? palette.filterOn : palette.bgSunken
-                button.attributedTitle = NSAttributedString(string: s.label, attributes: [
-                    .foregroundColor: on ? palette.onFilterOn : palette.fgSecondary, .font: palette.font(PillButton.fontSize, .semibold)])
-                button.identifier = .init("scope:" + s.rawValue)
                 button.setButtonType(.toggle)
-                button.state = on ? .on : .off
                 button.target = self
                 button.action = #selector(pickAgentsScope(_:))
                 return button
-            }, in: .leading)
+            } update: { button, id in
+                guard let s = AgentsList.Scope.allCases.first(where: { "scope:" + $0.rawValue == id }) else { return }
+                let on = s == scope
+                button.fill = on ? palette.filterOn : palette.bgSunken
+                button.say(s.label, font: palette.font(PillButton.fontSize, .semibold), ink: on ? palette.onFilterOn : palette.fgSecondary)
+                button.state = on ? .on : .off
+            }
         }
         filterBar.isHidden = false
     }
@@ -807,13 +799,18 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let palette = model.palette
         let signature = "\(pill.applied.rawValue)|\(palette.signature)"
         if groupPill.identifier?.rawValue != signature {
+            // Turned on or off in the open view: its colours change over the time a pick takes.
+            let changes = !groupPill.isHidden && groupPillView == model.groupedView && Motion.animates(in: view.window), seen = groupPill.seen
             groupPill.identifier = .init(signature)
             groupPill.fill = pill.on ? palette.groupFill : palette.bgSunken
-            groupPill.icon = NSImage.icon(GroupPill.symbol, color: pill.on ? palette.groupText : palette.fgSecondary, side: 16)
+            groupPill.show(GroupPill.symbol, side: 16, ink: pill.on ? palette.groupText : palette.fgSecondary)
+            groupPill.drawLayers()
+            if changes { groupPill.move(.travels, from: seen, x: seen.x, inPlace: true) }
             let words = String(localized: String.LocalizationValue(pill.accessibilityLabel))
             groupPill.setAccessibilityLabel(words)
             groupPill.toolTip = words
         }
+        groupPillView = model.groupedView
         groupPill.state = pill.on ? .on : .off
         groupPill.isHidden = false
     }
@@ -911,11 +908,11 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     var filterReport: [String: Any] {
         // The row's height: 0 when there's nothing to filter (the row takes no space).
         guard !filterBar.isHidden else { return ["pills": [String](), "on": "", "row_height": Double(filterHeight.constant)] }
-        let buttons = filterBar.views.compactMap { $0 as? PillButton }, words = { (b: PillButton) in b is RoundPillButton ? "×" : b.attributedTitle.string }
+        let buttons = filterBar.views.compactMap { $0 as? PillButton }, words = { (b: PillButton) in b is RoundPillButton ? "×" : b.title }
         return ["pills": buttons.map(words), "on": buttons.filter { $0.state == .on }.map(words).joined(separator: ", "),
                 "scrolled": Double(filterScroll.contentView.bounds.minX),
                 "height": Double(buttons.first?.frame.height ?? 0),
-                "font": Double((buttons.last?.attributedTitle.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0),
+                "font": Double((buttons.last?.text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0),
                 // The strip's width (the add field's), and the pills' (wider when they scroll sideways).
                 "strip": Double(filterScroll.frame.width), "pills_width": Double(filterBar.fittingSize.width),
                 "well": Double(addWell.frame.width), "row_height": Double(filterHeight.constant)]
@@ -2654,85 +2651,6 @@ final class AddChipButton: NSButton {
         let box = bounds.insetBy(dx: 0.5, dy: 0.5)
         dash.frame = bounds
         dash.path = CGPath(roundedRect: box, cornerWidth: box.height / 2, cornerHeight: box.height / 2, transform: nil)
-    }
-}
-
-/// The filter pills moving after a click, a quarter of a second in all: the others fade out, the
-/// picked one slides to its place while its colour changes, then the × fades in. Only layers move:
-/// the row itself is already what a fresh draw shows.
-@MainActor enum PillMove {
-    struct Picture { let image: CGImage; let frame: NSRect; let fill: NSColor }
-
-    /// Each pill as it's drawn now, by its id, and where: from the left edge of what's scrolled into view.
-    static func pictures(_ bar: NSStackView) -> [String: Picture] {
-        bar.layoutSubtreeIfNeeded()
-        let scrolled = bar.enclosingScrollView?.contentView.bounds.minX ?? 0
-        var out: [String: Picture] = [:]
-        for case let pill as PillButton in bar.views {
-            guard let id = pill.identifier?.rawValue, let rep = pill.bitmapImageRepForCachingDisplay(in: pill.bounds) else { continue }
-            pill.cacheDisplay(in: pill.bounds, to: rep)
-            if let image = rep.cgImage { out[id] = Picture(image: image, frame: pill.frame.offsetBy(dx: -scrolled, dy: 0), fill: pill.fill) }
-        }
-        return out
-    }
-
-    static func run(_ bar: NSStackView, from was: [String: Picture]) {
-        bar.wantsLayer = true
-        bar.layoutSubtreeIfNeeded()
-        let now = Set(bar.views.compactMap { $0.identifier?.rawValue })
-        for case let pill as PillButton in bar.views {
-            pill.wantsLayer = true
-            guard let layer = pill.layer else { continue }
-            guard let old = pill.identifier.flatMap({ was[$0.rawValue] }) else {
-                let appear = fade(0, 1, 0.14)
-                appear.beginTime = CACurrentMediaTime() + 0.11
-                appear.fillMode = .backwards
-                layer.add(appear, forKey: "appear")
-                continue
-            }
-            let slide = CABasicAnimation(keyPath: "transform.translation.x")
-            slide.fromValue = old.frame.minX - pill.frame.minX
-            slide.toValue = 0
-            slide.duration = Motion.standard
-            slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.8, 0.3, 1)
-            layer.add(slide, forKey: "slide")
-            // What it was, in the shape it has now: a side that's cut would show past its old round end.
-            let shape = CAShapeLayer()
-            shape.path = PillButton.outline(pill.bounds, cut: pill.cut).cgPath
-            vanish(old, pill.bounds, in: layer, after: Motion.standard, shape: shape)
-        }
-        guard let layer = bar.layer else { return }
-        for (id, old) in was where !now.contains(id) { vanish(old, old.frame, in: layer, after: 0.1) }
-    }
-
-    private static func fade(_ from: Float, _ to: Float, _ duration: TimeInterval) -> CABasicAnimation {
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = from
-        fade.toValue = to
-        fade.duration = duration
-        return fade
-    }
-
-    /// A picture of what was there, fading out over what is.
-    private static func vanish(_ old: Picture, _ frame: NSRect, in layer: CALayer, after duration: TimeInterval, shape: CAShapeLayer? = nil) {
-        let ghost = CALayer()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        ghost.contents = old.image
-        if let shape {
-            ghost.backgroundColor = old.fill.cgColor
-            ghost.contentsGravity = .center
-            ghost.contentsScale = CGFloat(old.image.width) / old.frame.width
-            ghost.mask = shape
-        }
-        ghost.frame = frame
-        ghost.opacity = 0
-        layer.addSublayer(ghost)
-        CATransaction.commit()
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { MainActor.assumeIsolated { ghost.removeFromSuperlayer() } }
-        ghost.add(fade(1, 0, duration), forKey: "vanish")
-        CATransaction.commit()
     }
 }
 

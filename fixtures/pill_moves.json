@@ -1,0 +1,16 @@
+{
+  "about": "What each filter pill does after a pick (WxCore PillMoves.plan, plan in server/assets/js/pills.js). from and to: the rows, left to right; * marks a picked pill, x is the round ×. travels: moves and changes; refades: fades out, then in at its new place, because it would pass one that travels; comes, goes: new, gone.",
+  "times": {"duration": 0.28, "leaves": 0.08, "comes": 0.16, "curve": [0.45, 0, 0.2, 1]},
+  "cases": [
+    {"name": "a tag picked in the full row", "from": "#car #food #gear To-dos Links", "to": "x* #food* To-dos Links", "travels": "#food To-dos Links", "refades": "", "comes": "x", "goes": "#car #gear"},
+    {"name": "a kind picked in the full row: a tag before it has to pass it", "from": "#car #food To-dos Links", "to": "x* Links* #food", "travels": "Links", "refades": "#food", "comes": "x", "goes": "#car To-dos"},
+    {"name": "a kind joins the tag", "from": "x* #food* To-dos Links", "to": "x* #food* Links*", "travels": "x #food Links", "refades": "", "comes": "", "goes": "To-dos"},
+    {"name": "a tag joins the kind", "from": "x* To-dos* #car #food", "to": "x* To-dos* #food*", "travels": "x To-dos #food", "refades": "", "comes": "", "goes": "#car"},
+    {"name": "the second half taken away", "from": "x* #food* Links*", "to": "x* #food* To-dos Links", "travels": "x #food Links", "refades": "", "comes": "To-dos", "goes": ""},
+    {"name": "the first half taken away: the second slides to its place", "from": "x* #food* Links*", "to": "x* Links* #car #food", "travels": "x Links", "refades": "#food", "comes": "#car", "goes": ""},
+    {"name": "both cleared", "from": "x* #food* Links*", "to": "#car #food #gear To-dos Links", "travels": "#food Links", "refades": "", "comes": "#car #gear To-dos", "goes": "x"},
+    {"name": "both cleared, the kind picked first: the second travels, the first would pass it on a long way", "from": "x* Links* #food*", "to": "#car #food To-dos Links", "travels": "#food", "refades": "Links", "comes": "#car To-dos", "goes": "x"},
+    {"name": "nothing changes place", "from": "#car #food", "to": "#car #food", "travels": "#car #food", "refades": "", "comes": "", "goes": ""},
+    {"name": "an empty row", "from": "", "to": "#car", "travels": "", "refades": "", "comes": "#car", "goes": ""}
+  ]
+}

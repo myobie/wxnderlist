@@ -1903,9 +1903,12 @@ struct TasksView: View {
         if PillRow.shows(session, selection: selection) {
             HStack(spacing: 8) {
                 if smartKind == .agents { agentsScope(swatch: swatch) }
-                else if let bar = PillRow.bar(session, selection: selection) { pillRow(bar, key: selection.filterKey, swatch: swatch) }
+                else if let bar = PillRow.bar(session, selection: selection) {
+                    let key = selection.filterKey
+                    FilterPills(bar: bar, swatch: swatch) { pick($0, key: key) }.id(key)
+                }
                 if invitation == nil, let pill = GroupPill.make(pillRow: true, smart: smartKind, chosen: session.chosenGrouping(selection.groupedView), overdue: session.groupingOverdue(smartKind)) {
-                    groupPill(pill, swatch: swatch)
+                    groupPill(pill, swatch: swatch).id(selection.filterKey)
                 }
             }
             // 4 above, and 10 under before a card; a heading has its own room.
@@ -1940,59 +1943,13 @@ struct TasksView: View {
                 .pickerStyle(.inline).labelsHidden()
             }
         } label: {
-            roundPill(GroupPill.symbol, ink: pill.on ? swatch.groupText : swatch.fgSecondary, fill: pill.on ? swatch.groupFill : swatch.bgSunken)
+            RoundPill(symbol: GroupPill.symbol, ink: pill.on ? swatch.groupText : swatch.fgSecondary, fill: pill.on ? swatch.groupFill : swatch.bgSunken)
+                .animation(Automation.noAnimations ? nil : FilterPills.motion, value: pill.on)
         }
         .fixedSize()
         .accessibilityLabel(pill.accessibilityLabel)
         .accessibilityAddTraits(pill.on ? .isSelected : [])
         .accessibilityIdentifier("group-by")
-    }
-
-    /// An icon on a circle as high as the pills: the × and Group by.
-    func roundPill(_ symbol: String, ink: Color, fill: Color) -> some View {
-        WxImage(symbol, size: .iconSmall).foregroundStyle(ink)
-            .frame(width: 30, height: 30).background(fill, in: Circle()).contentShape(Circle())
-    }
-
-    /// The pills. A pick moves them in a quarter of a second: the others fade, the picked one slides
-    /// to its place, then the × comes in. With Reduce Motion nothing slides.
-    func pillRow(_ bar: ItemFilter.Bar, key: String, swatch: Swatch) -> some View {
-        FadingPillScroller {
-            HStack(spacing: 0) {
-                if bar.clears {
-                    Button { pick(.all, key: key) } label: { roundPill("xmark", ink: swatch.fgSecondary, fill: swatch.bgSunken) }
-                        .buttonStyle(.plain)
-                        .padding(.trailing, 6)
-                        .accessibilityLabel("Show everything")
-                        .accessibilityIdentifier("filter-clear")
-                        .transition(Self.pillComesAndGoes)
-                }
-                ForEach(Array(bar.pills.enumerated()), id: \.element.filter.id) { i, pill in
-                    // A tag and a kind picked are one pill, cut in two: 2 between them, 5 round the cut.
-                    let cutAfter = bar.joined && i == 0, cutBefore = bar.joined && i == 1
-                    Button { pick(pill.pick, key: key) } label: {
-                        Text(pill.label).font(.footnote.weight(.semibold)).lineLimit(1).fixedSize()
-                            .padding(.leading, cutBefore ? 10 : 12).padding(.trailing, cutAfter ? 10 : 12).frame(height: 30)
-                            .foregroundStyle(pill.on ? swatch.onFilterOn : swatch.fgSecondary)
-                            .background(pill.on ? swatch.filterOn : swatch.bgSunken,
-                                        in: UnevenRoundedRectangle(topLeadingRadius: cutBefore ? 5 : 15, bottomLeadingRadius: cutBefore ? 5 : 15,
-                                                                   bottomTrailingRadius: cutAfter ? 5 : 15, topTrailingRadius: cutAfter ? 5 : 15))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, cutAfter ? 2 : i == bar.pills.count - 1 ? 0 : 6)
-                    .accessibilityLabel("\(pill.label), \(pill.count)")
-                    .accessibilityAddTraits(pill.on ? .isSelected : [])
-                    .accessibilityIdentifier("filter-" + pill.filter.id)
-                    .transition(Self.pillComesAndGoes)
-                }
-            }
-            .animation(Automation.noAnimations || reduceMotion ? nil : .timingCurve(0.22, 0.8, 0.3, 1, duration: 0.25), value: bar.selected)
-        }
-    }
-
-    static var pillComesAndGoes: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.11)), removal: .opacity.animation(.easeOut(duration: 0.1)))
     }
 
     func pick(_ filter: ItemFilter, key: String) {

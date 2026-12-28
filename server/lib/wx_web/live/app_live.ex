@@ -3612,7 +3612,9 @@ defmodule WxWeb.AppLive do
           </div>
         </div>
         <%!-- Only with something to filter, or the Agents switcher: Group By is in the ⋯ too. --%>
-        <div :if={@pills != [] or @agents_view} class="wx-pills" id="pills" phx-hook="Pills">
+        <div :if={@pills != [] or @agents_view} class="wx-pills" id="pills" phx-hook="Pills" data-view={elem(@view, 1)}>
+          <%!-- Pills that have left the row, for as long as they fade (assets/js/pills.js). --%>
+          <div class="wx-pills-gone" id="pills-gone" data-pills-gone aria-hidden="true" phx-update="ignore"></div>
           <div class="wx-pill-list" role="group" aria-label="Filter items">
           <%!-- The Agents smart list: my agents' to-dos, or every agent's on lists I share. --%>
           <button :for={{scope, label} <- [{"mine", "My agents"}, {"everyone", "Everyone's"}]} :if={@agents_view} type="button" id={"agents-#{scope}"}

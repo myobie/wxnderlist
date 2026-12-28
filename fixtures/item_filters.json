@@ -1,5 +1,5 @@
 {
-  "about": "The filter pills above a list (WxCore ItemFilter.bar, Wx.Web.item_bar). Items: kind, title, file (a file item's type), completed. chosen: the filter picked (an id: a tag, a kind, or both as \"tag:food|links\"). pills: [id, label, count, what a tap picks], in order; on: the picked ones' ids; selected: the filter that applies.",
+  "about": "The filter pills above a list (WxCore ItemFilter.bar, Wx.Web.item_bar). Items: kind, title, file (a file item's type), completed. chosen: the filter picked (an id: a tag, a kind, or both in the order picked: \"tag:food|links\", \"links|tag:food\"). pills: [id, label, count, what a tap picks], in order; on: the picked ones' ids; selected: the filter that applies.",
   "cases": [
     {
       "name": "only to-dos, no tags: nothing to filter",
@@ -61,15 +61,29 @@
       "name": "a kind picked: the tags among its items",
       "items": [{"kind": "todo", "title": "Buy apples #food"}, {"kind": "link", "title": "Pizza recipe #food"}, {"kind": "page", "title": "Menu #food"}, {"kind": "todo", "title": "Fill the tank #car"}, {"kind": "page", "title": "Packing"}],
       "chosen": "todos",
-      "pills": [["todos", "To-dos", 2, "all"], ["tag:car", "#car", 1, "tag:car|todos"], ["tag:food", "#food", 1, "tag:food|todos"]],
+      "pills": [["todos", "To-dos", 2, "all"], ["tag:car", "#car", 1, "todos|tag:car"], ["tag:food", "#food", 1, "todos|tag:food"]],
       "on": ["todos"], "selected": "todos"
     },
     {
-      "name": "a tag and a kind: only those two, the tag first; each tapped leaves the other",
+      "name": "a tag, then a kind: only those two, in that order; each tapped leaves the other",
       "items": [{"kind": "todo", "title": "Buy apples #food"}, {"kind": "link", "title": "Pizza recipe #food"}, {"kind": "page", "title": "Menu #food"}, {"kind": "todo", "title": "Fill the tank #car"}, {"kind": "page", "title": "Packing"}],
       "chosen": "tag:food|links",
       "pills": [["tag:food", "#food", 1, "links"], ["links", "Links", 1, "tag:food"]],
       "on": ["tag:food", "links"], "selected": "tag:food|links"
+    },
+    {
+      "name": "a kind, then a tag: the kind first",
+      "items": [{"kind": "todo", "title": "Buy apples #food"}, {"kind": "link", "title": "Pizza recipe #food"}, {"kind": "page", "title": "Menu #food"}, {"kind": "todo", "title": "Fill the tank #car"}, {"kind": "page", "title": "Packing"}],
+      "chosen": "links|tag:food",
+      "pills": [["links", "Links", 1, "tag:food"], ["tag:food", "#food", 1, "links"]],
+      "on": ["links", "tag:food"], "selected": "links|tag:food"
+    },
+    {
+      "name": "a file type, then a tag that's gone: the file type stays",
+      "items": [{"kind": "todo", "title": "Milk"}, {"kind": "file", "title": "Map", "file": "PDF"}],
+      "chosen": "file:PDF|tag:trip",
+      "pills": [["file:PDF", "PDF", 1, "all"]],
+      "on": ["file:PDF"], "selected": "file:PDF"
     },
     {
       "name": "a tag and a file type",
@@ -137,6 +151,7 @@
     {"name": "a longer tag isn't it", "chosen": "tag:home", "title": "Sweep #homework", "adds": "Sweep #homework #home"},
     {"name": "All: as typed", "chosen": "all", "title": "Fix the fence", "adds": "Fix the fence"},
     {"name": "a tag and a kind picked: the tag added", "chosen": "tag:home|pages", "title": "Fix the fence", "adds": "Fix the fence #home"},
+    {"name": "a kind, then a tag picked: the tag added", "chosen": "pages|tag:home", "title": "Fix the fence", "adds": "Fix the fence #home"},
     {"name": "a kind picked: as typed", "chosen": "pages", "title": "Fix the fence", "adds": "Fix the fence"}
   ]
 }

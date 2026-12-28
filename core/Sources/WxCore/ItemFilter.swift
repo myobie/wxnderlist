@@ -3,7 +3,7 @@ import Foundation
 /// The filter pills above a list: a pill per tag its open items have ("#home"), then one per kind
 /// (To-dos, Pages, Links, then each file type: PDF, JPG…) where there are two kinds or more. A picked
 /// pill stands alone after a × that clears it, with what narrows it once more beside it: a tag's
-/// kinds, or a kind's tags. At most one tag and one kind.
+/// kinds, or a kind's tags. At most one tag and one kind, in the order they were picked.
 /// `fixtures/item_filters.json`; the web's is `Wx.Web.item_bar`.
 public enum ItemFilter: Hashable, Sendable {
     /// Nothing picked.
@@ -11,8 +11,9 @@ public enum ItemFilter: Hashable, Sendable {
     case todos, pages, links
     case files(String)
     case tag(String)
-    /// A tag and a kind (`kind` is one of the kinds above).
-    indirect case both(tag: String, kind: ItemFilter)
+    /// A tag and a kind (`kind` is one of the kinds above). `kindFirst`: the kind was picked first,
+    /// so its pill is on the left.
+    indirect case both(tag: String, kind: ItemFilter, kindFirst: Bool = false)
 
     public var id: String {
         switch self {
@@ -22,18 +23,22 @@ public enum ItemFilter: Hashable, Sendable {
         case .links: "links"
         case .files(let ext): "file:\(ext)"
         case .tag(let tag): "tag:\(tag)"
-        case .both(let tag, let kind): "tag:\(tag)|\(kind.id)"
+        case .both(let tag, let kind, let kindFirst): kindFirst ? "\(kind.id)|tag:\(tag)" : "tag:\(tag)|\(kind.id)"
         }
     }
 
     public init(id: String) {
+        // "links|tag:food": the kind first. A tag has no "|" in it (QuickAdd.hashtags).
+        if !id.hasPrefix("tag:"), let cut = id.range(of: "|tag:", options: .backwards) {
+            self = ItemFilter.of(tag: id[cut.upperBound...].lowercased(), kind: ItemFilter(id: String(id[..<cut.lowerBound])).kind, kindFirst: true)
+            return
+        }
         switch id {
         case "todos": self = .todos
         case "pages", "notes": self = .pages  // "notes": what it was called
         case "links": self = .links
         case let s where s.hasPrefix("file:"): self = .files(String(s.dropFirst(5)))
         case let s where s.hasPrefix("tag:"):
-            // A tag has no "|" in it (QuickAdd.hashtags).
             let parts = s.dropFirst(4).split(separator: "|", maxSplits: 1).map(String.init)
             self = ItemFilter.of(tag: parts.first?.lowercased(), kind: parts.count > 1 ? ItemFilter(id: parts[1]).kind : nil)
         default: self = .all
@@ -41,9 +46,9 @@ public enum ItemFilter: Hashable, Sendable {
     }
 
     /// The filter for a tag, a kind, both, or neither.
-    static func of(tag: String?, kind: ItemFilter?) -> ItemFilter {
+    static func of(tag: String?, kind: ItemFilter?, kindFirst: Bool = false) -> ItemFilter {
         switch (tag, kind) {
-        case (let tag?, let kind?): .both(tag: tag, kind: kind)
+        case (let tag?, let kind?): .both(tag: tag, kind: kind, kindFirst: kindFirst)
         case (let tag?, nil): .tag(tag)
         case (nil, let kind?): kind
         case (nil, nil): .all
@@ -53,7 +58,7 @@ public enum ItemFilter: Hashable, Sendable {
     /// The tag picked, if one is.
     var tag: String? {
         switch self {
-        case .tag(let tag), .both(let tag, _): tag
+        case .tag(let tag), .both(let tag, _, _): tag
         default: nil
         }
     }
@@ -62,10 +67,13 @@ public enum ItemFilter: Hashable, Sendable {
     var kind: ItemFilter? {
         switch self {
         case .todos, .pages, .links, .files: self
-        case .both(_, let kind): kind
+        case .both(_, let kind, _): kind
         case .all, .tag: nil
         }
     }
+
+    /// Both are picked, the kind first.
+    var kindFirst: Bool { if case .both(_, _, let first) = self { first } else { false } }
 
     /// A pill's words.
     public var label: String {
@@ -76,7 +84,7 @@ public enum ItemFilter: Hashable, Sendable {
         case .links: "Links"
         case .files(let ext): ext
         case .tag(let tag): "#" + tag
-        case .both(let tag, let kind): "#" + tag + ", " + kind.label
+        case .both(let tag, let kind, let kindFirst): kindFirst ? kind.label + ", #" + tag : "#" + tag + ", " + kind.label
         }
     }
 
@@ -122,14 +130,14 @@ public enum ItemFilter: Hashable, Sendable {
         case .links: item.kind == .link
         case .files(let ext): item.fileType == ext
         case .tag(let tag): item.tags.contains(tag)
-        case .both(let tag, let kind): item.tags.contains(tag) && kind.matches(item)
+        case .both(let tag, let kind, _): item.tags.contains(tag) && kind.matches(item)
         }
     }
 
     public func matches(_ task: TaskRecord, store: Store) -> Bool {
         switch self {
         case .all: true
-        case .files, .both(_, .files): matches(Item(task, store: store))
+        case .files, .both(_, .files, _): matches(Item(task, store: store))
         default: matches(Item(kind: task.kind, title: task.title))
         }
     }
@@ -167,7 +175,7 @@ public enum ItemFilter: Hashable, Sendable {
         var kind = kinds.count > 1 ? chosen.kind.flatMap { kinds.contains($0) ? $0 : nil } : nil
         let tag = chosen.tag.flatMap { tags.contains($0) ? $0 : nil }
         if !open.contains(where: of(tag: tag, kind: kind).matches) { kind = nil }
-        let selected = of(tag: tag, kind: kind), shown = open.filter(selected.matches)
+        let selected = of(tag: tag, kind: kind, kindFirst: chosen.kindFirst), shown = open.filter(selected.matches)
 
         func on(_ filter: ItemFilter, leaves: ItemFilter) -> Pill {
             Pill(filter: filter, label: filter.label, count: shown.count, on: true, pick: leaves)
@@ -178,12 +186,13 @@ public enum ItemFilter: Hashable, Sendable {
         let pills: [Pill]
         switch (tag, kind) {
         case (let tag?, let kind?):
-            pills = [on(.tag(tag), leaves: kind), on(kind, leaves: .tag(tag))]
+            let two = [on(.tag(tag), leaves: kind), on(kind, leaves: .tag(tag))]
+            pills = selected.kindFirst ? two.reversed() : two
         case (let tag?, nil):
             let its = Self.kinds(of: shown)
             pills = [on(.tag(tag), leaves: .all)] + (its.count > 1 ? its.map { off($0, picks: .both(tag: tag, kind: $0)) } : [])
         case (nil, let kind?):
-            pills = [on(kind, leaves: .all)] + Set(shown.flatMap(\.tags)).sorted().map { off(.tag($0), picks: .both(tag: $0, kind: kind)) }
+            pills = [on(kind, leaves: .all)] + Set(shown.flatMap(\.tags)).sorted().map { off(.tag($0), picks: .both(tag: $0, kind: kind, kindFirst: true)) }
         case (nil, nil):
             pills = tags.sorted().map { off(.tag($0), picks: .tag($0)) } + (kinds.count > 1 ? kinds.map { off($0, picks: $0) } : [])
         }
