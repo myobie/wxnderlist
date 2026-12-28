@@ -130,7 +130,8 @@ private struct OtherDevicesSection: View {
                 WxImage(symbol).foregroundStyle(session.swatch.navIcon)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name).foregroundStyle(Color.primary)
-                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                    // Color.secondary: in a link, .secondary is a paler tint.
+                    Text(detail).font(.footnote).foregroundStyle(Color.secondary)
                 }
                 Spacer()
                 WxImage("square.and.arrow.up").foregroundStyle(.tint)
