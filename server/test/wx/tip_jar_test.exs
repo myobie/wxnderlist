@@ -19,7 +19,7 @@ defmodule Wx.TipJarTest do
 
   test "GET tip_jar answers signed-in people (off unless the server turns it on)" do
     ann = user!("ann")
-    assert {:ok, %{enabled: false, tiers: tiers}} = Router.call("GET", "tip_jar", %{}, ann)
+    assert {:ok, %{enabled: false, tiers: tiers, web: []}} = Router.call("GET", "tip_jar", %{}, ann)
     assert Enum.map(tiers, & &1.id) == ~w(cookie coffee lunch thanks)
   end
 
@@ -35,7 +35,7 @@ defmodule Wx.TipJarTest do
 
     test "hidden unless the server turns it on" do
       {:ok, _view, html} = live(sign_in(user!("ann")), "/app/settings")
-      refute html =~ "Tip jar"
+      refute html =~ "Support Us"
     end
   end
 end

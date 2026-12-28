@@ -39,6 +39,7 @@ targets:
       - path: ../apple/Icons.xcassets
       - path: ../apple/AppIcons
       - path: ../apple/AppIconPictures.xcassets
+      - path: ../apple/People.xcassets
       - path: ../apple/PrivacyInfo.xcprivacy
         buildPhase: resources
     dependencies:

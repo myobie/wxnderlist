@@ -11,7 +11,15 @@ defmodule Wx.TipJar do
   @fixture @fixture_path |> File.read!() |> Jason.decode!()
   @tiers @fixture["tiers"]
 
+  @words @fixture["words"]
+
   def tiers, do: @tiers
+
+  @doc "What the page says (`words` in the fixture)."
+  def words(key), do: Map.fetch!(@words, key)
+
+  @doc "Whether the web has tips to show: it's on, with at least one Stripe link."
+  def web?(config \\ config()), do: config.enabled and config.web != []
 
   @doc "The tip jar for `env` (the system environment by default)."
   def config(env \\ System.get_env()) do

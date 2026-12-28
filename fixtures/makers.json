@@ -1,0 +1,8 @@
+{
+  "comment": "Who makes Wxnderlist, at the end of Settings ▸ Support Us, as at the bottom of the website (site/public/index.html).",
+  "line": "Made with ❤️ in Berlin by",
+  "people": [
+    { "id": "nathan", "name": "Nathan Herald", "handle": "@myobie", "url": "https://www.threads.com/@myobie" },
+    { "id": "julius", "name": "Julius Yanik", "handle": "@julius.yanik", "url": "https://www.threads.com/@julius.yanik" }
+  ]
+}

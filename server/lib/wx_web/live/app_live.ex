@@ -72,8 +72,8 @@ defmodule WxWeb.AppLive do
       at ->
         cond do
           # Stripe sends people back to /app/settings?thanks=1 (docs/tip-jar.md).
-          at.screen == "list" and params["thanks"] == "1" and SettingsPage.has?(nav, :tip_jar) ->
-            {:noreply, push_patch(socket, to: SettingsPage.path(:tip_jar) <> "?thanks=1", replace: true)}
+          at.screen == "list" and params["thanks"] == "1" and Wx.TipJar.web?() ->
+            {:noreply, push_patch(socket, to: SettingsPage.path(:support) <> "?thanks=1", replace: true)}
 
           not SettingsPage.has?(nav, at.section) ->
             {:noreply, push_patch(socket, to: "/app/settings", replace: true)}

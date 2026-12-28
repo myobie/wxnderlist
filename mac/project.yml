@@ -73,6 +73,7 @@ targets:
       - path: ../apple/Icons.xcassets
       - path: ../apple/AppIcons/AppIcon.icon
       - path: ../apple/DockIcons.xcassets
+      - path: ../apple/People.xcassets
       - path: ../apple/AppIconPictures.xcassets
     dependencies:
       - package: WxCore

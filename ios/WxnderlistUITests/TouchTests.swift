@@ -591,9 +591,9 @@ final class TouchTests: XCTestCase {
         XCTAssert(element(app, "listTitleField").exists, "Copy Link opened the to-do:\n\(app.debugDescription)")
     }
 
-    /// Settings ▸ Tip Jar, with a pretend App Store that sells the three tips (the test server has the
-    /// tip jar on): the store's prices, and a thank-you once one is bought. With no tips to buy
-    /// (every other build outside the App Store), it isn't there.
+    /// Settings ▸ Support Us, with a pretend App Store that sells the tips (the test server has them
+    /// on): the store's prices, and a thank-you once one is bought. With no tips to buy (every other
+    /// build outside the App Store), it's Other Devices.
     @MainActor func testTippingSaysThankYou() throws {
         let bundleID = try XCTUnwrap(Bundle(for: Self.self).bundleIdentifier).replacingOccurrences(of: ".uitests", with: "")
         let tips = [("cookie", "A cookie", "0.99"), ("coffee", "A coffee", "2.99"), ("lunch", "A lunch", "7.99"), ("thanks", "A big thank-you", "19.99")]
@@ -618,18 +618,17 @@ final class TouchTests: XCTestCase {
             return app
         }
         let app = settings()
-        let row = element(app, "settings-tip-jar")
-        XCTAssert(row.waitForExistence(timeout: 30), "no Tip Jar in Settings:\n\(app.debugDescription)")
+        let row = element(app, "settings-support")
+        XCTAssert(row.waitForExistence(timeout: 30), "no Support Us in Settings:\n\(app.debugDescription)")
         row.tap()
         let coffee = element(app, "tip-coffee")
         XCTAssert(coffee.waitForExistence(timeout: 10), "no tips:\n\(app.debugDescription)")
         XCTAssert(element(app, "tip-cookie").label.contains("0.99") && coffee.label.contains("2.99") && element(app, "tip-lunch").label.contains("7.99") && element(app, "tip-thanks").label.contains("19.99"), "not the store's prices:\n\(app.debugDescription)")
-        keep(app, "tip-jar")
-        keepPicture(app, "tip-jar")
+        keep(app, "support-us")
+        keepPicture(app, "support-us")
         coffee.tap()
-        let thanks = element(app, "tip-message")
-        XCTAssert(thanks.waitForExistence(timeout: 15), "nothing said after a tip:\n\(app.debugDescription)")
-        XCTAssertEqual(thanks.label, "Thank you! That means a lot.")
+        XCTAssert(app.staticTexts["Thank you!"].firstMatch.waitForExistence(timeout: 15), "nothing said after a tip:\n\(app.debugDescription)")
+        keepPicture(app, "support-us-thanks")
         XCTAssertEqual(store.allTransactions().map(\.productIdentifier), ["\(bundleID).tip.coffee"])
     }
 

@@ -38,7 +38,7 @@ A list app for people who share lists. Design docs live in `docs/`:
 - `docs/mac-updates.md`: the Mac download and its updates.
 - The colour system: what each colour is for is in `fixtures/color-system.json`, the rules in `WxCore/ColorSystem.swift`, `WxCore/ColorTemplate.swift` (how strong each surface and its text are, in OKLCH lightness) and `Wx.ColorSystem`. The eight built-in themes come from that JSON (`bin/gen-themes` writes the Swift copy); `appearance` (system, light, dark) picks a theme's set.
 - `docs/push.md`: push notifications (APNs): who's told when, devices, the secrets.
-- `docs/tip-jar.md`: the tip jar (Apple in-app purchase on the apps, Stripe links on the web; off unless the server turns it on).
+- `docs/tip-jar.md`: Settings ▸ Support Us: tips and your other devices (Apple in-app purchase on the apps, Stripe links on the web; off unless the server turns it on).
 
 ## Layout
 
