@@ -103,8 +103,9 @@ private struct ToastLayer: View {
         }
     }
 
-    /// From the screen's bottom: 10 over the bottom bar, wherever that is. An iPad's list has no bar there.
+    /// From the screen's bottom: 10 over the bottom bar, wherever that is. A sheet and an iPad's list have no bar there.
     private var above: CGFloat {
+        if sheetIsUp { return keyboard > 0 ? keyboard + D.navGap : 44 }
         if ToastPlace.shared.listMiddle != nil { return keyboard + 24 }
         let bar = (keyboard > 0 ? keyboard + D.navAboveKeyboard : D.navAbove) + D.navControl + D.navGap
         return bar + (ToastPlace.shared.bubbles > 0 && keyboard == 0 ? D.bubbleHeight + D.navGap : 0)
