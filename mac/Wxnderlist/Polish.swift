@@ -374,7 +374,7 @@ final class ToastView: NSView {
     func show(_ toast: Toast, palette: Palette) {
         self.toast = toast
         label.stringValue = toast.words
-        label.font = palette.font(12, .semibold)
+        label.font = palette.font(12, toast.undoes ? .semibold : .medium)
         label.textColor = palette.fgPrimary
         // Two lines at most, and never wider than this.
         label.preferredMaxLayoutWidth = min(ceil(label.cell?.cellSize.width ?? 0), 360)

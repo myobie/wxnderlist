@@ -309,14 +309,17 @@ window.addEventListener("wx:copy", e => {
   if (e.target.dataset.copy === undefined) e.target.select?.()
   // A copy from a menu closes the menu.
   else e.target.closest("details.wx-more[open]")?.removeAttribute("open")
-  // data-copied: a moment's note that it worked (Copy Link's "Link copied").
+  // data-copied: a moment's note that it worked (Copy Link's "Copied").
   if (e.target.dataset.copied) {
     const holder = document.getElementById("copied-note")
     const note = document.createElement("div")
     note.className = "wx-toast wx-copied"
     const icon = document.createElement("span")
     icon.className = "icon-checkmark wx-toast-icon"
-    note.append(icon, e.target.dataset.copied)
+    const words = document.createElement("span")
+    words.className = "wx-toast-words"
+    words.textContent = e.target.dataset.copied
+    note.append(icon, words)
     // Over the list, as the other messages; over a dialog, in the window's middle.
     const main = document.querySelector("dialog[open]") ? null : document.querySelector(".wx-main")?.getBoundingClientRect()
     if (main?.width) note.style.left = `${main.left + main.width / 2}px`

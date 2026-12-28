@@ -3496,7 +3496,7 @@ defmodule WxWeb.AppLive do
                 <option :for={by <- @group_choices} value={by} selected={by == @group_by}>{Wx.Grouping.label(by)}</option>
               </select>
             </form>
-            <button :if={@open_list} id="copy-list-link" type="button" class="wx-quiet" data-copy={@origin <> Wx.ListLink.web_path(@open_list.id)} data-copied="Link copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
+            <button :if={@open_list} id="copy-list-link" type="button" class="wx-quiet" data-copy={@origin <> Wx.ListLink.web_path(@open_list.id)} data-copied="Copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
             <button :if={@list_text} id="copy-list-text" type="button" class="wx-quiet" data-copy={@list_text} phx-click={JS.dispatch("wx:copy")}>Copy List as Text</button>
             <button phx-click="show_history" phx-value-kind="list" class="wx-quiet">History</button>
             <button phx-click="duplicate_list" class="wx-quiet">Duplicate</button>
@@ -3680,7 +3680,7 @@ defmodule WxWeb.AppLive do
              phx-click-away="close_row_menu" phx-window-keydown="close_row_menu" phx-key="Escape">
           <%= for item <- row_menu_items(@row_menu.task) do %>
             <hr :if={item == :separator} />
-            <button :if={match?({"copy-link", _}, item)} type="button" role="menuitem" data-copy={@origin <> Wx.TaskLink.web_path(@row_menu.task.id)} data-copied="Link copied"
+            <button :if={match?({"copy-link", _}, item)} type="button" role="menuitem" data-copy={@origin <> Wx.TaskLink.web_path(@row_menu.task.id)} data-copied="Copied"
                     phx-click={JS.dispatch("wx:copy") |> JS.push("close_row_menu")}>Copy Link</button>
             <button :if={is_tuple(item) and elem(item, 0) != "copy-link"} type="button" role="menuitem" phx-click="row_menu_do" phx-value-do={elem(item, 0)}
                     class={elem(item, 0) == "delete" && "wx-menu-danger"}>{elem(item, 1)}</button>
@@ -3869,7 +3869,7 @@ defmodule WxWeb.AppLive do
                 <label for="detail-list"><.icon name="icon-list-bullet" /> List</label>
                 <select name="list_id" id="detail-list"><option :for={{id, l} <- Enum.sort_by(@lists, fn {_, l} -> {not l.is_inbox, l.title} end)} value={id} selected={id == @detail.task.list_id}>{if l.is_inbox, do: "Inbox", else: l.title}</option></select>
               </form>
-              <button type="button" id="copy-task-link" data-copy={@origin <> Wx.TaskLink.web_path(@detail.task.id)} data-copied="Link copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
+              <button type="button" id="copy-task-link" data-copy={@origin <> Wx.TaskLink.web_path(@detail.task.id)} data-copied="Copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
               <button :if={@page && @page.markdown != ""} type="button" id="copy-page-markdown" data-copy={@page.markdown} data-copied="Page copied" phx-click={JS.dispatch("wx:copy")}>Copy Page as Markdown</button>
               <button :if={length(downloads(@detail)) > 1} type="button" id="download-all" data-files={Enum.join(downloads(@detail), " ")} phx-click={JS.dispatch("wx:download-all")}>Download All</button>
               <button phx-click="show_history" phx-value-kind="task">History</button>
@@ -4007,7 +4007,7 @@ defmodule WxWeb.AppLive do
       <%!-- ⌘⌫ asks here, in place (no browser dialog): Delete has the focus, so Return deletes and Esc doesn't. --%>
       <div :if={@confirm_delete} class="wx-toast wx-confirm" id="confirm-delete" role="alertdialog" aria-labelledby="confirm-delete-ask">
         <span id="confirm-delete-ask" class="wx-toast-words">{delete_question(@confirm_delete, @tasks)}</span>
-        <button type="button" phx-click="cancel_delete" id="confirm-delete-no" class="wx-toast-close">Cancel</button>
+        <button type="button" phx-click="cancel_delete" id="confirm-delete-no">Cancel</button>
         <button type="button" phx-click="confirm_delete" id="confirm-delete-yes" class="wx-danger" phx-mounted={JS.focus()}>Delete</button>
       </div>
     </Layouts.flash_group>

@@ -147,7 +147,7 @@ struct ToastPill: View {
                 ProgressView().controlSize(.small)
             }
             Text(toast.words)
-                .font(DetailFont.font(PhoneDetail.bubbleText, .semibold))
+                .font(DetailFont.font(PhoneDetail.bubbleText, toast.undoes ? .semibold : .medium))
                 .foregroundStyle(swatch.fgPrimary)
                 .lineLimit(2)
         }
