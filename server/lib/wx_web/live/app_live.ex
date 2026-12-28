@@ -105,7 +105,7 @@ defmodule WxWeb.AppLive do
       cond do
         q = params["q"] -> if(String.trim(q) == "", do: :inbox, else: {:search, String.trim(q)})
         id = params["list_id"] -> {:list, id}
-        kind = params["kind"] -> {:smart, kind}
+        params["kind"] in Web.smart_lists() -> {:smart, params["kind"]}
         true -> :inbox
       end
 
@@ -773,7 +773,7 @@ defmodule WxWeb.AppLive do
   end
 
   def handle_event("undo", _, socket) do
-    for id <- socket.assigns.undo_ids, do: Wx.Api.Router.call("POST", "tasks/#{id}/restore", %{}, socket.assigns.current_user)
+    for id <- socket.assigns.undo_ids, do: Wx.Api.Router.request("POST", "tasks/#{id}/restore", %{}, socket.assigns.current_user)
     {:noreply, socket |> assign(undo_ids: []) |> load()}
   end
 

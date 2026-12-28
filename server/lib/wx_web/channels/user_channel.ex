@@ -137,6 +137,9 @@ defmodule WxWeb.UserChannel do
       end)
   end
 
+  defp run(%{"params" => params}, _user) when not is_map(params) and not is_nil(params),
+    do: {:error, %{status: 400, body: %{error: "invalid", message: "params is an object."}}}
+
   defp run(%{"method" => method, "path" => path} = payload, user) do
     case Wx.Api.Router.request(method, path, Map.get(payload, "params", %{}), user) do
       {:ok, body} -> {:ok, body}

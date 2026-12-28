@@ -16,6 +16,13 @@ defmodule WxWeb.AppLiveMoreTest do
     %{conn: sign_in(conn, ann), ann: ann, list: list, tasks: tasks}
   end
 
+  test "an address with a to-do or smart list that can't be one opens the app all the same", %{conn: conn} do
+    assert {:ok, _, html} = live(conn, "/app?task=abc")
+    assert html =~ "Trip"
+    assert {:ok, _, html} = live(conn, "/app/smart/anything")
+    assert html =~ "Trip"
+  end
+
   test "click the list's name to rename it in place; Esc cancels, an empty name keeps the old one", %{conn: conn, ann: ann, list: list} do
     {:ok, view, _} = live(conn, "/app/lists/#{list.id}")
     view |> element("#list-title") |> render_click()

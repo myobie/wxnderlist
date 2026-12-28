@@ -23,6 +23,15 @@ defmodule WxWeb.UserChannelTest do
     push(socket, "request", %{"method" => method, "path" => path, "params" => params})
   end
 
+  test "a request whose params aren't an object is answered, not an error of ours", %{ann: ann} do
+    socket = join!(ann)
+
+    for params <- [[], "x", 1] do
+      ref = request(socket, "GET", "/devices", params)
+      assert_reply ref, :error, %{status: 400}
+    end
+  end
+
   test "an app's devices say which one is asking", %{ann: ann} do
     Wx.Accounts.issue_token(ann, "iPhone")
     {:ok, socket} = connect(WxWeb.UserSocket, %{"token" => Wx.Accounts.issue_token(ann, "Mac")})

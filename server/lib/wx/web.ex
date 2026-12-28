@@ -977,7 +977,8 @@ defmodule Wx.Web do
   router), so your other devices hear about it at once.
   """
   def mark_seen(%User{} = user, task_id) do
-    with %Wx.Task{} = task <- Repo.get(Wx.Task, task_id),
+    with true <- Wx.UUIDv7.valid?(task_id),
+         %Wx.Task{} = task <- Repo.get(Wx.Task, task_id),
          latest when latest != nil <- latest_activity(user, task) do
       marker = Enum.find(Wx.UserItems.list(user, :read_marker), &(&1.task_id == task_id))
 

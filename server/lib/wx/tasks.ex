@@ -78,9 +78,14 @@ defmodule Wx.Tasks do
           Tree.record_written(Task, updated)
           # A to-do's notes, comments and files move with it.
           moved = Wx.ListItems.move_children(children, new_list_id)
-          # Relative reminders (anyone's) move with the due date: private rows, bumped for their owners only.
+          # Relative reminders (anyone's in the list) move with the due date: private rows, bumped for their
+          # owners only. Not those of someone who was removed or left: theirs would tell them the new date.
+          readers = access |> Access.members_of(new_list_id) |> Enum.filter(&is_nil(&1.deleted_at)) |> MapSet.new(& &1.user_id)
+
           {followed, owners} =
-            if Ecto.Changeset.changed?(changeset, :due_date), do: Wx.Reminders.follow_due_date(reminders, updated.due_date), else: {[], []}
+            if Ecto.Changeset.changed?(changeset, :due_date),
+              do: reminders |> Enum.filter(&(&1.user_id in readers)) |> Wx.Reminders.follow_due_date(updated.due_date),
+              else: {[], []}
 
           # Completing a repeating to-do creates the next one (once), with each member's reminder carried to it.
           {next_rows, carried} =

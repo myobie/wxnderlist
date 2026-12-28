@@ -323,7 +323,7 @@ Each person sets their own. Lives under the user, so nobody else's devices recei
 | `task_id` | The to-do it's for. Unique with `user_id`. |
 | `remind_at` | timestamptz. Oban job scheduled for this time. |
 
-When a to-do is deleted, or the user loses access to its list, the server deletes their reminders for it in the same transaction.
+Someone who has left the to-do's list isn't reminded, and their reminder no longer follows its due date.
 
 ### list_preference
 One user's view settings for one list. Only exists once they pick a sort, move something in their own order, or pick what to group by. What a smart list is grouped by is a `setting` (`group_by.today`…).

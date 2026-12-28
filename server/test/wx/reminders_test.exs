@@ -124,6 +124,22 @@ defmodule Wx.RemindersTest do
     result
   end
 
+  test "someone removed from the list doesn't learn the new due date from their reminder" do
+    ann = user!("ann")
+    bob = user!("bob")
+    list = list!(ann, "Shop")
+    m = share!(ann, list, bob)
+    task = task!(ann, list, "Call the assembler", %{"due_date" => "2027-12-14"})
+    his = remind!(bob, task, relative(-1, "18:00"))
+    hers = remind!(ann, task, relative(-1, "18:00"))
+    {:ok, _} = Wx.Api.Router.call("DELETE", "list_memberships/#{m.id}", %{"revision" => reload(m).revision}, ann)
+
+    result = update_task!(ann, task, %{"due_date" => "2027-12-21"})
+    assert reload(his).remind_at == his.remind_at
+    refute bob.id in result.users
+    assert DateTime.compare(reload(hers).remind_at, ~U[2027-12-20 17:00:00Z]) == :eq
+  end
+
   test "a relative reminder resolves from the due date and follows it, whoever moves it" do
     ann = user!("ann")
     bob = user!("bob")
