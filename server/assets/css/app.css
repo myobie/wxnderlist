@@ -983,6 +983,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-when-day.wx-when-out { color: var(--fg-tertiary); }
 /* Today: the set day's circle, light (When.todayTint in WxCore has the same numbers). */
 .wx-app .wx-when-day.wx-when-today { background: light-dark(color-mix(in srgb, var(--solid-base) 18%, transparent), color-mix(in srgb, var(--solid-base) 28%, transparent)); color: var(--fg-primary); font-weight: 650; }
+.wx-app .wx-when-day.wx-when-today:not(.wx-when-due):hover { background: light-dark(color-mix(in srgb, var(--solid-base) 28%, transparent), color-mix(in srgb, var(--solid-base) 38%, transparent)); }
 .wx-app .wx-when-day.wx-when-due { background: var(--solid-base); color: var(--on-solid); font-weight: 650; box-shadow: none; }
 .wx-app .wx-when-pop button:focus-visible, .wx-app .wx-when-pop select:focus-visible, .wx-app .wx-when-pop input:focus-visible { outline: 2px solid var(--buttons); outline-offset: 1px; }
 /* A field's own icon rule (left: 10px) would otherwise put the chevron under the calendar icon. */
