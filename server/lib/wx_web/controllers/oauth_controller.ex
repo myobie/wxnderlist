@@ -3,8 +3,7 @@ defmodule WxWeb.OAuthController do
   alias Wx.MCP.{Client, OAuth}
   plug :private_response
   # An assistant's servers share a few addresses, so everyone's token requests come from the same ones.
-  plug :limit, :oauth when action in [:authorize]
-  plug :limit, :oauth_register when action in [:register]
+  plug :limit, :oauth when action in [:register, :authorize]
   plug :limit, :oauth_token when action in [:token, :revoke]
 
   defp private_response(conn, _) do
@@ -192,7 +191,7 @@ defmodule WxWeb.OAuthController do
               finish(conn, req, %{code: code})
 
             # Drawn again with what the person typed, not the rewritten params.
-            {:error, reason} when reason in [:name, :agent, :folders, :replacement, :limit, :connections] ->
+            {:error, reason} when reason in [:name, :agent, :folders, :replacement, :limit, :connections, :too_often] ->
               present(conn, req, {problem(reason), p})
 
             _ ->
@@ -212,6 +211,7 @@ defmodule WxWeb.OAuthController do
   defp problem(:folders), do: "Folder access changed. Review the folders and try again."
   defp problem(:replacement), do: "That connection is no longer available. Review your selection."
   defp problem(:connections), do: "You have too many connected apps. Disconnect one in Settings ▸ Agents, then try again."
+  defp problem(:too_often), do: "You've connected a lot of apps in the last hour. Try again in an hour."
   defp problem(:limit), do: "You've reached the agent limit. Delete one in Settings ▸ Agents, or sign in again as one you have."
 
   defp finish(conn, req, result) do

@@ -280,16 +280,37 @@ defmodule WxWeb.MCPOAuthTest do
     assert Wx.Repo.get(Client, c.p["client_id"])
   end
 
-  test "registering is limited for each network, apart from signing in" do
-    # The number people get: the other tests share one address, so theirs is higher.
-    rates = Application.get_env(:wxnderlist, :rates)
-    on_exit(fn -> Application.put_env(:wxnderlist, :rates, rates) end)
-    Application.put_env(:wxnderlist, :rates, Map.delete(Map.new(rates), :oauth_register))
-    ip = {203, 0, 113, 78}
-    register = fn -> post(%{build_conn() | remote_ip: ip}, "/oauth/register", %{client_name: "Claude", redirect_uris: ["https://many.example/cb"]}) end
-    statuses = for _ <- 1..21, do: register.().status
-    assert statuses == List.duplicate(201, 20) ++ [429]
-    refute get(%{build_conn() | remote_ip: ip}, "/oauth/authorize", %{}).status == 429
+  test "only so many apps nobody connected are kept, and a new one is never refused", c do
+    limits = Application.get_env(:wxnderlist, :limits, %{})
+    on_exit(fn -> Application.put_env(:wxnderlist, :limits, limits) end)
+    Application.put_env(:wxnderlist, :limits, Map.put(limits, :assistants_not_connected, 3))
+    tokens(request(c, %{}))
+    # The connected one is the oldest of all, and doesn't count.
+    Wx.Repo.update_all(from(x in Client, where: x.id == ^c.p["client_id"]), set: [used_at: DateTime.add(DateTime.utc_now(), -80, :day)])
+
+    ids =
+      for _ <- 1..5 do
+        (build_conn() |> post("/oauth/register", %{client_name: "Claude", redirect_uris: ["https://many.example/cb"]}) |> json_response(201))["client_id"]
+      end
+
+    assert Enum.map(ids, &(Wx.Repo.get(Client, &1) != nil)) == [false, false, true, true, true]
+    assert Wx.Repo.get(Client, c.p["client_id"])
+  end
+
+  test "a person connects only so many assistants an hour; others at the same address aren't held up", c do
+    max = Wx.Rates.all().oauth_allow.person.max
+    :ok = Wx.Rates.check(:oauth_allow, [person: c.user.id], amount: max - 1)
+    tokens(request(c, %{}))
+
+    allow = fn session ->
+      conn = build_conn() |> init_test_session(token: session) |> get("/oauth/authorize", c.p)
+      [_, ticket] = Regex.run(~r/name="ticket" value="([^"]+)"/, html_response(conn, 200))
+      conn |> recycle() |> post("/oauth/consent", %{ticket: ticket, decision: "allow", mode: "self"})
+    end
+
+    assert html_response(allow.(c.session), 200) =~ "Try again in an hour"
+    assert [_] = OAuth.connections(c.user)
+    assert redirected_to(allow.(Wx.Accounts.issue_token(user!("Ben"), "Browser"))) =~ "code="
   end
 
   test "a person has only so many connections, and the page says what to do", c do

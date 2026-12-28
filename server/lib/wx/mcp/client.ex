@@ -37,6 +37,8 @@ defmodule Wx.MCP.Client do
         used_at: DateTime.utc_now()
       })
 
+      make_room()
+
       result = %{
         client_id: id,
         client_name: name,
@@ -126,6 +128,18 @@ defmodule Wx.MCP.Client do
       )
     else
       _ -> nil
+    end
+  end
+
+  # Everyone on Claude.ai registers from the same few addresses, so nobody is refused here: past
+  # the limit, the oldest that nobody ever connected go.
+  defp make_room do
+    waiting = from c in __MODULE__, where: not c.connected
+    over = Repo.aggregate(waiting, :count) - Wx.Limits.get(:assistants_not_connected)
+
+    if over > 0 do
+      oldest = from c in waiting, order_by: [c.used_at, c.id], limit: ^over, lock: "FOR UPDATE SKIP LOCKED", select: c.id
+      Repo.delete_all(from c in __MODULE__, where: c.id in subquery(oldest))
     end
   end
 
