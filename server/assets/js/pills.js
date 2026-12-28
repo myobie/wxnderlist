@@ -19,7 +19,7 @@ export const Pills = {
     const was = this.was
     this.was = null
     const now = pills(this.el)
-    if (!was || !this.el.animate || (now.length === was.size && now.every(p => was.has(p.id)))) return
+    if (!was || document.hidden || (now.length === was.size && now.every(p => was.has(p.id)))) return
     const row = this.el.getBoundingClientRect(), slides = !reduced()
     for (const p of now) {
       const old = was.get(p.id)
