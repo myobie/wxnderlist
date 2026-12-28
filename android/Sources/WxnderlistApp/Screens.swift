@@ -1624,38 +1624,43 @@ struct CommentField<Plus: View>: View {
     @State var caret = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             // An "@…" before the caret: the people it could be, to tap (WxCore Mention). Above the
-            // field, as on the iPhone: below it, the keyboard covers them.
-            if let typing = Mention.typing(newComment, caret: caret) {
-                let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
-                let offers = Mention.offers(typing.query, names: names).map { names[$0] }
-                if !offers.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
-                            ForEach(offers, id: \.self) { name in
-                                Button {
-                                    let done = Mention.complete(newComment, typing, name: name)
-                                    newComment = done.text
-                                    let at = min(done.caret, newComment.count)
-                                    let index = newComment.index(newComment.startIndex, offsetBy: at)
-                                    #if os(Android)
-                                    selection = TextSelection(insertionPoint: TextSelectionIndex(index, in: newComment))
-                                    #else
-                                    selection = TextSelection(insertionPoint: index)
-                                    #endif
-                                    caret = at
-                                } label: {
-                                    Text("@" + name)
-                                        .font(.subheadline).fontWeight(.medium)
-                                        .foregroundStyle(Color(css: session.colors.onButtons))
-                                        .padding(.horizontal, 16)
-                                        .frame(height: 32)
-                                        .background(Capsule().fill(Color(css: session.colors.buttons)))
+            // field, as on the iPhone: below it, the keyboard covers them. In a stack of their own that's
+            // always here: Skip knows a stack's views by their place, so if the names came and went
+            // beside the field, the field would be made again and lose the keyboard.
+            VStack(spacing: 0) {
+                if let typing = Mention.typing(newComment, caret: caret) {
+                    let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
+                    let offers = Mention.offers(typing.query, names: names).map { names[$0] }
+                    if !offers.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 8) {
+                                ForEach(offers, id: \.self) { name in
+                                    Button {
+                                        let done = Mention.complete(newComment, typing, name: name)
+                                        newComment = done.text
+                                        let at = min(done.caret, newComment.count)
+                                        let index = newComment.index(newComment.startIndex, offsetBy: at)
+                                        #if os(Android)
+                                        selection = TextSelection(insertionPoint: TextSelectionIndex(index, in: newComment))
+                                        #else
+                                        selection = TextSelection(insertionPoint: index)
+                                        #endif
+                                        caret = at
+                                    } label: {
+                                        Text("@" + name)
+                                            .font(.subheadline).fontWeight(.medium)
+                                            .foregroundStyle(Color(css: session.colors.onButtons))
+                                            .padding(.horizontal, 16)
+                                            .frame(height: 32)
+                                            .background(Capsule().fill(Color(css: session.colors.buttons)))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
+                        .padding(.bottom, 8)
                     }
                 }
             }
@@ -1932,7 +1937,19 @@ struct FileTile: View {
                     Text("\(file.name) · \(size)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             } else {
-                LabeledContent(file.name, value: size)
+                // As a page draws a file: a grey box with its name, and its size under it.
+                HStack(spacing: 12) {
+                    WxImage("doc", size: 24).foregroundStyle(Color(css: session.colors.fgSecondary))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(file.name).font(.subheadline).fontWeight(.semibold).lineLimit(1)
+                            .foregroundStyle(Color(css: session.colors.fgPrimary))
+                        Text(size).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 60)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color(css: session.colors.fillArea)))
             }
         }
         .buttonStyle(.plain)

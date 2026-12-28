@@ -78,11 +78,11 @@ struct ItemCommand: AsyncParsableCommand {
         @OptionGroup var common: Common
         @Argument var list: String
         @Argument var path: String
-        @Option var type = "application/octet-stream"
+        @Option(help: "MIME type (guessed from the extension otherwise).") var type: String?
         func run() async throws {
             try await withSession(common) { s in
                 try await s.sync(common)
-                let item = try await s.engine.addFileItem(toList: try s.list(list).id, path: path, contentType: type)
+                let item = try await s.engine.addFileItem(toList: try s.list(list).id, path: path, contentType: type ?? Attach.guess(path))
                 print("file: \(item.title)  \(short(item.id))")
                 try await s.sync(common)
             }
