@@ -1648,8 +1648,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-act-foot a { min-height: 44px; display: inline-flex; align-items: center; }
 
   .wx-toasts, .wx-app > .wx-toasts, .wx-toast.wx-copied { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
-  /* Over the to-do's comment field. */
-  .wx-app[data-screen=detail] > .wx-toasts { bottom: calc(76px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
+  /* Over the to-do's comment field, and the lists' New List and Search. */
+  .wx-app:is([data-screen=detail], [data-screen=home]) > .wx-toasts { bottom: calc(76px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
   .wx-toast { min-height: 36px; padding: 6px 15px 6px 12px; border-radius: 18px; font-size: 15px; line-height: 20px; }
   .wx-toast-icon { width: 18px; height: 18px; }
   /* 44 to tap, though it's drawn smaller. */
