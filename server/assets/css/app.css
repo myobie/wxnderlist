@@ -200,7 +200,7 @@
 .wx-toast-icon { flex: none; width: 16px; height: 16px; color: var(--fg-secondary, GrayText); }
 button.wx-toast .wx-toast-icon { color: inherit; }
 .wx-toast-problem .wx-toast-icon { color: var(--fg-danger, #c8322b); }
-.wx-toast-words { min-width: 0; font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.wx-toast-words { min-width: 0; max-width: 320px; font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .wx-toast button { position: relative; flex: none; padding: 0 5px; background: none; color: inherit; font: inherit; } .wx-toast .wx-toast-close { color: var(--fg-secondary, GrayText); }
 .wx-toast button:last-child { margin-right: -5px; }
 /* "Delete …?" (⌘⌫): plain words, not the red button of other questions; Delete shows its focus ring (Return answers it). */
