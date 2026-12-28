@@ -44,6 +44,11 @@ public enum Backup {
         /// Files the server no longer has, so they aren't in it (it names them in account.json).
         public var missingFiles: Int
 
+        /// The small message for `warning`.
+        public var toast: Toast? {
+            warning.map { .problem(missingFiles == 1 ? "Backup saved. 1 file was missing." : "Backup saved. \(missingFiles) files were missing.", message: $0) }
+        }
+
         /// Nil when everything is in it.
         public var warning: String? {
             switch missingFiles {

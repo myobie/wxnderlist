@@ -873,7 +873,7 @@ struct HomeView: View {
             else { (home, placement) = (.top, .bottom) }
         }
         guard canDrop(list, in: home) else {
-            session.showToast("Only the list's owner can move it into or out of a shared folder.")
+            session.showToast(.problem("Only its owner can move this list.", message: "Only the list's owner can move it into or out of a shared folder."))
             return
         }
         let id = list.id
