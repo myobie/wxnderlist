@@ -14,8 +14,8 @@ enum SupportTips {
     /// Nil when the server can't say.
     static func open(_ engine: SyncEngine, fromAppStore: Bool) async -> SupportTips? {
         guard let config = await engine.tipJar() else { return nil }
-        if fromAppStore { return await TipJarStore.open(engine).map { .store($0) } ?? .none }
-        return config.web.isEmpty ? .none : .web(config.web)
+        if fromAppStore { return await TipJarStore.open(engine).map { .store($0) } ?? SupportTips.none }
+        return config.web.isEmpty ? SupportTips.none : .web(config.web)
     }
 }
 
@@ -164,7 +164,7 @@ final class SupportPaneController: NSViewController {
         code.image = QRCode.image(phone.url.absoluteString, side: 84)
         code.setAccessibilityLabel(String(localized: "QR code of the App Store page"))
         NSLayoutConstraint.activate([code.widthAnchor.constraint(equalToConstant: 98), code.heightAnchor.constraint(equalToConstant: 98)])
-        let scan = SettingsGroup.note(String(localized: "Scan with the camera."))
+        let scan = Self.line(String(localized: "Scan with the camera."))
         let store = ActionButton(String(localized: "Open App Store")) { [weak self] in self?.open(phone.url) }
         store.isBordered = false
         store.contentTintColor = .controlAccentColor
@@ -181,7 +181,7 @@ final class SupportPaneController: NSViewController {
             let button = ActionButton(String(localized: "Open")) { [weak self] in self?.open(device.url) }
             button.controlSize = .small
             button.setAccessibilityLabel(String(localized: "Open \(device.name)"))
-            return SettingsGroup.row([icon, Self.column([Self.name(device.name), SettingsGroup.note(device.note)], spacing: 1)], [button], height: 48)
+            return SettingsGroup.row([icon, Self.column([Self.name(device.name), Self.line(device.note)], spacing: 1)], [button], height: 48)
         }
         let right = Self.column(rows.enumerated().flatMap { i, row in i == 0 ? [row] : [SettingsWindowController.divider(), row] }, spacing: 0)
         for view in right.arrangedSubviews { view.widthAnchor.constraint(equalTo: right.widthAnchor).isActive = true }
@@ -197,7 +197,7 @@ final class SupportPaneController: NSViewController {
     }
 
     private func makers() -> NSView {
-        let words = SettingsGroup.note(Maker.line)
+        let words = Self.line(Maker.line)
         let people = Maker.all.map { maker in
             let button = ActionButton(maker.name) { [weak self] in self?.open(maker.url) }
             button.isBordered = false
@@ -228,6 +228,14 @@ final class SupportPaneController: NSViewController {
     private static func name(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        return label
+    }
+
+    /// A quiet line that never wraps: a wrapping label (`SettingsGroup.note`) gives its width away in a row.
+    private static func line(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.textColor = .secondaryLabelColor
         return label
     }
 

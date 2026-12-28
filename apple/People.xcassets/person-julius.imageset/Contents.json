@@ -2,8 +2,7 @@
   "images": [
     {
       "idiom": "universal",
-      "filename": "julius.jpg",
-      "scale": "3x"
+      "filename": "julius.jpg"
     }
   ],
   "info": {
