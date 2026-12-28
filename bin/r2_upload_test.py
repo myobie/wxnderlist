@@ -63,15 +63,15 @@ class R2Upload(unittest.TestCase):
         return found
 
     def test_an_android_release(self):
-        apk = self.put(os.path.join(self.drop, "Wxnderlist-1.0-26122809.apk"), "the app")
-        latest = json.dumps({"build": 26122809, "url": "Wxnderlist-1.0-26122809.apk", "sha256": hashlib.sha256(b"the app").hexdigest()})
-        feed = self.put(os.path.join(self.drop, "android-26122809.json"), latest)
+        apk = self.put(os.path.join(self.drop, "Wxnderlist-1.0-1798447955.apk"), "the app")
+        latest = json.dumps({"build": 1798447955, "url": "Wxnderlist-1.0-1798447955.apk", "sha256": hashlib.sha256(b"the app").hexdigest()})
+        feed = self.put(os.path.join(self.drop, "android-1798447955.json"), latest)
         self.assertEqual(self.run_it(feed).returncode, 65)  # its APK isn't there yet
         self.assertEqual(self.there(), {})
-        self.assertEqual(self.run_it(apk).stdout, "https://downloads.wxlist.app/android/Wxnderlist-1.0-26122809.apk\n")
+        self.assertEqual(self.run_it(apk).stdout, "https://downloads.wxlist.app/android/Wxnderlist-1.0-1798447955.apk\n")
         self.assertEqual(self.run_it(apk).returncode, 73)   # never changed
         self.assertEqual(self.run_it(feed).returncode, 0)
-        self.assertEqual(self.there(), {"android/Wxnderlist-1.0-26122809.apk": "the app", "android/Wxnderlist.apk": "the app", "android/latest.json": latest})
+        self.assertEqual(self.there(), {"android/Wxnderlist-1.0-1798447955.apk": "the app", "android/Wxnderlist.apk": "the app", "android/latest.json": latest})
 
     def test_a_mac_release(self):
         app = self.put(os.path.join(self.drop, "Wxnderlist-1.0-202612280900.zip"), "the app")
@@ -82,7 +82,7 @@ class R2Upload(unittest.TestCase):
         self.assertEqual(self.there(), {"mac/Wxnderlist-1.0-202612280900.zip": "the app", "mac/Wxnderlist.zip": "the app", "mac/appcast.xml": text})
 
     def test_only_a_plain_file_of_yours_from_the_drop_folder(self):
-        name = "Wxnderlist-1.0-26122809.apk"
+        name = "Wxnderlist-1.0-1798447955.apk"
         path = os.path.join(self.drop, name)
         self.assertEqual(self.run_it(self.put(self.at(name), "x")).returncode, 64)
         self.assertEqual(self.run_it(path).returncode, 66)
@@ -92,15 +92,15 @@ class R2Upload(unittest.TestCase):
         self.assertEqual(self.run_it(path).returncode, 66)
         os.remove(path); self.put(path, "x")
         self.assertEqual(self.run_it(path, owner=os.getuid() + 1).returncode, 66)
-        for odd in ["Wxnderlist-1 0-26122809.apk", "Wxnderlist-{a,b}-26122809.apk", "Wxnderlist-1.0-2612.apk", "notes.txt"]:
+        for odd in ["Wxnderlist-1 0-1798447955.apk", "Wxnderlist-{a,b}-1798447955.apk", "Wxnderlist-1.0-2612.apk", "notes.txt"]:
             self.assertEqual(self.run_it(self.put(os.path.join(self.drop, odd), "x")).returncode, 64, odd)
         self.assertEqual(self.there(), {})
 
     def test_a_file_swapped_while_its_sent_changes_nothing(self):
-        path = self.put(os.path.join(self.drop, "Wxnderlist-1.0-26122809.apk"), "the app")
+        path = self.put(os.path.join(self.drop, "Wxnderlist-1.0-1798447955.apk"), "the app")
         self.assertEqual(self.run_it(path, SWAP=path).returncode, 0)
         self.assertTrue(os.path.islink(path))
-        self.assertEqual(self.there(), {"android/Wxnderlist-1.0-26122809.apk": "the app"})
+        self.assertEqual(self.there(), {"android/Wxnderlist-1.0-1798447955.apk": "the app"})
 
 
 if __name__ == "__main__":

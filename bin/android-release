@@ -26,7 +26,7 @@ hash_of() { shasum -a 256 | cut -d' ' -f1; }
 
 publish() {
   local build=$1 json="$drop/android-$1.json" name apk
-  [[ "$build" =~ ^[0-9]{8}$ && -f "$json" ]] || die "No build $build in $drop."
+  [[ "$build" =~ ^[0-9]{10}$ && -f "$json" ]] || die "No build $build in $drop."
   name="$(sed -n 's/.*"url": "\([^"]*\)".*/\1/p' "$json")"; apk="$drop/$name"
   [[ -n "$name" && -f "$apk" ]] || die "No $name in $drop."
   # There already, from a publish that stopped halfway: fine if it's the same file. Asked with a query, because
@@ -48,11 +48,12 @@ parts=(android apple bin core fixtures Signing.xcconfig)
 signer="$("$root/bin/android-key" --check)" || die "No key: bin/android-key"
 id="$(local_setting WX_BUNDLE_ID)"; [[ -n "$id" ]] || die "Signing.local.xcconfig needs WX_BUNDLE_ID, the app's id."
 [[ "$version" =~ ^[0-9.]+$ ]] || die "Not a version: $version"
-# The UTC hour: it must go up with every release, or phones refuse it (and fit in 31 bits). The next free number
-# when the drop folder has that one: a second build in an hour, or another app's.
-build="${WX_ANDROID_BUILD:-$(date -u +%y%m%d%H)}"
+# The time, in seconds since 1970: it must go up with every release, or phones refuse it. Android's largest is
+# 2147483647 (January 2038; Google Play's is 2100000000, July 2036). The next free number when the drop folder
+# has that one (another app's).
+build="${WX_ANDROID_BUILD:-$(date +%s)}"
 [[ -n "${WX_ANDROID_BUILD:-}" ]] || while compgen -G "$drop/*-$build.*" > /dev/null; do build=$((build + 1)); done
-[[ "$build" =~ ^[0-9]{8}$ ]] || die "Not a build number: $build"
+[[ "$build" =~ ^[0-9]{10}$ ]] || die "Not a build number: $build"
 apk="$drop/Wxnderlist-$version-$build.apk"; json="$drop/android-$build.json"
 [[ ! -e "$apk" && ! -e "$json" ]] || die "Build $build is in $drop already."
 
