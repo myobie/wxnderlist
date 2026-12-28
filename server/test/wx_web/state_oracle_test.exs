@@ -135,7 +135,18 @@ defmodule WxWeb.StateOracleTest do
       assert_fresh(view, conn, path)
     end
 
-    test "tags as pills; with kinds too, All is a split button whose ▾ switches to them", %{conn: conn, ann: ann, list: list, path: path} do
+    # The row as drawn: "×" first while something's picked, a picked pill marked "*".
+    defp pills(html) do
+      html |> LazyHTML.from_fragment() |> LazyHTML.query("#pills [data-pill]") |> Enum.map(fn p ->
+        case {LazyHTML.attribute(p, "id"), LazyHTML.attribute(p, "aria-pressed")} do
+          {["filter-clear"], _} -> "×"
+          {_, ["true"]} -> String.trim(LazyHTML.text(p)) <> "*"
+          _ -> String.trim(LazyHTML.text(p))
+        end
+      end)
+    end
+
+    test "tags as pills, then the kinds; a picked one alone after a ×, narrowed once more by the other sort", %{conn: conn, ann: ann, list: list, path: path} do
       {:ok, view, _} = live(conn, path)
       # Milk only: nothing to filter. Tagged to-dos: their tags.
       refute assert_fresh(view, conn, path) =~ ~s(phx-click="filter")
@@ -144,24 +155,30 @@ defmodule WxWeb.StateOracleTest do
       ui = [{"filter", %{"id" => "tag:shop"}}]
       replay(view, ui)
       html = assert_fresh(view, conn, path, ui)
-      assert html =~ "#shop" and html =~ "#home" and html =~ ~s(id="t-#{bread.id}")
+      assert pills(html) == ["×", "#shop*"] and html =~ ~s(id="t-#{bread.id}")
       refute html =~ ">Milk<" or html =~ ~s(id="t-#{fence.id}")
-      refute html =~ "filter-all-menu"
 
-      # A page too: still the tags, and All is a split button; its ▾'s All types shows the kinds.
+      # A page and a link too, one of them tagged: tags, then kinds. #shop's own kinds narrow it once more.
       item!(ann, list, "Measurements", "page")
+      link = item!(ann, list, "Tiles #shop", "link", %{"url" => "https://www.example.com/tiles"})
       html = assert_fresh(view, conn, path, ui)
-      assert html =~ "filter-all-menu" and html =~ "All tags" and html =~ "#shop"
-      # Its words pick All: back from #shop to every item in one click.
+      assert pills(html) == ["×", "#shop*", "To-dos", "Links"]
+      # A tag and a kind.
+      ui = ui ++ [{"filter", %{"id" => "tag:shop|links"}}]
+      view |> element("#pills button", "Links") |> render_click()
+      html = assert_fresh(view, conn, path, ui)
+      assert pills(html) == ["×", "#shop*", "Links*"] and html =~ ~s(id="t-#{link}")
+      refute html =~ ~s(id="t-#{bread.id}")
+      # A click on one half leaves the other.
+      ui = ui ++ [{"filter", %{"id" => "links"}}]
+      view |> element("#pills button", "#shop") |> render_click()
+      assert pills(assert_fresh(view, conn, path, ui)) == ["×", "Links*", "#shop"]
+      # The × shows everything.
       ui = ui ++ [{"filter", %{"id" => "all"}}]
-      view |> element("#filter-all .wx-pill-main") |> render_click()
+      view |> element("#filter-clear") |> render_click()
       html = assert_fresh(view, conn, path, ui)
+      assert pills(html) == ["#home", "#shop", "To-dos", "Pages", "Links"]
       assert html =~ ">Milk<" and html =~ ~s(id="t-#{fence.id}")
-      ui = [{"filter", %{"id" => "types"}}, {"filter", %{"id" => "pages"}}]
-      replay(view, ui)
-      html = assert_fresh(view, conn, path, ui)
-      assert html =~ "All types" and html =~ "Pages" and html =~ "Measurements"
-      refute html =~ ">Milk<" or html =~ ~s(id="t-#{bread.id}")
     end
 
     test "pills count only open items: a completed to-do beside pages isn't a second kind", %{conn: conn, ann: ann, list: list, milk: milk, path: path} do
@@ -188,7 +205,7 @@ defmodule WxWeb.StateOracleTest do
       ui = [{"filter", %{"id" => "tag:shop"}}]
       replay(view, ui)
       html = assert_fresh(view, conn, path, ui)
-      assert html =~ "#shop" and html =~ "#home" and html =~ ~s(id="t-#{bread.id}") and html =~ ~s(id="group-by")
+      assert pills(html) == ["×", "#shop*"] and html =~ ~s(id="t-#{bread.id}") and html =~ ~s(id="group-by")
       refute html =~ ">Milk<" or html =~ ~s(id="t-#{fence.id}")
     end
   end
@@ -201,7 +218,7 @@ defmodule WxWeb.StateOracleTest do
       by
     end
 
-    test "in the ⋯, and a pill beside the filters; picked, the rows sit under headings; changes from another device redraw them as a fresh load does",
+    test "in the ⋯, and a button beside the filters; picked, the rows sit under headings; changes from another device redraw them as a fresh load does",
          %{conn: conn, ann: ann, list: list, milk: milk, path: path} do
       {:ok, view, _} = live(conn, path)
       # Only Milk: nothing to filter, so no row of pills; the ⋯ has Group By.
@@ -218,11 +235,11 @@ defmodule WxWeb.StateOracleTest do
       html = assert_fresh(view, conn, path)
       assert html =~ ~s(<span class="wx-fold-name">No date</span>)
       # A tag to filter by: the row of pills, with what it's grouped by at its end.
-      assert html =~ ~s(id="group-by") and html =~ "By date" and html =~ ~s(phx-click="filter")
+      assert html =~ ~s(id="group-by") and html =~ ~s(aria-label="Grouped by date") and html =~ ~s(phx-click="filter")
       # By tag: #shop, then No tag.
       replay(view, [{"group", %{"by" => "tag"}}])
       html = assert_fresh(view, conn, path)
-      assert html =~ "By tag" and html =~ ~s(<span class="wx-fold-name">#shop</span>) and html =~ ~s(<span class="wx-fold-name">No tag</span>)
+      assert html =~ ~s(aria-label="Grouped by tag") and html =~ ~s(<span class="wx-fold-name">#shop</span>) and html =~ ~s(<span class="wx-fold-name">No tag</span>)
       # Grouped, rows don't reorder by dragging (it would mean another section).
       assert html =~ ~s(data-reorder="false")
     end
@@ -346,7 +363,7 @@ defmodule WxWeb.StateOracleTest do
       path = "/app/smart/agents"
       {:ok, view, _} = live(conn, path)
       html = assert_fresh(view, conn, path)
-      assert html =~ ~s(id="agents-mine") and html =~ "By agent status" and html =~ ~s(<span class="wx-fold-name">Queued</span>) and html =~ ">Milk<"
+      assert html =~ ~s(id="agents-mine") and html =~ ~s(aria-label="Grouped by agent status") and html =~ ~s(<span class="wx-fold-name">Queued</span>) and html =~ ">Milk<"
       refute html =~ ">Bread<"
       # Claude answers on Milk (another device): Working.
       api!(claude, "POST", "comments", %{"id" => Wx.UUIDv7.generate(), "task_id" => milk.id, "text" => "On it"})

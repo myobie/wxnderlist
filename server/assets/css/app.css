@@ -602,24 +602,24 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-sub-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--bg-base); color: var(--fg-secondary); font-size: 12px; font-weight: 600; }
 
 /* Mixed lists: pills, kind marks, related items. */
-.wx-app .wx-pills { display: flex; gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
-.wx-app .wx-pill { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--bg-sunken); color: var(--fg-secondary); font-size: 13px; font-weight: 600; }
-.wx-app .wx-pill span { font-weight: 500; opacity: .75; margin-left: 4px; }
-/* Filter chips: unselected bg.sunken with fg.secondary; selected filterOn (Wx.ColorSystem). */
+.wx-app .wx-pills { position: relative; display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; }
+/* Pills on their way out, under the row. */
+.wx-app .wx-pills-gone { position: absolute; inset: 0; pointer-events: none; }
+.wx-app .wx-pill-list { position: relative; flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.wx-app .wx-pill { height: 30px; padding: 0 12px; border-radius: 15px; background: var(--bg-sunken); color: var(--fg-secondary); font-size: 13px; font-weight: 600; }
+/* Filter pills: unselected bg.sunken with fg.secondary; selected filterOn (Wx.ColorSystem). */
 .wx-app .wx-pill.wx-on { background: var(--filter-on); color: var(--on-filter-on); }
-/* All, as a split button (a list with tags and kinds): the words pick All; the ▾ at the end,
-   past a hairline, opens the menu (All tags, All types). */
-.wx-app .wx-pill-split { display: inline-flex; align-items: center; padding: 0; }
-.wx-app .wx-pill-split .wx-pill-main { height: 100%; padding: 0 9px 0 12px; border: 0; border-radius: 999px 0 0 999px; background: none; color: inherit; font: inherit; cursor: pointer; }
-.wx-app .wx-pill-menu { position: relative; height: 100%; display: flex; align-items: center; }
-.wx-app .wx-pill-menu::before { content: ""; width: 1px; height: 16px; background: currentColor; opacity: .35; }
-.wx-app .wx-pill-menu summary { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 100%; padding-right: 2px; border-radius: 0 999px 999px 0; list-style: none; cursor: pointer; }
-.wx-app .wx-pill-menu summary::-webkit-details-marker { display: none; }
-.wx-app .wx-pill-menu .wx-menu { left: auto; right: 0; top: 36px; color: var(--fg-primary); font-weight: 400; }
-/* Group by, pinned at the right end of the pills (Wx.Grouping): its words and a ▾ open the menu. */
-.wx-app .wx-pill-group { position: relative; margin-left: auto; display: inline-flex; align-items: center; padding: 0; }
-.wx-app .wx-pill-group summary { display: inline-flex; align-items: center; gap: 2px; height: 100%; padding: 0 9px 0 12px; border-radius: 999px; list-style: none; cursor: pointer; }
+/* A tag and a kind picked: one pill, cut in two (2 between them). */
+.wx-app .wx-pill.wx-joined { padding-right: 10px; border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+.wx-app .wx-pill.wx-joined + .wx-joined { margin-left: -4px; padding: 0 12px 0 10px; border-radius: 5px 15px 15px 5px; }
+/* Round, as high as the pills: the × and Group by. */
+.wx-app .wx-pill-round { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 0; cursor: pointer; }
+.wx-app .wx-pill-round [class^="icon-"] { width: 20px; height: 20px; }
+/* Group by, pinned at the right end of the pills (Wx.Grouping): a light tint of the filter colour while it groups. */
+.wx-app .wx-pill-group { position: relative; flex: none; }
+.wx-app .wx-pill-group summary { list-style: none; }
 .wx-app .wx-pill-group summary::-webkit-details-marker { display: none; }
+.wx-app .wx-pill-group.wx-grouped summary { background: var(--group-fill); color: var(--group-text); }
 .wx-app .wx-pill-group .wx-menu { left: auto; right: 0; top: 36px; color: var(--fg-primary); font-weight: 400; }
 .wx-app .wx-pill-group .wx-menu button { text-align: left; height: 32px; padding: 0 10px 0 28px; border-radius: 8px; background: none; color: var(--fg-primary); font-size: 14px; font-weight: 500; position: relative; }
 .wx-app .wx-pill-group .wx-menu button:hover { background: var(--fill-base); }
@@ -1528,14 +1528,12 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-add-more > summary { min-width: 44px; justify-content: center; }
   .wx-app .wx-add-more-menu { top: calc(100% + 6px); min-width: 220px; }
   .wx-app .wx-add-more-menu > button, .wx-app .wx-add-more-menu > .wx-add-assign { height: 44px; font-size: 16px; }
-  .wx-app .wx-pills { gap: 8px; }
+  .wx-app .wx-pill-list { gap: 8px; }
   .wx-app .wx-pill { position: relative; height: 36px; max-width: 100%; padding: 0 14px; border-radius: 18px; font-size: 14px; white-space: nowrap; }
-  .wx-app .wx-pill:is(.wx-pill-split, .wx-pill-group) { padding: 0; }
-  .wx-app .wx-pill-menu summary { width: 38px; }
-  .wx-app .wx-pill-split .wx-menu { left: 0; right: auto; top: 42px; }
-  .wx-app .wx-pill-menu { position: static; }
+  .wx-app .wx-pill.wx-joined { padding-right: 12px; }
+  .wx-app .wx-pill.wx-joined + .wx-joined { margin-left: -6px; padding: 0 14px 0 12px; border-radius: 5px 18px 18px 5px; }
+  .wx-app .wx-pill-round { width: 36px; padding: 0; }
   .wx-app .wx-pill-group .wx-menu { top: 42px; }
-  .wx-app .wx-pill-group summary { position: relative; }
   .wx-app .wx-empty { font-size: 16px; }
 
   /* A row: the title on up to three lines, where it comes from under it, the date and the star beside them. */
@@ -1597,8 +1595,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-slash-menu { max-height: 240px; }
 
   /* Small things to tap reach further than they're drawn. */
-  .wx-app :is(.wx-pill:not(.wx-pill-split, .wx-pill-group), .wx-pill-group summary, .wx-pill-main, .wx-chip summary, .wx-share, .wx-header-actions .wx-more summary, .wx-add-suggestion, .wx-add-accepted button)::after { content: ""; position: absolute; inset: -4px 0; }
-  .wx-app .wx-pill-main { position: relative; }
+  .wx-app :is(.wx-pill, .wx-chip summary, .wx-share, .wx-header-actions .wx-more summary, .wx-add-suggestion, .wx-add-accepted button)::after { content: ""; position: absolute; inset: -4px 0; }
+  .wx-app .wx-pills .wx-pill.wx-pill-round::after { inset: -4px; }
   .wx-app .wx-send::after { content: ""; position: absolute; inset: -6px -4px; }
 
   /* Menus: rows of 44, never taller than the screen. */

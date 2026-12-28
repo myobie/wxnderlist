@@ -153,8 +153,8 @@ struct MixedListIntegrationTests {
         }
         let tasks = try store.tasks(inList: "l1")
         let pills = ItemFilter.bar(for: tasks, chosen: .all, store: store).pills
-        #expect(pills.map(\.label) == ["All", "To-dos", "Pages", "JPG", "PDF"])
-        #expect(pills.map(\.count) == [5, 2, 1, 1, 1])
+        #expect(pills.map(\.label) == ["To-dos", "Pages", "JPG", "PDF"])
+        #expect(pills.map(\.count) == [2, 1, 1, 1])
         #expect(tasks.filter { ItemFilter.files("PDF").matches($0, store: store) }.map(\.id) == ["4"])
         #expect(ItemFilter(id: ItemFilter.files("PDF").id) == .files("PDF"))
         #expect(ItemFilter(id: "nonsense") == .all)

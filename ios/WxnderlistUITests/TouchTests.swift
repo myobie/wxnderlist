@@ -370,17 +370,15 @@ final class TouchTests: XCTestCase {
                   "… didn't open the list's menu:\n\(app.debugDescription)")
     }
 
-    /// With the pill row (a tag), the Group by pill sits at its right end; its menu is Group By's
-    /// choices, and a pick sections the rows and turns the pill on. The ⋯ keeps Group By.
+    /// With the pill row (a tag), the round Group by button sits at its right end; its menu is
+    /// Group By's choices, and a pick sections the rows and turns the button on. The ⋯ keeps Group By.
     @MainActor func testTheGroupByPillGroupsTheList() {
         let app = launch(then: "add-to:Errands=milk #shop")
         let pill = app.buttons["group-by"].firstMatch
         XCTAssert(pill.waitForExistence(timeout: 10), "no Group by pill with a tag:\n\(app.debugDescription)")
         XCTAssertEqual(pill.label, "Group by")
         XCTAssert(pill.frame.maxX > app.frame.width - 40, "the Group by pill isn't at the row's right end: \(pill.frame)")
-        // Its words and a ▾ (wider than an icon), 30 high like the filter pills.
-        XCTAssert(pill.frame.width > 70 && abs(pill.frame.height - 30) < 1, "the pill isn't its words, 30 high: \(pill.frame)")
-        let unsetWidth = pill.frame.width
+        XCTAssert(abs(pill.frame.width - 30) < 1 && abs(pill.frame.height - 30) < 1, "the button isn't 30 by 30: \(pill.frame)")
         pill.tap()
         let date = app.buttons["Date"].firstMatch
         XCTAssert(date.waitForExistence(timeout: 5) && app.buttons["Date added"].exists, "the pill's menu isn't Group By's:\n\(app.debugDescription)")
@@ -388,11 +386,43 @@ final class TouchTests: XCTestCase {
         let grouped = NSPredicate { _, _ in pill.label == "Grouped by date" }
         XCTAssert(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: grouped, object: nil)], timeout: 5) == .completed,
                   "the pill after Date: \(pill.label)")
-        XCTAssert(abs(pill.frame.width - unsetWidth) > 0.5, "the pill's words didn't change: \(pill.frame)")
+        XCTAssert(pill.isSelected, "the button isn't on while it groups")
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'No date'")).firstMatch.waitForExistence(timeout: 5),
                   "picking Date didn't section the rows:\n\(app.debugDescription)")
         app.buttons["list-menu"].firstMatch.tap()
         XCTAssert(app.buttons["Group By"].firstMatch.waitForExistence(timeout: 5), "the ⋯ lost Group By:\n\(app.debugDescription)")
+    }
+
+    /// A tag tapped stands alone after a ×, at the row's left; the × brings the others back.
+    @MainActor func testATagTappedStandsAloneUntilTheX() {
+        let app = launch(then: "add-to:Errands=milk #shop; add-to:Errands=fence #home")
+        let shop = app.buttons["filter-tag:shop"].firstMatch, home = app.buttons["filter-tag:home"].firstMatch, clear = app.buttons["filter-clear"].firstMatch
+        XCTAssert(shop.waitForExistence(timeout: 10) && home.exists && !clear.exists, "no tag pills:\n\(app.debugDescription)")
+        XCTAssertEqual(shop.label, "#shop, 1")
+        shop.tap()
+        XCTAssert(clear.waitForExistence(timeout: 5) && home.waitForNonExistence(timeout: 5) && shop.isSelected, "#shop doesn't stand alone:\n\(app.debugDescription)")
+        XCTAssertEqual(clear.label, "Show everything")
+        let settled = NSPredicate { _, _ in abs(shop.frame.minX - clear.frame.maxX - 6) < 1 }
+        XCTAssert(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 5) == .completed, "#shop isn't beside the ×: \(clear.frame) \(shop.frame)")
+        clear.tap()
+        XCTAssert(home.waitForExistence(timeout: 5) && clear.waitForNonExistence(timeout: 5) && !shop.isSelected, "the × didn't bring the others back:\n\(app.debugDescription)")
+    }
+
+    /// More tags than fit: one picked further along the row stands at its left, beside the ×.
+    @MainActor func testATagPickedInAScrolledRowComesToTheLeft() {
+        let tags = ["campsite", "ferry", "groceries", "headlamps", "paperwork", "tickets"]
+        let app = launch(then: tags.map { "add-to:Errands=errand #\($0)" }.joined(separator: "; "))
+        let first = app.buttons["filter-tag:campsite"].firstMatch, last = app.buttons["filter-tag:tickets"].firstMatch, clear = app.buttons["filter-clear"].firstMatch
+        XCTAssert(first.waitForExistence(timeout: 10) && last.waitForExistence(timeout: 5), "no tag pills:\n\(app.debugDescription)")
+        let y = first.frame.midY, screen = app.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<3 where !(last.frame.maxX < app.frame.width - 50) {
+            screen.withOffset(CGVector(dx: 280, dy: y)).press(forDuration: 0.05, thenDragTo: screen.withOffset(CGVector(dx: 40, dy: y)))
+        }
+        XCTAssert(last.frame.maxX < app.frame.width - 50 && first.frame.minX < 0, "the row didn't scroll: \(first.frame) \(last.frame)")
+        last.tap()
+        let settled = NSPredicate { _, _ in clear.exists && clear.frame.minX >= 0 && clear.frame.minX < 40 && abs(last.frame.minX - clear.frame.maxX - 6) < 1 }
+        XCTAssert(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 5) == .completed,
+                  "#tickets isn't at the left beside the ×: \(clear.exists ? clear.frame : .zero) \(last.frame)")
     }
 
     /// Holding a to-do lifts just its card: the preview is no bigger than the row.

@@ -103,11 +103,11 @@ enum ColorTemplate {
         return ((l - m) * (l - m) + max(0, between)).squareRoot()
     }
 
-    /// `color` with its lightness moved (hue and chroma kept) until it stands 4.5:1 from `bg`.
-    static func readable(_ color: String, on bg: String, dark: Bool) -> String {
+    /// `color` with its lightness moved (hue and chroma kept) until it stands `target`:1 from `bg` (4.5 for words, 3 for an icon).
+    static func readable(_ color: String, on bg: String, dark: Bool, target: Double = 4.5) -> String {
         var (l, c, h) = M.oklch(color)
         var out = color
-        while M.contrast(out, bg) < 4.5 && l > 0 && l < 1 {
+        while M.contrast(out, bg) < target && l > 0 && l < 1 {
             l += dark ? 0.002 : -0.002
             out = M.color(l, c, h)
         }

@@ -426,76 +426,122 @@ defmodule Wx.Web do
   "#tag" at the end, unless the title has it already (in any letters); otherwise as it is.
   WxCore's ItemFilter.adding (fixtures/item_filters.json "adding").
   """
-  def adding_with_filter(title, "tag:" <> tag) do
-    tag = String.downcase(tag)
+  def adding_with_filter(title, filter) do
+    {tag, _kind} = filter_parts(filter)
 
     cond do
-      tag in hashtags(title) -> title
+      is_nil(tag) or tag in hashtags(title) -> title
       String.trim(title) == "" -> "#" <> tag
       true -> title <> " #" <> tag
     end
   end
 
-  def adding_with_filter(title, _filter), do: title
-
   @doc """
   The filter pills above a list (WxCore's `ItemFilter.bar`, `fixtures/item_filters.json`),
-  from its open items. A list whose items have tags: All, then one per tag ("#home").
-  Otherwise: All, then To-dos, Pages, Links when there are some, then one per file type
-  (none when every item is the same kind). With both, the tags, and All is a menu ("All
-  tags", "All types": `"types"`) that switches to the kinds.
+  from its open items: a pill per tag ("#home"), then one per kind (To-dos, Pages, Links, then
+  each file type) where there are two kinds or more. A picked one stands alone, with what
+  narrows it once more beside it: a tag's kinds, or a kind's tags. At most one tag and one kind,
+  in the order they were picked (`"tag:food|links"`, `"links|tag:food"`).
 
-  `%{pills: [{id, label, count}], selected: id, switchable: bool, tags: bool}`; `selected`
-  is the chosen filter while it has a pill, otherwise All (a filter whose pill went away
-  never hides items).
+  `%{pills: [%{id, label, count, on, pick}], selected: id}`. `pick` is what a click picks (on a
+  picked one, what's left without it). `selected` is the filter that applies, "all" for none: a
+  part whose items went away falls away, so a filter never hides items without showing it.
   """
   def item_bar(tasks, types, chosen) do
-    chosen = if chosen == "notes", do: "pages", else: chosen
-    tag_counts = tasks |> Enum.flat_map(&hashtags(&1.title)) |> Enum.frequencies()
-
-    kinds = for {id, kind, label} <- [{"todos", "todo", "To-dos"}, {"pages", "page", "Pages"}, {"links", "link", "Links"}],
-                n = Enum.count(tasks, &(&1.kind == kind)), n > 0, do: {id, label, n}
-
-    files =
-      tasks |> Enum.flat_map(&List.wrap(types[&1.id])) |> Enum.frequencies() |> Enum.sort()
-      |> Enum.map(fn {ext, n} -> {"file:" <> ext, ext, n} end)
-
+    {tag, kind} = filter_parts(chosen)
+    tags = item_tags(tasks)
+    kinds = item_kinds(tasks, types)
     # Kinds to filter: two or more (only to-dos, say, is nothing to filter).
-    has_types = length(kinds ++ files) > 1
-    has_tags = tag_counts != %{}
-    switchable = has_tags and has_types
-    show_tags = has_tags and not (has_types and type_filter?(chosen))
-    count = length(tasks)
+    several = length(kinds) > 1
+    tag = if tag in tags, do: tag
+    kind = if several and kind in kinds, do: kind
+    kind = if Enum.any?(tasks, &item_matches?(&1, filter_id(tag, kind), types)), do: kind
+    selected = if kind_first?(chosen), do: filter_id_kind_first(tag, kind), else: filter_id(tag, kind)
+    shown = Enum.filter(tasks, &item_matches?(&1, selected, types))
+
+    on = fn id, leaves -> %{id: id, label: filter_label(id), count: length(shown), on: true, pick: leaves} end
+
+    off = fn id, pick ->
+      %{id: id, label: filter_label(id), count: Enum.count(tasks, &item_matches?(&1, pick, types)), on: false, pick: pick}
+    end
 
     pills =
       cond do
-        show_tags ->
-          tags = tag_counts |> Enum.sort() |> Enum.map(fn {tag, n} -> {"tag:" <> tag, "#" <> tag, n} end)
-          [{"all", if(switchable, do: "All tags", else: "All"), count} | tags]
+        tag && kind ->
+          two = [on.("tag:" <> tag, kind), on.(kind, "tag:" <> tag)]
+          if kind_first?(chosen), do: Enum.reverse(two), else: two
 
-        has_types ->
-          [if(switchable, do: {"types", "All types", count}, else: {"all", "All", count}) | kinds ++ files]
+        tag ->
+          its = item_kinds(shown, types)
+          [on.("tag:" <> tag, "all") | if(length(its) > 1, do: Enum.map(its, &off.(&1, filter_id(tag, &1))), else: [])]
+
+        kind ->
+          [on.(kind, "all") | Enum.map(item_tags(shown), &off.("tag:" <> &1, filter_id_kind_first(&1, kind)))]
 
         true ->
-          []
+          Enum.map(tags, &off.("tag:" <> &1, "tag:" <> &1)) ++ if(several, do: Enum.map(kinds, &off.(&1, &1)), else: [])
       end
 
-    selected =
-      if Enum.any?(pills, &(elem(&1, 0) == chosen)), do: chosen, else: (case pills do [{id, _, _} | _] -> id; [] -> "all" end)
-
-    %{pills: pills, selected: selected, switchable: switchable, tags: show_tags}
+    %{pills: pills, selected: selected}
   end
 
-  defp type_filter?(id), do: id in ["types", "todos", "pages", "links"] or String.starts_with?(id, "file:")
+  defp item_tags(tasks), do: tasks |> Enum.flat_map(&hashtags(&1.title)) |> Enum.uniq() |> Enum.sort()
 
-  def item_matches?(_task, "all", _types), do: true
-  def item_matches?(_task, "types", _types), do: true
-  def item_matches?(task, "todos", _types), do: task.kind == "todo"
-  def item_matches?(task, "pages", _types), do: task.kind == "page"
-  def item_matches?(task, "links", _types), do: task.kind == "link"
-  def item_matches?(task, "file:" <> ext, types), do: types[task.id] == ext
-  def item_matches?(task, "tag:" <> tag, _types), do: tag in hashtags(task.title)
-  def item_matches?(_task, _filter, _types), do: true
+  # To-dos, Pages, Links, then the file types by name.
+  defp item_kinds(tasks, types) do
+    kinds = for id <- ~w(todos pages links), Enum.any?(tasks, &item_matches?(&1, id, types)), do: id
+    kinds ++ (tasks |> Enum.flat_map(&List.wrap(types[&1.id])) |> Enum.uniq() |> Enum.sort() |> Enum.map(&("file:" <> &1)))
+  end
+
+  # A filter's tag and kind, nil for one it doesn't have. A tag has no "|" in it.
+  defp filter_parts("tag:" <> rest) do
+    case String.split(rest, "|", parts: 2) do
+      [tag, kind] -> {String.downcase(tag), kind |> filter_parts() |> elem(1)}
+      [tag] -> {String.downcase(tag), nil}
+    end
+  end
+
+  # "links|tag:food": the kind was picked first.
+  defp filter_parts(id) when is_binary(id) do
+    case kind_first?(id) && Regex.run(~r/\A(.*)\|tag:(.*)\z/s, id) do
+      [_, kind, tag] -> {String.downcase(tag), kind |> kind_part() |> elem(1)}
+      _ -> kind_part(id)
+    end
+  end
+
+  defp filter_parts(_), do: {nil, nil}
+
+  defp kind_first?(id), do: is_binary(id) and not String.starts_with?(id, "tag:") and String.contains?(id, "|tag:")
+
+  defp kind_part("notes"), do: {nil, "pages"}
+  defp kind_part("file:" <> _ = kind), do: {nil, kind}
+  defp kind_part(kind) when kind in ~w(todos pages links), do: {nil, kind}
+  defp kind_part(_), do: {nil, nil}
+
+  defp filter_id(nil, nil), do: "all"
+  defp filter_id(nil, kind), do: kind
+  defp filter_id(tag, nil), do: "tag:" <> tag
+  defp filter_id(tag, kind), do: "tag:" <> tag <> "|" <> kind
+
+  defp filter_id_kind_first(tag, kind) when is_nil(tag) or is_nil(kind), do: filter_id(tag, kind)
+  defp filter_id_kind_first(tag, kind), do: kind <> "|tag:" <> tag
+
+  defp filter_label("todos"), do: "To-dos"
+  defp filter_label("pages"), do: "Pages"
+  defp filter_label("links"), do: "Links"
+  defp filter_label("file:" <> ext), do: ext
+  defp filter_label("tag:" <> tag), do: "#" <> tag
+
+  def item_matches?(task, filter, types) do
+    {tag, kind} = filter_parts(filter)
+    (is_nil(tag) or tag in hashtags(task.title)) and kind_matches?(task, kind, types)
+  end
+
+  defp kind_matches?(_task, nil, _types), do: true
+  defp kind_matches?(task, "todos", _types), do: task.kind == "todo"
+  defp kind_matches?(task, "pages", _types), do: task.kind == "page"
+  defp kind_matches?(task, "links", _types), do: task.kind == "link"
+  defp kind_matches?(task, "file:" <> ext, types), do: types[task.id] == ext
 
   @doc """
   Items linked to this one, as the person can see them. Each is a map:

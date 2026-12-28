@@ -1894,19 +1894,21 @@ struct TasksView: View {
         }
     }
 
-    /// The filter pills above a list (ItemFilter.bar): its tags, or its kinds (All, To-dos,
-    /// Pages, Links, PDF…). With both, All is a split button: its words pick All, its ▾ opens a
-    /// menu ("All tags", "All types") that switches between them. The row is there only when
-    /// there's something to filter (PillRow), and in Agents for its switcher. With it, pinned at
-    /// its end, the Group by pill (WxCore GroupPill); Group By is in the ⋯ too, always.
+    /// The filter pills above a list (ItemFilter.bar): its tags, then its kinds (To-dos, Pages,
+    /// Links, PDF…); a picked one alone after a ×. The row is there only when there's something to
+    /// filter (PillRow), and in Agents for its switcher. With it, pinned at its end, the round
+    /// Group by button (WxCore GroupPill); Group By is in the ⋯ too, always.
     @ViewBuilder
     func pills(open: [TaskRecord], headingNext: Bool, swatch: Swatch) -> some View {
         if PillRow.shows(session, selection: selection) {
             HStack(spacing: 8) {
                 if smartKind == .agents { agentsScope(swatch: swatch) }
-                else if let bar = PillRow.bar(session, selection: selection) { pillRow(bar, key: selection.filterKey, swatch: swatch) }
+                else if let bar = PillRow.bar(session, selection: selection) {
+                    let key = selection.filterKey
+                    FilterPills(bar: bar, swatch: swatch) { pick($0, key: key) }.id(key)
+                }
                 if invitation == nil, let pill = GroupPill.make(pillRow: true, smart: smartKind, chosen: session.chosenGrouping(selection.groupedView), overdue: session.groupingOverdue(smartKind)) {
-                    groupPill(pill, swatch: swatch)
+                    groupPill(pill, swatch: swatch).id(selection.filterKey)
                 }
             }
             // 4 above, and 10 under before a card; a heading has its own room.
@@ -1929,71 +1931,25 @@ struct TasksView: View {
         }
     }
 
-    /// Group by: "Group by" or what it groups by ("By date") and a ▾, 30 high like the filter pills,
-    /// on while it groups. Its menu is the ⋯'s Group By: the same choices, the same pick.
+    /// Group by: a round button, 30 like the filter pills, on a light tint of their colour while it
+    /// groups. Its menu is the ⋯'s Group By: the same choices, the same pick.
     func groupPill(_ pill: GroupPill, swatch: Swatch) -> some View {
         let view = selection.groupedView
         return Menu {
-            Picker(ListMenu.Item.groupBy.title, selection: Binding(get: { pill.applied }, set: { session.pickGrouping(view, $0) })) {
-                ForEach(pill.choices, id: \.self) { Text($0.label).tag($0) }
+            Section(ListMenu.Item.groupBy.title) {
+                Picker(ListMenu.Item.groupBy.title, selection: Binding(get: { pill.applied }, set: { session.pickGrouping(view, $0) })) {
+                    ForEach(pill.choices, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.inline).labelsHidden()
             }
         } label: {
-            HStack(spacing: 5) {
-                Text(pill.title).font(.footnote.weight(.semibold))
-                WxImage("chevron.down", size: .iconMeta)
-            }
-            .padding(.horizontal, 12).frame(height: 30)
-            .foregroundStyle(pill.on ? swatch.onFilterOn : swatch.fgSecondary)
-            .background(pill.on ? swatch.filterOn : swatch.bgSunken, in: Capsule())
-            .contentShape(Capsule())
+            RoundPill(symbol: GroupPill.symbol, ink: pill.on ? swatch.groupText : swatch.fgSecondary, fill: pill.on ? swatch.groupFill : swatch.bgSunken)
+                .animation(Automation.noAnimations ? nil : FilterPills.motion, value: pill.on)
         }
         .fixedSize()
         .accessibilityLabel(pill.accessibilityLabel)
         .accessibilityAddTraits(pill.on ? .isSelected : [])
         .accessibilityIdentifier("group-by")
-    }
-
-    func pillRow(_ bar: ItemFilter.Bar, key: String, swatch: Swatch) -> some View {
-        FadingPillScroller {
-            HStack(spacing: 6) {
-                ForEach(Array(bar.pills.enumerated()), id: \.element.filter.id) { i, pill in
-                    let on = pill.filter == bar.selected
-                    if i == 0 && bar.switchable {
-                        // A split button: the words pick All, the ▾ at the end opens the menu.
-                        HStack(spacing: 0) {
-                            Button { pick(pill.filter, key: key) } label: {
-                                Text("\(pill.label)  \(pill.count)").font(.footnote.weight(.semibold))
-                                    .padding(.leading, 12).padding(.trailing, 9).frame(height: 30)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("filter-all")
-                            .accessibilityAddTraits(on ? .isSelected : [])
-                            Rectangle().fill((on ? swatch.onFilterOn : swatch.fgSecondary).opacity(0.35))
-                                .frame(width: 0.5, height: 16)
-                            Menu {
-                                Picker("Show", selection: Binding(get: { pill.filter }, set: { pick($0, key: key) })) {
-                                    Text("All tags").tag(ItemFilter.all)
-                                    Text("All types").tag(ItemFilter.allTypes)
-                                }
-                            } label: {
-                                WxImage("chevron.down", size: .iconMeta)
-                                    .frame(width: 28, height: 30).padding(.trailing, 2)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Show tags or types")
-                            .accessibilityIdentifier("filter-all-menu")
-                        }
-                        .foregroundStyle(on ? swatch.onFilterOn : swatch.fgSecondary)
-                        .background(on ? swatch.filterOn : swatch.bgSunken, in: Capsule())
-                    } else {
-                        Button { pick(pill.filter, key: key) } label: { pillLabel("\(pill.label)  \(pill.count)", on: on, swatch: swatch) }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-            }
-        }
     }
 
     func pick(_ filter: ItemFilter, key: String) {

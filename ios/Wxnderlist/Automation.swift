@@ -831,10 +831,12 @@ enum Automation {
             // choices as "Group By>Tag ✓"; whether the pill row shows (PillRow); the Delete or Leave asked.
             "list_menu": .array(listMenu(session).map(JSONValue.string)),
             "pill_row": .bool(selection(session).map { PillRow.shows(session, selection: $0) } ?? false),
-            // The filter pills (PillRow.bar, as TasksView draws them): each pill's words and count, and the one on.
-            "filter_pills": .array((selection(session).flatMap { PillRow.bar(session, selection: $0) }?.pills ?? []).map { .string("\($0.label)  \($0.count)") }),
+            // The filter pills (PillRow.bar, as TasksView draws them): each pill's words, "*" on a picked one, "×" first while there is one; and the filter that applies.
+            "filter_pills": .array((selection(session).flatMap { PillRow.bar(session, selection: $0) }).map { bar in
+                (bar.clears ? ["×"] : []) + bar.pills.map { $0.label + ($0.on ? "*" : "") }
+            }.map { $0.map(JSONValue.string) } ?? []),
             "filter_on": .string(selection(session).flatMap { PillRow.bar(session, selection: $0) }?.selected.id ?? ""),
-            // The Group by pill at the row's end (WxCore GroupPill, as TasksView draws it): its words, label, on, and its menu's choices.
+            // The Group by button at the row's end (WxCore GroupPill, as TasksView draws it): its label, on, and its menu's choices.
             "group_pill": groupPill(session),
             "restored_ask": .string(session.restoredServer ?? ""),
             "leave_ask": .string(session.askingToLeave.flatMap { ListLeaveAsk.make(session, listID: $0) }.map { $0.title + " | " + $0.message + " | " + $0.button } ?? ""),
@@ -854,7 +856,7 @@ enum Automation {
         guard let selection = selection(session), !isInvitation(selection, session),
               let pill = GroupPill.make(pillRow: PillRow.shows(session, selection: selection), smart: selection.smartKind, chosen: session.chosenGrouping(selection.groupedView), overdue: session.groupingOverdue(selection.smartKind))
         else { return .object([:]) }
-        return .object(["title": .string(pill.title), "label": .string(pill.accessibilityLabel), "on": .bool(pill.on),
+        return .object(["label": .string(pill.accessibilityLabel), "on": .bool(pill.on),
                         "choices": .array(pill.choices.map { .string($0.label + ($0 == pill.applied ? " ✓" : "")) })])
     }
 

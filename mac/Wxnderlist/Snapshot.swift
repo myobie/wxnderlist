@@ -368,7 +368,7 @@ enum Snapshot {
                 case "clickScrim":
                     CommandBarPanel.current?.scrim?.onClick?()
                 case "filter":
-                    // A list's filter pill (all, types, todos, pages, links, file:PDF, tag:home).
+                    // A list's filter pill (all, todos, pages, links, file:PDF, tag:home, tag:home|links).
                     model.itemFilter = ItemFilter(id: arg)
                 case "agentsScope":
                     // The Agents smart list's switcher (mine, everyone).
@@ -378,7 +378,7 @@ enum Snapshot {
                     let label = Grouping(rawValue: arg)?.label ?? arg
                     if !Self.chooseFromListMenu(controller, path: ["Group By", label]) { Snapshot.unhandled.append(step) }
                 case "groupPill":
-                    // Group by, picked from the pill's menu as a click would (none, tag, date, added…): unhandled with no pill.
+                    // Group by, picked from the round button's menu as a click would (none, tag, date, added…): unhandled with no pill.
                     let tasks = controller.tasks
                     let label = Grouping(rawValue: arg)?.label ?? arg
                     let chosen = tasks.groupPill.isHidden ? nil : tasks.groupingMenu(title: "").items.first { $0.title == label }
@@ -392,8 +392,14 @@ enum Snapshot {
                     Prompt.automatedAnswer = nil
                     if !done { Snapshot.unhandled.append(step) }
                 case "pressPill":
-                    // Clicks a filter pill as the mouse does (a split pill: its words, not its ▾).
+                    // Clicks a filter pill as the mouse does, by its tag or kind (tag:home, links), or the × (clear).
                     controller.tasks.filterBar.views.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == arg }?.performClick(nil)
+                case "scrollPills":
+                    // Scrolls the filter pills this far along (as far as they go), as a trackpad does.
+                    let strip = controller.tasks.filterScroll
+                    let end = max(0, (strip.documentView?.frame.width ?? 0) - strip.contentView.bounds.width)
+                    strip.contentView.scroll(to: NSPoint(x: min(Double(arg) ?? 0, end), y: 0))
+                    strip.reflectScrolledClipView(strip.contentView)
                 case "tap", "tapTwice":
                     // Clicks a visible to-do's checkbox, as the mouse does: the button
                     // toggles itself, then its action runs (TaskCell.toggleCompleted).

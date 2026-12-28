@@ -86,13 +86,17 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// The list's ⋯: its menu (Group By, Sort By, History, Share, the list as text, Delete or Leave).
     let menuButton = GlassButton()
     let people = NSStackView()
-    let filterBar = NSStackView()
+    let filterBar = PillRow()
     /// The pills scroll sideways when there are more than fit.
     let filterScroll = SidewaysScrollView()
-    /// Group by: a pill pinned at the right end of the pills' row (WxCore GroupPill), there only
-    /// with the row. Its menu is the ⋯'s Group By.
-    let groupPill = PillButton()
-    /// The filter pills run under the Group by pill when it's there, to the field's end otherwise.
+    /// Group by: a round button pinned at the right end of the pills' row (WxCore GroupPill), there
+    /// only with the row. Its menu is the ⋯'s Group By.
+    let groupPill = RoundPillButton()
+    /// The view the button was last drawn for.
+    var groupPillView: GroupedView?
+    /// A pill was clicked: the row moves to what it shows next (`drawFilters`).
+    var pillsMove = false
+    /// The filter pills run under the Group by button when it's there, to the field's end otherwise.
     lazy var filterToGroup = filterScroll.trailingAnchor.constraint(equalTo: groupPill.leadingAnchor, constant: -8)
     lazy var filterToWell = filterScroll.trailingAnchor.constraint(equalTo: addWell.trailingAnchor)
     /// The filter bar's height: the pills' when there's something to filter, 0 otherwise (always in the layout).
@@ -306,7 +310,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         people.addGestureRecognizer(peopleClick)
         people.toolTip = String(localized: "Members")
 
-        filterBar.spacing = 6
+        filterBar.spacing = PillButton.gap
         filterBar.isHidden = true
         for (button, symbol, label, action) in [(micButton, "mic", String(localized: "Dictate"), #selector(dictateIntoAddField))] {
             button.image = NSImage.icon(symbol, label)
@@ -326,7 +330,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         groupPill.target = self
         groupPill.action = #selector(showGroupMenu(_:))
         groupPill.setAccessibilityIdentifier("group-by")
-        groupPill.toolTip = String(localized: "Group by")
         for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, people, filterBar, filterScroll, groupPill] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -597,9 +600,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         HistoryPanel.popover(model: model, list: id, from: menuButton)
     }
 
-    /// The filter pills above a list or Today (ItemFilter.bar): its tags, or its kinds (All, To-dos,
-    /// Pages, Links, PDF…). None when there's nothing to filter. With both, All is a split button:
-    /// its words pick All, its ▾ opens a menu ("All tags", "All types") that switches between them.
+    /// The filter pills above a list or Today (ItemFilter.bar): its tags, then its kinds (To-dos,
+    /// Pages, Links, PDF…). None when there's nothing to filter. A picked one stands alone after a ×,
+    /// with what narrows it once more beside it.
     func drawFilters() {
         if case .smart(.agents)? = model.selection {
             drawAgentsScope()
@@ -615,35 +618,40 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             filterBar.isHidden = true
             return
         }
-        let signature = bar.pills.map { "\($0.filter.id)=\($0.label)=\($0.count)" }.joined(separator: ",") + "|" + bar.selected.id + "|" + palette.signature
+        let signature = bar.pills.map { "\($0.filter.id)=\($0.count)" }.joined(separator: ",") + "|" + bar.selected.id + "|" + palette.signature
         if filterBar.identifier?.rawValue != signature {
             filterBar.identifier = .init(signature)
-            filterBar.setViews(bar.pills.enumerated().map { i, pill -> NSView in
-                let on = pill.filter == bar.selected
-                let title = { (words: String) in NSAttributedString(string: words, attributes: [
-                    .foregroundColor: on ? palette.onFilterOn : palette.fgSecondary, .font: palette.font(PillButton.fontSize, .semibold)]) }
-                // With tags and kinds, All is a split button: its words pick All, its ▾ opens the menu.
-                if i == 0 && bar.switchable {
-                    let button = SplitPillButton()
-                    button.fill = on ? palette.filterOn : palette.bgSunken
-                    button.attributedTitle = title("\(pill.label)  \(pill.count)")
-                    button.identifier = .init(pill.filter.id)
-                    button.state = on ? .on : .off
-                    button.target = self
-                    button.action = #selector(pickFilter(_:))
-                    button.showMenu = { [weak self] in self?.showAllMenu($0) }
-                    return button
-                }
-                let button = PillButton()
-                button.fill = on ? palette.filterOn : palette.bgSunken
-                button.attributedTitle = title("\(pill.label)  \(pill.count)")
-                button.identifier = .init(pill.filter.id)
-                button.state = on ? .on : .off
-                button.setButtonType(.toggle)
+            let picked = pillsMove
+            pillsMove = false
+            let pills = Dictionary(uniqueKeysWithValues: bar.pills.enumerated().map { ($1.filter.id, (place: $0, pill: $1)) })
+            filterBar.show((bar.clears ? ["clear"] : []) + bar.pills.map(\.filter.id), moves: picked && Motion.animates(in: view.window), inPlace: Motion.reduced) { id in
+                let button = id == "clear" ? RoundPillButton() : PillButton()
+                button.setButtonType(id == "clear" ? .momentaryChange : .toggle)
                 button.target = self
                 button.action = #selector(pickFilter(_:))
                 return button
-            }, in: .leading)
+            } update: { button, id in
+                guard let (place, pill) = pills[id] else {
+                    button.fill = palette.bgSunken
+                    (button as? RoundPillButton)?.show("xmark", side: 17, ink: palette.fgSecondary)
+                    button.pick = .all
+                    button.setAccessibilityLabel(String(localized: "Show everything"))
+                    button.toolTip = String(localized: "Show everything")
+                    return
+                }
+                button.cut = !bar.joined ? .none : place == 0 ? .right : .left
+                button.fill = pill.on ? palette.filterOn : palette.bgSunken
+                button.say(pill.label, font: palette.font(PillButton.fontSize, .semibold), ink: pill.on ? palette.onFilterOn : palette.fgSecondary)
+                button.pick = pill.pick
+                button.state = pill.on ? .on : .off
+                button.setAccessibilityLabel("\(pill.label), \(pill.count)")
+            } placed: {
+                guard picked else { return }
+                // A pill picked further along the row: the row it leaves is seen from its start.
+                filterScroll.layoutSubtreeIfNeeded()
+                filterScroll.contentView.scroll(to: .zero)
+                filterScroll.reflectScrolledClipView(filterScroll.contentView)
+            }
         }
         filterBar.isHidden = false
     }
@@ -654,19 +662,19 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let signature = "scope|\(scope.rawValue)|\(palette.signature)"
         if filterBar.identifier?.rawValue != signature {
             filterBar.identifier = .init(signature)
-            filterBar.setViews(AgentsList.Scope.allCases.map { s -> NSView in
-                let on = s == scope
+            filterBar.show(AgentsList.Scope.allCases.map { "scope:" + $0.rawValue }, moves: false) { _ in
                 let button = PillButton()
-                button.fill = on ? palette.filterOn : palette.bgSunken
-                button.attributedTitle = NSAttributedString(string: s.label, attributes: [
-                    .foregroundColor: on ? palette.onFilterOn : palette.fgSecondary, .font: palette.font(PillButton.fontSize, .semibold)])
-                button.identifier = .init("scope:" + s.rawValue)
                 button.setButtonType(.toggle)
-                button.state = on ? .on : .off
                 button.target = self
                 button.action = #selector(pickAgentsScope(_:))
                 return button
-            }, in: .leading)
+            } update: { button, id in
+                guard let s = AgentsList.Scope.allCases.first(where: { "scope:" + $0.rawValue == id }) else { return }
+                let on = s == scope
+                button.fill = on ? palette.filterOn : palette.bgSunken
+                button.say(s.label, font: palette.font(PillButton.fontSize, .semibold), ink: on ? palette.onFilterOn : palette.fgSecondary)
+                button.state = on ? .on : .off
+            }
         }
         filterBar.isHidden = false
     }
@@ -680,25 +688,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     @objc func pickFilter(_ sender: NSButton) {
-        model.itemFilter = ItemFilter(id: sender.identifier?.rawValue ?? "all")
-    }
-
-    /// The All pill's ▾, in a list with tags and kinds: show the tags or the kinds.
-    func showAllMenu(_ sender: NSButton) {
-        let shown = sender.identifier?.rawValue ?? "all"
-        let menu = NSMenu()
-        for (title, filter) in [(String(localized: "All tags"), ItemFilter.all), (String(localized: "All types"), .allTypes)] {
-            let item = NSMenuItem(title: title, action: #selector(pickAll(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = filter.id
-            item.state = shown == filter.id ? .on : .off
-            menu.addItem(item)
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
-    }
-
-    @objc func pickAll(_ sender: NSMenuItem) {
-        model.itemFilter = ItemFilter(id: sender.representedObject as? String ?? "all")
+        guard let pill = sender as? PillButton else { return }
+        pillsMove = true
+        model.itemFilter = pill.pick
     }
 
     /// What the open view's ⋯ menu is about (WxCore ListMenu): a list, or a smart list; nil for a search.
@@ -796,8 +788,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         return listMenu()
     }
 
-    /// The Group by pill (WxCore GroupPill): "Group by", or what it groups by ("By date") and on
-    /// (a selected filter pill's colours) while it groups. Only with the pill row.
+    /// The Group by button (WxCore GroupPill): grey like the pills, or its icon in the filter colour
+    /// on a light tint of it while the view is grouped. Only with the pill row.
     func drawGroupPill(pillRow: Bool) {
         guard model.groupedView != nil, pendingInvitation == nil,
               let pill = GroupPill.make(pillRow: pillRow, smart: model.groupingSmart, chosen: model.chosenGrouping, overdue: model.groupingOverdue) else {
@@ -805,23 +797,20 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             return
         }
         let palette = model.palette
-        let ink = pill.on ? palette.onFilterOn : palette.fgSecondary
         let signature = "\(pill.applied.rawValue)|\(palette.signature)"
         if groupPill.identifier?.rawValue != signature {
+            // Turned on or off in the open view: its colours change over the time a pick takes.
+            let changes = !groupPill.isHidden && groupPillView == model.groupedView && Motion.animates(in: view.window), seen = groupPill.seen
             groupPill.identifier = .init(signature)
-            groupPill.fill = pill.on ? palette.filterOn : palette.bgSunken
-            // The words, then a chevron down (a menu), 16, as the iPhone's pill has.
-            let title = NSMutableAttributedString(string: String(localized: String.LocalizationValue(pill.title)) + " ", attributes: [
-                .foregroundColor: ink, .font: palette.font(PillButton.fontSize, .semibold)])
-            let chevron = NSTextAttachment()
-            chevron.image = NSImage.icon("chevron.down", color: ink, side: 16)
-            // Centred on the words' cap height (an attachment sits on the baseline).
-            let words = palette.font(PillButton.fontSize, .semibold)
-            chevron.bounds = NSRect(x: 0, y: ((words.capHeight - 16) / 2).rounded(), width: 16, height: 16)
-            title.append(NSAttributedString(attachment: chevron))
-            groupPill.attributedTitle = title
-            groupPill.setAccessibilityLabel(String(localized: String.LocalizationValue(pill.accessibilityLabel)))
+            groupPill.fill = pill.on ? palette.groupFill : palette.bgSunken
+            groupPill.show(GroupPill.symbol, side: 16, ink: pill.on ? palette.groupText : palette.fgSecondary)
+            groupPill.drawLayers()
+            if changes { groupPill.move(.travels, from: seen, x: seen.x, inPlace: true) }
+            let words = String(localized: String.LocalizationValue(pill.accessibilityLabel))
+            groupPill.setAccessibilityLabel(words)
+            groupPill.toolTip = words
         }
+        groupPillView = model.groupedView
         groupPill.state = pill.on ? .on : .off
         groupPill.isHidden = false
     }
@@ -839,21 +828,21 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         return menu
     }
 
-    /// The Group by pill, clicked: Group By's choices under it.
+    /// The Group by button, clicked: Group By's choices under it, titled, ending where it ends.
     @objc func showGroupMenu(_ sender: NSButton) {
         // The click toggled it: on is whether it groups, not the click.
         sender.state = model.grouping != .ungrouped ? .on : .off
-        groupingMenu(title: String(localized: "Group By")).popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+        let menu = groupingMenu(title: String(localized: "Group By"))
+        menu.insertItem(.sectionHeader(title: menu.title), at: 0)
+        menu.popUp(positioning: nil, at: NSPoint(x: sender.bounds.width - menu.size.width, y: sender.bounds.height + 4), in: sender)
     }
 
-    /// What the Group by pill shows, and where (its right edge against the add field's).
+    /// What the Group by button says ("" with none), and where it is (its right edge against the add field's).
     var groupReport: [String: Any] {
         guard !groupPill.isHidden else { return ["pill": "", "choices": [String]()] }
-        return ["pill": groupPill.attributedTitle.string.replacingOccurrences(of: " \u{FFFC}", with: ""),
-                "on": groupPill.state == .on && groupPill.fill == model.palette.filterOn,
-                "label": groupPill.accessibilityLabel() ?? "",
+        return ["pill": groupPill.accessibilityLabel() ?? "",
+                "on": groupPill.state == .on && groupPill.fill == model.palette.groupFill,
                 "choices": groupingMenu(title: "").items.map { $0.title + ($0.state == .on ? " ✓" : "") },
-                "chevron": groupPill.attributedTitle.containsAttachments,
                 "right_gap": Double(addWell.frame.maxX - groupPill.frame.maxX),
                 "mid_y_gap": Double(abs(groupPill.frame.midY - filterScroll.frame.midY)),
                 "pills_end_gap": Double(groupPill.frame.minX - filterScroll.frame.maxX),
@@ -915,16 +904,15 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         }
     }
 
-    /// What the filter bar shows: each pill's words ("All tags  3 ▾") and which is on.
+    /// What the filter bar shows: each pill's words ("×" first while something's picked), and the picked ones'.
     var filterReport: [String: Any] {
         // The row's height: 0 when there's nothing to filter (the row takes no space).
         guard !filterBar.isHidden else { return ["pills": [String](), "on": "", "row_height": Double(filterHeight.constant)] }
-        let buttons = filterBar.views.compactMap { $0 as? NSButton }
-        // A split pill's words, then its ▾ ("All tags  3 ▾").
-        let words = { (b: NSButton) in b.attributedTitle.string + (b is SplitPillButton ? " ▾" : "") }
-        return ["pills": buttons.map(words), "on": buttons.first { $0.state == .on }.map(words) ?? "",
+        let buttons = filterBar.views.compactMap { $0 as? PillButton }, words = { (b: PillButton) in b is RoundPillButton ? "×" : b.title }
+        return ["pills": buttons.map(words), "on": buttons.filter { $0.state == .on }.map(words).joined(separator: ", "),
+                "scrolled": Double(filterScroll.contentView.bounds.minX),
                 "height": Double(buttons.first?.frame.height ?? 0),
-                "font": Double((buttons.first?.attributedTitle.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0),
+                "font": Double((buttons.last?.text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0),
                 // The strip's width (the add field's), and the pills' (wider when they scroll sideways).
                 "strip": Double(filterScroll.frame.width), "pills_width": Double(filterBar.fittingSize.width),
                 "well": Double(addWell.frame.width), "row_height": Double(filterHeight.constant)]
