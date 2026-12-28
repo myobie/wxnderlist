@@ -1341,12 +1341,15 @@ struct TaskScreen: View {
             List {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 12) {
-                        Button { session.setCompleted(task.id, !task.completed) } label: {
-                            ThemeCheckbox(session: session, checked: task.completed, side: 24)
+                        // A page, link or file has no box, as on the iPhone.
+                        if task.kind == .todo {
+                            Button { session.setCompleted(task.id, !task.completed) } label: {
+                                ThemeCheckbox(session: session, checked: task.completed, side: 24)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 5)
+                            .accessibilityLabel(Text(task.completed ? "Mark as Not Done" : "Complete"))
                         }
-                        .buttonStyle(.plain)
-                        .padding(.top, 5)
-                        .accessibilityLabel(Text(task.completed ? "Mark as Not Done" : "Complete"))
                         TitleField(session: session, task: task)
                         Button { session.setStarred(task.id, !task.starred) } label: {
                             StarShape().fill(Color(css: task.starred ? colors.ribbon : colors.fillBase)).frame(width: 24, height: 24)
@@ -1394,7 +1397,8 @@ struct TaskScreen: View {
                         }
                         Spacer()
                     }
-                    .padding(.leading, 36)
+                    .padding(.leading, task.kind == .todo ? 36 : 0)
+                    ItemPreview(session: session, task: task)
                 }
                 .padding(.top, 8)
                 .pageRow()
@@ -1790,32 +1794,66 @@ struct LinkItemSheet: View {
     }
 }
 
-/// A link on a page: its page's picture filling a tile when it has one (WxCore LinkPreviews: read
-/// on this phone, kept by address, never synced), then its title and site, as the iPhone's LinkTile.
+/// Under When and Who, as on the iPhone: a link's web page (also when it was turned into a to-do or
+/// a page), or a file item's file. Nothing for others.
+struct ItemPreview: View {
+    let session: Session
+    let task: TaskRecord
+
+    var body: some View {
+        let _ = session.version
+        if let address = task.previewAddress, let url = URL(string: address) {
+            LinkTile(session: session, address: address, url: url)
+        } else if let file = (try? session.store.ownFile(of: task)) ?? nil {
+            FileTile(session: session, file: file)
+        }
+    }
+}
+
+/// A web page: its picture filling a tile (WxCore LinkPreviews: read on this phone, kept by address,
+/// never synced), or a globe and its address when it has none; its site and description under it, as
+/// the iPhone's LinkTile. A tap opens it.
 struct LinkTile: View {
     let session: Session
     let address: String
-    let name: String?
+    let url: URL
+    @Environment(\.openURL) var openURL
     @State var loaded: (address: String, preview: LinkPreview, image: URL?)?
 
     var body: some View {
+        let colors = session.colors
         let found = loaded?.address == address ? loaded : nil
-        let host = URL(string: address)?.host ?? address
-        VStack(alignment: .leading, spacing: 4) {
-            if let image = found?.image {
-                AsyncImage(url: image) { picture in
-                    picture.resizable().scaledToFill()
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 12).fill(Color(css: session.colors.fillBase))
+        let host = url.host ?? LinkRecord.shortAddress(address)
+        let about = found?.preview.description ?? ""
+        Button { openURL(url) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(Color(css: colors.bgBase))
+                    if let image = found?.image {
+                        AsyncImage(url: image) { picture in
+                            picture.resizable().scaledToFill()
+                        } placeholder: {
+                            EmptyView()
+                        }
+                    } else {
+                        VStack(spacing: 6) {
+                            WxImage("globe", size: 24)
+                            Text(LinkRecord.shortAddress(address)).font(.caption).fontWeight(.medium).lineLimit(1)
+                        }
+                        .foregroundStyle(Color(css: colors.fgTertiary))
+                        .padding(.horizontal, 12)
+                    }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 160)
+                .frame(height: 200)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                Text(about.isEmpty ? host : "\(host) · \(about)").font(.caption).foregroundStyle(Color(css: colors.fgSecondary)).lineLimit(1)
             }
-            Text(name ?? found?.preview.title ?? address).lineLimit(2)
-            Text(host).font(.caption).foregroundStyle(.secondary)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Open \(host)"))
         .task(id: address) {
+            guard ["http", "https"].contains(url.scheme ?? "") else { return }
             if let kept = await LinkPreviews.shared.cached(address) { loaded = (address, kept.preview, kept.image) }
             let read = await LinkPreviews.shared.preview(address)
             loaded = (address, read.preview, read.image)

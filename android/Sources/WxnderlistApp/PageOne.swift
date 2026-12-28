@@ -212,7 +212,11 @@ struct PageEditorComposer: ContentComposer {
         read()
     }
 
-    var children: PageChildren { (try? session.store.pageChildren(forTask: taskID)) ?? PageChildren() }
+    /// Without a file item's own file: it shows above the page (`ItemPreview`).
+    var children: PageChildren {
+        let own = session.task(taskID).flatMap { (try? session.store.ownFile(of: $0)) ?? nil }
+        return ((try? session.store.pageChildren(forTask: taskID)) ?? PageChildren()).hiding(Set([own?.id.lowercased()].compactMap { $0 }))
+    }
 
     // MARK: What the field shows
 

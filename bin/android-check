@@ -418,13 +418,38 @@ def list_levels():
     oracle("levels", "task:Shopping", setup=setup, touch=touch, check=check, expect=("Bread",))
 
 
+def picture(name):
+    with open(os.path.join(OUT, f"{name}.png"), "wb") as f:
+        f.write(subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+
+
+def link_item():
+    """A link item's page shows its web page, and has no box. (.example never answers: no picture or title comes.)"""
+    oracle("linkitem", "task:Soup", setup=lambda cli: cli("item", "add", "Inbox", "Soup https://soup.example/tomato"),
+           expect=("Open soup.example", "soup.example/tomato"), absent=("Complete",))
+    picture("linkitem")
+
+
+def file_item():
+    """A file item's page shows its file once, above the page, and has no box."""
+    path = os.path.join(OUT, "Shopping.txt")
+    with open(path, "w") as f:
+        f.write("Milk\n")
+    oracle("fileitem", "task:Shopping.txt", setup=lambda cli: cli("item", "file", "Inbox", path),
+           expect=("5 bytes",), absent=("Complete",))
+    shown = sum("5 bytes" in t for t in texts(screen()))
+    if shown != 1:
+        failures.append(f"fileitem: the file shows {shown} times")
+    picture("fileitem")
+
+
 def wx_titles(cli, place):
     out = cli("tasks", place, "--json")
     return [t["title"] for t in json.loads(out)]
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item]
 
 
 def main():
