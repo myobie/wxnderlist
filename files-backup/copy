@@ -19,7 +19,13 @@ finish() {
   [ "$status" = 0 ] || echo "FAILED: the copy of the files isn't up to date."
   if [ -n "${HEARTBEAT_URL:-}" ]; then
     [ "$status" = 0 ] && url=$HEARTBEAT_URL || url=$HEARTBEAT_URL/fail
-    curl -fsS -m 20 --retry 3 -o /dev/null "$url" || { echo "Couldn't reach the heartbeat."; [ "$status" != 0 ] || status=1; }
+    # Three tries of our own: with --retry, the curl in macOS 27.3 says a request that failed worked.
+    reached=no
+    for wait in 1 3 0; do
+      if curl -fsS -m 20 -o /dev/null "$url"; then reached=yes; break; fi
+      sleep "$wait"
+    done
+    [ "$reached" = yes ] || { echo "Couldn't reach the heartbeat."; [ "$status" != 0 ] || status=1; }
   fi
   exit "$status"
 }
