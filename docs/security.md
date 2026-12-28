@@ -30,7 +30,7 @@ How people's data is protected. The connection to the server is encrypted when i
 
 ### Signing in with OIDC
 
-A self-hosted server can let people sign in with its own OIDC provider (`Wx.OIDC`; [self-hosting.md](self-hosting.md#signing-in-with-oidc)).
+A self-hosted server can let people sign in with its own OIDC provider (beta; `Wx.OIDC`; [self-hosting.md](self-hosting.md#signing-in-with-oidc)).
 
 - It uses the authorization code flow with a state, a nonce and, if the provider says it supports it, PKCE. The browser that started has to be the one that comes back, within ten minutes, once.
 - The provider's token has to be signed by one of its keys, for this server only, not expired, and from the address in `OIDC_ISSUER`, which has to be https.

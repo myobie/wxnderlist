@@ -25,5 +25,5 @@ App Store product ids are the app's bundle id plus `.tip.<tier>` (for example `<
 ## Turning it on
 
 1. For your own builds of the apps, make four consumable in-app purchases in App Store Connect, with the product ids above.
-2. In Stripe, make three Payment Links, each set to redirect after payment to `https://<server>/app/settings?thanks=1`.
+2. In Stripe, make four Payment Links, each set to redirect after payment to `https://<server>/app/settings?thanks=1`.
 3. On the server, set `TIP_JAR=on` and the links: `TIP_JAR_STRIPE_COFFEE=https://buy.stripe.com/…` and the same for the other tiers. A tier without a link doesn't show on the web.
