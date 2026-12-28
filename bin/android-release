@@ -56,7 +56,9 @@ build="${WX_ANDROID_BUILD:-$(date -u +%y%m%d%H)}"
 apk="$drop/Wxnderlist-$version-$build.apk"; json="$drop/android-$build.json"
 [[ ! -e "$apk" && ! -e "$json" ]] || die "Build $build is in $drop already."
 
-src="$(mktemp -d)"; trap 'rm -rf "$src"' EXIT
+src="$(mktemp -d)"; trap 'rm -rf "$src"; [[ -s "$json" ]] || rm -f "$json"' EXIT
+# An empty file holds the number while it builds; a build that fails gives it back.
+(set -o noclobber; : > "$json") 2>/dev/null || die "Build $build was just taken: try again."
 git archive HEAD "${parts[@]}" | tar -x -C "$src"
 there() { if [[ -n "$host" ]]; then ssh "$host" bash -s -- "$@"; else bash -s -- "$@"; fi; }
 there "$folder" <<'R'
