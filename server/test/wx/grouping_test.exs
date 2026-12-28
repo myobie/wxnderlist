@@ -57,7 +57,5 @@ defmodule Wx.GroupingTest do
     assert Wx.Grouping.applied("list", nil) == "none"
     assert Wx.Grouping.applied(nil, "starred") == "list"
     assert Wx.Grouping.applied("none", "starred") == "none"
-    assert Wx.Grouping.pill("date") == "By date"
-    assert Wx.Grouping.pill("none") == "Group by"
   end
 end

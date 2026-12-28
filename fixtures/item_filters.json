@@ -1,88 +1,131 @@
 {
-  "about": "The filter pills above a list (WxCore ItemFilter.bar, Wx.Web.item_bar). Items: kind, title, file (a file item's type), completed. chosen: the filter picked (an id). pills: [id, label, count]; selected: the one that's on; switchable: the All pill is a menu (All tags, All types); tags: showing tags.",
+  "about": "The filter pills above a list (WxCore ItemFilter.bar, Wx.Web.item_bar). Items: kind, title, file (a file item's type), completed. chosen: the filter picked (an id: a tag, a kind, or both as \"tag:food|links\"). pills: [id, label, count, what a tap picks], in order; on: the picked ones' ids; selected: the filter that applies.",
   "cases": [
     {
       "name": "only to-dos, no tags: nothing to filter",
       "items": [{"kind": "todo", "title": "Milk"}, {"kind": "todo", "title": "Eggs"}],
       "chosen": "all",
-      "pills": [], "selected": "all", "switchable": false, "tags": false
+      "pills": [],
+      "on": [], "selected": "all"
     },
     {
-      "name": "kinds, no tags: as before",
+      "name": "kinds, no tags: a pill each",
       "items": [{"kind": "todo", "title": "Milk"}, {"kind": "page", "title": "Recipes"}, {"kind": "link", "title": "Shop"}, {"kind": "file", "title": "Receipt", "file": "PDF"}],
       "chosen": "all",
-      "pills": [["all", "All", 4], ["todos", "To-dos", 1], ["pages", "Pages", 1], ["links", "Links", 1], ["file:PDF", "PDF", 1]],
-      "selected": "all", "switchable": false, "tags": false
+      "pills": [["todos", "To-dos", 1, "todos"], ["pages", "Pages", 1, "pages"], ["links", "Links", 1, "links"], ["file:PDF", "PDF", 1, "file:PDF"]],
+      "on": [], "selected": "all"
     },
     {
       "name": "to-dos with tags: the tags, alphabetically, each counted once per item",
       "items": [{"kind": "todo", "title": "Milk #shop"}, {"kind": "todo", "title": "Paint the fence #home #weekend"}, {"kind": "todo", "title": "Bread #Shop #shop"}, {"kind": "todo", "title": "Call Sam"}],
       "chosen": "all",
-      "pills": [["all", "All", 4], ["tag:home", "#home", 1], ["tag:shop", "#shop", 2], ["tag:weekend", "#weekend", 1]],
-      "selected": "all", "switchable": false, "tags": true
+      "pills": [["tag:home", "#home", 1, "tag:home"], ["tag:shop", "#shop", 2, "tag:shop"], ["tag:weekend", "#weekend", 1, "tag:weekend"]],
+      "on": [], "selected": "all"
     },
     {
-      "name": "a tag picked",
-      "items": [{"kind": "todo", "title": "Milk #shop"}, {"kind": "todo", "title": "Call Sam"}],
+      "name": "a tag picked stands alone; tapped again it's cleared",
+      "items": [{"kind": "todo", "title": "Milk #shop"}, {"kind": "todo", "title": "Paint the fence #home #weekend"}, {"kind": "todo", "title": "Bread #Shop #shop"}, {"kind": "todo", "title": "Call Sam"}],
       "chosen": "tag:shop",
-      "pills": [["all", "All", 2], ["tag:shop", "#shop", 1]],
-      "selected": "tag:shop", "switchable": false, "tags": true
+      "pills": [["tag:shop", "#shop", 2, "all"]],
+      "on": ["tag:shop"], "selected": "tag:shop"
     },
     {
       "name": "completed items don't count, and their tags make no pills",
       "items": [{"kind": "todo", "title": "Milk #shop"}, {"kind": "todo", "title": "Old #gone", "completed": true}],
       "chosen": "tag:gone",
-      "pills": [["all", "All", 1], ["tag:shop", "#shop", 1]],
-      "selected": "all", "switchable": false, "tags": true
+      "pills": [["tag:shop", "#shop", 1, "tag:shop"]],
+      "on": [], "selected": "all"
     },
     {
-      "name": "tags and kinds: the tags, and All is a menu",
-      "items": [{"kind": "todo", "title": "Milk #shop"}, {"kind": "page", "title": "Recipes"}],
+      "name": "tags and kinds: tags first, then kinds",
+      "items": [{"kind": "todo", "title": "Buy apples #food"}, {"kind": "link", "title": "Pizza recipe #food"}, {"kind": "page", "title": "Menu #food"}, {"kind": "todo", "title": "Fill the tank #car"}, {"kind": "page", "title": "Packing"}],
       "chosen": "all",
-      "pills": [["all", "All tags", 2], ["tag:shop", "#shop", 1]],
-      "selected": "all", "switchable": true, "tags": true
+      "pills": [["tag:car", "#car", 1, "tag:car"], ["tag:food", "#food", 3, "tag:food"], ["todos", "To-dos", 2, "todos"], ["pages", "Pages", 2, "pages"], ["links", "Links", 1, "links"]],
+      "on": [], "selected": "all"
     },
     {
-      "name": "tags and kinds, All types picked: the kinds",
-      "items": [{"kind": "todo", "title": "Milk #shop"}, {"kind": "page", "title": "Recipes"}],
-      "chosen": "types",
-      "pills": [["types", "All types", 2], ["todos", "To-dos", 1], ["pages", "Pages", 1]],
-      "selected": "types", "switchable": true, "tags": false
+      "name": "a tag picked: the kinds among its items narrow it once more",
+      "items": [{"kind": "todo", "title": "Buy apples #food"}, {"kind": "link", "title": "Pizza recipe #food"}, {"kind": "page", "title": "Menu #food"}, {"kind": "todo", "title": "Fill the tank #car"}, {"kind": "page", "title": "Packing"}],
+      "chosen": "tag:food",
+      "pills": [["tag:food", "#food", 3, "all"], ["todos", "To-dos", 1, "tag:food|todos"], ["pages", "Pages", 1, "tag:food|pages"], ["links", "Links", 1, "tag:food|links"]],
+      "on": ["tag:food"], "selected": "tag:food"
     },
     {
-      "name": "tags and kinds, a kind picked: still the kinds",
-      "items": [{"kind": "todo", "title": "Milk #shop"}, {"kind": "page", "title": "Recipes"}],
-      "chosen": "pages",
-      "pills": [["types", "All types", 2], ["todos", "To-dos", 1], ["pages", "Pages", 1]],
-      "selected": "pages", "switchable": true, "tags": false
+      "name": "a tag picked whose items are one kind: nothing more to narrow",
+      "items": [{"kind": "todo", "title": "Buy apples #food"}, {"kind": "link", "title": "Pizza recipe #food"}, {"kind": "page", "title": "Menu #food"}, {"kind": "todo", "title": "Fill the tank #car"}, {"kind": "page", "title": "Packing"}],
+      "chosen": "tag:car",
+      "pills": [["tag:car", "#car", 1, "all"]],
+      "on": ["tag:car"], "selected": "tag:car"
     },
     {
-      "name": "All types picked, but the tags are gone: the kinds, with plain All",
-      "items": [{"kind": "todo", "title": "Milk"}, {"kind": "page", "title": "Recipes"}],
-      "chosen": "types",
-      "pills": [["all", "All", 2], ["todos", "To-dos", 1], ["pages", "Pages", 1]],
-      "selected": "all", "switchable": false, "tags": false
+      "name": "a kind picked: the tags among its items",
+      "items": [{"kind": "todo", "title": "Buy apples #food"}, {"kind": "link", "title": "Pizza recipe #food"}, {"kind": "page", "title": "Menu #food"}, {"kind": "todo", "title": "Fill the tank #car"}, {"kind": "page", "title": "Packing"}],
+      "chosen": "todos",
+      "pills": [["todos", "To-dos", 2, "all"], ["tag:car", "#car", 1, "tag:car|todos"], ["tag:food", "#food", 1, "tag:food|todos"]],
+      "on": ["todos"], "selected": "todos"
     },
     {
-      "name": "a kind picked in a list with tags but one kind: the tags",
+      "name": "a tag and a kind: only those two, the tag first; each tapped leaves the other",
+      "items": [{"kind": "todo", "title": "Buy apples #food"}, {"kind": "link", "title": "Pizza recipe #food"}, {"kind": "page", "title": "Menu #food"}, {"kind": "todo", "title": "Fill the tank #car"}, {"kind": "page", "title": "Packing"}],
+      "chosen": "tag:food|links",
+      "pills": [["tag:food", "#food", 1, "links"], ["links", "Links", 1, "tag:food"]],
+      "on": ["tag:food", "links"], "selected": "tag:food|links"
+    },
+    {
+      "name": "a tag and a file type",
+      "items": [{"kind": "todo", "title": "Book #trip"}, {"kind": "file", "title": "Ticket #trip", "file": "PDF"}, {"kind": "file", "title": "Map", "file": "PDF"}],
+      "chosen": "tag:trip|file:PDF",
+      "pills": [["tag:trip", "#trip", 1, "file:PDF"], ["file:PDF", "PDF", 1, "tag:trip"]],
+      "on": ["tag:trip", "file:PDF"], "selected": "tag:trip|file:PDF"
+    },
+    {
+      "name": "both picked, and nothing is both any more: the kind falls away",
+      "items": [{"kind": "todo", "title": "Buy apples #food"}, {"kind": "link", "title": "Shop"}],
+      "chosen": "tag:food|links",
+      "pills": [["tag:food", "#food", 1, "all"]],
+      "on": ["tag:food"], "selected": "tag:food"
+    },
+    {
+      "name": "both picked, and the tag is gone: the kind stays",
+      "items": [{"kind": "todo", "title": "Milk"}, {"kind": "link", "title": "Shop"}],
+      "chosen": "tag:food|links",
+      "pills": [["links", "Links", 1, "all"]],
+      "on": ["links"], "selected": "links"
+    },
+    {
+      "name": "both picked, and only one kind is left in the list: the tag stays",
+      "items": [{"kind": "link", "title": "Recipe #food"}, {"kind": "link", "title": "Shop"}],
+      "chosen": "tag:food|links",
+      "pills": [["tag:food", "#food", 1, "all"]],
+      "on": ["tag:food"], "selected": "tag:food"
+    },
+    {
+      "name": "a kind picked in a list of one kind: nothing picked",
       "items": [{"kind": "todo", "title": "Milk #shop"}, {"kind": "todo", "title": "Eggs"}],
       "chosen": "todos",
-      "pills": [["all", "All", 2], ["tag:shop", "#shop", 1]],
-      "selected": "all", "switchable": false, "tags": true
+      "pills": [["tag:shop", "#shop", 1, "tag:shop"]],
+      "on": [], "selected": "all"
     },
     {
-      "name": "a tag that's gone: All",
+      "name": "a tag that's gone: nothing picked",
       "items": [{"kind": "todo", "title": "Milk #shop"}],
       "chosen": "tag:home",
-      "pills": [["all", "All", 1], ["tag:shop", "#shop", 1]],
-      "selected": "all", "switchable": false, "tags": true
+      "pills": [["tag:shop", "#shop", 1, "tag:shop"]],
+      "on": [], "selected": "all"
+    },
+    {
+      "name": "what an older app called all of the kinds: nothing picked",
+      "items": [{"kind": "todo", "title": "Milk"}, {"kind": "page", "title": "Recipes"}],
+      "chosen": "types",
+      "pills": [["todos", "To-dos", 1, "todos"], ["pages", "Pages", 1, "pages"]],
+      "on": [], "selected": "all"
     },
     {
       "name": "a # inside a word isn't a tag",
       "items": [{"kind": "todo", "title": "Room#2"}, {"kind": "todo", "title": "Call #sam-and-jo"}],
       "chosen": "all",
-      "pills": [["all", "All", 2], ["tag:sam-and-jo", "#sam-and-jo", 1]],
-      "selected": "all", "switchable": false, "tags": true
+      "pills": [["tag:sam-and-jo", "#sam-and-jo", 1, "tag:sam-and-jo"]],
+      "on": [], "selected": "all"
     }
   ],
   "adding_about": "Adding with a filter picked (WxCore ItemFilter.adding, Wx.Web.adding_with_filter): the title the add field makes (dates and stars already read) gets the picked tag's #tag at its end, unless it has it already (in any letters); otherwise it is unchanged.",
@@ -93,6 +136,7 @@
     {"name": "another tag typed: both", "chosen": "tag:home", "title": "Buy paint #shop", "adds": "Buy paint #shop #home"},
     {"name": "a longer tag isn't it", "chosen": "tag:home", "title": "Sweep #homework", "adds": "Sweep #homework #home"},
     {"name": "All: as typed", "chosen": "all", "title": "Fix the fence", "adds": "Fix the fence"},
+    {"name": "a tag and a kind picked: the tag added", "chosen": "tag:home|pages", "title": "Fix the fence", "adds": "Fix the fence #home"},
     {"name": "a kind picked: as typed", "chosen": "pages", "title": "Fix the fence", "adds": "Fix the fence"}
   ]
 }

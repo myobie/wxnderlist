@@ -93,6 +93,8 @@ defmodule Wx.ColorSystem do
       end
 
     raised = v["bg.raised"]
+    group_fill = mix(v["bg.base"], filter_on, if(dark, do: 0.16, else: 0.12))
+    faint = contrast(filter_on, group_fill) < 3
     on_btn = if(auto, do: v["fg.secondary"], else: on.(v["buttons"]))
 
     %{
@@ -104,6 +106,8 @@ defmodule Wx.ColorSystem do
       "onBtnOn" => on_btn,
       "filterOn" => filter_on,
       "onFilterOn" => if(bright_filter, do: readable(v["fg.primary"], filter_on, dark), else: on.(filter_on)),
+      "groupFill" => group_fill,
+      "groupText" => if(bright_filter and faint, do: v["fg.primary"], else: readable(filter_on, group_fill, dark, 3)),
       "onButtons" => on.(v["buttons"]),
       "onPills" => on.(v["pills"]),
       "onRibbon" => if(Map.has_key?(set, "ribbon"), do: set["on.ribbon"] || on.(v["ribbon"]), else: v["on.solid"]),
@@ -218,14 +222,15 @@ defmodule Wx.ColorSystem do
   end
 
   # `col` with its lightness moved (hue and chroma kept) until it stands 4.5:1 from `bg`.
-  defp readable(col, bg, dark) do
+  # `target`: 4.5 for words, 3 for an icon.
+  defp readable(col, bg, dark, target \\ 4.5) do
     {l, c, h} = oklch(col)
-    readable(col, l, c, h, bg, if(dark, do: 0.002, else: -0.002))
+    readable(col, l, c, h, bg, if(dark, do: 0.002, else: -0.002), target)
   end
 
-  defp readable(out, l, c, h, bg, step) do
-    if contrast(out, bg) < 4.5 and l > 0 and l < 1,
-      do: readable(color(l + step, c, h), l + step, c, h, bg, step),
+  defp readable(out, l, c, h, bg, step, target) do
+    if contrast(out, bg) < target and l > 0 and l < 1,
+      do: readable(color(l + step, c, h), l + step, c, h, bg, step, target),
       else: out
   end
 

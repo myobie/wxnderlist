@@ -286,6 +286,8 @@ public struct ColorSet: Sendable, Equatable, Hashable {
         public private(set) var fillArea = ""
         /// A set When or Who, and what's written on it. An overdue date's are `lateFill` and `lateText`.
         public private(set) var setFill = "", setText = "", lateFill = "", lateText = ""
+        /// The Group by button while a list is grouped: a light tint of the selected filter's colour, and its icon.
+        public private(set) var groupFill = "", groupText = ""
         /// The lines under a list, where more rows would be.
         public private(set) var emptyRule = ""
         /// `fill.base` and `fill.hover` as an empty checkbox or star draws them on a selected row.
@@ -344,6 +346,8 @@ public struct ColorSet: Sendable, Equatable, Hashable {
             setText = ColorTemplate.accentInk(self, on: setFill)
             lateFill = ColorTemplate.lateFill(self)
             lateText = ColorTemplate.readable(fgDanger, on: lateFill, dark: dark)
+            groupFill = M.mix(bgBase, filterOn, dark ? 0.16 : 0.12)
+            groupText = brightFilter && M.contrast(filterOn, groupFill) < 3 ? fgPrimary : ColorTemplate.readable(filterOn, on: groupFill, dark: dark, target: 3)
             emptyRule = ColorTemplate.emptyRule(self)
             fillOnSelected = ColorTemplate.onSelected(fillBase, self)
             fillHoverOnSelected = ColorTemplate.onSelected(fillHover, self)
@@ -364,6 +368,7 @@ public struct ColorSet: Sendable, Equatable, Hashable {
                 "dropBg": dropBg, "fileIcon": fileIcon, "toastBg": toastBg, "toastFg": toastFg, "scrim": scrim,
                 "widgetBg": widgetBg, "pageRule": pageRule,
                 "fillArea": fillArea, "setFill": setFill, "setText": setText, "lateFill": lateFill, "lateText": lateText,
+                "groupFill": groupFill, "groupText": groupText,
                 "emptyRule": emptyRule, "fillOnSelected": fillOnSelected, "fillHoverOnSelected": fillHoverOnSelected,
                 "navFill": navFill, "navText": navText, "navCount": navCount, "unreadCount": unreadCount,
             ]

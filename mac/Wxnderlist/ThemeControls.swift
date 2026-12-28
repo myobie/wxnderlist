@@ -572,12 +572,20 @@ final class CountChip: NSView {
 }
 
 /// A filter pill: a rounded button filled with its colour.
-final class PillButton: NSButton {
+class PillButton: NSButton {
     var fill: NSColor = .controlBackgroundColor { didSet { needsDisplay = true } }
+    /// What a click on it picks (WxCore ItemFilter.Pill.pick).
+    var pick = ItemFilter.all
     /// The filter pills above a list: 26 high, 10 either side of the words, 12 point.
     static let height: CGFloat = 26
     static let sidePadding: CGFloat = 10
     static let fontSize: CGFloat = 12
+    /// A tag and a kind picked are one pill cut in two: the side that's cut, where the corners are
+    /// `cutRadius` and the words 2 nearer; the halves are `cutGap` apart.
+    enum Cut { case none, left, right }
+    var cut = Cut.none { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    static let cutRadius: CGFloat = 5
+    static let cutGap: CGFloat = 2
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -590,78 +598,49 @@ final class PillButton: NSButton {
 
     override var intrinsicContentSize: NSSize {
         let size = super.intrinsicContentSize
-        return NSSize(width: size.width + 2 * Self.sidePadding, height: Self.height)
+        return NSSize(width: size.width + 2 * Self.sidePadding - (cut == .none ? 0 : 2), height: Self.height)
+    }
+
+    /// The pill's outline: round ends, but for the cut one.
+    static func outline(_ box: NSRect, cut: Cut) -> NSBezierPath {
+        let round = box.height / 2
+        guard cut != .none else { return NSBezierPath(roundedRect: box, xRadius: round, yRadius: round) }
+        let left = cut == .left ? cutRadius : round, right = cut == .right ? cutRadius : round
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: box.midX, y: box.minY))
+        path.appendArc(from: NSPoint(x: box.maxX, y: box.minY), to: NSPoint(x: box.maxX, y: box.midY), radius: right)
+        path.appendArc(from: NSPoint(x: box.maxX, y: box.maxY), to: NSPoint(x: box.midX, y: box.maxY), radius: right)
+        path.appendArc(from: NSPoint(x: box.minX, y: box.maxY), to: NSPoint(x: box.minX, y: box.midY), radius: left)
+        path.appendArc(from: NSPoint(x: box.minX, y: box.minY), to: NSPoint(x: box.midX, y: box.minY), radius: left)
+        path.close()
+        return path
     }
 
     override func draw(_ dirtyRect: NSRect) {
         fill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
-        super.draw(dirtyRect)
+        Self.outline(bounds, cut: cut).fill()
+        guard cut != .none else { return super.draw(dirtyRect) }
+        // The words, 10 from the round end.
+        let words = attributedTitle.size()
+        let x = cut == .right ? Self.sidePadding : bounds.maxX - Self.sidePadding - words.width
+        attributedTitle.draw(at: NSPoint(x: x, y: ((bounds.height - words.height) / 2).rounded()))
     }
 }
 
-/// The All pill in a list with tags and kinds: a split button. The words ("All tags  25") pick
-/// All; the ▾ at the end, past a hairline, opens the menu (All tags, All types).
-final class SplitPillButton: NSButton {
-    var fill: NSColor = .controlBackgroundColor { didSet { needsDisplay = true } }
-    /// What the ▾ does: show the menu under the pill.
-    var showMenu: ((SplitPillButton) -> Void)?
-    /// The ▾'s part: 26 wide, so the menu is easy to hit beside the words.
-    static let menuWidth: CGFloat = 26
+/// A round button as high as the filter pills: the × before them, and Group by at the row's end.
+final class RoundPillButton: PillButton {
+    /// Its icon, already in its colour.
+    var icon: NSImage? { didSet { needsDisplay = true } }
 
-    enum Part { case main, menu }
-
-    /// Which part a click at x lands in, in a pill this wide: the ▾ is the last `menuWidth`.
-    static func part(at x: CGFloat, width: CGFloat) -> Part {
-        x >= width - menuWidth ? .menu : .main
-    }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        isBordered = false
-        focusRingType = .none
-        setButtonType(.momentaryChange)
-        heightAnchor.constraint(equalToConstant: PillButton.height).isActive = true
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var intrinsicContentSize: NSSize {
-        let words = attributedTitle.size()
-        return NSSize(width: ceil(words.width) + 2 * PillButton.sidePadding + Self.menuWidth, height: PillButton.height)
-    }
-
-    var ink: NSColor {
-        (attributedTitle.length > 0 ? attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil) ?? .secondaryLabelColor
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let x = convert(event.locationInWindow, from: nil).x
-        if Self.part(at: x, width: bounds.width) == .menu {
-            showMenu?(self)
-        } else {
-            super.mouseDown(with: event)
-        }
-    }
-
-    override func accessibilityPerformShowMenu() -> Bool {
-        showMenu?(self)
-        return true
-    }
+    override var intrinsicContentSize: NSSize { NSSize(width: Self.height, height: Self.height) }
 
     override func draw(_ dirtyRect: NSRect) {
         fill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
-        let words = attributedTitle.size()
-        attributedTitle.draw(at: NSPoint(x: PillButton.sidePadding, y: ((bounds.height - words.height) / 2).rounded()))
-        // The hairline between the parts, 7 short of the top and bottom.
-        let split = bounds.maxX - Self.menuWidth
-        let scale = window?.backingScaleFactor ?? 2
-        ink.withAlphaComponent(0.35).setFill()
-        NSRect(x: split, y: 7, width: 1 / scale, height: bounds.height - 14).fill()
-        // The ▾: 16, in the middle of its part (a little left of it: the pill's round end).
-        let box = NSRect(x: (split + Self.menuWidth / 2 - 1).rounded() - 8, y: bounds.midY - 8, width: 16, height: 16)
-        NSImage.icon("chevron.down", color: ink, side: 16)?.draw(in: box, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        NSBezierPath(ovalIn: bounds).fill()
+        guard let icon else { return }
+        let side = icon.size.width
+        icon.draw(in: NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side),
+                  from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 }
 

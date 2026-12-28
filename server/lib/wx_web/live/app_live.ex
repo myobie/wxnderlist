@@ -161,7 +161,7 @@ defmodule WxWeb.AppLive do
     link_marks = for t <- tasks, web_link?(t), into: %{}, do: {t.id, link_mark_image(t.url)}
     # Only open items count for the pills: completed ones are always to-dos, tucked away.
     # In a list or Today (Web.item_pills?); none elsewhere.
-    bar = if Web.item_pills?(socket.assigns.view), do: Web.item_bar(Enum.reject(tasks, & &1.completed), file_types, socket.assigns.item_filter), else: %{pills: [], selected: "all", switchable: false}
+    bar = if Web.item_pills?(socket.assigns.view), do: Web.item_bar(Enum.reject(tasks, & &1.completed), file_types, socket.assigns.item_filter), else: %{pills: [], selected: "all"}
     filter = bar.selected
     all_tasks = tasks
     tasks = Enum.filter(tasks, &Web.item_matches?(&1, filter, file_types))
@@ -200,7 +200,6 @@ defmodule WxWeb.AppLive do
       mixed: mixed,
       pills: bar.pills,
       filter_on: filter,
-      pills_menu: bar.switchable,
       file_types: file_types,
       link_marks: link_marks,
       open: open,
@@ -221,7 +220,7 @@ defmodule WxWeb.AppLive do
       groups: groups(user, socket.assigns.view, open, today, grouping, users, socket.assigns.tz_offset),
       group_by: grouping,
       agents_view: socket.assigns.view == {:smart, "agents"},
-      # The Group by pill: where the view offers grouping and has open items to group.
+      # The Group by button: where the view offers grouping and has open items to group.
       group_choices: if(grouping && open != [] && !invitation, do: Wx.Grouping.choices(smart_kind(socket.assigns.view)), else: []),
       row_meta: Web.row_meta(open ++ done, user, local_date(socket)),
       # For load_detail/1: what the rows and the list's text are made from.
@@ -3613,34 +3612,25 @@ defmodule WxWeb.AppLive do
           </div>
         </div>
         <%!-- Only with something to filter, or the Agents switcher: Group By is in the ⋯ too. --%>
-        <div :if={@pills != [] or @agents_view} class="wx-pills" role="group" aria-label="Filter items">
+        <div :if={@pills != [] or @agents_view} class="wx-pills" id="pills" phx-hook="Pills">
+          <div class="wx-pill-list" role="group" aria-label="Filter items">
           <%!-- The Agents smart list: my agents' to-dos, or every agent's on lists I share. --%>
           <button :for={{scope, label} <- [{"mine", "My agents"}, {"everyone", "Everyone's"}]} :if={@agents_view} type="button" id={"agents-#{scope}"}
             class={["wx-pill", @agents_scope == scope && "wx-on"]} phx-click="agents_scope" phx-value-scope={scope} aria-pressed={to_string(@agents_scope == scope)}>{label}</button>
-          <%= for {{id, label, count}, i} <- Enum.with_index(@pills) do %>
-            <%!-- In a list with tags and kinds, All is a split button: its words pick All, its ▾ opens a menu (show the tags or the kinds). --%>
-            <div :if={i == 0 and @pills_menu} class={["wx-pill", "wx-pill-split", @filter_on == id && "wx-on"]} id="filter-all">
-              <button type="button" class="wx-pill-main" phx-click="filter" phx-value-id={id} aria-pressed={to_string(@filter_on == id)}>
-                {label} <span>{count}</span>
-              </button>
-              <details class="wx-pill-menu" id="filter-all-menu" phx-mounted={JS.ignore_attributes(["open"])}>
-                <summary aria-label="Show tags or types"><.icon name="icon-chevron-down-16" /></summary>
-                <div class="wx-menu" role="menu">
-                  <button :for={{mid, mlabel} <- [{"all", "All tags"}, {"types", "All types"}]} type="button" role="menuitemradio"
-                    aria-checked={to_string(id == mid)} phx-click={JS.push("filter", value: %{id: mid}) |> JS.remove_attribute("open", to: "#filter-all-menu")}>{mlabel}</button>
-                </div>
-              </details>
-            </div>
-            <button :if={not (i == 0 and @pills_menu)} class={["wx-pill", @filter_on == id && "wx-on"]} phx-click="filter" phx-value-id={id} aria-pressed={to_string(@filter_on == id)}>
-              {label} <span>{count}</span>
-            </button>
-          <% end %>
+          <%!-- Something picked: a × that shows everything again, then the picked pill (a tag and a kind are one, cut in two). --%>
+          <button :if={@filter_on != "all"} type="button" id="filter-clear" data-pill class="wx-pill wx-pill-round" phx-click="filter" phx-value-id="all" aria-label="Show everything" title="Show everything">
+            <.icon name="icon-xmark" />
+          </button>
+          <button :for={p <- @pills} type="button" id={"filter-" <> Base.url_encode64(p.id, padding: false)} data-pill class={["wx-pill", p.on && "wx-on", p.on && Enum.count(@pills, & &1.on) == 2 && "wx-joined"]}
+            phx-click="filter" phx-value-id={p.pick} aria-pressed={to_string(p.on)} aria-label={"#{p.label}, #{p.count}"}>{p.label}</button>
+          </div>
           <%!-- Group by, pinned at the right end: its menu picks what the rows are grouped by (Wx.Grouping). --%>
-          <details :if={@group_choices != []} class={["wx-pill", "wx-pill-group", @group_by != "none" && "wx-on"]} id="group-by" phx-mounted={JS.ignore_attributes(["open"])}>
-            <summary aria-label={if @group_by == "none", do: "Group by", else: "Grouped by #{String.downcase(Wx.Grouping.label(@group_by))}"}>
-              {Wx.Grouping.pill(@group_by)} <.icon name="icon-chevron-down-16" />
+          <details :if={@group_choices != []} class={["wx-pill-group", @group_by != "none" && "wx-grouped"]} id="group-by" phx-mounted={JS.ignore_attributes(["open"])}>
+            <summary class="wx-pill wx-pill-round" aria-label={group_words(@group_by)} title={group_words(@group_by)}>
+              <.icon name="icon-slider-horizontal-2" />
             </summary>
-            <div class="wx-menu" role="menu">
+            <div class="wx-menu" role="menu" aria-label="Group By">
+              <div class="wx-menu-note" aria-hidden="true">Group By</div>
               <button :for={by <- @group_choices} type="button" role="menuitemradio" aria-checked={to_string(by == @group_by)}
                 phx-click={JS.push("group", value: %{by: by}) |> JS.remove_attribute("open", to: "#group-by")}>{Wx.Grouping.label(by)}</button>
             </div>
@@ -4083,6 +4073,10 @@ defmodule WxWeb.AppLive do
   end
 
   # A Group by section of someone's to-dos (by person or agent): who it is, to draw whose agent; nil otherwise.
+  # What the Group by button says (WxCore's GroupPill.accessibilityLabel).
+  defp group_words("none"), do: "Group by"
+  defp group_words(by), do: "Grouped by " <> String.downcase(Wx.Grouping.label(by))
+
   defp section_member(users, "person:" <> id), do: Wx.MemberName.for_user(users, id)
   defp section_member(users, "agent:" <> id), do: Wx.MemberName.for_user(users, id)
   defp section_member(_users, _section), do: nil

@@ -1,52 +1,82 @@
 import Foundation
 
-/// The filter pills above a list. A list whose open items have tags: All, then one per tag
-/// ("#home"). Otherwise: All, To-dos, Pages, Links, then one per file type present (PDF, JPG…),
-/// only kinds that are there. A list with both (tags, and items of two kinds or more) shows its
-/// tags, and its All pill is a menu ("All tags", "All types") that switches to the kinds.
+/// The filter pills above a list: a pill per tag its open items have ("#home"), then one per kind
+/// (To-dos, Pages, Links, then each file type: PDF, JPG…) where there are two kinds or more. A picked
+/// pill stands alone after a × that clears it, with what narrows it once more beside it: a tag's
+/// kinds, or a kind's tags. At most one tag and one kind.
 /// `fixtures/item_filters.json`; the web's is `Wx.Web.item_bar`.
 public enum ItemFilter: Hashable, Sendable {
-    /// All, showing tags if there are any.
+    /// Nothing picked.
     case all
-    /// All, showing the kinds (in a list with tags too).
-    case allTypes
     case todos, pages, links
     case files(String)
     case tag(String)
+    /// A tag and a kind (`kind` is one of the kinds above).
+    indirect case both(tag: String, kind: ItemFilter)
 
     public var id: String {
         switch self {
         case .all: "all"
-        case .allTypes: "types"
         case .todos: "todos"
         case .pages: "pages"
         case .links: "links"
         case .files(let ext): "file:\(ext)"
         case .tag(let tag): "tag:\(tag)"
+        case .both(let tag, let kind): "tag:\(tag)|\(kind.id)"
         }
     }
 
     public init(id: String) {
         switch id {
-        case "types": self = .allTypes
         case "todos": self = .todos
         case "pages", "notes": self = .pages  // "notes": what it was called
         case "links": self = .links
         case let s where s.hasPrefix("file:"): self = .files(String(s.dropFirst(5)))
-        case let s where s.hasPrefix("tag:"): self = .tag(String(s.dropFirst(4)).lowercased())
+        case let s where s.hasPrefix("tag:"):
+            // A tag has no "|" in it (QuickAdd.hashtags).
+            let parts = s.dropFirst(4).split(separator: "|", maxSplits: 1).map(String.init)
+            self = ItemFilter.of(tag: parts.first?.lowercased(), kind: parts.count > 1 ? ItemFilter(id: parts[1]).kind : nil)
         default: self = .all
         }
     }
 
-    /// A pill's words (the All pill's depend on the bar: see `Bar`).
+    /// The filter for a tag, a kind, both, or neither.
+    static func of(tag: String?, kind: ItemFilter?) -> ItemFilter {
+        switch (tag, kind) {
+        case (let tag?, let kind?): .both(tag: tag, kind: kind)
+        case (let tag?, nil): .tag(tag)
+        case (nil, let kind?): kind
+        case (nil, nil): .all
+        }
+    }
+
+    /// The tag picked, if one is.
+    var tag: String? {
+        switch self {
+        case .tag(let tag), .both(let tag, _): tag
+        default: nil
+        }
+    }
+
+    /// The kind picked, if one is.
+    var kind: ItemFilter? {
+        switch self {
+        case .todos, .pages, .links, .files: self
+        case .both(_, let kind): kind
+        case .all, .tag: nil
+        }
+    }
+
+    /// A pill's words.
     public var label: String {
         switch self {
-        case .all, .allTypes: "All"
+        case .all: "All"
         case .todos: "To-dos"
         case .pages: "Pages"
         case .links: "Links"
         case .files(let ext): ext
         case .tag(let tag): "#" + tag
+        case .both(let tag, let kind): "#" + tag + ", " + kind.label
         }
     }
 
@@ -54,16 +84,8 @@ public enum ItemFilter: Hashable, Sendable {
     /// end, unless the title has it already (in any letters); any other filter leaves it as it
     /// is (fixtures/item_filters.json "adding"; the web's is `Wx.Web.adding_with_filter`).
     public func adding(_ title: String) -> String {
-        guard case .tag(let tag) = self, !QuickAdd.hashtags(in: title).contains(tag) else { return title }
+        guard let tag, !QuickAdd.hashtags(in: title).contains(tag) else { return title }
         return title.isEmpty ? "#" + tag : title + " #" + tag
-    }
-
-    /// A filter of the kinds (not a tag, not All).
-    var isType: Bool {
-        switch self {
-        case .allTypes, .todos, .pages, .links, .files: true
-        case .all, .tag: false
-        }
     }
 
     /// The file type an item shows: its first file's extension, upper-cased ("PDF").
@@ -94,70 +116,84 @@ public enum ItemFilter: Hashable, Sendable {
 
     public func matches(_ item: Item) -> Bool {
         switch self {
-        case .all, .allTypes: true
+        case .all: true
         case .todos: item.kind == .todo
         case .pages: item.kind == .page
         case .links: item.kind == .link
         case .files(let ext): item.fileType == ext
         case .tag(let tag): item.tags.contains(tag)
+        case .both(let tag, let kind): item.tags.contains(tag) && kind.matches(item)
         }
     }
 
     public func matches(_ task: TaskRecord, store: Store) -> Bool {
         switch self {
-        case .all, .allTypes: true
-        case .files: matches(Item(task, store: store))
+        case .all: true
+        case .files, .both(_, .files): matches(Item(task, store: store))
         default: matches(Item(kind: task.kind, title: task.title))
         }
     }
 
     public struct Pill: Equatable, Sendable {
+        /// The tag or kind it's for.
         public var filter: ItemFilter
         public var label: String
+        /// How many items show with it: now, for a picked one; after a tap, for another. Not drawn, read aloud.
         public var count: Int
+        /// It's picked.
+        public var on: Bool
+        /// What a tap on it picks. On a picked one, what's left without it.
+        public var pick: ItemFilter
     }
 
-    /// A list's pills, and the one that's on.
+    /// A list's pills, in the order they're drawn.
     public struct Bar: Equatable, Sendable {
         /// None: nothing to filter (no tags, and every item the same kind).
         public var pills: [Pill]
-        /// The pill that's on: the chosen one while it has a pill, otherwise All (a filter whose
-        /// pill went away never hides items).
+        /// The filter that applies: what's chosen of what still has items (a part whose items
+        /// went away falls away, so a filter never hides items without showing it).
         public var selected: ItemFilter
-        /// The All pill is a menu: "All tags" (`.all`) or "All types" (`.allTypes`).
-        public var switchable: Bool
-        /// Showing tags (not the kinds).
-        public var tags: Bool
+        /// The × before the pills, which clears what's picked.
+        public var clears: Bool { selected != .all }
+        /// A tag and a kind are picked: the two pills are drawn as one, cut in two.
+        public var joined: Bool { if case .both = selected { true } else { false } }
     }
 
-    /// The pills for a list's items, with counts (All first). Only open items count:
-    /// completed ones are tucked away at the bottom.
+    /// The pills for a list's items. Only open items count: completed ones are tucked away at the bottom.
     public static func bar(for items: [Item], chosen: ItemFilter) -> Bar {
         let open = items.filter { !$0.completed }
-        var tagCounts: [String: Int] = [:]
-        for item in open { for tag in item.tags { tagCounts[tag, default: 0] += 1 } }
-        var types: [Pill] = []
-        for (filter, kind) in [(ItemFilter.todos, TaskRecord.Kind.todo), (.pages, .page), (.links, .link)] {
-            let n = open.filter { $0.kind == kind }.count
-            if n > 0 { types.append(Pill(filter: filter, label: filter.label, count: n)) }
-        }
-        let fileTypes = open.compactMap(\.fileType)
-        for ext in Set(fileTypes).sorted() { types.append(Pill(filter: .files(ext), label: ext, count: fileTypes.filter { $0 == ext }.count)) }
+        let tags = Set(open.flatMap(\.tags)), kinds = kinds(of: open)
         // Kinds to filter: two or more (only to-dos, say, is nothing to filter).
-        let hasTypes = types.count > 1, hasTags = !tagCounts.isEmpty
-        let switchable = hasTags && hasTypes
-        let showTags = hasTags && !(hasTypes && chosen.isType)
-        let pills: [Pill]
-        if showTags {
-            pills = [Pill(filter: .all, label: switchable ? "All tags" : "All", count: open.count)]
-                + tagCounts.keys.sorted().map { Pill(filter: .tag($0), label: "#" + $0, count: tagCounts[$0] ?? 0) }
-        } else if hasTypes {
-            pills = [Pill(filter: switchable ? .allTypes : .all, label: switchable ? "All types" : "All", count: open.count)] + types
-        } else {
-            pills = []
+        var kind = kinds.count > 1 ? chosen.kind.flatMap { kinds.contains($0) ? $0 : nil } : nil
+        let tag = chosen.tag.flatMap { tags.contains($0) ? $0 : nil }
+        if !open.contains(where: of(tag: tag, kind: kind).matches) { kind = nil }
+        let selected = of(tag: tag, kind: kind), shown = open.filter(selected.matches)
+
+        func on(_ filter: ItemFilter, leaves: ItemFilter) -> Pill {
+            Pill(filter: filter, label: filter.label, count: shown.count, on: true, pick: leaves)
         }
-        let selected = pills.contains { $0.filter == chosen } ? chosen : (pills.first?.filter ?? .all)
-        return Bar(pills: pills, selected: selected, switchable: switchable, tags: showTags)
+        func off(_ filter: ItemFilter, picks: ItemFilter) -> Pill {
+            Pill(filter: filter, label: filter.label, count: open.filter(picks.matches).count, on: false, pick: picks)
+        }
+        let pills: [Pill]
+        switch (tag, kind) {
+        case (let tag?, let kind?):
+            pills = [on(.tag(tag), leaves: kind), on(kind, leaves: .tag(tag))]
+        case (let tag?, nil):
+            let its = Self.kinds(of: shown)
+            pills = [on(.tag(tag), leaves: .all)] + (its.count > 1 ? its.map { off($0, picks: .both(tag: tag, kind: $0)) } : [])
+        case (nil, let kind?):
+            pills = [on(kind, leaves: .all)] + Set(shown.flatMap(\.tags)).sorted().map { off(.tag($0), picks: .both(tag: $0, kind: kind)) }
+        case (nil, nil):
+            pills = tags.sorted().map { off(.tag($0), picks: .tag($0)) } + (kinds.count > 1 ? kinds.map { off($0, picks: $0) } : [])
+        }
+        return Bar(pills: pills, selected: selected)
+    }
+
+    /// The kinds of these items: To-dos, Pages, Links, then the file types by name.
+    static func kinds(of items: [Item]) -> [ItemFilter] {
+        [ItemFilter.todos, .pages, .links].filter { kind in items.contains(where: kind.matches) }
+            + Set(items.compactMap(\.fileType)).sorted().map { .files($0) }
     }
 
     public static func bar(for tasks: [TaskRecord], chosen: ItemFilter, store: Store) -> Bar {

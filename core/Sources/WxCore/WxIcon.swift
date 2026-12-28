@@ -17,7 +17,7 @@ public enum WxIcon {
         "hero-x-mark", "increase.indent", "infinity", "ipad", "iphone", "italic", "key", "link", "link.16", "link.break", "list.bullet", "list.number",
         "magnifyingglass", "mic", "minus", "music.note", "my.day", "note.text", "option", "option.16", "paperclip", "pencil", "person", "person.16", "person.2.16",
         "person.crop.circle", "person.crop.circle.16", "photo", "play.fill", "plus", "questionmark", "rectangle.grid.1x2", "rectangle.portrait.and.arrow.right", "return", "return.16",
-        "ribbon", "safari", "shift", "shift.16", "sidebar.left", "someday", "sparkle", "sparkles", "speaker.wave.2", "square", "square.and.arrow.up",
+        "ribbon", "safari", "shift", "shift.16", "sidebar.left", "slider.horizontal.2", "slider.horizontal.2.16", "someday", "sparkle", "sparkles", "speaker.wave.2", "square", "square.and.arrow.up",
         "square.and.pencil", "star", "star.fill", "terminal", "text.insert", "text.quote", "textformat.size",
         "textformat.size.larger", "themes", "tomorrow", "trash", "tray", "underline", "waveform", "xmark", "xmark.square", "xmark.square.16"
     ]

@@ -1,6 +1,6 @@
 defmodule Wx.Grouping do
   @moduledoc """
-  Group by (WxCore's Grouping, for the web): the pill pinned at the right end of a list's
+  Group by (WxCore's Grouping, for the web): the round button at the right end of a list's
   pills, and the sections it makes, drawn like the smart lists grouped by list. The cases
   are in fixtures/grouping.json, which WxCore passes too.
 
@@ -25,10 +25,6 @@ defmodule Wx.Grouping do
   @labels %{"none" => "None", "list" => "List", "tag" => "Tag", "date" => "Date", "added" => "Date added", "person" => "Person", "agent" => "Agent", "status" => "Agent status"}
 
   def label(by), do: Map.fetch!(@labels, by)
-
-  @doc "The pill: \"Group by\" when nothing's grouped, else what it groups by (\"By date\")."
-  def pill("none"), do: "Group by"
-  def pill(by), do: "By " <> String.downcase(label(by))
 
   @doc "What a view offers: a list (nil) or a smart list's kind."
   def choices(nil), do: ~w(none tag date added person agent status)

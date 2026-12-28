@@ -40,8 +40,8 @@ struct MixedDefaultTests {
         try await engine.updateTask(done.id) { $0.completed = true }
         #expect(try pills() == [])  // links, and a completed to-do: still one kind showing
         let open = try await engine.createTask(listID: list.id, title: "Call the tiler")
-        #expect(try pills() == ["all", "todos", "links"])
-        #expect(try bar().pills.first?.count == 3)  // All counts open items
+        #expect(try pills() == ["todos", "links"])
+        #expect(try bar().pills.map(\.count) == [1, 2])  // open items
         try await engine.updateTask(open.id) { $0.completed = true }
         #expect(try pills() == [])
     }

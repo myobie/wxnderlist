@@ -963,8 +963,8 @@ struct PeopleRow: View {
     }
 }
 
-/// The filter pills above a list (WxCore ItemFilter.Bar): All, then tags or kinds, with counts.
-/// In a list with both, the All pill is a menu that switches between them.
+/// The filter pills above a list (WxCore ItemFilter.Bar): tags, then kinds. A picked one stands
+/// alone after a × that clears it, with what narrows it once more beside it.
 struct FilterPills: View {
     let session: Session
     let place: Place
@@ -974,17 +974,19 @@ struct FilterPills: View {
         let _ = session.version
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(bar.pills, id: \.filter.id) { pill in
-                    let on = pill.filter == bar.selected
-                    if bar.switchable && (pill.filter == .all || pill.filter == .allTypes) {
-                        Menu {
-                            Button("All tags") { session.pick(.all, in: place) }
-                            Button("All types") { session.pick(.allTypes, in: place) }
-                        } label: { label(pill, on: on, menu: true) }
-                    } else {
-                        Button { session.pick(pill.filter, in: place) } label: { label(pill, on: on, menu: false) }
-                            .buttonStyle(.plain)
+                if bar.clears {
+                    Button { session.pick(.all, in: place) } label: {
+                        WxImage("xmark", size: 20).foregroundStyle(Color(css: colors.fgSecondary))
+                            .frame(width: 32, height: 32)
+                            .background(Color(css: colors.fillBase))
+                            .clipShape(Circle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Show everything")
+                }
+                ForEach(bar.pills, id: \.filter.id) { pill in
+                    Button { session.pick(pill.pick, in: place) } label: { label(pill) }
+                        .buttonStyle(.plain)
                 }
             }
         }
@@ -992,18 +994,14 @@ struct FilterPills: View {
 
     var colors: ColorSet.Colors { session.colors }
 
-    func label(_ pill: ItemFilter.Pill, on: Bool, menu: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(pill.label)
-            Text("\(pill.count)").foregroundStyle(on ? Color(css: colors.onFilterOn).opacity(0.8) : Color(css: colors.fgSecondary))
-            if menu { Image(systemName: "chevron.down").font(.caption) }
-        }
-        .font(.subheadline)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .foregroundStyle(on ? Color(css: colors.onFilterOn) : Color(css: colors.fgPrimary))
-        .background(on ? Color(css: colors.filterOn) : Color(css: colors.fillBase))
-        .clipShape(Capsule())
+    func label(_ pill: ItemFilter.Pill) -> some View {
+        Text(pill.label)
+            .font(.subheadline)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(pill.on ? Color(css: colors.onFilterOn) : Color(css: colors.fgPrimary))
+            .background(pill.on ? Color(css: colors.filterOn) : Color(css: colors.fillBase))
+            .clipShape(Capsule())
     }
 }
 
