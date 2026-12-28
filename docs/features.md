@@ -68,7 +68,7 @@ What Wxnderlist does, and where: on the Mac, the iPhone and iPad, and the web. "
 | A row's menu | Mac · iPhone · web | Right-click a row (press and hold on the iPhone): Complete, Star, Turn Into Page or To-Do, Due Today, Due Tomorrow, Remove Due Date, Copy Link, Delete. The Mac's also has Assign To and Copy. Move to List (Mac, iPhone, and an open to-do on Android) has the lists as the sidebar does, in their folders. |
 | Select several | Mac · web | Shift- and ⌘-click, then complete, star, move, date or delete together. |
 | Complete | Mac · iPhone · web | Checkbox and a sound. |
-| Delete with undo | Mac · iPhone · web | An undo toast after deleting. On the web, ⌘⌫ (Ctrl+Backspace) asks in place first. |
+| Delete with undo | Mac · iPhone · web | A small Undo at the bottom for 6 seconds (`Toast` in WxCore, `Wx.Toast`). On the iPhone and the web, completing has one too. Several soon after each other: one Undo for all on the iPhone and the web; on the Mac, Undo takes back the last one. On the web, ⌘⌫ (Ctrl+Backspace) asks in place first. |
 | Who did what | Mac · iPhone · web | Who created it and when, who completed it. |
 | History | Mac · iPhone · web | What changed in a to-do or list, who changed it and when, drawn like Activity. Each change but the newest (how things are now) has Restore and, in a list's history, List to here: the card's right-click menu (Mac), press and hold (iPhone), on hover (web). |
 | Copy as text | Mac · iPhone · web | Copy to-dos as plain text. |

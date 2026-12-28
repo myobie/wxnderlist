@@ -107,6 +107,8 @@ struct TaskDetailView: View {
                                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { scroll(to: "comments", proxy) }
                                 }
                             }
+                            .onAppear { ToastPlace.shared.bubbles += 1 }
+                            .onDisappear { ToastPlace.shared.bubbles -= 1 }
                         }
                         navigation(task, swatch: swatch, proxy: proxy)
                     }

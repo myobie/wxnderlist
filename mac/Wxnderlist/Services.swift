@@ -56,7 +56,7 @@ final class ServicesProvider: NSObject {
                 await engine.describeLinks(of: added)
             }
             let place = target == inbox.id ? "your Inbox" : ((try? model.store.fetch(ListRecord.self, id: target))??.title ?? "the list")
-            NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": "Added “\(item.title)” to \(place)"])
+            model.say(.done("Added", message: "Added “\(item.title)” to \(place)"))
         } catch {
             model.present(error)
         }

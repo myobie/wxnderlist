@@ -187,11 +187,31 @@
 .wx-sidebar .wx-drop-into { box-shadow: inset 0 0 0 2px var(--buttons); border-radius: 8px; }
 .wx-bulk { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.95); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
 .wx-bulk button { padding: 3px 9px; border-radius: 6px; background: #eef2f7; }
-.wx-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: rgba(30,30,32,.94); color: white; border-radius: 22px; padding: 9px 16px; display: flex; gap: 12px; align-items: center; box-shadow: 0 6px 24px rgba(0,0,0,.3); }
-.wx-toast button { color: #8ab4ff; font-weight: 600; } .wx-toast .wx-quiet { color: #aaa; }
+/* The messages at the bottom (Wx.Toast): a small glass pill over the list, one at a time (the last one there). */
+.wx-toasts { position: fixed; inset: auto 0 14px; z-index: 25; display: flex; justify-content: center; pointer-events: none; }
+.wx-app { position: relative; }
+.wx-app > .wx-toasts { position: absolute; grid-column: 2 / 3; grid-row: 1; }
+.wx-toasts > .wx-toast:has(~ .wx-toast:not([hidden])) { display: none; }
+.wx-toast { box-sizing: border-box; display: flex; align-items: center; gap: 5px; width: max-content; max-width: min(420px, calc(100% - 32px)); min-height: 28px; margin: 0; padding: 4px 12px 4px 9px; border: none; border-radius: 14px;
+  color: var(--fg-primary, CanvasText); font-size: 12px; font-weight: 600; line-height: 16px; text-align: left; pointer-events: auto;
+  background: color-mix(in srgb, var(--bg-raised, Canvas) 72%, transparent); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 0 0 .5px color-mix(in srgb, var(--fg-primary, CanvasText) 14%, transparent), 0 2px 12px rgba(0,0,0,.14); }
+.wx-toast[hidden] { display: none; }
+.wx-toast-icon { flex: none; width: 16px; height: 16px; color: var(--fg-secondary, GrayText); }
+button.wx-toast .wx-toast-icon { color: inherit; }
+.wx-toast-problem .wx-toast-icon { color: var(--fg-danger, #c8322b); }
+.wx-toast-words { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.wx-toast button { position: relative; flex: none; padding: 0 5px; background: none; color: inherit; font: inherit; } .wx-toast .wx-toast-close { color: var(--fg-secondary, GrayText); }
+.wx-toast button:last-child { margin-right: -5px; }
 /* "Delete …?" (⌘⌫): Delete stands out, and shows its focus ring (Return answers it). */
-.wx-toast.wx-confirm .wx-danger { padding: 3px 12px; border-radius: 12px; }
-.wx-toast.wx-confirm button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+.wx-toast.wx-confirm .wx-danger { color: var(--fg-danger, #c8322b); border-radius: 8px; }
+button.wx-toast:focus-visible, .wx-toast button:focus-visible { outline: 2px solid var(--buttons, Highlight); outline-offset: 1px; }
+#copied-note { display: contents; }
+.wx-toast.wx-copied { position: fixed; inset: auto auto 14px 50%; transform: translateX(-50%); }
+@media (prefers-reduced-motion: no-preference) {
+  .wx-toast { transition: opacity .2s, translate .2s; }
+  @starting-style { .wx-toast { opacity: 0; translate: 0 6px; } }
+}
 .wx-tag { color: #2c6fb7; text-decoration: none; } .wx-tag:hover { text-decoration: underline; }
 .wx-tags { display: flex; gap: 6px; } .wx-tags .wx-tag { background: #e8f0fb; border-radius: 10px; padding: 1px 8px; font-size: 12px; }
 .wx-thumb { display: block; max-width: 100%; max-height: 180px; border-radius: 8px; margin: 4px 0; }
@@ -1417,6 +1437,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 @media (max-width: 1023px) {
   .wx-app[data-screen=detail] { grid-template-columns: minmax(0, 1fr) 380px; }
   .wx-app[data-screen=detail] .wx-sidebar { display: none; }
+  .wx-app[data-screen=detail] > .wx-toasts { grid-column: 1 / 2; }
   .wx-app .wx-detail { flex-direction: column; height: auto; min-height: 0; }
   .wx-app .wx-detail .wx-back { display: flex; flex: none; margin-top: -8px; }
   .wx-app .wx-card { min-height: 0; }
@@ -1626,9 +1647,14 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-act-foot { flex-wrap: wrap; align-items: center; font-size: 14px; }
   .wx-act-foot a { min-height: 44px; display: inline-flex; align-items: center; }
 
-  .wx-toast { bottom: calc(16px + env(safe-area-inset-bottom) + var(--kb, 0px)); width: max-content; max-width: calc(100vw - 32px); z-index: 25; }
-  .wx-toast button { min-height: 44px; min-width: 44px; }
-  .toast .alert { width: auto; max-width: calc(100vw - 2rem); }
+  .wx-toasts, .wx-app > .wx-toasts, .wx-toast.wx-copied { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
+  /* Over the to-do's comment field. */
+  .wx-app[data-screen=detail] > .wx-toasts { bottom: calc(76px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
+  .wx-toast { min-height: 36px; padding: 6px 15px 6px 12px; border-radius: 18px; font-size: 15px; line-height: 20px; }
+  .wx-toast-icon { width: 18px; height: 18px; }
+  /* 44 to tap, though it's drawn smaller. */
+  button.wx-toast { position: relative; } button.wx-toast::after, .wx-toast button::after { content: ""; position: absolute; inset: -4px 0; }
+  .wx-toast button::after { inset: -12px -4px; }
 
   /* Settings: the whole screen. The sections, then the one opened. */
   .wx-settings { width: 100%; height: var(--app-h, 100dvh); margin: 0; border: 0; border-radius: 0; font-size: 16px; overflow-wrap: anywhere; }

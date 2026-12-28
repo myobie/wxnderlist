@@ -95,7 +95,7 @@ extension Session {
             saved.email = email
             try? saved.save()
             keepEmail = ""
-            showToast("Your lists are kept. Sign in anywhere with \(email).")
+            showToast(.done("Your lists are kept. Sign in anywhere with \(email)."))
         } catch { keepProblem = Session.describe(error) }
     }
 }

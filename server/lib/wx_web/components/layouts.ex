@@ -15,9 +15,13 @@ defmodule WxWeb.Layouts do
   attr :id, :string, default: "flash-group", doc: "the optional id of flash container"
   attr :connection, :boolean, default: true, doc: "toasts when the connection drops (the app shows an icon instead)"
 
+  slot :before, doc: "messages any flash goes before"
+  slot :inner_block, doc: "messages that go before any flash"
+
   def flash_group(assigns) do
     ~H"""
-    <div id={@id} aria-live="polite">
+    <div id={@id} class="wx-toasts" aria-live="polite">
+      {render_slot(@before)}
       <.flash kind={:info} flash={@flash} />
       <.flash kind={:error} flash={@flash} />
 
