@@ -18,8 +18,6 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     let field = MessageField()
     let send = NSButton(title: "", target: nil, action: nil)
     let mentionList = MentionList()
-    /// Where the box would be, for someone who can only view the list.
-    let readOnly = NSTextField(labelWithString: "")
     /// Esc in the box.
     var onClose: (() -> Void)?
 
@@ -103,7 +101,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             v.translatesAutoresizingMaskIntoConstraints = false
             well.addSubview(v)
         }
-        for v in [titleLabel, people, addButton, scroll, empty, well, readOnly] as [NSView] {
+        for v in [titleLabel, people, addButton, scroll, empty, well] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -133,9 +131,6 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             well.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
             well.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad),
             well.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -pad),
-            readOnly.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            readOnly.trailingAnchor.constraint(lessThanOrEqualTo: well.trailingAnchor),
-            readOnly.centerYAnchor.constraint(equalTo: well.bottomAnchor, constant: -L.controls / 2),
             wellHeight, fieldTop, fieldBottom,
             field.leadingAnchor.constraint(equalTo: well.leadingAnchor, constant: L.commentFieldLeft),
             field.trailingAnchor.constraint(equalTo: send.leadingAnchor, constant: -6),
@@ -190,11 +185,6 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         drawRows(pane, palette: palette, themed: themed, now: now)
         drawEmpty(pane, palette: palette)
         scroll.isHidden = pane.isEmpty
-        well.isHidden = !pane.canWrite
-        // (An empty chat says it in its own words.)
-        readOnly.isHidden = pane.canWrite || pane.isEmpty
-        readOnly.attributedStringValue = NSAttributedString(string: String(localized: "You can only view this list."), attributes: [
-            .font: palette.font(13), .foregroundColor: palette.fgSecondary])
         drawBox(pane, palette: palette)
 
         if opening {
@@ -425,10 +415,13 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         field.draw(palette)
         let line = NSMutableParagraphStyle()
         line.lineBreakMode = .byTruncatingTail
-        field.placeholderAttributedString = NSAttributedString(string: String(localized: "Message \(pane.title)…"), attributes: [
-            .foregroundColor: palette.detailActions, .font: palette.font(14), .paragraphStyle: line])
+        // Someone who can only view the list: the box is there, off, and says why.
+        field.isEnabled = pane.canWrite
+        let words = pane.canWrite ? String(localized: "Message \(pane.title)…") : String(localized: "You can only view this list")
+        field.placeholderAttributedString = NSAttributedString(string: words, attributes: [
+            .foregroundColor: pane.canWrite ? palette.detailActions : palette.fgTertiary, .font: palette.font(14), .paragraphStyle: line])
         // Another list's, or one that couldn't be sent: what's written comes from the model.
-        let draft = model.chatDraft(pane.listID)
+        let draft = pane.canWrite ? model.chatDraft(pane.listID) : ""
         if field.markdown != draft {
             field.markdown = draft
             // (A bare link in it is a title now: kept that way, or each drawing would write it again.)
