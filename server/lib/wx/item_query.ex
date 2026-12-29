@@ -90,17 +90,17 @@ defmodule Wx.ItemQuery do
   What a smart list looks for, from its `smart_query.<kind>` setting: "auto" (or none) is its own; "?" and
   a query is the person's. Completed always has what's completed, and Agents what an agent has.
   """
-  def smart(kind, "?" <> text) do
-    query = parse(text)
+  def smart(kind, "?" <> text), do: text |> parse() |> kept(kind)
+  def smart(kind, _), do: standard(kind)
 
+  @doc "With what the smart list always looks for."
+  def kept(%__MODULE__{} = query, kind) do
     case kind do
       "completed" -> add(query, {:is, "completed"})
       "agents" -> if(Enum.any?(query.pills, &agent?/1), do: query, else: add(query, {:assigned, "my-agents"}))
       _ -> query
     end
   end
-
-  def smart(kind, _), do: standard(kind)
 
   @doc "The pills a smart list always has, whatever else it's narrowed to."
   def fixed(%__MODULE__{}, "completed"), do: [{:is, "completed"}]

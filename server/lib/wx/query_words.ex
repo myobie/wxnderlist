@@ -164,6 +164,9 @@ defmodule Wx.QueryTyping do
     end
   end
 
+  @doc "The query changed elsewhere (Save, Use Default, another device): what's typed stays when it says the same."
+  def show(%ItemQuery{} = query, text), do: if(read(text).words == query.words, do: text, else: query.words)
+
   @doc """
   What's typed, as a search: a pill written out ("due:today") counts once a space follows it, and one that's half
   written ("due:to") is no word to look for.
