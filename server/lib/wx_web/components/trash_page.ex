@@ -26,7 +26,7 @@ defmodule WxWeb.TrashPage do
             </button>
             <div :if={row.kind != "task"} class="wx-trash-words"><.words row={row} /></div>
             <button :if={row.put_back} type="button" id={"put-back-#{row.id}"} phx-click="trash_put_back" phx-value-id={row.id} phx-value-kind={row.kind} aria-label={"Put back #{row.title}"}>Put Back</button>
-            <button :if={row.delete} type="button" id={"delete-now-#{row.id}"} class="wx-trash-delete" phx-click="trash_ask" phx-value-id={row.id} title="Delete Now…" aria-label={"Delete #{row.title} now"}><.icon name="icon-hero-x-mark" /></button>
+            <button :if={row.delete} type="button" id={"delete-now-#{row.id}"} class="wx-trash-delete" phx-click="trash_ask" phx-value-id={row.id} title="Delete Now…" aria-label={"Delete #{row.title} now"}><.icon name="icon-trash" /></button>
           </div>
           <div :if={@open == row.id} class="wx-trash-read" id={"trash-read-#{row.id}"}>
             <p :if={@reading == []} class="wx-trash-dim">Nothing else in it.</p>

@@ -103,7 +103,7 @@ defmodule Wx.PreferencesTest do
 
   test "a smart list's Group By setting takes what it offers, and auto for its default" do
     kinds = for "group_by." <> kind <- Map.keys(Wx.Setting.allowed()), do: kind
-    offering = for "smart_list." <> kind <- Map.keys(Wx.Setting.allowed()), Wx.Grouping.choices(kind) != [], do: kind
+    offering = for "smart_list." <> kind <- Map.keys(Wx.Setting.allowed()), Wx.Grouping.choices(kind) != [], kind != "trash", do: kind
     assert Enum.sort(kinds) == Enum.sort(offering)
 
     for kind <- kinds do

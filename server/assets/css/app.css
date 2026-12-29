@@ -619,18 +619,20 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-trash ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .wx-trash li { border-radius: var(--row-radius); background: var(--bg-raised); color: var(--fg-primary); }
 .wx-trash-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 7px 10px 7px 13px; }
-.wx-trash-icon { flex: none; width: 18px; height: 18px; margin-right: 4px; color: var(--quiet); }
+.wx-trash-icon { flex: none; width: 18px; height: 18px; margin-right: 4px; color: var(--fg-secondary); }
 .wx-trash-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; } button.wx-trash-words { cursor: pointer; }
 .wx-trash-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } [aria-expanded=true] > .wx-trash-title { white-space: normal; overflow-wrap: anywhere; }
-.wx-trash-about { font-size: 12px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wx-trash-about { font-size: 12px; line-height: 1.35; color: var(--fg-secondary); overflow-wrap: anywhere; }
 .wx-trash-row > button:not(.wx-trash-words), #empty-trash { flex: none; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; color: var(--fg-primary); background: var(--bg-base); }
 #empty-trash { background: var(--bg-raised); }
-.wx-trash-row > .wx-trash-delete.wx-trash-delete { width: 28px; padding: 0; display: grid; place-items: center; background: none; color: var(--quiet); } .wx-trash-delete > span { width: 16px; height: 16px; }
+.wx-trash-row > .wx-trash-delete.wx-trash-delete { width: 28px; padding: 0; display: grid; place-items: center; background: none; color: var(--fg-secondary); } .wx-trash-delete > span { width: 16px; height: 16px; }
 .wx-trash-read { display: flex; flex-direction: column; gap: 6px; padding: 2px 16px 14px 43px; font-size: 14px; overflow-wrap: anywhere; user-select: text; }
 .wx-trash-read > * { margin: 0; white-space: pre-wrap; } .wx-trash-read h2 { font-size: 18px; font-weight: 700; } .wx-trash-read h3 { font-size: 15px; font-weight: 600; }
-.wx-trash-read hr { width: 100%; height: 1px; border: 0; background: var(--line); } .wx-trash-read blockquote { padding-left: 10px; border-left: 2px solid var(--line); color: var(--quiet); }
-.wx-trash-read .wx-trash-marked { display: flex; gap: 8px; white-space: normal; } .wx-trash-marked [class*=icon-] { width: 16px; height: 16px; margin-top: 2px; color: var(--quiet); flex: none; } .wx-trash-dim { color: var(--quiet); }
-.wx-trash-done > span:last-child { text-decoration: line-through; color: var(--quiet); } .wx-trash-comment { display: flex; flex-direction: column; margin-top: 4px; } .wx-trash-comment strong { font-size: 12px; font-weight: 600; color: var(--quiet); }
+.wx-trash-read hr { width: 100%; height: 1px; border: 0; background: var(--border-base); } .wx-trash-read blockquote { padding-left: 10px; border-left: 2px solid var(--border-base); color: var(--fg-secondary); }
+.wx-trash-read .wx-trash-marked { display: flex; gap: 8px; white-space: normal; } .wx-trash-marked [class*=icon-] { width: 16px; height: 16px; margin-top: 2px; color: var(--fg-secondary); flex: none; } .wx-trash-dim { color: var(--fg-secondary); }
+.wx-trash-done > span:last-child { text-decoration: line-through; color: var(--fg-secondary); } .wx-trash-comment { display: flex; flex-direction: column; margin-top: 4px; } .wx-trash-comment strong { font-size: 12px; font-weight: 600; color: var(--fg-secondary); }
+#trash-ask p { margin: 0 0 16px; } #trash-ask .wx-row { justify-content: flex-end; gap: 8px; }
+#trash-ask .wx-row button { height: 32px; padding: 0 14px; border-radius: 16px; font-size: 13px; font-weight: 500; color: var(--fg-primary); background: var(--bg-base); }
 .wx-app .wx-smart-search { margin: 0 0 10px; font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; }
 .wx-app .wx-pills { position: relative; display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; }
 /* Pills on their way out, under the row. */

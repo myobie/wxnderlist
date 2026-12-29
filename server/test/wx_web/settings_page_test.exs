@@ -111,8 +111,8 @@ defmodule WxWeb.SettingsPageTest do
   test "every smart list is in Lists, in the sidebar's order, with the sidebar's icon" do
     {:ok, _, html} = live(sign_in(user!("ann")), "/app/settings/lists")
     page = LazyHTML.from_document(html)
-    assert page |> LazyHTML.query("#smart-lists label") |> Enum.map(&LazyHTML.text/1) == ["Assigned to me", "Starred", "Today", "Tomorrow", "Agents", "All", "Completed"]
-    assert page |> LazyHTML.query("#smart-lists .wx-nav-icon") |> LazyHTML.attribute("class") == for(k <- ~w(assigned starred today tomorrow agents all completed), do: WxWeb.AppLive.smart_icon(k) <> " wx-nav-icon")
+    assert page |> LazyHTML.query("#smart-lists label") |> Enum.map(&LazyHTML.text/1) == ["Assigned to me", "Starred", "Today", "Tomorrow", "Agents", "All", "Completed", "Trash"]
+    assert page |> LazyHTML.query("#smart-lists .wx-nav-icon") |> LazyHTML.attribute("class") == for(k <- ~w(assigned starred today tomorrow agents all completed), do: WxWeb.AppLive.smart_icon(k) <> " wx-nav-icon") ++ ["icon-trash wx-nav-icon"]
   end
 
   test "coming back from Stripe: the old address opens Support Us, which says thank you" do

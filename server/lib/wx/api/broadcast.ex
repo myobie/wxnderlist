@@ -99,5 +99,8 @@ defmodule Wx.Api.Broadcast do
     if MapSet.member?(readable, {user_id, list_id}), do: Json.encode(row), else: Json.gone(row)
   end
 
+  # A person who hasn't accepted yet, for whoever invited them: with the email that was invited, as when it's read.
+  defp visible_form(%Wx.User{} = row, user_id, _readable), do: [row] |> Wx.UserEmails.as_seen_by(user_id) |> hd() |> Json.encode()
+
   defp visible_form(row, _user_id, _readable), do: Json.encode(row)
 end

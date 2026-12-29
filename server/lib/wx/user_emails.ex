@@ -75,8 +75,8 @@ defmodule Wx.UserEmails do
   now decides; if nothing, what they once shared. Invitations from before addresses were
   kept show the main email when it's the account's only one, else none.
 
-  Live updates and previews of who gains access don't need this: they only ever have
-  people who accepted.
+  Live updates show people this way too (`Wx.Api.Broadcast`). Previews of who gains access
+  don't need it: they only ever have people who accepted.
   """
   def as_seen_by(users, viewer_id) do
     ids = for %User{kind: "person", id: id} <- users, id != viewer_id, do: id

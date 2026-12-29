@@ -63,13 +63,13 @@ defmodule Wx.InvitedEmailTest do
         assert email(bob, ann) == ann.email
       end
 
-      test "live: a new name reaches only people they've accepted with", %{ann: ann, bob: bob} do
+      test "live: a new name reaches whoever invited them with the typed address, and the main one only once it's accepted", %{ann: ann, bob: bob} do
         m = invite!(bob, unquote(path), target(bob, unquote(path)), @typed)
         Phoenix.PubSub.subscribe(Wx.PubSub, "user:#{bob.id}")
         rename = fn name -> {:ok, _} = Router.call("PUT", "users/#{ann.id}", %{"revision" => reload(ann).revision, "name" => name}, ann) end
 
         rename.("Ann A")
-        refute_received {:wx_change, %{objects: [%{type: "user"} | _]}}
+        assert_received {:wx_change, %{objects: [%{type: "user", name: "Ann A", email: @typed}]}}
 
         {:ok, %{objects: [m]}} = Router.call("GET", unquote(path), %{"ids" => [m.id]}, ann)
         accept!(ann, unquote(path), m)
