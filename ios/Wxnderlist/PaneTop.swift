@@ -33,7 +33,7 @@ struct HomeTop: ViewModifier {
                 .toolbar(.hidden, for: .navigationBar)
         } else {
             content
-                .searchable(text: $session.searchQuery, prompt: "Search or type a command")
+                .searchable(text: $session.searchQuery, isPresented: $session.searchingLists, prompt: "Search or type a command")
                 .safeAreaInset(edge: .bottom, spacing: 0) { HomeOffers() }
                 .background(SearchFieldFont(design: session.swatch.appearance.font.design))
                 .barTitleWhenScrolled(title)

@@ -36,6 +36,7 @@ extension Session {
 
     func open(search edit: QueryEdit, typing: Bool = false) {
         searchQuery = ""
+        searchingLists = false
         queryEdit = edit
         if path != [.search] { path = [.search] }
         focusQuery = typing

@@ -86,7 +86,7 @@ extension SidebarViewController: NSMenuDelegate {
                     case .copyAsText: #selector(copyItemAsText(_:))
                     case .shareAsText: #selector(shareItemAsText(_:))
                     case .leave: #selector(deleteItem(_:))
-                    case .groupBy, .sortBy, .moveToFolder, .moveToSharedFolder: nil
+                    case .groupBy, .sortBy, .moveToFolder, .moveToSharedFolder, .editQuery, .useDefault, .saveSearch, .deleteSearch: nil
                     }
                     let menuItem = NSMenuItem(title: String(localized: String.LocalizationValue(item.title)), action: action, keyEquivalent: "")
                     menuItem.target = self

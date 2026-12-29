@@ -632,7 +632,8 @@ struct HomeView: View {
         case .list(let id): TasksView(selection: .list(id))
         case .smart(let kind): TasksView(selection: .smart(kind))
         case .saved(let id): TasksView(selection: .saved(id)).id(id)
-        case .search: TasksView(selection: .search)
+        // Not in the overview (DeckView), and with nothing above its name either: Back is at the bottom.
+        case .search: TasksView(selection: .search).toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden(true)
         // Keyed by the to-do: replacing one detail with another starts fresh.
         case .task(let id): TaskDetailView(taskID: id).id(id)
         case .folderInvitation(let id): FolderInvitationView(membershipID: id).id(id)

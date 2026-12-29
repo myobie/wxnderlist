@@ -1948,6 +1948,7 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard went away")
         XCTAssert(app.buttons["Water the roses #plants"].firstMatch.waitForExistence(timeout: 5), "the starred to-do isn't found:\n\(app.debugDescription)")
         XCTAssertFalse(app.buttons["Fix the gate"].exists)
+        XCTAssertFalse(app.navigationBars.firstMatch.exists, "there's a bar above its name")
 
         // A second pill by Return, and Backspace takes it out again.
         field.typeText("#plants\n")
@@ -1988,8 +1989,15 @@ final class TouchTests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Starred things'")).firstMatch
         XCTAssert(row.waitForExistence(timeout: 5), "it isn't in the lists:\n\(app.debugDescription)")
         XCTAssertLessThan(row.frame.minY, app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Garden'")).firstMatch.frame.minY)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "back at the lists, their search is still open")
         waitForStill(row)
         keep(app, "kept")
+        // The screen's edge goes back from a search too.
+        row.tap()
+        XCTAssert(field.waitForExistence(timeout: 5), "it didn't open")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssert(row.waitForExistence(timeout: 5) && field.waitForNonExistence(timeout: 5), "the edge didn't go back")
+        waitForStill(row)
         row.press(forDuration: 1.2)
         app.buttons["Delete Saved Search…"].firstMatch.tap()
         XCTAssert(app.alerts.buttons["Delete"].waitForExistence(timeout: 5), "it isn't asked first")

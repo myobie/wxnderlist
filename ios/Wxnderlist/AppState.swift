@@ -280,6 +280,8 @@ final class Session {
     }
     /// What's typed in the lists' own search field.
     var searchQuery = ""
+    /// An iPhone's lists are being searched: the system's field is open, with its ×.
+    var searchingLists = false
     /// The open search as it's being changed (QueryField.swift); nil: as it's kept.
     var queryEdit: QueryEdit?
     /// The open search's field is to take the keyboard.
