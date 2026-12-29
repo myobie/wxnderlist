@@ -2700,6 +2700,8 @@ final class ListTitleField: NSTextField {
     }
     override var stringValue: String { didSet { invalidateIntrinsicContentSize() } }
     override var font: NSFont? { didSet { invalidateIntrinsicContentSize() } }
+    /// Only a click or Rename… edits the name: Tab, or a focused view hiding, never lands here.
+    override var canBecomeKeyView: Bool { false }
     /// Clicked into (or focused): the controller takes which list it's naming.
     var onFocus: (() -> Void)?
     override func becomeFirstResponder() -> Bool {
