@@ -17,6 +17,8 @@ public enum ListMenu {
         /// The Mac's alone.
         case openInNewWindow, rename, duplicate, moveToFolder, moveToSharedFolder
         case leave(ListLeaving)
+        /// The phones', for what a smart list or a search looks for.
+        case editQuery, useDefault, saveSearch, deleteSearch
 
         /// Its words (title case, as both platforms' menus write them).
         public var title: String {
@@ -33,6 +35,10 @@ public enum ListMenu {
             case .duplicate: "Duplicate"
             case .moveToFolder: "Move to Folder"
             case .moveToSharedFolder: "Move to Shared Folder"
+            case .editQuery: "Edit What It Shows…"
+            case .useDefault: "Use Default"
+            case .saveSearch: "Save Search…"
+            case .deleteSearch: "Delete Saved Search…"
             case .leave(.delete): "Delete List…"
             case .leave(.leaveList): "Leave List…"
             case .leave(.leaveFolder): "Leave Folder…"
@@ -54,13 +60,17 @@ public enum ListMenu {
             case .duplicate: "plus.square.on.square"
             case .moveToFolder: "folder"
             case .moveToSharedFolder: "folder.badge.person.crop"
+            case .editQuery: "magnifyingglass"
+            case .useDefault: "arrow.uturn.backward"
+            case .saveSearch: "plus"
+            case .deleteSearch: "trash"
             case .leave(.delete): "trash"
             case .leave: "rectangle.portrait.and.arrow.right"
             }
         }
 
         /// Deletes or leaves (drawn as destructive where the platform does).
-        public var destructive: Bool { if case .leave = self { true } else { false } }
+        public var destructive: Bool { if case .leave = self { true } else { self == .deleteSearch } }
     }
 
     /// What the open view is, for its menu.
@@ -68,6 +78,10 @@ public enum ListMenu {
         /// A list: the Inbox or not, and what Delete or Leave does for me (nil: nothing).
         case list(inbox: Bool, leaving: ListLeaving?)
         case smart(Store.SmartList)
+        /// A search kept in the sidebar.
+        case saved
+        /// A new one; `empty`: it looks for nothing yet.
+        case search(empty: Bool)
     }
 
     /// The menu's sections, in order, the empty ones left out. Empty: no ⋯ at all.
@@ -86,8 +100,16 @@ public enum ListMenu {
         case .smart(let kind):
             choices = Grouping.choices(smart: kind)
             if !choices.isEmpty { view.append(.groupBy) }
+        case .saved: return [[.editQuery, .rename], [.deleteSearch]]
+        case .search(let empty): return empty ? [] : [[.saveSearch]]
         }
         return [view, people, text, leave].filter { !$0.isEmpty }
+    }
+
+    /// The phones' sections: a smart list's ⋯ also changes what it shows (`standard`: it's as it came).
+    public static func phoneSections(_ subject: Subject, standard: Bool = true) -> [[Item]] {
+        guard case .smart = subject else { return sections(subject) }
+        return sections(subject) + [standard ? [.editQuery] : [.editQuery, .useDefault]]
     }
 
     /// The Mac's sections: the iPhone's, with Open in New Window, Rename…, Duplicate and moving to

@@ -173,6 +173,9 @@ final class Session {
             followPath()
             // Asking to leave a list is about that list on screen: going elsewhere drops the question.
             if let id = askingToLeave, !path.contains(.list(id)) { askingToLeave = nil }
+            // A search's changes are gone when you leave it, but with a to-do it found open over it.
+            if let queryEdit, path.first?.selection?.queryPlace != queryEdit.place { self.queryEdit = nil }
+            if focusQuery, path.first?.selection?.queryPlace == nil { focusQuery = false }
         }
     }
     static let lastPlaceKey = "lastSelection"
@@ -188,6 +191,7 @@ final class Session {
         let place: LastPlace? = switch path.first {
         case .list(let id)?: .list(id)
         case .smart(let kind)?: .smart(kind)
+        case .saved(let id)?: .saved(id)
         default: nil
         }
         if let place { UserDefaults.standard.set(place.saved, forKey: Self.lastPlaceKey) }
@@ -198,9 +202,10 @@ final class Session {
     func openSomething(last: Bool) {
         guard path.isEmpty else { return }
         let saved = last ? UserDefaults.standard.string(forKey: Self.lastPlaceKey) : nil
-        switch LastPlace.opening(saved: saved, inbox: inbox?.id, exists: { list($0) != nil }) {
+        switch LastPlace.opening(saved: saved, inbox: inbox?.id, exists: { list($0) != nil }, searchExists: { store.kept(.saved($0)) != nil }) {
         case .list(let id)?: path = [.list(id)]
         case .smart(let kind)?: path = [.smart(kind)]
+        case .saved(let id)?: path = [.saved(id)]
         case nil: break
         }
     }
@@ -265,7 +270,7 @@ final class Session {
             switch d {
             case .list(let id): listID = id
             case .task(let id): taskID = id; if listID == nil { listID = task(id)?.listID }
-            case .smart, .folderInvitation, .deck: break
+            case .smart, .saved, .search, .folderInvitation, .deck: break
             }
         }
         presenceListID = listID
@@ -273,8 +278,17 @@ final class Session {
         let presence = presence
         Task { await presence?.open(listID: listID, taskID: taskID) }
     }
-    /// The search on the home screen (a tapped #tag fills it in).
+    /// What's typed in the lists' own search field.
     var searchQuery = ""
+    /// The open search as it's being changed (QueryField.swift); nil: as it's kept.
+    var queryEdit: QueryEdit?
+    /// The open search's field is to take the keyboard.
+    var focusQuery = false
+    /// A search's name being asked for, and what's typed.
+    var namingSearch: NamingSearch?
+    var searchName = ""
+    /// A saved search's deletion being asked, by its id.
+    var deletingSearch: String?
     /// The home screen's open folders, by sidebar item id ("folder:…", "shared:…"): session state,
     /// saved for the next launch (and forgotten at sign-out). Automation opens one with open-folder.
     var openFolders: Set<String> = Set((UserDefaults.standard.string(forKey: "expandedFolders") ?? "").split(separator: ",").map(String.init)) {
@@ -537,6 +551,7 @@ final class Session {
             // Search looks in pages' text, so its results can change with it.
             if change == .everything || change == .pages && !searchQuery.isEmpty {
                 version += 1
+                followKeptQuery()
                 Notifications.shared.reconcile()
                 publishSoon()
             } else if change == .pages {
@@ -670,7 +685,7 @@ final class Session {
 
     /// What a view is grouped by.
     func grouping(_ view: GroupedView) -> Grouping {
-        Grouping.applied(chosenGrouping(view), smart: view.smart, overdue: groupingOverdue(view.smart))
+        view.fixed ?? Grouping.applied(chosenGrouping(view), smart: view.smart, overdue: groupingOverdue(view.smart))
     }
 
     func pickGrouping(_ view: GroupedView, _ grouping: Grouping) { perform { try await $0.setGrouping(view, grouping) } }

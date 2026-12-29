@@ -43,7 +43,7 @@ nonisolated enum Selection: Equatable, Sendable {
         switch LastPlace(saved: saved) {
         case .list(let id)?: self = .list(id)
         case .smart(let kind)?: self = .smart(kind)
-        case nil: return nil
+        case .saved?, nil: return nil
         }
     }
 }

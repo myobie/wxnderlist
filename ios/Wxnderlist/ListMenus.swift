@@ -101,6 +101,8 @@ extension TaskSelection {
             return .list(inbox: l.isInbox, leaving: leaving)
         case .smart(let kind):
             return .smart(kind)
+        case .saved(let id): return session.store.kept(.saved(id)) == nil ? nil : .saved
+        case .search: return .search(empty: session.openQuery(self)?.query.isEmpty ?? true)
         }
     }
 
@@ -109,6 +111,8 @@ extension TaskSelection {
         switch self {
         case .list(let id): .list(id)
         case .smart(let kind): .smart(kind)
+        case .saved(let id): .search(id)
+        case .search: .search("new")
         }
     }
 
@@ -117,6 +121,8 @@ extension TaskSelection {
         switch self {
         case .list(let id): id
         case .smart(let kind): "smart:" + kind.rawValue
+        case .saved(let id): "saved:" + id
+        case .search: "search"
         }
     }
 
@@ -132,7 +138,9 @@ enum PillRow {
         guard ItemFilter.filters(smart: selection.smartKind) else { return nil }
         switch selection {
         case .list(let id): return session.list(id) == nil ? nil : (try? session.store.tasks(inList: id)) ?? []
-        case .smart(let kind): return (try? session.store.smartList(kind)) ?? []
+        case .smart(let kind): return (try? session.store.smartList(kind, query: session.openQuery(selection)?.query)) ?? []
+        // A search has its own pills.
+        case .saved, .search: return nil
         }
     }
 
@@ -164,7 +172,7 @@ struct ListOptionsMenu: View {
     var body: some View {
         let _ = session.version
         Menu {
-            let sections = selection.menuSubject(session).map(ListMenu.sections) ?? []
+            let sections = Self.sections(selection, session)
             ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                 Section { ForEach(Array(section.enumerated()), id: \.offset) { _, item in self.item(item) } }
             }
@@ -179,6 +187,11 @@ struct ListOptionsMenu: View {
         .buttonStyle(PressScale())
         .accessibilityLabel("List options")
         .accessibilityIdentifier("list-menu")
+    }
+
+    static func sections(_ selection: TaskSelection, _ session: Session) -> [[ListMenu.Item]] {
+        guard let subject = selection.menuSubject(session) else { return [] }
+        return ListMenu.phoneSections(subject, standard: selection.smartKind.map { session.store.kept(.smart($0)) == .standard($0) } ?? true)
     }
 
     @ViewBuilder func item(_ item: ListMenu.Item) -> some View {
@@ -211,7 +224,17 @@ struct ListOptionsMenu: View {
         case .copyAsText:
             // Copy as Text and Share as Text… are ListTextButtons, as the sidebar's menu has them.
             if case .list(let id) = selection, let l = session.list(id) { ListTextButtons(list: l) }
-        case .shareAsText, .openInNewWindow, .rename, .duplicate, .moveToFolder, .moveToSharedFolder:
+        case .editQuery:
+            Button { session.editQuery(selection) } label: { Label(item.title, icon: item.symbol) }
+        case .useDefault:
+            if let kind = selection.smartKind { Button { session.useDefaultQuery(kind) } label: { Label(item.title, icon: item.symbol) } }
+        case .saveSearch:
+            if let query = session.openQuery(selection)?.query { Button { session.name(.new(query)) } label: { Label(item.title, icon: item.symbol) } }
+        case .rename:
+            if case .saved(let id) = selection { Button { session.name(.rename(id)) } label: { Label(item.title, icon: item.symbol) } }
+        case .deleteSearch:
+            if case .saved(let id) = selection { Button(role: .destructive) { session.deletingSearch = id } label: { Label(item.title, icon: item.symbol) } }
+        case .shareAsText, .openInNewWindow, .duplicate, .moveToFolder, .moveToSharedFolder:
             EmptyView()
         case .leave:
             if case .list(let id) = selection {

@@ -276,7 +276,8 @@ public struct SavedSearch: Equatable, Hashable, Sendable, Identifiable {
         return data.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
     }
 
-    init?(key: String, value: String) {
+    /// As it's kept ("saved_search.<id>"). Nil: that isn't one.
+    public init?(key: String, value: String) {
         guard key.hasPrefix(Self.prefix), let kept = try? JSONDecoder().decode(Kept.self, from: Data(value.utf8)) else { return nil }
         self.init(id: String(key.dropFirst(Self.prefix.count)), title: kept.title, query: ItemQuery(kept.query), position: kept.position)
     }
@@ -288,12 +289,6 @@ extension Store {
     /// What a smart list looks for: yours if you changed it.
     public func query(_ kind: SmartList) throws -> ItemQuery {
         .smart(kind, setting: try setting(Self.queryKey(kind)))
-    }
-
-    /// What a smart list you changed shows, in words ("Due today, Me"); nil for one that's as it came.
-    public func changedSearch(_ kind: SmartList) -> String? {
-        guard let query = try? query(kind), query != .standard(kind) else { return nil }
-        return QueryWords(self).describe(query)
     }
 
     /// "auto" (or never set) is its own; yours is "?" and the query, so an empty one ("?") is everything.

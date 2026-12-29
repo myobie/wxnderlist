@@ -158,6 +158,7 @@ final class TouchTests: XCTestCase {
         picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
+        if let folder = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] { try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")) }
     }
 
     @MainActor func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -1921,6 +1922,108 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.buttons["Unstar"].waitForExistence(timeout: 5), "not starred:\n\(app.debugDescription)")
         XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Assigned to'")).firstMatch.waitForExistence(timeout: 5),
                   "not assigned:\n\(app.debugDescription)")
+    }
+
+    /// A search on the iPhone: what's typed in the lists' field is offered as pills; one taken opens the search with it,
+    /// in the field, where Backspace and × take it out. Save Search… keeps it, and Save keeps a change to it.
+    @MainActor func testASearchWithPillsIsKeptAndChanged() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["WX_SERVER_URL": Self.server, "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com", "WX_ROUTE": "home",
+                                 "WX_ACTIONS": "new-list:Garden; add-to:Garden=Water the roses #plants; add-to:Garden=Fix the gate; star:Water the roses #plants"]
+        app.launch()
+        XCTAssert(element(app, "automation-done").waitForExistence(timeout: 60))
+        let home = app.searchFields.firstMatch
+        XCTAssert(home.waitForExistence(timeout: 10))
+        home.tap()
+        home.typeText("star")
+        let starred = element(app, "offer:is:starred")
+        XCTAssert(starred.waitForExistence(timeout: 5), "Starred isn't offered:\n\(app.debugDescription)")
+        waitForStill(starred)
+        keep(app, "offered")
+        starred.tap()
+
+        let field = app.textFields["query"].firstMatch
+        XCTAssert(field.waitForExistence(timeout: 5), "the search didn't open:\n\(app.debugDescription)")
+        XCTAssert(app.buttons["Remove Starred"].waitForExistence(timeout: 5), "no pill")
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard went away")
+        XCTAssert(app.buttons["Water the roses #plants"].firstMatch.waitForExistence(timeout: 5), "the starred to-do isn't found:\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["Fix the gate"].exists)
+
+        // A second pill by Return, and Backspace takes it out again.
+        field.typeText("#plants\n")
+        XCTAssert(app.buttons["Remove #plants"].waitForExistence(timeout: 5), "Return didn't take the tag")
+        keep(app, "two-pills")
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssert(app.buttons["Remove #plants"].waitForNonExistence(timeout: 5), "Backspace left the pill")
+
+        // Kept with a name.
+        element(app, "list-menu").tap()
+        app.buttons["Save Search…"].firstMatch.tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssert(name.waitForExistence(timeout: 5), "no name is asked")
+        XCTAssertEqual(name.value as? String, "Starred")
+        keep(app, "named")
+        name.tap()
+        name.typeText(" things")
+        app.alerts.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["Starred things"].firstMatch.waitForExistence(timeout: 10), "the saved search didn't open:\n\(app.debugDescription)")
+
+        // Changed, and saved again.
+        field.tap()
+        field.typeText("gate")
+        let save = element(app, "query-save")
+        XCTAssert(save.waitForExistence(timeout: 5), "a change offers no Save")
+        keep(app, "changed")
+        element(app, "query-clear").tap()
+        XCTAssert(save.waitForNonExistence(timeout: 5), "undone, it still offers Save")
+        app.buttons["Remove Starred"].tap()
+        field.typeText("gate")
+        XCTAssert(save.waitForExistence(timeout: 5))
+        save.tap()
+        XCTAssert(save.waitForNonExistence(timeout: 10), "saved, it still offers Save")
+        XCTAssert(app.buttons["Fix the gate"].firstMatch.waitForExistence(timeout: 5), "it doesn't find the gate:\n\(app.debugDescription)")
+
+        // In the lists, under the smart lists; a long press renames and deletes it.
+        app.buttons["Back"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Starred things'")).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 5), "it isn't in the lists:\n\(app.debugDescription)")
+        XCTAssertLessThan(row.frame.minY, app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Garden'")).firstMatch.frame.minY)
+        waitForStill(row)
+        keep(app, "kept")
+        row.press(forDuration: 1.2)
+        app.buttons["Delete Saved Search…"].firstMatch.tap()
+        XCTAssert(app.alerts.buttons["Delete"].waitForExistence(timeout: 5), "it isn't asked first")
+        app.alerts.buttons["Delete"].tap()
+        XCTAssert(row.waitForNonExistence(timeout: 10), "it's still in the lists")
+    }
+
+    /// A smart list's ⋯ ▸ Edit What It Shows… puts its pills in the field; Save keeps them, and Use Default takes them back.
+    @MainActor func testChangingWhatASmartListShows() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["WX_SERVER_URL": Self.server, "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com", "WX_ROUTE": "smart:today",
+                                 "WX_ACTIONS": "route:smart:today; add:Pay rent; add:Call mom; star:Call mom"]
+        app.launch()
+        waitForAutomation(app)
+        let rent = app.buttons["Pay rent"].firstMatch
+        XCTAssert(rent.waitForExistence(timeout: 10))
+        element(app, "list-menu").tap()
+        app.buttons["Edit What It Shows…"].firstMatch.tap()
+        let field = app.textFields["query"].firstMatch
+        XCTAssert(field.waitForExistence(timeout: 5) && app.buttons["Remove Due today"].waitForExistence(timeout: 5), "no field:\n\(app.debugDescription)")
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        let starred = element(app, "offer:is:starred")
+        XCTAssert(starred.waitForExistence(timeout: 5), "Starred isn't offered")
+        waitForStill(starred)
+        starred.tap()
+        XCTAssert(rent.waitForNonExistence(timeout: 5), "what it finds didn't change")
+        keep(app, "smart")
+        element(app, "query-save").tap()
+        XCTAssert(field.waitForNonExistence(timeout: 10), "saved, the field stays")
+        XCTAssert(app.textViews["addField"].firstMatch.waitForExistence(timeout: 5), "the add field isn't back:\n\(app.debugDescription)")
+        XCTAssertFalse(rent.exists)
+        element(app, "list-menu").tap()
+        app.buttons["Use Default"].firstMatch.tap()
+        XCTAssert(rent.waitForExistence(timeout: 10), "its own again, it doesn't show everything due")
     }
 
     /// A list's Back is at the bottom beside the add field (none at the top); typing a to-do,

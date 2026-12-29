@@ -34,14 +34,38 @@ struct HomeTop: ViewModifier {
         } else {
             content
                 .searchable(text: $session.searchQuery, prompt: "Search or type a command")
+                .safeAreaInset(edge: .bottom, spacing: 0) { HomeOffers() }
                 .background(SearchFieldFont(design: session.swatch.appearance.font.design))
                 .barTitleWhenScrolled(title)
         }
     }
 }
 
+/// What's typed in the lists' search field could mean a pill: taken, the search opens with it.
+private struct HomeOffers: View {
+    @CurrentSession var session
+
+    var body: some View {
+        let _ = session.version
+        let text = session.searchQuery
+        if text.contains(where: { !$0.isWhitespace }), !text.hasPrefix(">") {
+            let offers = QueryWords(session.store).suggestions(text, in: ItemQuery())
+            if !offers.isEmpty {
+                QueryOffers(offers: offers) { offer in
+                    var edit = QueryEdit(.search)
+                    edit.change { $0.type(text); $0.take(offer) }
+                    session.open(search: edit, typing: true)
+                }
+                // Level with the system's search field.
+                .padding(.leading, 11)
+                .padding(.vertical, 6)
+            }
+        }
+    }
+}
+
 /// Over an iPad's lists, as the Mac's: your picture and name and the buttons, level with the list's name
-/// beside them, and under them a search you're in. They stay put over the rows.
+/// beside them. They stay put over the rows.
 struct PaneTop: View {
     @CurrentSession var session
     let title: String
@@ -80,22 +104,6 @@ struct PaneTop: View {
                     .frame(height: 40)
                     .padding(.leading, PadPanes.avatarInset)
                     .padding(.trailing, PadPanes.rowTint)
-            }
-            // A search (a tapped #tag, or everything the command bar found) is a place you're in, as in the Mac's.
-            if !session.searchQuery.isEmpty {
-                HStack(spacing: PadPanes.rowIconGap) {
-                    WxImage("magnifyingglass", size: PadPanes.rowIcon)
-                    Text("“\(session.searchQuery)”").font(.subheadline).lineLimit(1)
-                    Spacer(minLength: 0)
-                    Button { session.searchQuery = "" } label: { WxImage("xmark", size: .iconMeta).modifier(PaneButton()) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Stop searching")
-                }
-                .foregroundStyle(swatch.buttons)
-                .padding(.leading, PadPanes.rowInset - PadPanes.rowTint)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(swatch.bgSelected))
-                .padding(.horizontal, PadPanes.rowTint)
-                .padding(.top, 8)
             }
             Color.clear.frame(height: 8)
         }

@@ -429,12 +429,74 @@ def state_smart_list_from_another_device():
 
 
 def state_changed_smart_list_from_another_device():
-    # A smart list changed on the Mac: the rows follow, and a line at the top says what it shows.
+    # A smart list changed on another device: the rows follow.
     live, _, _ = oracle("changed-smart", "smart:today", "route:smart:today; wait:1500; remote",
                         setup=lambda cli: (cli("add", "Inbox", "Pay rent", "--due", "today"), cli("add", "Inbox", "Call mom", "--due", "today", "--star")),
                         remote=lambda cli: cli("set", "smart_query.today", "?due:today is:starred"))
-    expect(live["smart_search"] == "Due today, Starred", f"the line at the top says {live['smart_search']!r}")
+    expect(live["smart_query"] == "due:today is:starred", f"Today looks for {live['smart_query']!r}")
     expect(live["smart_titles"] == ["Call mom"], f"Today shows {live['smart_titles']}")
+
+
+SAVED = "saved_search.01a2c000-0000-7000-8000-00000000000%d"
+
+
+def saved_search(cli, n, title, query):
+    """A search kept on another device, the nth in the sidebar."""
+    cli("set", SAVED % n, json.dumps({"position": f"a{n}", "query": query, "title": title}))
+
+
+def garden(cli):
+    cli("list", "add", "Chores")
+    cli("add", "Chores", "Water the roses #garden", "--due", "today")
+    cli("add", "Chores", "Fix the gate #garden")
+    cli("add", "Inbox", "Book the tram", "--star")
+
+
+def state_saved_searches_from_another_device():
+    # Under the smart lists, in their order, each with its icon and count.
+    live, _, _ = oracle("saved-home", "home", "route:home; wait:1500; remote", setup=garden,
+                        remote=lambda cli: (saved_search(cli, 2, "Garden", "tag:garden"), saved_search(cli, 1, "⭐️ Best things", "is:starred")))
+    expect(live["saved_searches"] == ["⭐️ Best things 1", " Garden 2"], f"the lists show {live['saved_searches']}")
+
+
+def state_open_saved_search_follows():
+    # Open, it was renamed and changed elsewhere: its name, its field and its rows are the new ones.
+    live, _, _ = oracle("saved-open", "saved:Today's garden", "route:saved:Garden; wait:1500; remote",
+                        setup=lambda cli: (garden(cli), saved_search(cli, 1, "Garden", "tag:garden")),
+                        remote=lambda cli: saved_search(cli, 1, "Today's garden", "tag:garden due:today"))
+    expect(live["query"] == "#garden, Due today|", f"its field has {live['query']!r}")
+    expect(live["row_lines"] == ["# Chores", "Water the roses #garden"], f"it shows {live['row_lines']}")
+
+
+def state_search_kept_here():
+    # Typed, saved with a name, changed and saved again, and renamed: as a fresh launch opens it.
+    live, _, _ = oracle("saved-here", "saved:🌱 Garden", "route:query:#garden; wait:300; query-save:Garden; wait:1500; query:due:today; query-save; wait:800; "
+                        "rename-search:Garden=🌱 Garden; wait:1200", setup=garden)
+    expect(live["open_list"] == "🌱 Garden" and live["query"] == "#garden, Due today|", f"open: {live['open_list']!r}, {live['query']!r}")
+    expect(live["saved_searches"] == ["🌱 Garden 1"], f"kept: {live['saved_searches']}")
+    expect(live["list_menu"] == ["Edit What It Shows…", "Rename…", "-", "Delete Saved Search…"], f"its ⋯ has {live['list_menu']}")
+
+
+def state_smart_list_changed_here():
+    # ⋯ ▸ Edit What It Shows…, a pill, Save: the smart list, with its add field again.
+    live, _, _ = oracle("smart-here", "smart:today", "route:smart:today; query-edit; wait:600; query:is:starred; wait:300; query-save; wait:1500", setup=garden)
+    expect(live["smart_query"] == "due:today is:starred" and live["query"] is None, f"Today looks for {live['smart_query']!r}, its field {live['query']!r}")
+    expect("Use Default" in live["list_menu"], f"its ⋯ has {live['list_menu']}")
+    email = f"ioscheck-smart-here-{TAG}@example.com"
+    r = launch("smart-default", route="smart:today", actions="route:smart:today; query-default; wait:1200", email=email)
+    expect(r["smart_query"] == "due:today" and r["row_lines"] == ["Water the roses #garden"], f"its own again: {r['smart_query']!r}, {r['row_lines']}")
+
+
+def searches():
+    """A new search: words and pills, its rows by list, and Save Search… once it looks for something."""
+    email = f"ioscheck-searches-{TAG}@example.com"
+    me = cli_as(email, "searches")
+    garden(me)
+    r = launch("search-new", route=None, actions="route:query:; wait:300", email=email, fresh=True)
+    expect(r["open_list"] == "Search" and r["row_lines"] == [] and r["list_menu"] == [], f"{r['open_list']!r}, an empty search, shows {r['row_lines']} {r['list_menu']}")
+    r = launch("search-typed", route=None, actions="route:query:#garden wat; wait:300", email=email)
+    expect(r["query"] == "#garden|wat" and r["row_lines"] == ["# Chores", "Water the roses #garden"], f"#garden wat: {r['query']!r} {r['row_lines']}")
+    expect(r["list_menu"] == ["Save Search…"], f"its ⋯ has {r['list_menu']}")
 
 
 def state_tomorrow_comes_and_goes():
@@ -901,7 +963,8 @@ def history_draws_like_activity():
 
 
 ORACLES = [state_comment_from_another_device, state_overview_from_another_device, state_page_from_another_device, state_detail_keeps_a_remote_rename,
-           state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_changed_smart_list_from_another_device, state_tomorrow_comes_and_goes,
+           state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_changed_smart_list_from_another_device, state_saved_searches_from_another_device, state_open_saved_search_follows,
+           state_search_kept_here, state_smart_list_changed_here, state_tomorrow_comes_and_goes,
            state_theme_from_another_device, state_settings_from_another_device, state_account_from_another_device, state_agents_settings_from_another_device, state_subtasks_from_another_device, state_mixed_from_another_device, due_plan_and_ribbon, state_detail_like_the_mac, state_link_from_another_device, links_on_a_todo, state_home_in_a_serif_theme, state_row_counts_from_another_device,
            state_presence_of_a_friend, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
 
@@ -1726,7 +1789,7 @@ def background_refresh():
         expect(ok, f"{message}{why()}")
 
 
-SCENARIOS = ORACLES + [today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
+SCENARIOS = ORACLES + [today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
                                try_without_an_account, restored_server, diagnostic_report, delete_account, background_refresh]
 
 if __name__ == "__main__":

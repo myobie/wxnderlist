@@ -415,13 +415,17 @@ private struct AllLists: View {
         let middle = deck.onAll && deck.stage == .overview
         List {
             Section {
-                let smart = (try? session.store.visibleSmartLists()) ?? []
+                let smart = (try? session.store.visibleSmartLists()) ?? [], saved = (try? session.store.countedSearches()) ?? []
                 if let inbox = session.inbox {
-                    row(.list(inbox.id), symbol: "tray", title: "Inbox", count: session.openCount(inbox.id), atHand, first: true, last: smart.isEmpty)
+                    row(.list(inbox.id), symbol: "tray", title: "Inbox", count: session.openCount(inbox.id), atHand, first: true, last: smart.isEmpty && saved.isEmpty)
                 }
                 ForEach(Array(smart.enumerated()), id: \.element.0) { i, entry in
                     row(.smart(entry.0), symbol: entry.0.symbol, title: entry.0.title, count: entry.0 == .completed ? 0 : entry.1, atHand,
-                        first: i == 0 && session.inbox == nil, last: i == smart.count - 1)
+                        first: i == 0 && session.inbox == nil, last: i == smart.count - 1 && saved.isEmpty)
+                }
+                ForEach(Array(saved.enumerated()), id: \.element.search.id) { i, entry in
+                    row(.saved(entry.search.id), symbol: "magnifyingglass", title: entry.search.name, count: entry.count, emoji: entry.search.emoji, atHand,
+                        first: i == 0 && smart.isEmpty && session.inbox == nil, last: i == saved.count - 1)
                 }
             } header: {
                 ScreenTitle(text: String(localized: "All lists"), color: swatch.title)

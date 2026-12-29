@@ -92,12 +92,17 @@ struct LastPlaceTests {
         #expect(opening("nonsense") == .list("inbox"))
     }
 
+    @Test func aSavedSearchWhileItsThere() {
+        #expect(LastPlace.opening(saved: "saved:s", inbox: "inbox", exists: { _ in false }, searchExists: { $0 == "s" }) == .saved("s"))
+        #expect(opening("saved:s") == .list("inbox"))
+    }
+
     @Test func nothingBeforeTheListsAreHere() {
         #expect(opening("list:trip", inbox: nil, lists: []) == nil)
         #expect(opening(nil, inbox: nil, lists: []) == nil)
     }
 
-    @Test(arguments: [LastPlace.list("trip"), .smart(.starred)]) func savedAndRead(place: LastPlace) {
+    @Test(arguments: [LastPlace.list("trip"), .smart(.starred), .saved("s")]) func savedAndRead(place: LastPlace) {
         #expect(LastPlace(saved: place.saved) == place)
     }
 }
