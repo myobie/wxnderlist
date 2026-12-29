@@ -84,7 +84,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// In a search, where the add field is elsewhere.
     let queryField = QueryField()
     /// The Trash, when it's open (TrashView.swift).
-    var trashView: NSHostingView<TrashView>?
+    var trashView: TrashHost?
     lazy var wellHeight = addWell.heightAnchor.constraint(equalToConstant: 44)
     /// A search's: keeps it in the sidebar, or keeps what's changed. And ×: empties it, or puts it back.
     let saveSearchButton = PillButton()

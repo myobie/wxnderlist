@@ -384,6 +384,9 @@ struct ListsScreen: View {
             .navigationDestination(for: TrashRoute.self) { _ in
                 TrashScreen(session: session)
             }
+            .navigationDestination(for: TrashedRoute.self) { route in
+                TrashedScreen(session: session, id: route.id)
+            }
             .navigationDestination(for: ActivityRoute.self) { _ in
                 ActivityScreen(session: session)
             }

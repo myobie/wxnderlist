@@ -272,7 +272,7 @@ final class Session {
             switch d {
             case .list(let id): listID = id
             case .task(let id): taskID = id; if listID == nil { listID = task(id)?.listID }
-            case .smart, .saved, .search, .folderInvitation, .trash, .deck: break
+            case .smart, .saved, .search, .folderInvitation, .trash, .trashed, .deck: break
             }
         }
         presenceListID = listID
@@ -305,8 +305,7 @@ final class Session {
     var activityExpanded: Set<String> = []
     /// A list's history showing (its ⋯ ▸ Show History), by the list's id.
     var showListHistory: String?
-    /// The item open to read in the Trash, and what Delete Now or Empty Trash is asking.
-    var openInTrash: String?
+    /// What Delete Now or Empty Trash is asking.
     var trashAsk: TrashAsk?
     /// A list's Delete or Leave being asked (its ⋯ ▸ Delete List… / Leave List… / Leave Folder…), by the list's id.
     var askingToLeave: String?

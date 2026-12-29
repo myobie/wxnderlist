@@ -10,7 +10,7 @@ public enum TrashWords {
     /// At the end of a row's one line: how long it stays.
     public static func left(days: Int?) -> String? { days.map { "\(things($0, "day")) left" } }
 
-    /// Where it was, who deleted it, how long it stays: what `wx` and assistants say; an open row leaves out the days (`Row.from`).
+    /// Where it was, who deleted it, how long it stays: what `wx` and assistants say, and an open item under its title.
     /// `by`: a name, "" for you, nil when it isn't known.
     public static func about(_ kind: Trashed.Kind, list: String?, count: Int?, by: String?, daysLeft: Int?) -> String {
         let place: String? = switch kind {
@@ -61,13 +61,11 @@ public struct TrashContent: Equatable, Sendable {
         public let canPutBack: Bool
         public let canDelete: Bool
         public let deleting: TrashWords.Question
-        /// The first line of an open row: `about` without the days, which its title's line has.
-        public var from: String {
-            guard let left, about.hasSuffix(left) else { return about }
-            return String(about.dropLast(left.count + (about == left ? 0 : 3)))
-        }
         /// Whether what's in it can be read here: a list's or folder's to-dos can't.
         public var reads: Bool { kind == .task }
+
+        /// What the item shows when it's open, as lines: the checks of every app read it.
+        public func lines(_ reading: [TrashReading.Line]) -> [String] { ["  \(about)"] + reading.map { "  \($0.kind) \($0.text)" } }
     }
 
     public let rows: [Row]
@@ -78,11 +76,10 @@ public struct TrashContent: Equatable, Sendable {
 
     public static let none = TrashContent(rows: [], emptying: nil, nothing: TrashWords.nothing(days: nil))
 
-    /// What it shows, as lines: the checks of every app read it.
-    public func lines(open: String?, reading: [TrashReading.Line]) -> [String] {
-        (rows.isEmpty ? [nothing] : [emptying == nil ? "" : "Empty Trash"]) + rows.flatMap { row in
-            ["\(row.title)\(row.left.map { " | \($0)" } ?? "")\(row.canPutBack ? " | put back" : "")\(row.canDelete ? " | delete" : "")"]
-                + (row.id == open ? ["  \(row.from)"] + reading.map { "  \($0.kind) \($0.text)" } : [])
+    /// What the list shows, as lines (`open`: the item open beside it).
+    public func lines(open: String?) -> [String] {
+        (rows.isEmpty ? [nothing] : [emptying == nil ? "" : "Empty Trash"]) + rows.map { row in
+            "\(row.title)\(row.left.map { " | \($0)" } ?? "")\(row.canPutBack ? " | put back" : "")\(row.canDelete ? " | delete" : "")\(row.id == open ? " | open" : "")"
         }
     }
 

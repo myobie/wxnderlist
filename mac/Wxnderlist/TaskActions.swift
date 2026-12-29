@@ -1280,7 +1280,7 @@ extension TaskTableView {
             controller.quickLookSelected()
         case 53:  // esc: deselect, then close the last of several lists
             let pages = model?.pages ?? []
-            if pages.allSatisfy(\.selectedTaskIDs.isEmpty) { _ = model?.closeLastPage() } else { for page in pages { page.selectedTaskIDs = [] } }
+            if pages.allSatisfy({ $0.selectedTaskIDs.isEmpty && !$0.showsDetail }) { _ = model?.closeLastPage() } else { for page in pages { page.selectedTaskIDs = []; page.openInTrash = nil } }
         case _ where event.charactersIgnoringModifiers == "s" && event.modifierFlags.intersection([.command, .option, .control]).isEmpty:
             controller.toggleStarredSelected()
         case _ where event.characters == "?":

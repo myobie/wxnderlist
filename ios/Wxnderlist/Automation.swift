@@ -349,7 +349,7 @@ enum Automation {
                 // The Trash's rows, as TrashView's buttons do them.
                 if let row = (try? TrashContent.make(session.store))?.rows.first(where: { $0.title == arg }) {
                     switch verb {
-                    case "trash-open": session.openInTrash = row.id
+                    case "trash-open": session.toggleTrashed(row.id)
                     case "trash-put-back": session.perform { try await $0.putBack(row.id) }
                     default: session.trashAsk = .init(id: row.id, question: row.deleting)
                     }
@@ -985,7 +985,8 @@ enum Automation {
 
     static func trash(_ session: Session) -> [String] {
         guard let content = try? TrashContent.make(session.store) else { return [] }
-        return content.lines(open: session.openInTrash, reading: session.openInTrash.flatMap { try? TrashReading.lines($0, session.store) } ?? [])
+        let open = session.trashed
+        return content.lines(open: open) + (content.rows.first { $0.id == open }.map { $0.lines((try? TrashReading.lines($0.id, session.store)) ?? []) } ?? [])
     }
 
     /// The open view, as the list view has it.

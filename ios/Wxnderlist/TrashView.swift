@@ -2,7 +2,7 @@ import SwiftUI
 import WxCore
 
 // The Trash: what WxCore's `TrashContent` says, made from the store each time it changes. An item
-// opens where it is, to read; to change it, it's put back first.
+// opens where a to-do does, to read; to change it, it's put back first.
 
 struct TrashView: View {
     @CurrentSession var session
@@ -22,14 +22,13 @@ struct TrashView: View {
                     title.padding(.horizontal, 4)
                     about(content).padding(.horizontal, 4).padding(.bottom, 10)
                 }
-                ForEach(content.rows) { row in TrashCard(row: row, open: row.id == session.openInTrash) }
+                ForEach(content.rows) { row in TrashCard(row: row, open: row.id == session.trashed) }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
         .background(swatch.bgBase.ignoresSafeArea())
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: content.rows.map(\.id))
-        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: session.openInTrash)
         .navigationBarBackButtonHidden(true)
         .barTitleWhenScrolled(TrashWords.title)
         .safeAreaInset(edge: .top, spacing: 0) { if splitNavigation { header(content) } }
@@ -94,63 +93,103 @@ struct TrashView: View {
     }
 }
 
-/// One thing in the Trash, and what's in it while it's open.
+/// One thing in the Trash. `open`: it's open beside the list, where there's room.
 private struct TrashCard: View {
     @CurrentSession var session
+    @Environment(\.splitNavigation) private var splitNavigation
+    @Environment(\.opensBeside) private var opensBeside
     let row: TrashContent.Row
     let open: Bool
+    private var beside: Bool { splitNavigation || opensBeside }
 
     var body: some View {
         let swatch = session.swatch
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                WxImage(row.symbol).foregroundStyle(swatch.fgSecondary).frame(width: 44).accessibilityHidden(true)
-                Text(verbatim: row.title).font(.subheadline).foregroundStyle(swatch.fgPrimary).lineLimit(open ? nil : 1)
-                Spacer(minLength: 12)
-                if let left = row.left {
-                    Text(verbatim: left).font(.caption).foregroundStyle(swatch.fgSecondary).lineLimit(1).fixedSize()
-                }
+        HStack(spacing: 0) {
+            WxImage(row.symbol).foregroundStyle(swatch.fgSecondary).frame(width: 44).accessibilityHidden(true)
+            Text(verbatim: row.title).font(.subheadline).foregroundStyle(swatch.fgPrimary).lineLimit(1)
+            Spacer(minLength: 12)
+            if let left = row.left {
+                Text(verbatim: left).font(.caption).foregroundStyle(swatch.fgSecondary).lineLimit(1).fixedSize()
             }
-            .padding(.vertical, 10)
-            .padding(.trailing, 14)
-            .frame(minHeight: PhoneRow.card)
-            .contentShape(Rectangle())
-            .onTapGesture { toggle() }
-            .accessibilityElement(children: .contain)
-            .accessibilityAction(named: open ? "Close" : "Open") { toggle() }
-            if open { reading }
         }
-        .background(swatch.bgRaised, in: RoundedRectangle(cornerRadius: D.rowRadius, style: .continuous))
+        .padding(.trailing, 14)
+        .frame(minHeight: PhoneRow.card)
+        .background(open && beside ? swatch.bgSelected : swatch.bgRaised, in: RoundedRectangle(cornerRadius: D.rowRadius, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { session.toggleTrashed(row.id) }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: open ? "Close" : "Open") { session.toggleTrashed(row.id) }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: D.rowRadius, style: .continuous))
         .contextMenu {
-            Button(open ? "Close" : "Open", icon: "doc.text") { toggle() }
-            if row.canPutBack { Button("Put Back", icon: "arrow.uturn.backward") { putBack() } }
+            Button(open ? "Close" : "Open", icon: "doc.text") { session.toggleTrashed(row.id) }
+            if row.canPutBack { Button("Put Back", icon: "arrow.uturn.backward") { session.putBack(row) } }
             if row.canDelete {
                 Divider()
-                Button("Delete Now…", icon: "trash", role: .destructive) { delete() }
+                Button("Delete Now…", icon: "trash", role: .destructive) { session.askToDelete(row) }
             }
         }
         .accessibilityIdentifier("trashed")
     }
+}
 
-    private func toggle() { session.openInTrash = open ? nil : row.id }
-    private func putBack() { let id = row.id; session.perform { try await $0.putBack(id) } }
-    private func delete() { session.trashAsk = .init(id: row.id, question: row.deleting) }
+/// An item of the Trash, to read: a to-do's page, with its title and buttons where a to-do's title
+/// and When and Who are.
+struct TrashedView: View {
+    @CurrentSession var session
+    @Environment(\.closeDetail) private var closeDetail
+    @Environment(\.dismiss) private var dismiss
+    let id: String
 
-    private var reading: some View {
+    var body: some View {
+        let _ = session.version
+        let row = (try? TrashContent.make(session.store))?.rows.first { $0.id == id }
+        let swatch = session.swatch
+        ScrollView {
+            if let row { reading(row).padding(.horizontal, D.cardPadding + 6).padding(.vertical, 16) }
+        }
+        .background(swatch.bgRaised.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom) {
+            if closeDetail?.goesBack != false {
+                HStack {
+                    GlassEffectContainer {
+                        Button(action: goBack) { DetailControl(symbol: "chevron.backward", swatch: swatch) }
+                            .buttonStyle(PressScale())
+                            .accessibilityLabel("Back to \(TrashWords.title)")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, D.navSide(writing: false))
+                .padding(.bottom, D.navBottom(homeIndicator: HomeIndicator.height))
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        // Put back or deleted for good, here or elsewhere: there's nothing to read any more.
+        .onChange(of: row == nil, initial: true) { _, gone in if gone, session.trashed == id { goBack() } }
+        .accessibilityIdentifier("trashed-item")
+    }
+
+    private func goBack() { if let closeDetail { closeDetail.run() } else { dismiss() } }
+
+    private func reading(_ row: TrashContent.Row) -> some View {
         let lines = (try? TrashReading.lines(row.id, session.store)) ?? []
         return VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: row.from).font(.caption).foregroundStyle(session.swatch.fgSecondary)
+            Text(verbatim: row.title).font(DetailFont.font(D.titleSize, .bold, .title3)).foregroundStyle(session.swatch.fgPrimary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if row.canPutBack || row.canDelete {
+                HStack(spacing: 8) {
+                    if row.canPutBack { TrashButton(title: "Put Back", fill: session.swatch.bgBase) { session.putBack(row) }.accessibilityIdentifier("put-back") }
+                    if row.canDelete { TrashButton(title: "Delete Now…", fill: session.swatch.bgBase) { session.askToDelete(row) }.accessibilityIdentifier("delete-now") }
+                }
+            }
+            Text(verbatim: row.about).font(.caption).foregroundStyle(session.swatch.fgSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 8)
             if lines.isEmpty, row.reads { Text("Nothing else in it.").font(.subheadline).foregroundStyle(session.swatch.fgSecondary) }
             ForEach(lines) { line($0) }
-            HStack(spacing: 8) {
-                if row.canPutBack { TrashButton(title: "Put Back", fill: session.swatch.bgBase, action: putBack).accessibilityIdentifier("put-back") }
-                if row.canDelete { TrashButton(title: "Delete Now…", fill: session.swatch.bgBase, action: delete).accessibilityIdentifier("delete-now") }
-            }
-            .padding(.top, 4)
         }
-        .padding(EdgeInsets(top: 2, leading: 44, bottom: 14, trailing: 16))
+        .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -231,6 +270,18 @@ struct TrashPrompt: ViewModifier {
 }
 
 extension Session {
+    /// The item of the Trash that's open.
+    var trashed: String? { if case .trashed(let id)? = path.last { id } else { nil } }
+
+    /// Opens an item of the Trash; the open one, tapped again beside the list, closes.
+    func toggleTrashed(_ id: String) {
+        let list = SideBySide.split(path, isTodo: \.isTodo).left
+        path = trashed == id ? list : list + [.trashed(id)]
+    }
+
+    func putBack(_ row: TrashContent.Row) { perform { try await $0.putBack(row.id) } }
+    func askToDelete(_ row: TrashContent.Row) { trashAsk = .init(id: row.id, question: row.deleting) }
+
     func answerTrash(_ ask: TrashAsk) {
         trashAsk = nil
         perform { engine in

@@ -40,8 +40,7 @@ export const TrashRows = {
   mounted() {
     this.el.addEventListener("contextmenu", e => {
       const row = e.target.closest("[data-trashed]")
-      // Words selected in an open item: the browser's menu, to copy them.
-      if (!row || (e.target.closest(".wx-trash-read") && !getSelection().isCollapsed)) return
+      if (!row) return
       e.preventDefault()
       this.pushEvent("trash_menu", {id: row.dataset.trashed, x: e.clientX, y: e.clientY})
     })

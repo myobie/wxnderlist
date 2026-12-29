@@ -50,7 +50,7 @@ defmodule WxWeb.AppLive do
      |> assign(settings: nil, settings_nav: [], loads: 0)
      |> assign(epoch: 0, midnight: nil, view: nil, home: false, item_filter: "all", page_edit: nil, link_others: nil)
      # The Agents smart list's switcher: my agents' to-dos or everyone's ("mine", "everyone").
-     |> assign(agents_scope: "mine", trash_open: nil, trash_ask: nil, trash_menu: nil)
+     |> assign(agents_scope: "mine", trash_ask: nil, trash_menu: nil)
      # The lists open beside the first (`beside`), which of them all the open to-do is in (`at`, 0 the
      # first) and which was used last (`active`, a view). `panes`: each one's process and what it has
      # selected and shown. In a pane itself: `pane`, and `dom`, what its elements' ids begin with.
@@ -160,13 +160,13 @@ defmodule WxWeb.AppLive do
       end
 
     # So does a delete being asked about.
-    socket = if view == socket.assigns.view, do: socket, else: assign(socket, confirm_delete: nil, trash_open: nil, trash_ask: nil, trash_menu: nil)
+    socket = if view == socket.assigns.view, do: socket, else: assign(socket, confirm_delete: nil, trash_ask: nil, trash_menu: nil)
     # Only the open item changed (a to-do opened or closed in the list that's shown): only what hangs on it reloads.
     detail_only = connected?(socket) and view == socket.assigns.view and Map.has_key?(socket.assigns, :open)
     socket = socket |> assign(view: view, home: home, task_id: task, selected: selected, item_filter: filter)
     socket = socket |> assign(beside: beside, at: at, row_task: at == 0 && task, panes: Map.take(socket.assigns.panes, beside)) |> track_presence()
     # Opening a to-do marks everything about it seen.
-    if params["task"] && connected?(socket), do: Web.mark_seen(user, params["task"])
+    if params["task"] && connected?(socket) && !match?({:trash, _}, view), do: Web.mark_seen(user, params["task"])
     if(detail_only, do: load_detail(socket, true), else: load(socket))
   end
 
@@ -241,6 +241,10 @@ defmodule WxWeb.AppLive do
 
   # A list that's gone (deleted, or you were removed) closes, unless it's the only one open.
   defp close_gone(%{assigns: %{view: {:saved, _}, kept_query: nil}} = socket), do: push_patch(socket, to: after_gone(socket), replace: true)
+  # Put back or deleted for good, here or elsewhere: it isn't open any more.
+  defp close_gone(%{assigns: %{view: {:trash, _}, task_id: id, trashed: nil}} = socket) when id != nil,
+    do: push_patch(socket, to: app_path(socket, task: nil), replace: true)
+
   defp close_gone(%{assigns: %{beside: []}} = socket), do: socket
 
   defp close_gone(socket) do
@@ -306,7 +310,7 @@ defmodule WxWeb.AppLive do
     done = Enum.sort_by(done, &(&1.completed_at || &1.updated_at), {:desc, DateTime})
     # The rows Group by groups: the open ones; in Completed, the completed ones.
     grouped = if completed_view, do: done, else: open
-    detail = socket.assigns.task_id && Web.task_detail(user, socket.assigns.task_id)
+    detail = open_detail(user, socket.assigns)
     lists = Web.readable_lists(user)
     lists_by_id = Map.new(lists, &{&1.id, &1})
     shown = MapSet.new(open ++ done, & &1.id)
@@ -360,7 +364,7 @@ defmodule WxWeb.AppLive do
       # Smart lists in the sidebar follow the same settings as the apps: show, auto (when not empty), hide.
       smart: Web.visible_smart_lists(user, today),
       trash: trash,
-      trash_reading: trash_reading(user, trash, socket.assigns.trash_open),
+      trashed: trashed(user, trash, socket.assigns.task_id),
       trash_shown: Wx.TrashContent.shown?(user, Web.setting(user, Wx.TrashWords.setting(), "auto")),
       groups: groups(user, socket.assigns.view, grouped, today, grouping, users, socket.assigns.tz_offset),
       group_by: grouping,
@@ -428,7 +432,7 @@ defmodule WxWeb.AppLive do
 
   defp load_detail_now(socket, opened) do
     user = socket.assigns.current_user
-    detail = socket.assigns.task_id && Web.task_detail(user, socket.assigns.task_id)
+    detail = open_detail(user, socket.assigns)
     lists_by_id = socket.assigns.lists
     lists = Web.readable_lists(user)
     mixed = socket.assigns.mixed
@@ -437,6 +441,7 @@ defmodule WxWeb.AppLive do
     socket
     |> assign(
       detail: detail,
+      trashed: trashed(user, socket.assigns.trash, socket.assigns.task_id),
       page: page_view(user, detail, lists_by_id, socket.assigns[:page_pending] || MapSet.new()),
       link_preview: link_preview(detail),
       agent_offers: agent_offers(user, detail, lists_by_id, socket.assigns.users),
@@ -514,6 +519,8 @@ defmodule WxWeb.AppLive do
   # The open rows in the order they're drawn: grouped, section by section (a to-do under two
   # tags counts where it first shows), so j and k go down the screen.
   # A folded section's rows aren't drawn.
+  defp drawn_ids(%{trash: %{rows: rows}}), do: Enum.map(rows, & &1.id)
+
   defp drawn_ids(%{groups: groups} = assigns) when is_list(groups) do
     groups |> Enum.reject(&folded?(assigns, elem(&1, 2))) |> Enum.flat_map(fn g -> Enum.map(elem(g, 1), & &1.id) end) |> Enum.uniq()
   end
@@ -550,9 +557,16 @@ defmodule WxWeb.AppLive do
 
   defp grouping(_user, _view, _overdue), do: nil
 
-  # What's in the item open in the Trash, while it's there.
-  defp trash_reading(user, %{rows: rows}, id) when is_binary(id), do: if(Enum.any?(rows, &(&1.id == id and &1.kind == "task")), do: Wx.TrashContent.reading(user, id), else: [])
-  defp trash_reading(_user, _trash, _id), do: []
+  # The item open in the Trash and what's in it to read, while it's there.
+  defp trashed(user, %{rows: rows}, id) when is_binary(id) do
+    if row = Enum.find(rows, &(&1.id == id)), do: %{row: row, reading: if(row.kind == "task", do: Wx.TrashContent.reading(user, id), else: [])}
+  end
+
+  defp trashed(_user, _trash, _id), do: nil
+
+  # The open to-do. (In the Trash an item is only read: `trashed/3`.)
+  defp open_detail(_user, %{view: {:trash, _}}), do: nil
+  defp open_detail(user, %{task_id: id}), do: id && Web.task_detail(user, id)
 
   # What Empty Trash (nil id: "") or a row's Delete Now asks; nil once there's nothing to ask about.
   defp trash_question(nil, _ask), do: nil
@@ -1068,7 +1082,7 @@ defmodule WxWeb.AppLive do
 
   # ── The Trash (WxWeb.TrashPage) ──
   def handle_event("trash_open", %{"id" => id}, socket),
-    do: {:noreply, socket |> assign(trash_menu: nil, trash_open: if(socket.assigns.trash_open == id, do: nil, else: id)) |> load()}
+    do: {:noreply, socket |> assign(trash_menu: nil) |> push_patch(to: app_path(socket, task: if(socket.assigns.task_id != id, do: id)))}
 
   # A row's menu (right-click on it, from the TrashRows hook).
   def handle_event("trash_menu", %{"id" => id, "x" => x, "y" => y}, socket) when is_number(x) and is_number(y),
@@ -2471,7 +2485,10 @@ defmodule WxWeb.AppLive do
     turn ++ marks ++ page ++ [:separator] ++ dates ++ [:separator, {"copy-link", "Copy Link"}, :separator, {"delete", "Delete"}]
   end
 
+  # In the Trash an item is only read.
   @doc false
+  def key(key, %{assigns: %{view: {:trash, _}}} = socket) when key in ~w(x s Tab complete delete e), do: {:noreply, socket}
+
   def key(key, socket) do
     ids = drawn_ids(socket.assigns)
     current = socket.assigns.task_id
@@ -3952,7 +3969,7 @@ defmodule WxWeb.AppLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class={["wx-app", @sidebar_hidden && "wx-no-sidebar"]} id="wx-app" data-screen={screen(@home, @detail)} phx-hook="Keys" data-sound={@theme_sound} data-complete-exit={JS.transition("wx-finishing", time: 460)}>
+    <div class={["wx-app", @sidebar_hidden && "wx-no-sidebar"]} id="wx-app" data-screen={screen(@home, @detail || @trashed)} phx-hook="Keys" data-sound={@theme_sound} data-complete-exit={JS.transition("wx-finishing", time: 460)}>
       <%!-- The theme: built from the built-in themes and fonts only, so it's safe unescaped (a style element doesn't decode entities). --%>
       <style id="wx-theme"><%= Phoenix.HTML.raw(@theme_style) %></style>
       <%!-- An agent's status, said once when it changes (agent_avatar.js). --%>
@@ -4084,7 +4101,7 @@ defmodule WxWeb.AppLive do
       </section>
       <%!-- The first list, the ones beside it, and the open to-do, which app.css puts after the list it's in. --%>
       <div class="wx-pages" id="pages" phx-hook="Pages" data-places={Enum.map_join([@view | @beside], ",", &place/1)}
-           phx-mounted={JS.ignore_attributes(["style"])} data-lists={@beside != [] && length(@beside) + 1} data-at={@detail && @at} data-active={place(active(assigns))}>
+           phx-mounted={JS.ignore_attributes(["style"])} data-lists={@beside != [] && length(@beside) + 1} data-at={(@detail || @trashed) && @at} data-active={place(active(assigns))}>
       <main class="wx-main" data-place={place(@view)} phx-drop-target={@mixed && @uploads.item_file.ref}>
         {list_page(assigns)}
       </main>
@@ -4097,6 +4114,10 @@ defmodule WxWeb.AppLive do
            the page and the comments (title and pills stay at the top while it scrolls); the controls row
            (+, the comment field, ⋯) stays at the bottom. The DetailCard hook (assets/js/notes.js) puts the
            comments just below the fold and shows the newest one's bubble while they're out of view. --%>
+      <WxWeb.TrashPage.trashed :if={@trashed} row={@trashed.row} reading={@trashed.reading}>
+        <:back><.back to={address([@view | @beside], nil, 0)} id="back-to-list">{@title}</.back></:back>
+      </WxWeb.TrashPage.trashed>
+
       <aside :if={@detail} class="wx-detail" id={"detail-#{@epoch}"}>
         <%!-- Where the lists or the list aren't beside it: back to the list. --%>
         <.back to={address([@view | @beside], nil, 0)} id="back-to-list">{if @at == 0, do: @title, else: title(Enum.at(@beside, @at - 1), Map.values(@lists), [])}</.back>
@@ -4548,7 +4569,7 @@ defmodule WxWeb.AppLive do
           <button phx-click="clear_selection" class="wx-quiet"><.icon name="icon-hero-x-mark" /></button>
         </div>
 
-        <WxWeb.TrashPage.trash :if={@trash} trash={@trash} open={@trash_open} reading={@trash_reading} menu={@trash_menu} />
+        <WxWeb.TrashPage.trash :if={@trash} trash={@trash} open={@trashed && @trashed.row.id} menu={@trash_menu} />
         <div :if={is_nil(@trash)} id={@dom <> "rows"} phx-hook="Rows" data-takes={takes?(assigns) && if(match?({:list, _}, @view), do: "place", else: "whole")} data-reorder-in-group={to_string(reorders_in_group?(@view, @sort, @group_by))} data-reorder={to_string(@group_by in [nil, "none"] and ((match?({:list, _}, @view) and @sort in ~w(shared manual)) or @view in [{:smart, "today"}, {:smart, "tomorrow"}]))}>
           <%= if @groups do %>
             <section :for={{{heading, tasks, section}, n} <- Enum.with_index(@groups)} data-section={section} data-drops={to_string(Wx.GroupReorder.between?(smart_kind(@view)) and Wx.Grouping.takes_drops?(section))}>

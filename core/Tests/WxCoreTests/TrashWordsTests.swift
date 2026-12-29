@@ -68,7 +68,6 @@ import Testing
             let row = try #require(content.rows.first)
             #expect(row.about == "Trip · Deleted by Ben Brooks · 20 days left")
             #expect(row.left == "20 days left")
-            #expect(row.from == "Trip · Deleted by Ben Brooks")
             #expect(row.canPutBack == putBack && row.canDelete == delete, "\(role)")
             #expect((content.emptying != nil) == delete, "\(role)")
         }

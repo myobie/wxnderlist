@@ -78,8 +78,20 @@ final class AppModel {
 
     /// The item open in the Trash, to read (session state, gone when you leave).
     var openInTrash: String? {
-        didSet { if openInTrash != oldValue { NotificationCenter.default.post(name: .storeDidChange, object: self) } }
+        didSet {
+            guard openInTrash != oldValue else { return }
+            // One item is open at a time, whichever list it's in.
+            if openInTrash != nil {
+                for page in pages where !page.selectedTaskIDs.isEmpty { page.selectedTaskIDs = [] }
+                activate()
+            }
+            NotificationCenter.default.post(name: .storeDidChange, object: self)
+            NotificationCenter.default.post(name: .taskSelectionDidChange, object: self)
+        }
     }
+
+    /// An item is open: the detail pane shows it.
+    var showsDetail: Bool { selectedTaskIDs.count == 1 || openInTrash != nil }
 
     /// What Search looks for (session state).
     private(set) var searchQuery = ItemQuery()
@@ -503,7 +515,10 @@ final class AppModel {
             guard selectedTaskIDs != oldValue else { return }
             // To-dos are selected in one list at a time.
             if !selectedTaskIDs.isEmpty {
-                for page in pages where page !== self && !page.selectedTaskIDs.isEmpty { page.selectedTaskIDs = [] }
+                for page in pages where page !== self {
+                    if !page.selectedTaskIDs.isEmpty { page.selectedTaskIDs = [] }
+                    page.openInTrash = nil
+                }
                 activate()
             }
             NotificationCenter.default.post(name: .taskSelectionDidChange, object: self)

@@ -100,8 +100,9 @@ final class TouchTests: XCTestCase {
         }
         app.buttons["Open"].firstMatch.tap()
         XCTAssert(app.staticTexts["Nothing else in it."].waitForExistence(timeout: 5), "Open in the menu didn't open it:\n\(app.debugDescription)")
-        item.tap()
-        XCTAssert(app.staticTexts["Nothing else in it."].waitForNonExistence(timeout: 5), "a second tap didn't close it")
+        app.buttons["Back to Trash"].firstMatch.tap()
+        XCTAssert(app.staticTexts["Nothing else in it."].waitForNonExistence(timeout: 5), "Back didn't leave it")
+        waitForStill(item)
         item.tap()
         let delete = app.buttons["Delete Now…"].firstMatch
         XCTAssert(delete.waitForExistence(timeout: 5), "a tap didn't open it:\n\(app.debugDescription)")
@@ -110,6 +111,7 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.alerts.staticTexts["Delete “stamps” for good?"].waitForExistence(timeout: 5), "it didn't ask:\n\(app.debugDescription)")
         app.alerts.buttons["Cancel"].tap()
         app.buttons["Put Back"].firstMatch.tap()
+        // It's not there to read any more: back in the Trash, which hasn't got it either.
         XCTAssert(item.waitForNonExistence(timeout: 5), "still in the Trash after Put Back:\n\(app.debugDescription)")
         app.buttons["Back"].firstMatch.tap()
         XCTAssert(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 5) && !trash.exists, "an empty Trash is among the lists:\n\(app.debugDescription)")

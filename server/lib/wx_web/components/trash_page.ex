@@ -1,14 +1,13 @@
 defmodule WxWeb.TrashPage do
   @moduledoc """
   The Trash, where other places have their to-dos: what `Wx.TrashContent` says. An item opens
-  where it is, to read; to change it, it's put back first. Deleting for good asks first.
+  beside the list as a to-do does, to read; to change it, it's put back first. Deleting for good asks first.
   """
   use Phoenix.Component
   import WxWeb.CoreComponents, only: [icon: 1]
 
   attr :trash, :map, required: true
   attr :open, :string, default: nil
-  attr :reading, :list, default: []
   attr :menu, :map, default: nil, doc: "the row right-clicked, and where: `%{id, x, y}`"
 
   def trash(assigns) do
@@ -19,19 +18,10 @@ defmodule WxWeb.TrashPage do
         <button :if={@trash.emptying} type="button" id="empty-trash" phx-click="trash_ask" phx-value-id="">Empty Trash</button>
       </div>
       <ul :if={@trash.rows != []} id="trash-list" phx-hook="TrashRows">
-        <li :for={row <- @trash.rows} id={"trash-#{row.id}"} data-trashed={row.id}>
+        <li :for={row <- @trash.rows} id={"trash-#{row.id}"} data-trashed={row.id} class={@open == row.id && "wx-trash-open"}>
           <button type="button" class="wx-trash-row" phx-click="trash_open" phx-value-id={row.id} aria-expanded={to_string(@open == row.id)}>
             <.icon name={row_icon(row.item)} class="wx-trash-icon" /><span class="wx-trash-title">{row.title}</span><span :if={row.left} class="wx-trash-left">{row.left}</span>
           </button>
-          <div :if={@open == row.id} class="wx-trash-read" id={"trash-read-#{row.id}"}>
-            <p class="wx-trash-about">{from(row)}</p>
-            <p :if={@reading == [] and row.kind == "task"} class="wx-trash-dim">Nothing else in it.</p>
-            <.line :for={line <- @reading} line={line} />
-            <div :if={row.put_back or row.delete} class="wx-trash-buttons">
-              <button :if={row.put_back} type="button" id={"put-back-#{row.id}"} phx-click="trash_put_back" phx-value-id={row.id} phx-value-kind={row.kind}>Put Back</button>
-              <button :if={row.delete} type="button" id={"delete-now-#{row.id}"} phx-click="trash_ask" phx-value-id={row.id}>Delete Now…</button>
-            </div>
-          </div>
         </li>
       </ul>
       <.menu :for={row <- @trash.rows} :if={@menu && @menu.id == row.id} row={row} at={@menu} open={@open == row.id} />
@@ -39,9 +29,32 @@ defmodule WxWeb.TrashPage do
     """
   end
 
-  # Where it was and who deleted it: `about` without the days, which its title's line has.
-  defp from(%{left: nil, about: about}), do: about
-  defp from(%{left: left, about: about}), do: about |> String.replace_suffix(left, "") |> String.replace_suffix(" · ", "")
+  attr :row, :map, required: true
+  attr :reading, :list, required: true
+  slot :back, required: true
+
+  @doc "The item open, where a to-do's detail is: what's in it, to read."
+  def trashed(assigns) do
+    ~H"""
+    <aside class="wx-detail wx-trashed" id={"trashed-#{@row.id}"} aria-label={@row.title}>
+      {render_slot(@back)}
+      <div class="wx-card">
+        <div class="wx-card-body">
+          <h1>{@row.title}</h1>
+          <div :if={@row.put_back or @row.delete} class="wx-trash-buttons">
+            <button :if={@row.put_back} type="button" id={"put-back-#{@row.id}"} phx-click="trash_put_back" phx-value-id={@row.id} phx-value-kind={@row.kind}>Put Back</button>
+            <button :if={@row.delete} type="button" id={"delete-now-#{@row.id}"} phx-click="trash_ask" phx-value-id={@row.id}>Delete Now…</button>
+          </div>
+          <p class="wx-trash-about">{@row.about}</p>
+          <div class="wx-trash-read">
+            <p :if={@reading == [] and @row.kind == "task"} class="wx-trash-dim">Nothing else in it.</p>
+            <.line :for={line <- @reading} line={line} />
+          </div>
+        </div>
+      </div>
+    </aside>
+    """
+  end
 
   # A row's menu (right-click), where it was clicked.
   defp menu(assigns) do

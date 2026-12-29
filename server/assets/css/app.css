@@ -620,12 +620,15 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-trash li { border-radius: var(--row-radius); background: var(--bg-raised); color: var(--fg-primary); }
 .wx-trash-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 7px 14px 7px 13px; text-align: left; cursor: pointer; }
 .wx-trash-icon { flex: none; width: 18px; height: 18px; color: var(--fg-secondary); }
-.wx-trash-title { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } [aria-expanded=true] > .wx-trash-title { white-space: normal; overflow-wrap: anywhere; }
-.wx-trash-left { flex: none; font-size: 12px; color: var(--fg-secondary); } .wx-trash-about { font-size: 12px; color: var(--fg-secondary); }
-.wx-trash-buttons { display: flex; gap: 8px; } .wx-trash-read > .wx-trash-buttons { margin-top: 6px; }
+.wx-trash-title { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wx-trash li.wx-trash-open { background: var(--bg-selected); }
+.wx-trash-left { flex: none; font-size: 12px; color: var(--fg-secondary); }
+/* An open one: a to-do's card, its title and buttons where a to-do's title and When/Who are. */
+.wx-app .wx-trashed .wx-card-body { padding-top: 16px; } .wx-trashed h1 { margin: 0; padding: 0 6px; font-size: 18px; line-height: 24px; font-weight: 700; overflow-wrap: anywhere; user-select: text; }
+.wx-trashed .wx-trash-buttons { padding: 0 6px; margin-top: 8px; } .wx-trash-about { margin: 12px 0 16px; padding: 0 6px; font-size: 12px; color: var(--fg-secondary); }
+.wx-trash-buttons { display: flex; gap: 8px; }
 .wx-trash-buttons button, #empty-trash { flex: none; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; color: var(--fg-primary); background: var(--bg-base); }
 #empty-trash { background: var(--bg-raised); }
-.wx-trash-read { display: flex; flex-direction: column; gap: 6px; padding: 2px 16px 14px 43px; font-size: 14px; overflow-wrap: anywhere; user-select: text; }
+.wx-trash-read { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 8px; font-size: 14px; overflow-wrap: anywhere; user-select: text; }
 .wx-trash-read > * { margin: 0; white-space: pre-wrap; } .wx-trash-read h2 { font-size: 18px; font-weight: 700; } .wx-trash-read h3 { font-size: 15px; font-weight: 600; }
 .wx-trash-read hr { width: 100%; height: 1px; border: 0; background: var(--border-base); } .wx-trash-read blockquote { padding-left: 10px; border-left: 2px solid var(--border-base); color: var(--fg-secondary); }
 .wx-trash-read .wx-trash-marked { display: flex; gap: 8px; white-space: normal; } .wx-trash-marked [class*=icon-] { width: 16px; height: 16px; margin-top: 2px; color: var(--fg-secondary); flex: none; } .wx-trash-dim { color: var(--fg-secondary); }

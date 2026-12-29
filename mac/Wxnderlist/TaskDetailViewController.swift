@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import UniformTypeIdentifiers
 import WxCore
 
@@ -760,7 +761,11 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         reload()
     }
 
+    /// An item of the Trash, over the card (TrashedView).
+    var trashed: NSHostingView<TrashedView>?
+
     @objc func reload() {
+        drawTrashed()
         guard model.selectedTaskIDs.count == 1, let task = model.task(model.selectedTaskIDs[0]) else { return }
         self.task = task
         let palette = model.palette

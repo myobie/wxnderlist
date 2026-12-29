@@ -423,10 +423,18 @@ enum Destination: Hashable {
     /// A shared folder you're invited to (its folder membership): Accept or Decline.
     case folderInvitation(String)
     case trash
+    /// An item of the Trash, to read.
+    case trashed(String)
     /// The open list on an iPhone, whichever it is (DeckView): the stack doesn't see one make way for another.
     case deck
 
-    var isTodo: Bool { if case .task = self { true } else { false } }
+    /// An open item: beside its list where there's room.
+    var isTodo: Bool {
+        switch self {
+        case .task, .trashed: true
+        default: false
+        }
+    }
 }
 
 struct HomeView: View {
@@ -511,12 +519,12 @@ struct HomeView: View {
                                 .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { withAnimation { listsShown = .all } })
                                 // The open to-do; none, and the list has its room (as on the Mac). In the split view's
                                 // own pane, so where the lists only fit over the rest, all of the rest is dimmed.
-                                if case .task(let id)? = todos.last {
+                                if let open = todos.last {
                                     let writing = cardWriting, beside = PadPanes.todo(window: window.size.width)
                                     let wide = PadPanes.writing(window: window.size.width, lists: window.size.width - list.size.width,
                                                                 above: window.safeAreaInsets.top + PadPanes.cardMargin.top)
                                     // A card on the list's ground, as on the Mac: no border, no shadow.
-                                    NavigationStack { TaskDetailView(taskID: id) }.id(id)
+                                    NavigationStack { detail(open) }.id(open)
                                         // What shows up in it while it slides in (the newest comment) moves with it.
                                         .geometryGroup()
                                         // At the bottom its corners follow the screen's (or its window's), less the
@@ -599,15 +607,15 @@ struct HomeView: View {
 
     /// A folding iPhone's right half (SideBySide): the open to-do, and those opened from it over it.
     @ViewBuilder func rightHalf(_ room: CGFloat) -> some View {
-        if case .task(let id)? = SideBySide.split(session.path, isTodo: \.isTodo).right.first {
+        if let open = SideBySide.split(session.path, isTodo: \.isTodo).right.first {
             NavigationStack(path: Binding(
                 get: { Array(SideBySide.split(session.path, isTodo: \.isTodo).right.dropFirst()) },
                 set: { session.path = SideBySide.rightWent(to: $0, from: session.path, isTodo: \.isTodo) })) {
-                TaskDetailView(taskID: id).safeAreaPadding(.top, room)
+                detail(open).safeAreaPadding(.top, room)
                     .environment(\.closeDetail, CloseDetail { session.path = SideBySide.split(session.path, isTodo: \.isTodo).left })
                     .navigationDestination(for: Destination.self) { screen($0).safeAreaPadding(.top, room).environment(\.closeDetail, nil) }
             }
-            .id(id)
+            .id(open)
         } else {
             ContentUnavailableView("No to-do selected", icon: "checkmark.square")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -629,6 +637,15 @@ struct HomeView: View {
                 set: { session.path = SideBySide.leftWent(to: $0, from: session.path, isTodo: \.isTodo) })
     }
 
+    /// An open item: a to-do, or one of the Trash.
+    @ViewBuilder func detail(_ item: Destination) -> some View {
+        switch item {
+        case .task(let id): TaskDetailView(taskID: id)
+        case .trashed(let id): TrashedView(id: id).modifier(TrashPrompt())
+        default: EmptyView()
+        }
+    }
+
     @ViewBuilder func screen(_ destination: Destination) -> some View {
         switch destination {
         case .list(let id): TasksView(selection: .list(id))
@@ -637,7 +654,7 @@ struct HomeView: View {
         // Not in the overview (DeckView), and with nothing above its name either: Back is at the bottom.
         case .search: TasksView(selection: .search).toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden(true)
         // Keyed by the to-do: replacing one detail with another starts fresh.
-        case .task(let id): TaskDetailView(taskID: id).id(id)
+        case .task, .trashed: detail(destination).id(destination)
         case .folderInvitation(let id): FolderInvitationView(membershipID: id).id(id)
         case .trash: TrashView().modifier(TrashPrompt())
         case .deck: DeckView()

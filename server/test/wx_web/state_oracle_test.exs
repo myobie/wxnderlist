@@ -1226,13 +1226,21 @@ defmodule WxWeb.StateOracleTest do
     assert assert_fresh(on_list, conn, path) =~ ~s(id="smart-trash")
 
     {:ok, view, _} = live(conn, trash)
-    ui = [{"trash_open", %{"id" => milk.id}}]
-    replay(view, ui)
-    html = assert_fresh(view, conn, trash, ui)
-    assert html =~ "Trip · Deleted by you" and html =~ "Oat"
+    render_click(view, "trash_open", %{"id" => milk.id})
+    assert_patch(view, trash <> "?task=#{milk.id}")
+    # Beside the list, as a to-do opens; a phone shows it alone.
+    assert_fresh(view, conn, trash <> "?task=#{milk.id}")
+    assert has_element?(view, "aside.wx-detail", "Trip · Deleted by you") and has_element?(view, "aside.wx-detail", "Oat")
+    assert has_element?(view, ~s(#wx-app[data-screen="detail"]))
+    # Nothing of a to-do's own detail: it's only read.
+    refute has_element?(view, "#detail-title")
 
+    # Put back elsewhere, it closes.
     api!(ann, "POST", "tasks/#{milk.id}/restore", %{})
-    html = assert_fresh(view, conn, trash, ui)
+    render(view)
+    assert_patch(view, trash)
+    html = assert_fresh(view, conn, trash)
+    refute has_element?(view, "aside.wx-detail")
     refute html =~ "Milk"
     refute html =~ ~s(id="smart-trash")
 
@@ -1243,9 +1251,9 @@ defmodule WxWeb.StateOracleTest do
     refute assert_fresh(view, conn, trash) =~ "Bread"
 
     api!(ann, "DELETE", "lists/#{list.id}", %{"revision" => Repo.reload!(list).revision})
-    ui = [{"trash_open", %{"id" => list.id}}]
-    replay(view, ui)
-    html = assert_fresh(view, conn, trash, ui)
+    assert assert_fresh(view, conn, trash) =~ "trash-#{list.id}"
+    render_click(view, "trash_open", %{"id" => list.id})
+    html = assert_fresh(view, conn, trash <> "?task=#{list.id}")
     assert html =~ "List with 1 to-do · Deleted by you"
     refute html =~ "Nothing else in it."
   end
@@ -1255,6 +1263,13 @@ defmodule WxWeb.StateOracleTest do
     [bread, eggs] = for t <- ~w(Bread Eggs), do: task!(ann, list, t)
     for t <- [milk, bread, eggs], do: api!(ann, "DELETE", "tasks/#{t.id}", %{"revision" => Repo.reload!(t).revision})
     {:ok, view, _} = live(conn, trash)
+    # The keys go through the rows, and change nothing in them.
+    render_click(view, "key", %{"key" => "j"})
+    assert has_element?(view, "aside.wx-trashed")
+    for key <- ~w(delete x s complete Tab), do: render_click(view, "key", %{"key" => key})
+    refute has_element?(view, "#confirm-delete")
+    render_click(view, "key", %{"key" => "Escape"})
+    refute has_element?(view, "aside.wx-trashed")
     # A row is one line; right-clicked, its menu has what an open one has as buttons.
     refute has_element?(view, "#trash-#{milk.id}", "Put Back")
     menu = "#trash-menu-#{milk.id} button"
