@@ -227,6 +227,12 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
         }
     }
 
+    /// What a smart list looks for, from its setting: "auto" is its own; "?" and a query is yours.
+    static func smart(_ kind: Store.SmartList, setting: String) -> ItemQuery {
+        guard Store.smartQueryChanged(setting) else { return .standard(kind) }
+        return ItemQuery(String(setting.dropFirst())).kept(in: kind)
+    }
+
     /// Whether Me or Everyone is a choice there: Assigned to me is always you, and Agents has its own.
     public static func offersMe(_ kind: Store.SmartList) -> Bool { kind != .assigned && kind != .agents }
 
@@ -290,9 +296,13 @@ extension Store {
 
     /// What a smart list looks for: yours if you changed it.
     public func query(_ kind: SmartList) throws -> ItemQuery {
-        let kept = try setting(Self.queryKey(kind))
-        guard Self.smartQueryChanged(kept) else { return .standard(kind) }
-        return ItemQuery(String(kept.dropFirst())).kept(in: kind)
+        .smart(kind, setting: try setting(Self.queryKey(kind)))
+    }
+
+    /// What a smart list you changed shows, in words ("Due today, Me"); nil for one that's as it came.
+    public func changedSearch(_ kind: SmartList) -> String? {
+        guard let query = try? query(kind), query != .standard(kind) else { return nil }
+        return QueryWords(self).describe(query)
     }
 
     /// "auto" (or never set) is its own; yours is "?" and the query, so an empty one ("?") is everything.

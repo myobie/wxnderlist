@@ -1,5 +1,5 @@
 {
-  "description": "What a search's pills find (WxCore's ItemQuery). `cases`: `query` as it's kept, today being 2026-12-29 and `me` \"ann\"; `finds` names the items of `items` it matches, in their order. Every pill has to match. Completed items are found only with is:completed. Words aren't checked here: they're looked up in each client's own search index. `written`: what's typed, and how it's kept.",
+  "description": "What a search's pills find (WxCore's ItemQuery). `cases`: `query` as it's kept, today being 2026-12-29 and `me` \"ann\"; `finds` names the items of `items` it matches, in their order. Every pill has to match. Completed items are found only with is:completed. Words aren't checked here: they're looked up in each client's own search index. `written`: what's typed, and how it's kept. `said`: a query in words, with these `names`; `smart`: what a smart list looks for with this in its setting.",
   "today": "2026-12-29",
   "me": "ann",
   "items": {
@@ -55,5 +55,24 @@
     { "typed": "https://example.com", "kept": "https://example.com", "pills": 0 },
     { "typed": "due:", "kept": "due:", "pills": 0 },
     { "typed": "", "kept": "", "pills": 0 }
+  ],
+  "names": { "people": { "ben": "Ben Brooks" }, "lists": { "home": "Home" } },
+  "said": [
+    { "query": "", "says": "Everything" },
+    { "query": "due:today who:me", "says": "Due today, Me" },
+    { "query": "assigned:ben list:home oat milk", "says": "Assigned to Ben Brooks, In Home, “oat milk”" },
+    { "query": "by:carl list:gone", "says": "Added by someone, In a list that's gone" },
+    { "query": "assigned:my-agents due:week kind:file tag:shop", "says": "Assigned to my agents, Due in the next 7 days, Files, #shop" },
+    { "query": "assigned:none due:none is:starred is:completed", "says": "Not assigned, No due date, Starred, Completed" }
+  ],
+  "smart": [
+    { "kind": "today", "setting": "auto", "looks_for": "due:today" },
+    { "kind": "today", "setting": "?due:today who:me", "looks_for": "due:today who:me" },
+    { "kind": "today", "setting": "?", "looks_for": "" },
+    { "kind": "all", "setting": "auto", "looks_for": "" },
+    { "kind": "completed", "setting": "?who:me", "looks_for": "who:me is:completed" },
+    { "kind": "agents", "setting": "?due:any", "looks_for": "due:any assigned:my-agents" },
+    { "kind": "agents", "setting": "?assigned:agents", "looks_for": "assigned:agents" },
+    { "kind": "agents", "setting": "?assigned:me", "looks_for": "assigned:my-agents" }
   ]
 }

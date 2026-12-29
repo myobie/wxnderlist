@@ -778,6 +778,16 @@ struct ListScreen: View {
         // As on the iPhone: the filter pills over the rows, each row a card of its own, Completed a
         // heading that shows or hides them, and the add field at the bottom.
         List {
+            // A smart list you changed (on the Mac) says what it shows.
+            if let shows = session.changedSearch(place) {
+                Text("Shows: \(shows)")
+                    .font(.footnote)
+                    .foregroundStyle(Color(css: colors.fgSecondary))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 6, trailing: 16))
+                    .accessibilityIdentifier("smart-search")
+            }
             if let bar = session.filterBar(place) {
                 FilterPills(session: session, place: place, bar: bar)
                     .listRowBackground(Color.clear)

@@ -762,6 +762,9 @@ enum Automation {
             "diagnostic_sheet_shown": .bool(session.diagnosticSheetShown),
             "open_tasks": .number(Double(tasks.filter { !$0.completed }.count)),
             "task_titles": .array(tasks.map { .string($0.title) }),
+            // Today: what's in it, and what it shows when it was changed (null when it's as it came).
+            "smart_titles": .array(((try? session.store.smartList(.today)) ?? []).map { .string($0.title) }),
+            "smart_search": session.store.changedSearch(.today).map(JSONValue.string) ?? .null,
             // The last "invite": what didn't go out, and who was emailed a link; the last "make-link".
             "invite_problems": .array(Self.invited.problems.map { .string($0) }),
             "invite_emailed": Self.invited.emailed.map { .string($0) } ?? .null,

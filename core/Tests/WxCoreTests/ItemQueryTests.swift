@@ -10,6 +10,19 @@ struct ItemQueryTests {
         let items: [String: ItemQuery.Facts]
         let cases: [Case]
         let written: [Written]
+        struct Names: Decodable { let people: [String: String]; let lists: [String: String] }
+        struct Said: Decodable { let query: String; let says: String }
+        struct Smart: Decodable { let kind: String; let setting: String; let looks_for: String }
+        let names: Names
+        let said: [Said]
+        let smart: [Smart]
+    }
+
+    @Test func aQueryInWordsAndWhatASmartListLooksFor() throws {
+        let spec = try Fixtures.load("item_queries.json", as: Spec.self)
+        let words = QueryWords(lists: spec.names.lists.map { ($0.key, $0.value) }, people: spec.names.people.map { ($0.key, $0.value) })
+        for c in spec.said { #expect(words.describe(ItemQuery(c.query)) == c.says) }
+        for c in spec.smart { #expect(ItemQuery.smart(try #require(Store.SmartList(rawValue: c.kind)), setting: c.setting).text == c.looks_for, "\(c.kind) \(c.setting)") }
     }
 
     @Test func pillsFindWhatTheFixtureSays() throws {

@@ -383,6 +383,12 @@ enum Place: Hashable {
         version += 1
     }
 
+    /// What a smart list you changed shows, in words (WxCore); nil for one that's as it came.
+    func changedSearch(_ place: Place) -> String? {
+        guard case .smart(let raw) = place, let kind = Store.SmartList(rawValue: raw) else { return nil }
+        return once("changed search \(raw)") { store.changedSearch(kind) }
+    }
+
     func title(_ place: Place) -> String {
         switch place {
         case .list(let id): list(id)?.sidebarName ?? ""
