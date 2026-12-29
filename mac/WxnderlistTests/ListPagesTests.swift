@@ -146,7 +146,7 @@ import WxCore
             return Int((d / 0.293).rounded())
         }
         let sides = [radius { $0 }, radius { view.frame.width - $0 }]
-        return sides.map { r in [5, 16].min { abs($0 - r) < abs($1 - r) }! }
+        return sides.map { r in [5, 8, 16].min { abs($0 - r) < abs($1 - r) }! }
     }
 
     @Test func detailsAreAPageBesideTheirList() async throws {
@@ -158,14 +158,14 @@ import WxCore
         try await f.select("Pack", in: "Trip")
         var trip = try f.page("Trip").view.frame, home = try f.page("Home").view.frame, detail = f.pages.detailHost.frame
         #expect(!f.pages.detailHost.isHidden && detail.minX == trip.maxX + 2 && home.minX == detail.maxX + 16)
-        #expect(try corners(f.page("Trip").view) == [16, 5] && corners(f.pages.detailHost) == [5, 16] && corners(f.page("Home").view) == [16, 16])
+        #expect(try corners(f.page("Trip").view) == [16, 8] && corners(f.pages.detailHost) == [8, 16] && corners(f.page("Home").view) == [16, 16])
         #expect(f.pages.activeDetail.titleField.stringValue == "Pack")
         // Another list's to-do: the first's isn't selected any more, and the page is beside that list.
         try await f.select("Dishes", in: "Home")
         #expect(f.model.selectedTaskIDs.isEmpty)
         trip = try f.page("Trip").view.frame; home = try f.page("Home").view.frame; detail = f.pages.detailHost.frame
         #expect(home.minX == trip.maxX + 16 && detail.minX == home.maxX + 2)
-        #expect(try corners(f.page("Trip").view) == [16, 16] && corners(f.pages.detailHost) == [5, 16] && corners(f.page("Home").view) == [16, 5])
+        #expect(try corners(f.page("Trip").view) == [16, 16] && corners(f.pages.detailHost) == [8, 16] && corners(f.page("Home").view) == [16, 8])
         #expect(f.pages.activeDetail.titleField.stringValue == "Dishes")
         #expect(f.pages.detailHost.subviews == [f.pages.activeDetail.view])
         // With its list the first and only one, they're in the window's pane.

@@ -1158,7 +1158,7 @@ def state_presence_of_a_friend():
     arrives = subprocess.Popen("sleep 7; date +%s.%N; " + friend("presence", "Picnic", "--open", "Sandwiches", "--seconds", "4")[len("run:"):] + "; date +%s.%N", shell=True,
                                stdout=open(os.path.join(OUT, "presence-animated.friend.txt"), "w"), stderr=subprocess.STDOUT)
     try:
-        r, _ = launch("presence-animated", "inFront; wait:1500; show:Picnic; sleep:12000")
+        r, _ = launch("presence-animated", "wait:1500; show:Picnic; sleep:12000")
     finally:
         arrives.kill()
     frames = [f for f in r["capsule_frames"] if f[1] >= 0 and f[3] > 0]

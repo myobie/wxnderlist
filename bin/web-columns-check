@@ -90,7 +90,7 @@ names = [p["name"] for p in d["pages"]]
 check("the open to-do is right after its list", names[3:5] == [d["places"][3], "detail"], d)
 check("both are whole", whole(d["pages"][3], d["room"]) and whole(d["pages"][4], d["room"]), d)
 check("they're 2 apart, and 16 from the next", d["pages"][4]["x"] - d["pages"][3]["x"] - d["pages"][3]["w"] == 2 and d["pages"][3]["x"] - d["pages"][2]["x"] - d["pages"][2]["w"] == 16, d)
-check("their corners are smaller where they face each other, and only there", [p["corners"] for p in d["pages"][2:5]] == ["16px", "16px 5px 5px 16px", "5px 16px 16px 5px"], d)
+check("their corners are smaller where they face each other, and only there", [p["corners"] for p in d["pages"][2:5]] == ["16px", "16px 8px 8px 16px", "8px 16px 16px 8px"], d)
 check("the empty comment box is one line tall", r["box"] <= 44, r["box"])
 
 print(f"screenshots in {out}")

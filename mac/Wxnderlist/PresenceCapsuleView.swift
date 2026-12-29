@@ -22,6 +22,9 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
 
     private var rings: [String: Ring] = [:]
     private var link: CADisplayLink?
+#if DEBUG
+    private var timer: Timer?
+#endif
 
     init(model: AppModel) {
         self.model = model
@@ -77,6 +80,21 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
     func updateClock() {
         let onScreen = window.map { $0.occlusionState.contains(.visible) && $0.isVisible } == true && !isHiddenOrHasHiddenAncestor
         let moving = capsule.map { Self.now < PresenceCapsule.settlesAt($0, reducedMotion: Motion.reduced) } ?? false
+#if DEBUG
+        // Under a check with the window covered or the screen off, a timer stands in for the screen's own clock.
+        if Snapshot.capsuleFrames != nil {
+            let unseen = window != nil && !onScreen && !isHiddenOrHasHiddenAncestor && moving
+            if unseen, timer == nil {
+                let timer = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+                RunLoop.main.add(timer, forMode: .common)
+                self.timer = timer
+            } else if !unseen, let timer {
+                timer.invalidate()
+                self.timer = nil
+                redraw()
+            }
+        }
+#endif
         if onScreen && moving, link == nil {
             let link = displayLink(target: self, selector: #selector(tick))
             link.add(to: .main, forMode: .common)
