@@ -490,7 +490,7 @@ struct AgentView: View {
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 if asksFirst(confirming) { SettingsCard { placeQuestion(agent, confirming) } }
                 SettingsCard {
-                    Text(AgentSetup.note)
+                    WholeHeight { Text(AgentSetup.note) }
                     if let prompt = agent.codePrompt {
                         let copied = shown.copied != nil
                         Button { pane.copyPrompt(prompt, "Copied the prompt.", agentID) } label: {
@@ -502,11 +502,13 @@ struct AgentView: View {
                         }
                         .buttonStyle(.borderedProminent).controlSize(.large)
                         .accessibilityIdentifier("agent-copy-watch-prompt")
-                        Text(prompt).font(.caption.monospaced()).textSelection(.enabled).lineLimit(8).accessibilityIdentifier("agent-watch-prompt")
+                        WholeHeight { Text(prompt).font(.caption.monospaced()).textSelection(.enabled).lineLimit(8).accessibilityIdentifier("agent-watch-prompt") }
                         // It changes here the moment `wx` signs in as it.
                         let connected = d.isConnected(agent)
-                        Text(connected ? AgentSetup.connected : AgentSetup.waiting(agent.name))
-                            .font(.footnote).foregroundStyle(connected ? .green : .secondary).accessibilityIdentifier("agent-status")
+                        WholeHeight {
+                            Text(connected ? AgentSetup.connected : AgentSetup.waiting(agent.name))
+                                .font(.footnote).foregroundStyle(connected ? .green : .secondary).accessibilityIdentifier("agent-status")
+                        }
                     }
                     if let token = shown.token {
                         Text(token).font(.footnote.monospaced()).textSelection(.enabled).accessibilityIdentifier("agent-token")
