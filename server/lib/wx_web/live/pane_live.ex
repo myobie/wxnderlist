@@ -29,7 +29,7 @@ defmodule WxWeb.PaneLive do
   def handle_event(event, params, socket), do: event |> AppLive.handle_event(params, socket) |> settle()
 
   @impl true
-  def handle_info({:show, task}, socket), do: {:noreply, if((task || nil) == socket.assigns.task_id, do: socket, else: open_task(socket, task))}
+  def handle_info({:show, task}, socket), do: {:noreply, if(shown?(task || nil, socket.assigns), do: socket, else: open_task(socket, task))}
   def handle_info({:key, key}, socket), do: key |> AppLive.key(socket) |> settle()
   def handle_info({:command, id}, socket), do: id |> AppLive.run_command(socket) |> settle()
   def handle_info({:quick_add, text}, socket), do: socket |> AppLive.quick_add(text, nil) |> settle()
@@ -38,6 +38,11 @@ defmodule WxWeb.PaneLive do
   def handle_info({:wx_reminder, _}, socket), do: {:noreply, socket}
   def handle_info(message, socket), do: message |> AppLive.handle_info(socket) |> settle()
 
+  defp shown?(:chat, assigns), do: assigns.chat_open
+  defp shown?(task, assigns), do: task == assigns.task_id and not assigns.chat_open
+
+  # A to-do of this list, its chat (`:chat`), or neither. (The page itself draws it.)
+  defp open_task(socket, :chat), do: AppLive.show_view(Map.put(socket.assigns.params, "chat", "1"), socket)
   defp open_task(socket, task), do: AppLive.show_view(Map.put(socket.assigns.params, "task", task || nil), socket)
 
   defp settle({:noreply, socket}), do: {:noreply, pass_on(socket)}

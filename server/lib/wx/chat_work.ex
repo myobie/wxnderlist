@@ -92,6 +92,39 @@ defmodule Wx.ChatWork do
     |> Enum.group_by(& &1.list_id)
   end
 
+  @doc """
+  What each agent on a list is doing with each of these messages of its chat, for drawing it: per message id,
+  `{agent id, state}`, where `:working` is `{:working, until}`: when its eyes stop moving, in milliseconds.
+  `people`: everyone on the list.
+  """
+  def work(list_id, people, messages, now) do
+    agents = Enum.filter(people, &(&1.kind == "agent"))
+    asking = Enum.filter(messages, &String.contains?(&1.text, "@"))
+
+    if agents == [] or asking == [] do
+      %{}
+    else
+      names = Enum.map(people, &(&1.name || ""))
+      views = for a <- agents, do: {view(a, list_id), a.id |> said([list_id]) |> Map.get(list_id, [])}
+
+      for m <- asking, into: %{} do
+        {m.id, for({agent, said} <- views, state = state(m, agent, names, said, now), state != :none, do: {agent.id, until(state, m, agent.id)})}
+      end
+    end
+  end
+
+  defp until(:working, message, agent_id) do
+    at =
+      case DateTime.from_iso8601(message.picked_up[agent_id] || "") do
+        {:ok, at, _} -> DateTime.to_unix(at, :millisecond)
+        _ -> 0
+      end
+
+    {:working, at + AgentWork.window_seconds() * 1000}
+  end
+
+  defp until(state, _message, _agent_id), do: state
+
   @doc "`waiting/1` as `user` may see it: the agent itself, or its owner (only lists the owner is in)."
   def waiting_seen_by(%User{id: id}, %User{id: id} = agent), do: waiting(agent)
 
