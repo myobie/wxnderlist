@@ -451,7 +451,6 @@ final class AppModel {
             changedQuery = nil
             editingSmart = false
             openInTrash = nil
-||||||| 5b30dad3
             revealed = nil
             // A list open beside the window's: the window remembers where you've been.
             if host != nil {
