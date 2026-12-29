@@ -2784,8 +2784,8 @@ struct KindTileView: View {
         .frame(width: side, height: side)
         .accessibilityLabel(task.kind == .file ? "\(fileType ?? "File") file" : task.kind.rawValue)
         .task(id: file?.id) {
-            // An image not here yet: fetch it once, then draw from the cache.
-            if let file, local == nil, file.contentType.hasPrefix("image/"), (try? await FileCache.shared.file(file, engine: session.engine)) != nil { fetched += 1 }
+            // An image not here yet: fetch it (trying again if that fails), then draw from the cache.
+            if let file, local == nil, file.contentType.hasPrefix("image/"), await FileCache.shared.fileWhenItCan(file, engine: session.engine) != nil { fetched += 1 }
         }
         .task(id: address) {
             // Not known yet: load it once, off the main thread (cancelled if the row scrolls away first).

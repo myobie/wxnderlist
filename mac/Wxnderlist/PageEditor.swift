@@ -451,7 +451,7 @@ final class PageEditor: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             Deferred.begin()
             Task { @MainActor [weak self] in
                 defer { Deferred.end() }
-                guard let url = try? await FileCache.shared.file(f, engine: engine),
+                guard let url = await FileCache.shared.fileWhenItCan(f, engine: engine, tries: 8),
                       let image = Thumbnail.image(at: url, maxPixelSize: 1200).map({ NSImage(cgImage: $0, size: .zero) }) else { return }
                 self?.show(image, for: key)
             }

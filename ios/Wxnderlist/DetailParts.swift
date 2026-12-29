@@ -377,10 +377,10 @@ struct FileTile: View {
             }
         }
         .quickLookPreview($preview)
-        // Until it loads, try again at each change (a fresh launch would retry too).
+        // Until it loads, try again: at each change, and after a while (FileCache.fileWhenItCan).
         .task(id: "\(file.state)|\(thumbnail == nil ? session.version : -1)") {
             guard file.contentType.hasPrefix("image/"), file.state == "ready", thumbnail == nil else { return }
-            if let url = try? await FileCache.shared.file(file, engine: session.engine), let picture = Thumbnail.image(at: url, maxPixelSize: 1200) {
+            if let url = await FileCache.shared.fileWhenItCan(file, engine: session.engine), let picture = Thumbnail.image(at: url, maxPixelSize: 1200) {
                 thumbnail = UIImage(cgImage: picture)
             }
         }
