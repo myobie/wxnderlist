@@ -1758,7 +1758,7 @@ html:has(#wx-signin) { background: var(--bg-base); }
   .wx-signin .wx-signin-card :is(button, .wx-apple) { min-height: 48px; font-size: 16px; }
   .wx-signin .wx-signin-card :is(input:not([type=checkbox], [type=radio]), select) { min-height: 44px; }
   .wx-signin .wx-signin-card .wx-skip { min-height: 44px; display: inline-flex; align-items: center; }
-  .wx-signin .wx-signin-card p a { display: inline-block; padding: 14px 0; }
+  .wx-signin .wx-signin-card p a { display: inline-flex; align-items: center; min-height: 44px; }
   .wx-signin .mcp-consent input:is([type=checkbox],[type=radio]) { width: 22px; height: 22px; flex: none; }
   .wx-signin .mcp-consent label { min-height: 44px; }
 }
