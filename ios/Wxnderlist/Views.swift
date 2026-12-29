@@ -1327,6 +1327,8 @@ struct TasksView: View {
 
     var body: some View {
         let _ = session.version
+        // Once more when it's the screen again after the overview: VoiceOver's place for Back can be off until the list is drawn anew.
+        let _ = inDeck ? session.deck.rests : 0
         let (open, done) = tasks
         let swatch = session.swatch
         List {
