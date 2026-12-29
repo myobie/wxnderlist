@@ -9,6 +9,11 @@ import Testing
         struct Delete: Decodable { let kind: String, title: String, count: Int?, ask: String, message: String }
         struct Empty: Decodable { let mine: Int, others: Int, ask: String, message: String }
         struct Nothing: Decodable { let days: Int?, text: String }
+        struct Reading: Decodable {
+            struct Line: Decodable, Equatable { let kind: String, text: String, mark: String?, level: Int? }
+            let blocks: [PageBlock], lines: [Line]
+        }
+        let reading: Reading
         let about: [About], delete: [Delete], empty_trash: [Empty], nothing: [Nothing]
     }
 
@@ -25,6 +30,16 @@ import Testing
             #expect(q.ask == c.ask && q.message == c.message)
         }
         for c in f.nothing { #expect(TrashWords.nothing(days: c.days) == c.text) }
+    }
+
+    @Test("An open item's page reads as its blocks say")
+    func readingPage() throws {
+        let f = try Fixtures.load("trash.json", as: Fixture.self).reading
+        let lines = TrashReading.lines(PageText.draw(f.blocks, PageChildren())).map { line -> Fixture.Reading.Line in
+            if case .item(let mark, let level) = line.kind { return .init(kind: "item", text: line.text, mark: mark, level: level) }
+            return .init(kind: String(describing: line.kind), text: line.text, mark: nil, level: nil)
+        }
+        #expect(lines == f.lines)
     }
 
     private func store(role: String) throws -> Store {

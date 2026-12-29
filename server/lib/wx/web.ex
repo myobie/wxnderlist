@@ -256,6 +256,8 @@ defmodule Wx.Web do
 
   def tasks(%User{} = user, {:list, list_id}, _today), do: tasks_in_list(user, list_id)
   def tasks(%User{} = user, {:search, q}, _today), do: search_tasks(user, q)
+  # What's in the Trash isn't to-dos any more (Wx.TrashContent).
+  def tasks(%User{}, {:trash, _}, _today), do: []
 
   # Today and Tomorrow are relative to the user's day (the page passes its local date): Today holds
   # what is due that day or before, Tomorrow what is due the day after (WxCore's Store.holds, fixtures/smart_days.json).

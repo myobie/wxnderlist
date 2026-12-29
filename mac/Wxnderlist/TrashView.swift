@@ -100,8 +100,7 @@ struct TrashView: DumpedView {
         case .text: Text(line.text).font(font(14)).foregroundStyle(ink)
         case .heading: Text(line.text).font(font(18, .bold)).foregroundStyle(ink)
         case .subheading: Text(line.text).font(font(15, .semibold)).foregroundStyle(ink)
-        case .bullet: marked("•", line.text)
-        case .number(let n): marked("\(n).", line.text)
+        case .item(let mark, let level): marked(mark, line.text).padding(.leading, CGFloat(level) * 18)
         case .quote:
             Text(line.text).font(font(14)).foregroundStyle(dim).padding(.leading, 10)
                 .overlay(alignment: .leading) { Rectangle().fill(color(palette.borderBase)).frame(width: 2) }

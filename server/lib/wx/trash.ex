@@ -40,7 +40,8 @@ defmodule Wx.Trash do
     |> kept()
   end
 
-  defp kept(query) do
+  @doc "Only what hasn't been there too long: the sweeper deletes the rest any night now."
+  def kept(query) do
     case days() do
       nil -> query
       days -> where(query, [r], r.deleted_at > ^DateTime.add(DateTime.utc_now(), -days, :day))

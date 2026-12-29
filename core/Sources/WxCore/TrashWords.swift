@@ -90,8 +90,9 @@ public struct TrashContent: Equatable, Sendable {
 public enum TrashReading {
     public struct Line: Identifiable, Equatable, Sendable {
         public enum Kind: Equatable, Sendable {
-            case text, heading, subheading, bullet, quote, divider
-            case number(Int)
+            case text, heading, subheading, quote, divider
+            /// An item of a list: what's before it ("•", "2.") and how deep it is.
+            case item(mark: String, level: Int)
             case subtask(done: Bool)
             case file, link
             case comment(by: String)
@@ -102,9 +103,13 @@ public enum TrashReading {
     }
 
     public static func lines(_ taskID: String, _ store: Store) throws -> [Line] {
+        try lines(store.drawPage(taskID: taskID), comments: store.comments(forTask: taskID).map { (store.memberName($0.authorID)?.name ?? "Someone", $0.text) })
+    }
+
+    static func lines(_ page: [PageDrawn], comments: [(by: String, text: String)] = []) -> [Line] {
         var out: [Line] = []
         func add(_ kind: Line.Kind, _ text: String) { out.append(Line(id: out.count, kind: kind, text: text)) }
-        for drawn in try store.drawPage(taskID: taskID) {
+        for drawn in page {
             switch drawn {
             case .text(let block):
                 let text = block.text ?? ""
@@ -114,19 +119,22 @@ public enum TrashReading {
                 case nil: add(.text, text)
                 case .heading?: add(.heading, text)
                 case .subheading?: add(.subheading, text)
-                case .bullet?, .number?, .quote?:
-                    for (n, line) in text.components(separatedBy: "\n").enumerated() {
-                        add(block.style == .bullet ? .bullet : block.style == .quote ? .quote : .number(n + 1), line)
+                case .quote?: add(.quote, text)
+                case .bullet?, .number?:
+                    var numbers = PageText.Numbering()
+                    for line in text.components(separatedBy: "\n") {
+                        let level = PageText.level(line, block.style)
+                        add(.item(mark: PageText.marker(block.style!, level: level, number: numbers.next(block: block.id, level: level)), level: level), String(line.dropFirst(level)))
                     }
                 }
             case .divider: add(.divider, "")
             case .child(.subtask(let r), _): add(.subtask(done: r.completed), r.title)
             case .child(.file(let r), _): add(.file, r.name)
-            case .child(.link(let r), _): add(.link, r.url)
+            case .child(.link(let r), _): add(.link, r.label)
             case .end: break
             }
         }
-        for comment in try store.comments(forTask: taskID) { add(.comment(by: store.memberName(comment.authorID)?.name ?? "Someone"), comment.text) }
+        for comment in comments { add(.comment(by: comment.by), comment.text) }
         return out
     }
 }

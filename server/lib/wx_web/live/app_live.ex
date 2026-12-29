@@ -50,7 +50,7 @@ defmodule WxWeb.AppLive do
      |> assign(settings: nil, settings_nav: [], loads: 0)
      |> assign(epoch: 0, midnight: nil, view: nil, home: false, item_filter: "all", page_edit: nil, link_others: nil)
      # The Agents smart list's switcher: my agents' to-dos or everyone's ("mine", "everyone").
-     |> assign(agents_scope: "mine")
+     |> assign(agents_scope: "mine", trash_open: nil, trash_ask: nil)
      # The lists open beside the first (`beside`), which of them all the open to-do is in (`at`, 0 the
      # first) and which was used last (`active`, a view). `panes`: each one's process and what it has
      # selected and shown. In a pane itself: `pane`, and `dom`, what its elements' ids begin with.
@@ -116,6 +116,7 @@ defmodule WxWeb.AppLive do
       cond do
         q = params["q"] -> if(String.trim(q) == "", do: :inbox, else: {:search, String.trim(q)})
         id = params["list_id"] -> {:list, id}
+        params["kind"] == "trash" -> {:trash, "trash"}
         params["kind"] in Web.smart_lists() -> {:smart, params["kind"]}
         true -> :inbox
       end
@@ -145,7 +146,7 @@ defmodule WxWeb.AppLive do
     filter = if stays, do: socket.assigns.item_filter, else: "all"
     socket = if params["task"] != socket.assigns[:task_id], do: assign(socket, when_month: nil, when_problem: nil, when_custom: false), else: socket
     # So does a delete being asked about.
-    socket = if view == socket.assigns.view, do: socket, else: assign(socket, confirm_delete: nil)
+    socket = if view == socket.assigns.view, do: socket, else: assign(socket, confirm_delete: nil, trash_open: nil, trash_ask: nil)
     # Only the open item changed (a to-do opened or closed in the list that's shown): only what hangs on it reloads.
     detail_only = connected?(socket) and view == socket.assigns.view and Map.has_key?(socket.assigns, :open)
     socket = socket |> assign(view: view, home: home, task_id: task, selected: selected, item_filter: filter)
@@ -258,6 +259,7 @@ defmodule WxWeb.AppLive do
     today = local_date(socket)
     theme = Web.setting(user, "theme", Wx.Theme.default_name())
     sidebar = Web.sidebar(user)
+    trash = if match?({:trash, _}, socket.assigns.view), do: Wx.TrashContent.make(user)
     tasks =
       if socket.assigns.view == {:smart, "agents"} and socket.assigns.agents_scope == "everyone",
         do: Web.agents_tasks(user, "everyone", today),
@@ -327,6 +329,9 @@ defmodule WxWeb.AppLive do
       theme_sound: Wx.Theme.get(theme).sound,
       # Smart lists in the sidebar follow the same settings as the apps: show, auto (when not empty), hide.
       smart: Web.visible_smart_lists(user, today),
+      trash: trash,
+      trash_reading: trash_reading(user, trash, socket.assigns.trash_open),
+      trash_shown: Wx.TrashContent.shown?(user, Web.setting(user, Wx.TrashWords.setting(), "auto")),
       groups: groups(user, socket.assigns.view, open, today, grouping, users, socket.assigns.tz_offset),
       group_by: grouping,
       agents_view: socket.assigns.view == {:smart, "agents"},
@@ -505,6 +510,16 @@ defmodule WxWeb.AppLive do
 
   defp grouping(_user, _view, _overdue), do: nil
 
+  # What's in the item open in the Trash, while it's there.
+  defp trash_reading(user, %{rows: rows}, id) when is_binary(id), do: if(Enum.any?(rows, &(&1.id == id and &1.kind == "task")), do: Wx.TrashContent.reading(user, id), else: [])
+  defp trash_reading(_user, _trash, _id), do: []
+
+  # What Empty Trash (nil id: "") or a row's Delete Now asks; nil once there's nothing to ask about.
+  defp trash_question(nil, _ask), do: nil
+  defp trash_question(_trash, nil), do: nil
+  defp trash_question(trash, ""), do: trash.emptying
+  defp trash_question(trash, id), do: Enum.find_value(trash.rows, &(&1.id == id && &1.delete && &1.deleting))
+
   # What a smart list its person changed shows, in words.
   defp smart_search(user, {:smart, kind}, users, lists) do
     names = Map.merge(Map.new(users, fn {id, u} -> {id, u.name} end), Map.new(lists, fn {id, l} -> {id, if(l.is_inbox, do: "Inbox", else: l.title)} end))
@@ -522,6 +537,7 @@ defmodule WxWeb.AppLive do
   end
 
   defp title({:smart, kind}, _), do: Web.smart_title(kind)
+  defp title({:trash, _}, _), do: Wx.TrashWords.title()
   defp title({:search, q}, _), do: "Search: #{q}"
 
   # Live updates: coalesce bursts (a move touches many rows) into one reload.
@@ -997,6 +1013,35 @@ defmodule WxWeb.AppLive do
   def handle_event("cancel_delete", _, socket), do: {:noreply, assign(socket, confirm_delete: nil)}
 
   # Several lists open: a key is for the one the open to-do is in, else the one used last.
+
+  # ── The Trash (WxWeb.TrashPage) ──
+  def handle_event("trash_open", %{"id" => id}, socket),
+    do: {:noreply, socket |> assign(trash_open: if(socket.assigns.trash_open == id, do: nil, else: id)) |> load()}
+
+  def handle_event("trash_put_back", %{"id" => id, "kind" => kind}, socket) do
+    path = case kind do
+      "task" -> "tasks/#{id}/restore"
+      "list" -> "trash/lists/#{id}/restore"
+      "shared_folder" -> "trash/shared_folders/#{id}/restore"
+    end
+
+    write(socket, Web.api(socket.assigns.current_user, "POST", path))
+  end
+
+  def handle_event("trash_ask", %{"id" => id}, socket), do: {:noreply, assign(socket, trash_ask: id)}
+  def handle_event("trash_cancel", _, socket), do: {:noreply, assign(socket, trash_ask: nil)}
+
+  def handle_event("trash_confirm", _, socket) do
+    %{current_user: user, trash: trash, trash_ask: ask} = socket.assigns
+    socket = assign(socket, trash_ask: nil)
+
+    case trash && ask && (ask == "" || Enum.find(trash.rows, &(&1.id == ask))) do
+      nil -> {:noreply, socket}
+      true -> write(socket, Web.api(user, "DELETE", "trash"))
+      %{kind: kind, id: id} -> write(socket, Web.api(user, "DELETE", "trash/#{kind}s/#{id}"))
+    end
+  end
+
   def handle_event("key", %{"key" => key}, %{assigns: %{beside: [_ | _]}} = socket) do
     %{task_id: task, panes: panes, beside: beside} = socket.assigns
     views = views(socket.assigns)
@@ -3436,6 +3481,7 @@ defmodule WxWeb.AppLive do
 
   defp view_path({:list, id}), do: "/app/lists/#{id}"
   defp view_path({:smart, kind}), do: "/app/smart/#{kind}"
+  defp view_path({:trash, _}), do: "/app/smart/trash"
   defp view_path({:search, q}), do: "/app?" <> URI.encode_query(%{q: q})
 
   @doc """
@@ -3748,6 +3794,9 @@ defmodule WxWeb.AppLive do
                          group={if kind == :shared_folder, do: "shared:#{f.id}", else: "folder:#{f.id}"} />
           <% end %>
         <% end %>
+        <.link :if={@trash_shown} patch="/app/smart/trash" id="smart-trash" class={["wx-nav", match?({:trash, _}, @view) && "wx-active"]}>
+          <.icon name="icon-trash" class="wx-nav-icon" /><span class="wx-grow">{Wx.TrashWords.title()}</span>
+        </.link>
         <%!-- The foot, as on the Mac: + New List (a list or a folder), ⌘K and ?. --%>
         <div class="wx-side-foot">
           <details class="wx-new-menu" id="new-menu" phx-mounted={JS.ignore_attributes(["open"])}>
@@ -4075,7 +4124,7 @@ defmodule WxWeb.AppLive do
             <input name="title" value={@title} autofocus phx-mounted={JS.focus()} phx-blur="rename_list_blur"
                    phx-keydown="cancel_rename" phx-key="Escape" aria-label="List name" />
           </form>
-          <div :if={!@invitation} class="wx-header-actions">
+          <div :if={!@invitation and is_nil(@trash)} class="wx-header-actions">
             <div :if={@header_people != []} class="wx-present" aria-label="People on this list">
               <span :for={p <- @header_people} class={"wx-here" <> if(p.state, do: " wx-#{p.state}", else: "")}
                     title={case p.state do
@@ -4151,7 +4200,7 @@ defmodule WxWeb.AppLive do
           <button phx-click="open_report" phx-value-kind="list_invitation" phx-value-id={elem(@invitation, 0).id} class="wx-quiet" id={@dom <> "report-invitation"}>Report or block…</button>
         </div>
         <%!-- As on the Mac and iPhone: the + opens a menu (a photo or a file); so does "/" typed first. --%>
-        <div :if={!@invitation and not match?({:search, _}, @view)} class="wx-add-wrap" id={@dom <> "add-wrap"} phx-hook="AddMenu">
+        <div :if={!@invitation and is_nil(@trash) and not match?({:search, _}, @view)} class="wx-add-wrap" id={@dom <> "add-wrap"} phx-hook="AddMenu">
           <form phx-submit="add" phx-change="add_typing" class="wx-add" id={@dom <> "add-form"} phx-hook="ResetOnSubmit">
             <button :if={@mixed} type="button" class="wx-add-menu-button" title="Add a page, photo or file" aria-label="Add a page, photo or file" aria-haspopup="menu" aria-expanded="false">
               <.icon name="icon-plus" class="wx-add-plus" />
@@ -4251,7 +4300,8 @@ defmodule WxWeb.AppLive do
           <button phx-click="clear_selection" class="wx-quiet"><.icon name="icon-hero-x-mark" /></button>
         </div>
 
-        <div id={@dom <> "rows"} phx-hook="Rows" data-takes={takes?(assigns) && if(match?({:list, _}, @view), do: "place", else: "whole")} data-reorder-in-group={to_string(reorders_in_group?(@view, @sort, @group_by))} data-reorder={to_string(@group_by in [nil, "none"] and ((match?({:list, _}, @view) and @sort in ~w(shared manual)) or @view in [{:smart, "today"}, {:smart, "tomorrow"}]))}>
+        <WxWeb.TrashPage.trash :if={@trash} trash={@trash} open={@trash_open} reading={@trash_reading} />
+        <div :if={is_nil(@trash)} id={@dom <> "rows"} phx-hook="Rows" data-takes={takes?(assigns) && if(match?({:list, _}, @view), do: "place", else: "whole")} data-reorder-in-group={to_string(reorders_in_group?(@view, @sort, @group_by))} data-reorder={to_string(@group_by in [nil, "none"] and ((match?({:list, _}, @view) and @sort in ~w(shared manual)) or @view in [{:smart, "today"}, {:smart, "tomorrow"}]))}>
           <%= if @groups do %>
             <section :for={{{heading, tasks, section}, n} <- Enum.with_index(@groups)} data-section={section} data-drops={to_string(Wx.Grouping.takes_drops?(section))}>
               <h2 :if={not foldable?(@view)} class="wx-group">{heading}</h2>
@@ -4357,6 +4407,14 @@ defmodule WxWeb.AppLive do
         </form>
       </.dialog>
 
+      <% asks = trash_question(@trash, @trash_ask) %>
+      <.dialog :if={asks} id="trash-ask" title={asks && asks.ask} on_close="trash_cancel">
+        <p>{asks.message}</p>
+        <div class="wx-row">
+          <button type="button" phx-click="trash_cancel" class="wx-quiet">Cancel</button>
+          <button type="button" phx-click="trash_confirm" id="trash-confirm" class="wx-danger">{asks.button}</button>
+        </div>
+      </.dialog>
       <.dialog :if={@move_change} id="move-list" title="Move the list?" on_close="cancel_move">
         <p :if={@move_change.gains == [] and @move_change.loses == []}>Nobody's access changes.</p>
         <p :if={@move_change.gains != []}>Gains access: {Enum.join(@move_change.gains, ", ")}</p>

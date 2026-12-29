@@ -1137,4 +1137,68 @@ defmodule WxWeb.StateOracleTest do
       assert assert_fresh(view, conn, "/app/settings/agents/#{agent.id}") =~ ~s(id="agents-list")
     end
   end
+
+  test "the Trash: what's deleted, put back and deleted for good on another device shows here", %{conn: conn, ann: ann, list: list, milk: milk, path: path} do
+    trash = "/app/smart/trash"
+    {:ok, on_list, html} = live(conn, path)
+    refute html =~ ~s(id="smart-trash")
+    api!(ann, "POST", "subtasks", %{"id" => Wx.UUIDv7.generate(), "task_id" => milk.id, "title" => "Oat", "position" => "a0"})
+    api!(ann, "DELETE", "tasks/#{milk.id}", %{"revision" => Repo.reload!(milk).revision})
+    assert assert_fresh(on_list, conn, path) =~ ~s(id="smart-trash")
+
+    {:ok, view, _} = live(conn, trash)
+    ui = [{"trash_open", %{"id" => milk.id}}]
+    replay(view, ui)
+    html = assert_fresh(view, conn, trash, ui)
+    assert html =~ "Trip · Deleted by you" and html =~ "Oat"
+
+    api!(ann, "POST", "tasks/#{milk.id}/restore", %{})
+    html = assert_fresh(view, conn, trash, ui)
+    refute html =~ "Milk"
+    refute html =~ ~s(id="smart-trash")
+
+    bread = task!(ann, list, "Bread")
+    api!(ann, "DELETE", "tasks/#{bread.id}", %{"revision" => Repo.reload!(bread).revision})
+    assert assert_fresh(view, conn, trash) =~ "Bread"
+    api!(ann, "DELETE", "trash/tasks/#{bread.id}", %{})
+    refute assert_fresh(view, conn, trash) =~ "Bread"
+
+    api!(ann, "DELETE", "lists/#{list.id}", %{"revision" => Repo.reload!(list).revision})
+    assert assert_fresh(view, conn, trash) =~ "List with 1 to-do · Deleted by you"
+  end
+
+  test "the Trash: Put Back, Delete Now and Empty Trash, which ask first", %{conn: conn, ann: ann, list: list, milk: milk} do
+    trash = "/app/smart/trash"
+    [bread, eggs] = for t <- ~w(Bread Eggs), do: task!(ann, list, t)
+    for t <- [milk, bread, eggs], do: api!(ann, "DELETE", "tasks/#{t.id}", %{"revision" => Repo.reload!(t).revision})
+    {:ok, view, _} = live(conn, trash)
+    view |> element("#put-back-#{milk.id}") |> render_click()
+    assert Repo.reload!(milk).deleted_at == nil
+
+    view |> element("#delete-now-#{bread.id}") |> render_click()
+    assert render(view) =~ "Delete “Bread” for good?"
+    render_click(view, "trash_cancel")
+    assert Repo.reload(bread)
+    view |> element("#delete-now-#{bread.id}") |> render_click()
+    view |> element("#trash-confirm") |> render_click()
+    refute Repo.reload(bread)
+
+    view |> element("#empty-trash") |> render_click()
+    assert render(view) =~ "1 thing is deleted for good."
+    view |> element("#trash-confirm") |> render_click()
+    refute Repo.reload(eggs)
+    assert assert_fresh(view, conn, trash) =~ "and you can put it back."
+    assert Repo.reload!(milk).deleted_at == nil
+  end
+
+  test "the Trash: Settings can always show it, or never", %{conn: conn, ann: ann, milk: milk} do
+    {:ok, view, html} = live(conn, "/app")
+    refute html =~ ~s(id="smart-trash")
+    id = Wx.UUIDv7.generate()
+    api!(ann, "POST", "settings", %{"id" => id, "key" => "smart_list.trash", "value" => "show"})
+    assert assert_fresh(view, conn, "/app") =~ ~s(id="smart-trash")
+    api!(ann, "DELETE", "tasks/#{milk.id}", %{"revision" => Repo.reload!(milk).revision})
+    api!(ann, "PUT", "settings/#{id}", %{"value" => "hide", "revision" => Repo.get!(Wx.Setting, id).revision})
+    refute assert_fresh(view, conn, "/app") =~ ~s(id="smart-trash")
+  end
 end

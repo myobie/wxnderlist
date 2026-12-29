@@ -459,8 +459,9 @@ defmodule WxWeb.SettingsPane do
   defp section(:lists, assigns) do
     ~H"""
     <section id="smart-lists">
-      <SettingsPage.heading hint="Automatic shows a list only when it has to-dos." />
+      <SettingsPage.heading hint="Automatic shows a list only when there's something in it." />
       <.choice :for={kind <- smart()} key={"smart_list.#{kind}"} label={Web.smart_title(kind)} icon={WxWeb.AppLive.smart_icon(kind)} options={Wx.Setting.options("smart_list.#{kind}")} settings={@settings} />
+      <.choice key={Wx.TrashWords.setting()} label={Wx.TrashWords.title()} icon="icon-trash" options={Wx.Setting.options(Wx.TrashWords.setting())} settings={@settings} />
     </section>
     """
   end
