@@ -10,9 +10,9 @@ defmodule Wx.ItemFiltersTest do
   test "every case in the shared fixture" do
     for c <- @fixture["cases"] do
       items = c["items"] |> Enum.with_index() |> Enum.map(fn {i, n} -> Map.merge(i, %{"id" => "t#{n}"}) end)
-      open = for i <- items, !i["completed"], do: %{id: i["id"], kind: i["kind"], title: i["title"]}
+      counted = for i <- items, (i["completed"] || false) == (c["view"] == "completed"), do: %{id: i["id"], kind: i["kind"], title: i["title"]}
       types = for i <- items, i["file"], into: %{}, do: {i["id"], i["file"]}
-      bar = Wx.Web.item_bar(open, types, c["chosen"])
+      bar = Wx.Web.item_bar(counted, types, c["chosen"])
       assert Enum.map(bar.pills, &[&1.id, &1.label, &1.count, &1.pick]) == c["pills"], c["name"]
       assert for(p <- bar.pills, p.on, do: p.id) == c["on"], c["name"]
       assert bar.selected == c["selected"], c["name"]
@@ -32,10 +32,10 @@ defmodule Wx.ItemFiltersTest do
     assert Enum.count(items, &Wx.Web.item_matches?(&1, "all", %{})) == 3
   end
 
-  test "lists and smart lists have pills, but Agents and Completed (as WxCore's ItemFilter.filters)" do
+  test "lists and smart lists have pills, but Agents (as WxCore's ItemFilter.filters)" do
     assert Wx.Web.item_pills?({:list, "l1"})
-    for kind <- ~w(today tomorrow assigned starred all), do: assert(Wx.Web.item_pills?({:smart, kind}), kind)
-    for kind <- ~w(agents completed), do: refute(Wx.Web.item_pills?({:smart, kind}), kind)
+    for kind <- ~w(today tomorrow assigned starred all completed), do: assert(Wx.Web.item_pills?({:smart, kind}), kind)
+    refute Wx.Web.item_pills?({:smart, "agents"})
     refute Wx.Web.item_pills?({:search, "milk"})
   end
 end

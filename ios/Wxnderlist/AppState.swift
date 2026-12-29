@@ -119,6 +119,7 @@ final class AppState {
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         UserDefaults.standard.removeObject(forKey: "expandedFolders")
         UserDefaults.standard.removeObject(forKey: Session.lastPlaceKey)
+        Session.forgetKept()
         SpotlightIndex.shared.clear()
         ExtensionFiles.clear()
         WidgetCenter.shared.reloadAllTimelines()
@@ -169,11 +170,18 @@ final class Session {
             guard path != oldValue else { return }
             tellPresence()
             savePlace()
+            followPath()
             // Asking to leave a list is about that list on screen: going elsewhere drops the question.
             if let id = askingToLeave, !path.contains(.list(id)) { askingToLeave = nil }
         }
     }
     static let lastPlaceKey = "lastSelection"
+
+    /// The lists at hand on an iPhone, in the overview behind the open one (DeckModel.swift).
+    var kept: KeptLists<LastPlace>? = Session.readKept()
+    let deck = DeckModel()
+    /// The path is changing to follow the overview, which stays.
+    @ObservationIgnored var movingInDeck = false
 
     /// The list that's open, for the next launch.
     private func savePlace() {
@@ -257,7 +265,7 @@ final class Session {
             switch d {
             case .list(let id): listID = id
             case .task(let id): taskID = id; if listID == nil { listID = task(id)?.listID }
-            case .smart, .folderInvitation, .trash: break
+            case .smart, .folderInvitation, .trash, .deck: break
             }
         }
         presenceListID = listID
@@ -604,7 +612,10 @@ final class Session {
     struct RowGroup: Identifiable {
         let id: String
         let title: String
-        let rows: [TaskRowContent]
+        let tasks: [TaskRecord]
+        /// What a to-do's row here shows. Read as the row is drawn: Completed can hold thousands.
+        let row: (TaskRecord) -> TaskRowContent
+        var rows: [TaskRowContent] { tasks.map(row) }
         /// By person or agent: whose agent it is, after the heading's name (dimmer).
         var owner: String? = nil
     }
@@ -615,7 +626,7 @@ final class Session {
     func groupedRows(_ open: [TaskRecord], by grouping: Grouping, isList: Bool, smart: Store.SmartList?) -> [RowGroup]? {
         guard let sections = (try? store.sections(open, by: grouping)) ?? nil else { return nil }
         let showList = grouping != .list && !isList
-        return sections.map { s in RowGroup(id: s.id, title: s.title, rows: s.tasks.map { rowContent($0, showList: showList, smart: smart).inSection(s.id) },
+        return sections.map { s in RowGroup(id: s.id, title: s.title, tasks: s.tasks, row: { self.rowContent($0, showList: showList, smart: smart).inSection(s.id) },
                                             owner: Grouping.member(ofSection: s.id).flatMap(store.agentOwner)) }
     }
 

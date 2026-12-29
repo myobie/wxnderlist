@@ -311,6 +311,85 @@ defmodule WxWeb.StateOracleTest do
       refute assert_fresh(view, conn, starred) =~ ~s(class="wx-group")
     end
 
+    test "Completed: not grouped at first; its to-dos' tags as pills; by the day they were completed; opened again, one leaves the view",
+         %{conn: conn, ann: ann, list: list, milk: milk} do
+      path = "/app/smart/completed"
+      done = fn task, days_ago ->
+        api!(ann, "PUT", "tasks/#{task.id}", %{"revision" => Repo.get!(Wx.Task, task.id).revision, "completed" => true})
+        at = DateTime.add(DateTime.utc_now(), -days_ago, :day)
+        Repo.update_all(from(t in Wx.Task, where: t.id == ^task.id), set: [completed_at: at])
+      end
+
+      heads = fn html -> Regex.scan(~r{<span class="wx-fold-name">([^<]+)</span>}, html, capture: :all_but_first) |> List.flatten() end
+      rows = fn html -> Regex.scan(~r{<li[^>]* data-id="([^"]+)"}, html, capture: :all_but_first) |> List.flatten() end
+
+      done.(milk, 0)
+      {:ok, view, _} = live(conn, path)
+      # No tags: no row of pills; the ⋯ has Group By, on None.
+      html = assert_fresh(view, conn, path)
+      assert pills(html) == [] and picked_grouping(html) == "none" and heads.(html) == []
+
+      [bread, fence, old] = for {title, days} <- [{"Bread #shop", 1}, {"Fence #home", 3}, {"Eggs #shop", 4}], do: list |> then(&task!(ann, &1, title)) |> tap(&done.(&1, days))
+      # An open to-do's tag makes no pill here.
+      task!(ann, list, "Soap #bathroom")
+      replay(view, [{"group", %{"by" => "completed"}}])
+      html = assert_fresh(view, conn, path)
+      assert pills(html) == ["#home", "#shop"] and html =~ ~s(aria-label="Grouped by date completed")
+      assert heads.(html) == ["Today", "Yesterday", "Previous 7 days"]
+      # Newest first, each once, drawn as completed; nothing to drag, and no group takes a drop.
+      assert rows.(html) == [milk.id, bread.id, fence.id, old.id]
+      assert length(Regex.scan(~r{class="wx-task wx-done}, html)) == 4
+      refute has_element?(view, "#rows [draggable=true]") or has_element?(view, "#rows [data-drops=true]") or has_element?(view, "#rows[data-reorder-in-group=true]")
+      # A drop sent anyway changes nothing.
+      replay(view, [{"group", %{"by" => "tag"}}, {"drop_in_group", %{"items" => [%{"id" => bread.id, "from" => "tag:shop"}], "to" => "tag:home"}}])
+      assert Repo.get!(Wx.Task, bread.id).title == "Bread #shop"
+      assert heads.(assert_fresh(view, conn, path)) == ["#home", "#shop", "No tag"]
+      replay(view, [{"group", %{"by" => "completed"}}])
+
+      # A tag picked narrows it; what's added doesn't get the tag.
+      ui = [{"filter", %{"id" => "tag:shop"}}]
+      replay(view, ui)
+      html = assert_fresh(view, conn, path, ui)
+      assert pills(html) == ["×", "#shop*"] and rows.(html) == [bread.id, old.id]
+      view |> element("form.wx-add") |> render_submit(%{"title" => "Mop"})
+      assert Repo.get_by!(Wx.Task, title: "Mop")
+
+      # Opened again: gone, with its group; the last one with the tag takes the pick with it.
+      replay(view, [{"toggle_complete", %{"id" => bread.id}}])
+      html = settle(view)
+      assert rows.(html) == [old.id] and heads.(html) == ["Previous 7 days"]
+      api!(ann, "PUT", "tasks/#{old.id}", %{"revision" => Repo.get!(Wx.Task, old.id).revision, "completed" => false})
+      html = settle(view)
+      assert pills(html) == ["#home"] and rows.(html) == [milk.id, fence.id]
+    end
+
+    test "Completed with a changed search: it says so, its pills and groups are of what it finds, and nothing found is empty",
+         %{conn: conn, ann: ann, list: list} do
+      path = "/app/smart/completed"
+      for title <- ["Fence #home", "Paint #home #shop", "Bread #shop"] do
+        task = task!(ann, list, title)
+        api!(ann, "PUT", "tasks/#{task.id}", %{"revision" => Repo.get!(Wx.Task, task.id).revision, "completed" => true})
+      end
+
+      change = &({:ok, _} = Wx.Web.set_setting(ann, "smart_query.completed", &1))
+      {:ok, view, _} = live(conn, path)
+      change.("?is:completed tag:home")
+      replay(view, [{"group", %{"by" => "tag"}}])
+      html = assert_fresh(view, conn, path)
+      assert html =~ "Shows: " and html =~ "Fence" and html =~ "Paint" and not (html =~ "Bread")
+      assert pills(html) == ["#home", "#shop"]
+
+      ui = [{"filter", %{"id" => "tag:shop"}}]
+      replay(view, ui)
+      html = assert_fresh(view, conn, path, ui)
+      assert pills(html) == ["×", "#shop*"] and html =~ "Paint" and not (html =~ "Fence")
+
+      change.("?is:completed tag:garden")
+      html = settle(view)
+      assert pills(html) == [] and html =~ "Shows: " and not (html =~ "Paint")
+      assert_fresh(view, conn, path)
+    end
+
     test "a click on a group's heading folds it, another opens it; the list's other groupings stay open",
          %{conn: conn, ann: ann, milk: milk, path: path} do
       {:ok, view, _} = live(conn, path)

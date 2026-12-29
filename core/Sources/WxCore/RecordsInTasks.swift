@@ -285,7 +285,7 @@ extension Store {
         "languages": "",
         // Each smart list's own default (`Grouping.standard`) until something is picked.
         "group_by.today": "auto", "group_by.tomorrow": "auto", "group_by.starred": "auto", "group_by.assigned": "auto",
-        "group_by.all": "auto", "group_by.agents": "auto",
+        "group_by.all": "auto", "group_by.agents": "auto", "group_by.completed": "auto",
         // What each smart list looks for: its own (`ItemQuery.standard`) until it's changed.
         "smart_query.today": "auto", "smart_query.tomorrow": "auto", "smart_query.starred": "auto", "smart_query.assigned": "auto",
         "smart_query.all": "auto", "smart_query.completed": "auto", "smart_query.agents": "auto",

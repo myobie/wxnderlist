@@ -412,11 +412,11 @@ defmodule Wx.Web do
 
   @doc """
   Which views have the filter pills: every list, and every smart list but Agents (its row is
-  its scope switcher) and Completed (the pills count open items) (WxCore's `ItemFilter.filters`).
+  its scope switcher) (WxCore's `ItemFilter.filters`).
   A view with pills shows them only when `item_bar` has some.
   """
   def item_pills?({:list, _}), do: true
-  def item_pills?({:smart, kind}), do: kind not in ~w(agents completed)
+  def item_pills?({:smart, kind}), do: kind != "agents"
   def item_pills?(_), do: false
 
   @doc """
@@ -436,7 +436,7 @@ defmodule Wx.Web do
 
   @doc """
   The filter pills above a list (WxCore's `ItemFilter.bar`, `fixtures/item_filters.json`),
-  from its open items: a pill per tag ("#home"), then one per kind (To-dos, Pages, Links, then
+  from the items that count (the open ones; in Completed the completed ones): a pill per tag ("#home"), then one per kind (To-dos, Pages, Links, then
   each file type) where there are two kinds or more. A picked one stands alone, with what
   narrows it once more beside it: a tag's kinds, or a kind's tags. At most one tag and one kind,
   in the order they were picked (`"tag:food|links"`, `"links|tag:food"`).

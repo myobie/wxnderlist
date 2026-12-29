@@ -12,7 +12,8 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === interactivePopGestureRecognizer else { return true }
-        return viewControllers.count > 1 && transitionCoordinator == nil
+        // In an iPhone's overview the cards swipe sideways, from the edge too.
+        return viewControllers.count > 1 && transitionCoordinator == nil && AppState.latestSession?.deck.stage ?? .list == .list
     }
 
     /// The edge swipe goes first: a page's rows swipe sideways too (a picture or a link's tile

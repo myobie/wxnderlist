@@ -14,6 +14,7 @@ struct ItemFilterBarTests {
         }
         struct Case: Decodable {
             let name: String
+            let view: String?
             let items: [Item]
             let chosen: String
             let pills: [[Pill]]
@@ -47,7 +48,7 @@ struct ItemFilterBarTests {
             let items = c.items.map {
                 ItemFilter.Item(kind: TaskRecord.Kind(rawValue: $0.kind) ?? .todo, title: $0.title, fileType: $0.file, completed: $0.completed ?? false)
             }
-            let bar = ItemFilter.bar(for: items, chosen: ItemFilter(id: c.chosen))
+            let bar = ItemFilter.bar(for: items, chosen: ItemFilter(id: c.chosen), completed: c.view == "completed")
             let pills = bar.pills.map { [Cases.Pill.text($0.filter.id), .text($0.label), .number($0.count), .text($0.pick.id)] }
             #expect(pills == c.pills, "\(c.name)")
             #expect(bar.selected.id == c.selected, "\(c.name)")
@@ -71,6 +72,8 @@ struct ItemFilterBarTests {
         let link = try await engine.addItem("https://example.com/hinge", toList: list.id, filter: home)
         #expect(link.title == "example.com")
         #expect(try await engine.addItem("Sweep", toList: list.id, filter: .all).title == "Sweep")
+        // Added from Completed it doesn't show there, so it isn't tagged.
+        #expect(try await engine.addItem("Mop", toList: list.id, smart: .completed, filter: home).title == "Mop")
     }
 
     @Test func aTagPickedShowsOnlyItsItems() {
@@ -88,11 +91,11 @@ struct ItemFilterBarTests {
         #expect(ItemFilter(id: "notes") == .pages)
     }
 
-    @Test func listsAndSmartListsHavePillsButAgentsAndCompleted() {
+    @Test func listsAndSmartListsHavePillsButAgents() {
         #expect(ItemFilter.filters(smart: nil))
         for kind in Store.SmartList.allCases {
-            // Agents' row is its switcher; Completed has no open items to count.
-            #expect(ItemFilter.filters(smart: kind) == ![.agents, .completed].contains(kind), "\(kind)")
+            // Agents' row is its switcher.
+            #expect(ItemFilter.filters(smart: kind) == (kind != .agents), "\(kind)")
         }
     }
 

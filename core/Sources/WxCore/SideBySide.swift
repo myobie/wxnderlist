@@ -135,7 +135,7 @@ public enum PadPanes {
 
 /// What an iPad opens on, as the Mac does: the list you last had open, or the Inbox (the first time, or
 /// when that list is gone). An iPhone opens on the lists.
-public enum LastPlace: Equatable, Sendable {
+public enum LastPlace: Hashable, Sendable {
     case list(String)
     case smart(Store.SmartList)
 

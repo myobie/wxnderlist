@@ -1,5 +1,5 @@
 {
-  "about": "The filter pills above a list (WxCore ItemFilter.bar, Wx.Web.item_bar). Items: kind, title, file (a file item's type), completed. chosen: the filter picked (an id: a tag, a kind, or both in the order picked: \"tag:food|links\", \"links|tag:food\"). pills: [id, label, count, what a tap picks], in order; on: the picked ones' ids; selected: the filter that applies.",
+  "about": "The filter pills above a list (WxCore ItemFilter.bar, Wx.Web.item_bar). Items: kind, title, file (a file item's type), completed. view: completed in the Completed smart list, where only completed items count (elsewhere only open ones do). chosen: the filter picked (an id: a tag, a kind, or both in the order picked: \"tag:food|links\", \"links|tag:food\"). pills: [id, label, count, what a tap picks], in order; on: the picked ones' ids; selected: the filter that applies.",
   "cases": [
     {
       "name": "only to-dos, no tags: nothing to filter",
@@ -35,6 +35,37 @@
       "chosen": "tag:gone",
       "pills": [["tag:shop", "#shop", 1, "tag:shop"]],
       "on": [], "selected": "all"
+    },
+    {
+      "name": "in Completed, the completed items count, and open ones don't",
+      "view": "completed",
+      "items": [{"kind": "todo", "title": "Milk #shop", "completed": true}, {"kind": "todo", "title": "Bread #Shop", "completed": true}, {"kind": "todo", "title": "Fence #home", "completed": true}, {"kind": "todo", "title": "Call Sam", "completed": true}, {"kind": "todo", "title": "Open #later"}],
+      "chosen": "all",
+      "pills": [["tag:home", "#home", 1, "tag:home"], ["tag:shop", "#shop", 2, "tag:shop"]],
+      "on": [], "selected": "all"
+    },
+    {
+      "name": "in Completed, a tag picked stands alone",
+      "view": "completed",
+      "items": [{"kind": "todo", "title": "Milk #shop", "completed": true}, {"kind": "todo", "title": "Fence #home", "completed": true}],
+      "chosen": "tag:shop",
+      "pills": [["tag:shop", "#shop", 1, "all"]],
+      "on": ["tag:shop"], "selected": "tag:shop"
+    },
+    {
+      "name": "in Completed, a tag whose last to-do was opened again falls away",
+      "view": "completed",
+      "items": [{"kind": "todo", "title": "Milk #shop"}, {"kind": "todo", "title": "Fence #home", "completed": true}],
+      "chosen": "tag:shop",
+      "pills": [["tag:home", "#home", 1, "tag:home"]],
+      "on": [], "selected": "all"
+    },
+    {
+      "name": "in Completed with no tags: nothing to filter",
+      "view": "completed",
+      "items": [{"kind": "todo", "title": "Milk", "completed": true}, {"kind": "todo", "title": "Eggs", "completed": true}],
+      "chosen": "all",
+      "pills": [], "on": [], "selected": "all"
     },
     {
       "name": "tags and kinds: tags first, then kinds",

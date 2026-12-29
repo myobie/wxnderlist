@@ -152,20 +152,20 @@ struct MixedListIntegrationTests {
             try FileRecord(id: "f5", revision: 1, taskID: "5", listID: "l1", uploaderID: "u", name: "tile.JPG", contentType: "image/jpeg", byteSize: 1, state: "ready").insert(db)
         }
         let tasks = try store.tasks(inList: "l1")
-        let pills = ItemFilter.bar(for: tasks, chosen: .all, store: store).pills
+        let pills = ItemFilter.bar(for: tasks, chosen: .all, smart: nil, store: store).pills
         #expect(pills.map(\.label) == ["To-dos", "Pages", "JPG", "PDF"])
         #expect(pills.map(\.count) == [2, 1, 1, 1])
         #expect(tasks.filter { ItemFilter.files("PDF").matches($0, store: store) }.map(\.id) == ["4"])
         #expect(ItemFilter(id: ItemFilter.files("PDF").id) == .files("PDF"))
         #expect(ItemFilter(id: "nonsense") == .all)
-        #expect(ItemFilter.applied(.pages, for: tasks, store: store) == .pages)
+        #expect(ItemFilter.applied(.pages, for: tasks, smart: nil, store: store) == .pages)
 
         // Only to-dos: nothing to filter, so no pills, and a chosen filter hides nothing.
         let todos = tasks.filter { $0.kind == .todo }
-        #expect(ItemFilter.bar(for: todos, chosen: .all, store: store).pills.isEmpty)
-        #expect(ItemFilter.bar(for: [TaskRecord](), chosen: .all, store: store).pills.isEmpty)
-        #expect(ItemFilter.applied(.pages, for: todos, store: store) == .all)
-        #expect(ItemFilter.applied(.todos, for: todos, store: store) == .all)
+        #expect(ItemFilter.bar(for: todos, chosen: .all, smart: nil, store: store).pills.isEmpty)
+        #expect(ItemFilter.bar(for: [TaskRecord](), chosen: .all, smart: nil, store: store).pills.isEmpty)
+        #expect(ItemFilter.applied(.pages, for: todos, smart: nil, store: store) == .all)
+        #expect(ItemFilter.applied(.todos, for: todos, smart: nil, store: store) == .all)
     }
 
     /// A page item was called a note: "note" (from older rows, older apps and old

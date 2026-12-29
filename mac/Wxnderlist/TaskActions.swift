@@ -1193,6 +1193,7 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
 
     /// What dropping these to-dos on a section changes (none: it doesn't take them).
     func changes(_ ids: [String], toSection section: String) -> [(id: String, change: GroupChange)] {
+        guard GroupReorder.between(smart: model.groupingSmart?.rawValue) else { return [] }
         let dragged = ids.compactMap { id in model.task(id).flatMap { t in dragSections[id].map { (task: t, from: $0) } } }
         return (try? model.store.groupDrop(dragged, on: section, by: model.grouping)) ?? []
     }

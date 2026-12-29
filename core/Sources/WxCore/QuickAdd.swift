@@ -77,6 +77,8 @@ public struct QuickAdd: Equatable, Sendable {
     }
 
     public static func hashtags(in text: String) -> [String] {
+        // Most titles have none, and a list asks for every one of its to-dos'.
+        guard text.utf8.contains(UInt8(ascii: "#")) else { return [] }
         var seen: [String] = []
         for m in text.matches(of: /(?:^|\s)#([\p{L}\p{N}_-]+)/) {
             let tag = m.output.1.lowercased()

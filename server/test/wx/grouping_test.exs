@@ -12,7 +12,7 @@ defmodule Wx.GroupingTest do
       items =
         for i <- c["items"] do
           %{id: i["id"], title: i["title"], list: i["list"] || "", list_title: i["list_title"] || "", list_rank: i["list_rank"] || 0,
-            due: i["due"], added: i["added"], assignee: i["assignee"], assignee_name: i["assignee_name"], agent: i["agent"] || false, status: i["status"]}
+            due: i["due"], added: i["added"], completed: i["completed"], assignee: i["assignee"], assignee_name: i["assignee_name"], agent: i["agent"] || false, status: i["status"]}
         end
 
       sections = Wx.Grouping.sections(items, c["by"], c["today"] || @fixture["today"])
@@ -33,7 +33,7 @@ defmodule Wx.GroupingTest do
 
   test "a section that never takes a drop doesn't say it does" do
     for c <- @moves["cases"], c["change"], do: assert(Wx.Grouping.takes_drops?(c["to"]), c["name"])
-    for section <- ~w(date:later date:overdue added:today status:working all), do: refute(Wx.Grouping.takes_drops?(section), section)
+    for section <- ~w(date:later date:overdue added:today completed:today status:working all), do: refute(Wx.Grouping.takes_drops?(section), section)
   end
 
   test "what each view offers, and groups by until something's picked" do

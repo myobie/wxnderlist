@@ -139,6 +139,21 @@ struct ItemQueryTests {
         #expect(try store.items(ItemQuery()).isEmpty)
     }
 
+    @Test func aChangedCompletedHasThePillsAndGroupsOfWhatItFinds() async throws {
+        let (store, engine) = try await account()
+        let list = try await engine.createList(title: "Home")
+        for title in ["Fence #home", "Paint #home #shop", "Bread #shop"] {
+            try await engine.completeTask(try await engine.createTask(listID: list.id, title: title).id, true)
+        }
+        try await engine.setQuery(.completed, ItemQuery("is:completed tag:home"))
+        let found = try store.smartList(.completed)
+        #expect(found.map(\.title) == ["Paint #home #shop", "Fence #home"])
+        #expect(ItemFilter.bar(for: found, chosen: .all, smart: .completed, store: store).pills.map(\.label) == ["#home", "#shop"])
+        #expect(ItemFilter.applied(.tag("shop"), for: found, smart: .completed, store: store) == .tag("shop"))
+        let sections = try #require(try store.sections(found, by: .tag))
+        #expect(sections.map { $0.tasks.count } == [2, 1])
+    }
+
     @Test func savedSearchesAreKeptRenamedAndDeleted() async throws {
         let (store, engine) = try await account()
         let one = try await engine.addSavedSearch(" 🏡 Home stuff ", ItemQuery("tag:home who:me"))

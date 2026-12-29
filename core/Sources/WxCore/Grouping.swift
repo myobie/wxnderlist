@@ -13,6 +13,8 @@ import GRDB
 ///   * added ("Date added"): by the day it was made, newest first, the Finder way: Today,
 ///     Yesterday, Previous 7 days, Previous 30 days, each earlier month of this year by name,
 ///     then earlier years (on the person's day).
+///   * completed ("Date completed", the Completed smart list only): by the day it was completed,
+///     with Date added's sections.
 ///   * person: by who it's assigned to (people and agents, by name), then "Unassigned".
 ///   * agent: to-dos assigned to agents, by agent, then "No agent".
 ///   * status ("Agent status"): agents' to-dos by where the agent is with them (Working,
@@ -24,7 +26,7 @@ import GRDB
 public enum Grouping: String, CaseIterable, Sendable {
     /// Not grouped ("none" in fixtures and on the web; not `.none`, which Optional has too).
     case ungrouped = "none"
-    case list, tag, date, added, person, agent, status
+    case list, tag, date, added, completed, person, agent, status
 
     /// The menu's word.
     public var label: String {
@@ -34,6 +36,7 @@ public enum Grouping: String, CaseIterable, Sendable {
         case .tag: "Tag"
         case .date: "Date"
         case .added: "Date added"
+        case .completed: "Date completed"
         case .person: "Person"
         case .agent: "Agent"
         case .status: "Agent status"
@@ -45,7 +48,7 @@ public enum Grouping: String, CaseIterable, Sendable {
         switch smart {
         case nil: [.ungrouped, .tag, .date, .added, .person, .agent, .status]
         case .agents?: [.status, .agent, .list, .date, .added, .person, .tag, .ungrouped]
-        case .completed?: []
+        case .completed?: [.ungrouped, .completed, .list, .tag, .person, .agent]
         default: [.ungrouped, .list, .tag, .date, .added, .person, .agent, .status]
         }
     }
@@ -95,19 +98,31 @@ public enum Grouping: String, CaseIterable, Sendable {
 
     static let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
-    /// A to-do's section by date added: Today (or later, a clock ahead), Yesterday, Previous 7
-    /// days (2 to 7 days ago), Previous 30 days (8 to 30), a month of this year, an earlier year.
-    static func added(_ day: String?, today: String) -> (id: String, title: String, order: [String]) {
-        guard let day, day.count >= 10 else { return ("added:none", "No date", ["6"]) }
-        if day >= today { return ("added:today", "Today", ["0"]) }
-        if day >= Store.day(today, adding: -1) { return ("added:yesterday", "Yesterday", ["1"]) }
-        if day >= Store.day(today, adding: -7) { return ("added:7", "Previous 7 days", ["2"]) }
-        if day >= Store.day(today, adding: -30) { return ("added:30", "Previous 30 days", ["3"]) }
-        let year = String(day.prefix(4)), month = String(day.dropFirst(5).prefix(2))
-        if year == today.prefix(4), let m = Int(month), (1...12).contains(m) {
-            return ("added:\(year)-\(month)", months[m - 1], ["4", String(format: "%02d", 12 - m)])
+    /// Where the sections by a day gone by begin, worked out once for all the rows.
+    struct Recent {
+        let today, yesterday, week, month: String
+        init(_ today: String) {
+            self.today = today
+            yesterday = Store.day(today, adding: -1)
+            week = Store.day(today, adding: -7)
+            month = Store.day(today, adding: -30)
         }
-        return ("added:\(year)", year, ["5", String(format: "%04d", 9999 - (Int(year) ?? 0))])
+    }
+
+    /// A to-do's section by the day it was added, or completed (`prefix`: its sections' ids): Today
+    /// (or later, a clock ahead), Yesterday, Previous 7 days (2 to 7 days ago), Previous 30 days
+    /// (8 to 30), a month of this year, an earlier year.
+    static func past(_ day: String?, _ prefix: String, _ recent: Recent) -> (id: String, title: String, order: [String]) {
+        guard let day, day.count >= 10 else { return (prefix + ":none", "No date", ["6"]) }
+        if day >= recent.today { return (prefix + ":today", "Today", ["0"]) }
+        if day >= recent.yesterday { return (prefix + ":yesterday", "Yesterday", ["1"]) }
+        if day >= recent.week { return (prefix + ":7", "Previous 7 days", ["2"]) }
+        if day >= recent.month { return (prefix + ":30", "Previous 30 days", ["3"]) }
+        let year = String(day.prefix(4)), month = String(day.dropFirst(5).prefix(2))
+        if year == recent.today.prefix(4), let m = Int(month), (1...12).contains(m) {
+            return ("\(prefix):\(year)-\(month)", months[m - 1], ["4", String(format: "%02d", 12 - m)])
+        }
+        return ("\(prefix):\(year)", year, ["5", String(format: "%04d", 9999 - (Int(year) ?? 0))])
     }
 
     /// What grouping needs to know of a row.
@@ -121,6 +136,8 @@ public enum Grouping: String, CaseIterable, Sendable {
         public var dueDate: String?
         /// The day it was made (YYYY-MM-DD, on the person's day), for grouping by date added.
         public var addedDay: String?
+        /// The day it was completed (the same), for grouping by date completed.
+        public var completedDay: String?
         public var assigneeID: String?
         /// The assignee's name ("Sam", "Claude"; a heading draws whose agent it is after it: `member(ofSection:)`).
         public var assigneeName: String?
@@ -128,10 +145,10 @@ public enum Grouping: String, CaseIterable, Sendable {
         /// An agent's to-do: "working", "queued" or "quiet" (AgentsList.section).
         public var agentStatus: String?
 
-        public init(id: String, title: String, listID: String = "", listTitle: String = "", listRank: Int = 0, dueDate: String? = nil, addedDay: String? = nil,
+        public init(id: String, title: String, listID: String = "", listTitle: String = "", listRank: Int = 0, dueDate: String? = nil, addedDay: String? = nil, completedDay: String? = nil,
                     assigneeID: String? = nil, assigneeName: String? = nil, assigneeIsAgent: Bool = false, agentStatus: String? = nil) {
             self.id = id; self.title = title; self.listID = listID; self.listTitle = listTitle; self.listRank = listRank
-            self.dueDate = dueDate; self.addedDay = addedDay; self.assigneeID = assigneeID; self.assigneeName = assigneeName
+            self.dueDate = dueDate; self.addedDay = addedDay; self.completedDay = completedDay; self.assigneeID = assigneeID; self.assigneeName = assigneeName
             self.assigneeIsAgent = assigneeIsAgent; self.agentStatus = agentStatus
         }
     }
@@ -156,7 +173,7 @@ public enum Grouping: String, CaseIterable, Sendable {
         if self == .ungrouped { return nil }
         // Each row's section: (id, heading, order). Order sorts sections; rows keep theirs.
         typealias Key = (id: String, title: String, order: [String])
-        let tomorrow = Store.dayAfter(today)
+        let tomorrow = Store.dayAfter(today), recent = Recent(today)
         func keys(_ item: Item) -> [Key] {
             guard self == .tag else { return [key(item)] }
             var seen = Set<String>()
@@ -179,7 +196,9 @@ public enum Grouping: String, CaseIterable, Sendable {
                 if due == tomorrow { return ("date:tomorrow", "Tomorrow", ["2"]) }
                 return ("date:later", "Later", ["3"])
             case .added:
-                return Grouping.added(item.addedDay, today: today)
+                return Grouping.past(item.addedDay, "added", recent)
+            case .completed:
+                return Grouping.past(item.completedDay, "completed", recent)
             case .person:
                 guard let who = item.assigneeID else { return ("person", "Unassigned", ["1"]) }
                 let name = item.assigneeName ?? ""
@@ -221,8 +240,9 @@ public enum Grouping: String, CaseIterable, Sendable {
 
 extension Store {
     /// What grouping needs to know of each to-do (its list's name and place, who it's assigned to).
-    /// `statuses`: an agent's to-dos' status too (Working, Queued, Quiet), for grouping by status.
-    public func groupingItems(_ tasks: [TaskRecord], statuses: Bool = false, now: Date = Date()) throws -> [Grouping.Item] {
+    /// `by`: what they're grouped by. Only that reads an agent's to-dos' status (Working, Queued,
+    /// Quiet) and the days they were added or completed: Completed can hold thousands.
+    public func groupingItems(_ tasks: [TaskRecord], by grouping: Grouping, now: Date = Date()) throws -> [Grouping.Item] {
         let lists = try self.lists()
         let rank = Dictionary(lists.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         let titles = Dictionary(lists.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
@@ -234,21 +254,60 @@ extension Store {
             people[id] = found
             return found
         }
+        var days = Store.LocalDays()
         return try tasks.map { t in
             let assignee = t.assigneeID.map(who)
-            let status: String? = statuses && assignee?.agent == true
+            let status: String? = grouping == .status && assignee?.agent == true
                 ? try agentStatus(for: t, now: now).map { AgentsList.section($0, lastActivity: try agentLastActivity(t), now: now) }
                 : nil
             return Grouping.Item(id: t.id, title: t.title, listID: t.listID, listTitle: titles[t.listID] ?? "", listRank: rank[t.listID] ?? Int.max / 2,
-                                 dueDate: t.dueDate, addedDay: Store.addedDay(t), assigneeID: t.assigneeID, assigneeName: assignee?.name, assigneeIsAgent: assignee?.agent ?? false,
+                                 dueDate: t.dueDate, addedDay: grouping == .added ? days.added(t) : nil,
+                                 completedDay: grouping == .completed ? days.completed(t, now: now) : nil, assigneeID: t.assigneeID, assigneeName: assignee?.name, assigneeIsAgent: assignee?.agent ?? false,
                                  agentStatus: status)
         }
     }
 
-    /// The day a to-do was made, on the person's day: when the server made it, or (not synced
-    /// yet) the time in its id (UUIDv7).
+    /// The day a to-do was made, on the person's day: when the server made it, or (not synced yet)
+    /// the time in its id (UUIDv7).
     public static func addedDay(_ task: TaskRecord) -> String? {
-        (task.createdAt.flatMap(parseServerTime) ?? UUIDv7.date(of: task.id)).map { localDate($0) }
+        var days = LocalDays()
+        return days.added(task)
+    }
+
+    /// The person's days of many times (`localDate`), quick when times of one day come together, as in Completed.
+    struct LocalDays {
+        private var last: (interval: DateInterval, start: String, end: String, day: String)?
+
+        mutating func day(of time: Date) -> String {
+            if let last, last.interval.start <= time, time < last.interval.end { return last.day }
+            let day = Store.localDate(time)
+            last = Calendar.current.dateInterval(of: .day, for: time).map { ($0, Self.second($0.start), Self.second($0.end), day) }
+            return day
+        }
+
+        /// The day of a time as the server writes it (UTC: "2026-12-29T09:41:00.123456Z"). Those sort as
+        /// their times do, so one in the day read last isn't parsed: parsing is most of the work.
+        mutating func day(of time: String) -> String? {
+            let second = time.prefix(19)
+            if let last, time.utf8.last == UInt8(ascii: "Z"), last.start <= second, second < last.end { return last.day }
+            return Store.parseServerTime(time).map { day(of: $0) }
+        }
+
+        /// The day a to-do was made (`addedDay`).
+        mutating func added(_ task: TaskRecord) -> String? {
+            task.createdAt.flatMap { day(of: $0) } ?? UUIDv7.date(of: task.id).map { day(of: $0) }
+        }
+
+        /// The day a to-do was completed. One just ticked, with no time from the server yet, was
+        /// completed today (`newestCompletedFirst` puts it first too).
+        mutating func completed(_ task: TaskRecord, now: Date) -> String {
+            task.completedAt.flatMap { day(of: $0) } ?? day(of: now)
+        }
+
+        /// To the second, in UTC, as the server writes it, without the Z.
+        private static func second(_ time: Date) -> String {
+            String(time.formatted(.iso8601).prefix(19))
+        }
     }
 
     /// `day` (YYYY-MM-DD) moved by `days`, by the calendar: 2027-01-01 - 1 → 2026-12-31.
@@ -275,7 +334,7 @@ extension Store {
 
     /// The to-dos in their sections (Grouping.sections), or nil for none.
     public func sections(_ tasks: [TaskRecord], by grouping: Grouping, today: String = Store.localDate()) throws -> [(id: String, title: String, tasks: [TaskRecord])]? {
-        guard let sections = grouping.sections(try groupingItems(tasks, statuses: grouping == .status), today: today) else { return nil }
+        guard let sections = grouping.sections(try groupingItems(tasks, by: grouping), today: today) else { return nil }
         let byID = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return sections.map { s in (s.id, s.title, s.ids.compactMap { byID[$0] }) }
     }
