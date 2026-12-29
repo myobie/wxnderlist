@@ -1134,6 +1134,174 @@ final class TouchTests: XCTestCase {
                    withVelocity: XCUIGestureVelocity(rawValue: 1500), thenHoldForDuration: 0)
     }
 
+    /// A list pulled down (docs/features.md, "Search and switch lists"): a short pull springs back, a longer one shows
+    /// Search and the lists at hand; they swipe, All lists puts one in, a second pull types, and up closes it all.
+    @MainActor func testPullingAListDownShowsTheOthers() {
+        let app = launch(then: "new-list:Kitchen refurb; new-list:Groceries; add-to:Groceries=milk; route:list:Groceries")
+        let dots = element(app, "deck-dots"), field = element(app, "command-field")
+        func card(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "identifier == 'deck-card' AND label == %@", name)).firstMatch }
+        func drag(_ x: CGFloat, _ y: CGFloat, by dx: CGFloat, _ dy: CGFloat, _ speed: XCUIGestureVelocity = 400) {
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: speed, thenHoldForDuration: 0.1)
+        }
+        func middle(_ name: String) {
+            XCTAssert(card(name).waitForExistence(timeout: 5), "no card \(name):\n\(app.debugDescription)")
+            waitForStill(card(name))
+            XCTAssertEqual(card(name).frame.midX, app.frame.midX, accuracy: 2, "\(name) isn't the middle card")
+        }
+        let row = app.buttons["stamps"].firstMatch
+        waitForStill(row)
+        let there = row.frame
+
+        // Well under a flick, which opens it however short.
+        drag(200, 400, by: 0, 60, 150)
+        waitForStill(row)
+        XCTAssertFalse(dots.exists, "a short pull opened the overview")
+        XCTAssertEqual(row.frame.minY, there.minY, accuracy: 1, "the list didn't spring back to where it was")
+
+        drag(200, 400, by: 0, 180)
+        XCTAssert(dots.waitForExistence(timeout: 5), "a pull didn't open the overview:\n\(app.debugDescription)")
+        middle("Errands")
+        XCTAssertEqual(card("Errands").frame.width, app.frame.width - 56, accuracy: 1)
+        keep(app, "overview")
+
+        // The other list, back, and on to All lists.
+        drag(80, 550, by: 260, 0)
+        middle("Groceries")
+        drag(340, 550, by: -260, 0)
+        middle("Errands")
+        drag(340, 550, by: -260, 0)
+        let kitchen = app.switches["Kitchen refurb"].firstMatch
+        XCTAssert(kitchen.waitForExistence(timeout: 5), "no All lists:\n\(app.debugDescription)")
+        waitForStill(kitchen)
+        XCTAssertEqual(kitchen.value as? String, "0")
+        // Anywhere on the row, and it stays there.
+        kitchen.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
+        XCTAssert(expectation(kitchen, value: "1"), "a tap on the row didn't put the list in")
+        XCTAssert(dots.isHittable, "a tap on the row left the overview")
+        keep(app, "all lists")
+
+        // A second pull types.
+        drag(200, 420, by: 0, 150)
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a second pull didn't bring the keyboard")
+        keep(app, "search")
+        app.typeText("groc")
+        XCTAssertEqual(field.value as? String, "groc")
+        element(app, "deck-cancel").tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Cancel kept the keyboard")
+        XCTAssert(dots.waitForExistence(timeout: 5))
+        drag(80, 550, by: 260, 0)
+        middle("Kitchen refurb")
+        drag(200, 600, by: 0, -200)
+        XCTAssert(dots.waitForNonExistence(timeout: 5), "a drag up didn't close the overview")
+        XCTAssertEqual(element(app, "listTitleField").value as? String, "Kitchen refurb")
+        // Back is still the home screen.
+        waitForStill(app.buttons["Back"].firstMatch)
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssert(app.searchFields.firstMatch.waitForExistence(timeout: 5), "Back didn't go to the home screen:\n\(app.debugDescription)")
+    }
+
+    /// The overview's own buttons: New list asks its name and opens it, a card's x takes it out, New to-do types in the
+    /// list, and a list found in search opens beside the one it was found from.
+    @MainActor func testTheOverviewsButtons() {
+        let app = launch(then: "new-list:Kitchen refurb; new-list:Groceries; route:list:Groceries")
+        let dots = element(app, "deck-dots"), long = "Everything to sort out before we leave"
+        func pull() {
+            waitForStill(app.buttons["Back"].firstMatch)
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 180)), withVelocity: 400, thenHoldForDuration: 0.1)
+            XCTAssert(dots.waitForExistence(timeout: 5), "a pull didn't open the overview:\n\(app.debugDescription)")
+            waitForStill(app.buttons["deck-card"].firstMatch)
+        }
+        func opened(_ name: String) {
+            XCTAssert(dots.waitForNonExistence(timeout: 10), "the overview stayed")
+            let title = element(app, "listTitleField")
+            XCTAssert(title.waitForExistence(timeout: 5) && expectation(title, value: name), "\(name) didn't open, but \(title.value ?? "?")")
+        }
+        pull()
+        app.buttons["New list"].firstMatch.tap()
+        let ask = app.alerts["New List"].firstMatch
+        XCTAssert(ask.waitForExistence(timeout: 5))
+        ask.textFields.firstMatch.typeText(long)
+        // Typing from here can hide the keyboard until the next touch, which brings it back and moves the alert
+        // (a press on Create would be lost): so touch the title first.
+        ask.staticTexts["New List"].firstMatch.tap()
+        waitForStill(ask.buttons["Create"])
+        ask.buttons["Create"].tap()
+        opened(long)
+        // The card is the same list, smaller: there its x starts 46 from the side, and the name ends 12 before it.
+        XCTAssertLessThanOrEqual(element(app, "listTitleField").frame.maxX, app.frame.maxX - 46 - 12 + 0.5, "the name takes the x's room")
+
+        // It's after Errands, which its x takes out.
+        pull()
+        let close = app.buttons["Take \(long) out"].firstMatch
+        XCTAssert(close.waitForExistence(timeout: 5), "no x:\n\(app.debugDescription)")
+        close.tap()
+        XCTAssert(close.waitForNonExistence(timeout: 5), "the x left the list")
+        XCTAssert(dots.exists, "the x closed the overview")
+
+        // The ring goes to All lists, and a tap on a dot to its list: at the glass's edge too, which is lower than the room to tap.
+        let ring = element(app, "deck-all"), groceries = app.buttons.matching(NSPredicate(format: "identifier == 'deck-card' AND label == 'Groceries'")).firstMatch
+        XCTAssert(ring.frame.height >= 44 && ring.frame.width >= 44, "too small to tap: \(ring.frame)")
+        ring.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)).tap()
+        XCTAssert(app.switches["Groceries"].firstMatch.waitForExistence(timeout: 5), "the ring didn't go to All lists")
+        XCTAssert(ring.isSelected, "the ring isn't marked")
+        waitForStill(app.switches["Groceries"].firstMatch)
+        dots.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.1)).tap()
+        waitForStill(groceries)
+        XCTAssertEqual(groceries.frame.midX, app.frame.midX, accuracy: 2, "the first dot didn't go to the first list")
+
+        element(app, "command-field").tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a tap in the field didn't type")
+        app.typeText("kitchen\n")
+        opened("Kitchen refurb")
+
+        pull()
+        app.buttons["New to-do"].firstMatch.tap()
+        opened("Kitchen refurb")
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "New to-do didn't type in the list")
+        app.typeText("measure\n")
+        XCTAssert(app.buttons["measure"].firstMatch.waitForExistence(timeout: 5), "New to-do didn't add to the list:\n\(app.debugDescription)")
+    }
+
+    /// Pulling a list down leaves its other drags alone: a row's swipe, and scrolling a long list. Scrolled, its small
+    /// title is what's pulled.
+    @MainActor func testPullingAListLeavesScrollingAndSwipingRowsAlone() {
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "WX_SERVER_URL": Self.server,
+            "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+            "WX_ROUTE": "list:Long",
+            "WX_ACTIONS": "new-list:Long; add-numbered:Long=thing|30",
+        ]
+        app.launch()
+        waitForAutomation(app)
+        let dots = element(app, "deck-dots"), title = element(app, "bar-title")
+        let first = app.buttons["thing 30"].firstMatch
+        XCTAssert(first.waitForExistence(timeout: 5))
+        waitForStill(first)
+        first.swipeLeft()
+        XCTAssert(app.buttons["Delete"].firstMatch.waitForExistence(timeout: 5), "a row didn't swipe:\n\(app.debugDescription)")
+        app.buttons["thing 28"].firstMatch.swipeRight()
+        XCTAssertFalse(dots.exists)
+
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.01, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -350)), withVelocity: 900, thenHoldForDuration: 0.2)
+        XCTAssert(title.waitForExistence(timeout: 5), "no small title once scrolled:\n\(app.debugDescription)")
+        middle.press(forDuration: 0.01, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 120)), withVelocity: 400, thenHoldForDuration: 0.2)
+        XCTAssertFalse(dots.exists, "scrolling back up pulled the list down")
+        keep(app, "scrolled")
+        XCTAssert(title.isHittable, "scrolled 120 back of 350, the small title is still there")
+        let bar = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        bar.press(forDuration: 0.01, thenDragTo: bar.withOffset(CGVector(dx: 0, dy: 200)), withVelocity: 400, thenHoldForDuration: 0.1)
+        XCTAssert(dots.waitForExistence(timeout: 5), "pulling the small title didn't open the overview:\n\(app.debugDescription)")
+        keep(app, "overview of a scrolled list")
+    }
+
+    @MainActor private func expectation(_ element: XCUIElement, value: String) -> Bool {
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)], timeout: 5) == .completed
+    }
+
     /// A swipe in from the left edge goes back from a to-do to its list, as on any pushed
     /// screen (hiding the navigation bar had turned iOS's swipe off).
     @MainActor func testSwipeFromTheLeftEdgeGoesBack() {

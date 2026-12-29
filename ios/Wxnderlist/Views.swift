@@ -418,6 +418,8 @@ enum Destination: Hashable {
     case task(String)
     /// A shared folder you're invited to (its folder membership): Accept or Decline.
     case folderInvitation(String)
+    /// The open list on an iPhone, whichever it is (DeckView): the stack doesn't see one make way for another.
+    case deck
 
     var isTodo: Bool { if case .task = self { true } else { false } }
 }
@@ -577,11 +579,13 @@ struct HomeView: View {
                 .environment(\.horizontalSizeClass, .compact)
             }
         } else {
-            NavigationStack(path: $session.path) {
+            NavigationStack(path: Session.hasDeck && sizeClass != .regular ? deckPath : $session.path) {
                 sidebar(selection: nil)
                     .navigationDestination(for: Destination.self) { screen($0).modifier(BelowWindowButtons(todo: $0.isTodo)) }
             }
             .modifier(WindowButtons())
+            // Turned sideways or folded open, there's no overview: it's closed when that's over.
+            .onChange(of: sizeClass) { session.deck.reset() }
         }
     }
 
@@ -603,6 +607,15 @@ struct HomeView: View {
         }
     }
 
+    /// The path with the list as the deck it's in.
+    private var deckPath: Binding<[Destination]> {
+        Binding(get: { session.path.enumerated().map { $0.offset == 0 && $0.element.place != nil ? .deck : $0.element } },
+                set: { new in
+                    let path = new.map { $0 == .deck ? session.path.first ?? $0 : $0 }
+                    if path != session.path, !path.contains(.deck) { session.path = path }
+                })
+    }
+
     private var leftPath: Binding<[Destination]> {
         Binding(get: { SideBySide.split(session.path, isTodo: \.isTodo).left },
                 set: { session.path = SideBySide.leftWent(to: $0, from: session.path, isTodo: \.isTodo) })
@@ -615,6 +628,7 @@ struct HomeView: View {
         // Keyed by the to-do: replacing one detail with another starts fresh.
         case .task(let id): TaskDetailView(taskID: id).id(id)
         case .folderInvitation(let id): FolderInvitationView(membershipID: id).id(id)
+        case .deck: DeckView()
         }
     }
 
@@ -795,7 +809,8 @@ struct HomeView: View {
     }
 
     /// The lists and folders under "Lists" (the Inbox has its own row above).
-    var topLevelItems: [Store.SidebarItem] {
+    var topLevelItems: [Store.SidebarItem] { Self.topLevelItems(session) }
+    static func topLevelItems(_ session: Session) -> [Store.SidebarItem] {
         ((try? session.store.sidebar()) ?? []).filter { if case .list(let l, _) = $0 { !l.isInbox } else { true } }
     }
 
@@ -818,8 +833,8 @@ struct HomeView: View {
         withAnimation(.snappy) { session.openFolders = open }
     }
 
-    func sidebarRows(_ items: [Store.SidebarItem]) -> [SidebarRow] {
-        let open = openFolders
+    func sidebarRows(_ items: [Store.SidebarItem]) -> [SidebarRow] { Self.sidebarRows(items, open: openFolders) }
+    static func sidebarRows(_ items: [Store.SidebarItem], open: Set<String>) -> [SidebarRow] {
         var rows: [SidebarRow] = []
         for item in items {
             rows.append(.item(item))
@@ -1053,6 +1068,8 @@ struct Row: View {
     var emoji: String? = nil
     /// Tapping the people icon opens the Share sheet (nil: it's only a mark).
     var share: (() -> Void)? = nil
+    /// Its name and icon quieter (a list that isn't at hand, in All lists).
+    var dimmed = false
 
     var body: some View {
         #if DEBUG
@@ -1061,10 +1078,10 @@ struct Row: View {
         let swatch = session.swatch
         HStack {
             Label {
-                Text(title).foregroundStyle(open ? swatch.navText : swatch.fgPrimary).fontWeight(.medium)
+                Text(title).foregroundStyle(open ? swatch.navText : dimmed ? swatch.fgSecondary : swatch.fgPrimary).fontWeight(.medium)
                     .lineStartsHere()
             } icon: {
-                if let emoji { Text(emoji) } else { HomeIcon(symbol: symbol).foregroundStyle(open ? swatch.navText : swatch.navIcon) }
+                if let emoji { Text(emoji).opacity(dimmed ? 0.5 : 1) } else { HomeIcon(symbol: symbol).foregroundStyle(open ? swatch.navText : dimmed ? swatch.fgSecondary : swatch.navIcon) }
             }
             Spacer()
             if let shared { SharedMark(mark: shared, share: share) }
@@ -1219,6 +1236,7 @@ struct TasksView: View {
     @Environment(\.showLists) private var showLists
     @Environment(\.opensBeside) private var opensBeside
     private var pushed: Bool { !splitNavigation }
+    @Environment(\.inDeck) private var inDeck
     @Environment(\.dismiss) private var dismiss
     /// The list's name as typed in its big title, while editing it (nil: not editing).
     @State private var titleDraft: String?
@@ -1302,13 +1320,15 @@ struct TasksView: View {
     }
 
     func takeFocusAdd() {
-        guard session.focusAdd else { return }
+        guard session.focusAdd, !inDeck || session.deck.place?.selection == selection else { return }
         session.focusAdd = false
         adding = true
     }
 
     var body: some View {
         let _ = session.version
+        // Once more when it's the screen again after the overview: VoiceOver's place for Back can be off until the list is drawn anew.
+        let _ = inDeck ? session.deck.rests : 0
         let (open, done) = tasks
         let swatch = session.swatch
         List {
@@ -1317,7 +1337,7 @@ struct TasksView: View {
             titleRow
             // 12 under the title before the first row, so the room above it doesn't look larger.
             // A heading there has room of its own above it, which puts its capitals 32 under the title.
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) && !PillRow.shows(session, selection: selection) ? 0 : 12, trailing: 16))
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: ListEdges.title, bottom: headingFirst(open: open, done: done) && !PillRow.shows(session, selection: selection) ? 0 : ListEdges.underTitle, trailing: ListEdges.row))
             .listRowSeparator(.hidden)
             }
             if let m = invitation {
@@ -1426,6 +1446,7 @@ struct TasksView: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: open.map(\.id) + [String(done.count), String(showCompleted)])
         .background(ListBackground(ground: session.swatch.colors.bgBase))
         .barTitleWhenScrolled(title)
+        .modifier(DeckBarTitle(title: title))
         #if os(iOS)
         .toolbarColorScheme(swatch.dark ? .dark : .light, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
@@ -1439,6 +1460,7 @@ struct TasksView: View {
             if invitation == nil {
             if !splitNavigation {
                 addBar
+                    .modifier(HiddenInOverview())
                     #if DEBUG
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { AddBarPlace.shared.moved(to: $0) }
                     #endif
@@ -1451,7 +1473,7 @@ struct TasksView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if splitNavigation { header }
         }
-        .refreshable { await session.syncNow() }
+        .modifier(RefreshedByPulling())
         .fileImporter(isPresented: $importingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result, let list = mixedList else { return }
             for url in urls { addFileItem(url, to: list.id) }
@@ -1532,7 +1554,7 @@ struct TasksView: View {
             let people = mixedList.flatMap { ListPeople.of($0, session) }.flatMap { $0.count > 1 ? $0 : nil }
             let ink = swatch.title
             TitleRowLayout(titleWidth: TitleRowLayout.width(of: titleDraft ?? title), rowHeight: splitNavigation ? PadPanes.titleRow : 0,
-                           windowButtons: windowButtons) {
+                           windowButtons: windowButtons, corner: inDeck ? DeckCard.closeRoom : 0) {
             SwiftUI.Group {
                 if renamable != nil {
                     // Tap the name to edit it in place; Return or tapping away saves it.
@@ -1553,6 +1575,7 @@ struct TasksView: View {
                     Text(title).accessibilityIdentifier("list-title")
                 }
             }
+            .modifier(DeckAction(on: inDeck))
             .font(.largeTitle.bold())
                 .foregroundStyle(ink)
                 .offset(y: splitNavigation ? -PadPanes.titleLift : 0)
@@ -1564,6 +1587,7 @@ struct TasksView: View {
                     ListPeopleRow(people: people, swatch: swatch, most: 4).fixedSize()
                 }
                 .buttonStyle(.plain)
+                .modifier(HiddenInOverview())
                 .accessibilityHint("Shows who it's shared with")
             }
             if splitNavigation, hasListMenu { ListOptionsMenu(selection: selection, swatch: swatch) }
@@ -2250,6 +2274,8 @@ struct TitleRowLayout: Layout {
     /// The least height of the row the controls are in.
     var rowHeight: CGFloat = 0
     var windowButtons = PadPanes.WindowButtons()
+    /// Room the title leaves at the row's right end, whether or not there are controls.
+    var corner: CGFloat = 0
     private var gap: CGFloat { windowButtons.width > 0 ? 8 : 12 }
 
     static func width(of title: String) -> CGFloat {
@@ -2271,7 +2297,7 @@ struct TitleRowLayout: Layout {
         let after = subviews.count > 1 ? c.width + gap : 0
         let oneRow = subviews.count < 2 || before + titleWidth + after <= width
         let titleX = oneRow ? before : 0
-        let titleWidth = max(0, oneRow ? width - before - after : width)
+        let titleWidth = max(0, oneRow ? width - before - max(after, corner) : width - corner)
         let t = subviews[0].sizeThatFits(ProposedViewSize(width: titleWidth, height: nil))
         let row = under && !oneRow ? 0 : max(rowHeight, c.height, under ? 0 : l.height, oneRow ? t.height : 0)
         return Measured(oneRow: oneRow, controls: c, leading: l, title: t, titleX: titleX, titleWidth: titleWidth, row: row, top: windowButtons.below)
@@ -2396,7 +2422,7 @@ struct TaskRow: View {
                 session.searchQuery = "#" + url.lastPathComponent
                 return .handled
             })
-        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 0, leading: ListEdges.row, bottom: 0, trailing: ListEdges.row))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
     }
@@ -2714,6 +2740,14 @@ struct AddFieldGround: ViewModifier {
             content.navGlass(RoundedRectangle(cornerRadius: D.navControl / 2, style: .continuous), swatch: swatch)
         }
     }
+}
+
+/// Where a list's name and rows are on the iPhone, from the screen's edges (All lists in the overview has the same).
+enum ListEdges {
+    static let title: CGFloat = 20
+    static let row: CGFloat = 16
+    /// From the name to the first row.
+    static let underTitle: CGFloat = 12
 }
 
 /// The lists' style: cards on an iPhone, a plain pane on an iPad.

@@ -630,6 +630,14 @@ enum Automation {
             if let l = list(named: String(r.dropFirst(5)), session) { go([.list(l.id)]) }
         case let r? where r.hasPrefix("smart:"):
             if let kind = Store.SmartList(rawValue: String(r.dropFirst(6))) { go([.smart(kind)]) }
+        case let r? where r.hasPrefix("overview:") || r.hasPrefix("all-lists:") || r.hasPrefix("search-lists:"):
+            // An iPhone's list pulled down ("overview:Trip"), at its last card ("all-lists:Trip"), or twice ("search-lists:Trip").
+            let parts = r.split(separator: ":", maxSplits: 1).map(String.init)
+            guard let l = list(named: parts[1], session) else { break }
+            go([.list(l.id)])
+            await Settle.drain()
+            session.pullDeck(to: parts[0] == "search-lists" ? .search : .overview)
+            if parts[0] == "all-lists", !session.deck.onAll { session.moveDeck(to: openListsMost) }
         case let r? where r.hasPrefix("task:"):
             if let t = task(named: String(r.dropFirst(5)), session) { go([.list(t.listID), .task(t.id)]) }
         case let r? where r.hasPrefix("history:"):
@@ -815,6 +823,9 @@ enum Automation {
                 default: return ""
                 }
             }()),
+            // An iPhone's lists at hand, in order, and the overview's stage (DeckModel).
+            "at_hand": .array((session.atHand?.open ?? []).map { .string(session.name(of: $0)) }),
+            "deck_stage": .number(session.deck.stage.depth),
             // The shared folder whose invitation is open, by title ("" when none is).
             "open_folder_invitation": .string({
                 guard case .folderInvitation(let id)? = session.path.first,

@@ -650,6 +650,22 @@ def serve_link_page():
     return f"http://127.0.0.1:{server.server_address[1]}/page.html?{TAG}", server.shutdown
 
 
+def state_overview_from_another_device():
+    # A list pulled down, with the lists at hand beside it: a to-do added to the one beside it and a list
+    # renamed elsewhere show there, and one deleted elsewhere drops out. Then All lists, the same way.
+    def setup(cli):
+        for l in ("Groceries", "Trip", "Films"):
+            cli("list", "add", l)
+        cli("add", "Groceries", "Milk")
+    live, fresh, _ = oracle("overview", "overview:Trip", "route:list:Groceries; route:list:Trip; route:list:Films; route:overview:Trip; wait:1500; remote; wait:1500", setup=setup,
+                            remote=lambda cli: (cli("add", "Groceries", "Oats"), cli("list", "rename", "Groceries", "Weekly shop"), cli("list", "rm", "Films", "--yes")))
+    for r in (live, fresh):
+        expect(r["at_hand"] == ["Weekly shop", "Trip"], f"the lists at hand: {r['at_hand']}")
+    expect(live["deck_stage"] == 1, f"a change from elsewhere closed the overview: {live['deck_stage']}")
+    oracle("alllists", "all-lists:Trip", "route:list:Trip; route:all-lists:Trip; wait:1500; remote; wait:1500", setup=setup,
+           remote=lambda cli: cli("add", "Films", "The long one"))
+
+
 def state_link_preview():
     # A link to a page with an og:image: its detail shows the preview, read on the phone.
     url, stop = serve_link_page()
@@ -884,7 +900,7 @@ def history_draws_like_activity():
     expect(r["automation_problems"] == [], f"the app couldn't: {r['automation_problems']}")
 
 
-ORACLES = [state_comment_from_another_device, state_page_from_another_device, state_detail_keeps_a_remote_rename,
+ORACLES = [state_comment_from_another_device, state_overview_from_another_device, state_page_from_another_device, state_detail_keeps_a_remote_rename,
            state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_changed_smart_list_from_another_device, state_tomorrow_comes_and_goes,
            state_theme_from_another_device, state_settings_from_another_device, state_account_from_another_device, state_agents_settings_from_another_device, state_subtasks_from_another_device, state_mixed_from_another_device, due_plan_and_ribbon, state_detail_like_the_mac, state_link_from_another_device, links_on_a_todo, state_home_in_a_serif_theme, state_row_counts_from_another_device,
            state_presence_of_a_friend, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
