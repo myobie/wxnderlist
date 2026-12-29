@@ -272,6 +272,7 @@ extension Store {
     public static let settingDefaults: [String: String] = [
         "smart_list.assigned": "auto", "smart_list.starred": "auto", "smart_list.today": "show",
         "smart_list.tomorrow": "auto", "smart_list.agents": "auto", "smart_list.all": "hide", "smart_list.completed": "hide",
+        "smart_list.trash": "auto",
         "new_todo_position": "top", "smart_dates": "true", "sounds": "true", "background": "default",
         "theme": Theme.defaultName, "appearance": "system", "font": "theme",
         // No app badge unless you ask for one (or use the widget).

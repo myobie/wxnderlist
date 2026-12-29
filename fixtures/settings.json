@@ -36,6 +36,11 @@
       "auto",
       "hide"
     ],
+    "smart_list.trash": [
+      "show",
+      "auto",
+      "hide"
+    ],
     "group_by.today": [
       "auto",
       "none",
