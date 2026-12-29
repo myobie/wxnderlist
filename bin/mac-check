@@ -1941,6 +1941,14 @@ def check_tags_are_links():
     r, _ = launch("tags", "add:Call mom #family #weekend; wait:1500")
     row = r["rows"].get("Call mom #family #weekend")
     expect(row and row["tags"] == 2 and row["tags_in_theme"] and row["tag_targets"] == 2, f"tags aren't links in the theme: {row}")
+    # A click on one, in a row or in the detail's title, is a new search for it: whatever was searched before is gone.
+    made = "add:Call mom #family #weekend; add:Pack #weekend; add:Milk; wait:1500; "
+    for name, steps in [("row", "clickTag:Pack #weekend|#weekend"), ("row-second", "clickTag:Call mom #family #weekend|#weekend"),
+                        ("detail", "select:Pack #weekend; wait:800; clickTag:detail|#weekend"),
+                        ("searching", "search:milk; wait:600; show:Inbox; wait:600; clickTag:Pack #weekend|#weekend"),
+                        ("in-search", "search:#family; wait:800; clickTag:Call mom #family #weekend|#weekend")]:
+        r, _ = launch(f"tags-click-{name}", made + steps + "; wait:800")
+        expect(r["selection"] == "Search" and sorted(r["rows"]) == ["Call mom #family #weekend", "Pack #weekend"], f"{name}: a click on #weekend opened {r['selection']}: {list(r['rows'])}")
     # In the detail pane they're links in the title, where they are; no row of tags under it.
     r, _ = launch("tags-detail", "add:Call mom #family #weekend; wait:1500; select:Call mom #family #weekend; wait:800")
     d = r["detail_latest"]
