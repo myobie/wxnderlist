@@ -91,7 +91,7 @@ import Testing
             guard let s = v as? ChatStatusView else { return [] }
             return [s.line.stringValue] + (s.detail.superview == nil ? [] : [s.detail.stringValue]) + (s.start.map { [$0.title] } ?? [])
         }) + (chat.empty.isHidden ? [] : chat.empty.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue ?? ($0 as? NSButton)?.title })
-            + (chat.readOnly.isHidden ? [] : [chat.readOnly.stringValue]) + (chat.well.isHidden ? [] : ["[\(chat.field.stringValue)]"])
+            + (chat.well.isHidden ? [] : ["[\(chat.field.stringValue)]"])
     }
 
     // MARK: Opening and closing
@@ -198,7 +198,7 @@ import Testing
             try db.execute(sql: "UPDATE list_memberships SET role = 'viewer' WHERE list_id = ? AND user_id = 'ann'", arguments: [list])
         }
         try await expectFresh("only looking")
-        #expect(chat.well.isHidden && shown(chat).last == "You can only view this list.")
+        #expect(!chat.field.isEnabled && chat.field.placeholderAttributedString?.string == "You can only view this list" && shown(chat).last == "[]")
     }
 
     @Test func theTimeShowsOnlyUnderThePointer() async throws {
