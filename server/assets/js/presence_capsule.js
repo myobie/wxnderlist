@@ -312,10 +312,12 @@ export const PresenceCapsule = {
   },
   run() {
     this.stop()
+    // Read once here (it's called again when the row's width changes): reading it each frame lays the page out.
+    const max = this.max()
     const tick = () => {
       const now = this.serverNow + (performance.now() - this.drawnAt) / 1000
       const reduced = !!reducedQuery?.matches
-      this.draw(frame(this.capsule, now, reduced, this.max(), this.seed))
+      this.draw(frame(this.capsule, now, reduced, max, this.seed))
       if (document.hidden || this.offscreen) return
       if (movesUntil(this.capsule, now, reduced, this.seed) != null) { this.frame = requestAnimationFrame(tick); return }
       const next = nextMove(this.capsule, now, reduced, this.seed)
