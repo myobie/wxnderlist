@@ -129,6 +129,16 @@ defmodule WxWeb.SettingsPageTest do
     assert has_element?(view, "#tip-coffee[href='https://buy.stripe.com/test_coffee']", "$3")
   end
 
+  test "turned on without any Stripe link, there are no tips to see" do
+    tip_jar()
+    System.delete_env("TIP_JAR_STRIPE_COFFEE")
+    ann = user!("ann")
+    assert "Other Devices" in names(SettingsPage.nav(ann))
+    {:ok, view, html} = live(sign_in(ann), "/app/settings/support?thanks=1")
+    refute has_element?(view, "#tip-jar")
+    refute html =~ "Support Us" or html =~ "Stripe" or html =~ "Thank you!"
+  end
+
   test "Other Devices: every place to get it, and how a guest gets to their lists there" do
     {:ok, view, _} = live(sign_in(user!("ann")), "/app/settings/support")
     for d <- Wx.OtherDevices.all(), do: assert(has_element?(view, "#device-#{d["id"]} a[href='#{d["url"]}']"))
