@@ -1,5 +1,6 @@
 {
   "tasks_per_list": 10000,
+  "trash_per_list": 500,
   "lists_per_person": 1000,
   "lists_per_folder": 500,
   "folders_per_person": 200,

@@ -76,6 +76,7 @@ defmodule Wx.Api.Router do
   defp rate("POST", ["tasks", _id, "restore"], _params), do: {:task, 1}
   # Goes through everything that was ever in the list.
   defp rate("POST", ["lists", _id, "restore"], _params), do: {:list_restore, 1}
+  defp rate("POST", ["trash", _kind, _id, "restore"], _params), do: {:list_restore, 1}
 
   defp rate(_method, _segments, _params), do: nil
 
@@ -441,7 +442,7 @@ defmodule Wx.Api.Router do
       do: {:ok, %{revisions: Wx.ListItems.revisions(user, unquote(type), list_id)}}
 
     defp route("GET", [unquote(path)], %{"task_id" => task_id}, user), do: many(Wx.ListItems.for_task(user, unquote(type), task_id))
-    defp route("GET", [unquote(path)], params, user), do: many(Wx.ListItems.by_ids(user, unquote(type), ids(params)))
+    defp route("GET", [unquote(path)], params, user), do: many(Wx.ListItems.by_ids(user, unquote(type), ids(params), trash: trash?(params)))
     if type != :file do
       defp route("POST", [unquote(path)], params, user), do: write(Wx.ListItems.create(user, unquote(type), params))
       defp route("PUT", [unquote(path), id], params, user), do: write(Wx.ListItems.update(user, unquote(type), id, params))
@@ -502,9 +503,10 @@ defmodule Wx.Api.Router do
 
   # A list's children for a walk, in one request (newer clients; older ones ask each kind's
   # /revisions and /list_memberships?list_id): every kind's ids and revisions, and the members.
-  defp route("GET", ["lists", id, "children"], _params, user) do
+  # `trash`: the app knows the Trash (Wx.Trash), so it's told what's in it too.
+  defp route("GET", ["lists", id, "children"], params, user) do
     if Wx.UUIDv7.valid?(id) do
-      {:ok, %{revisions: Wx.ListItems.list_revisions(user, id), members: Enum.map(Reads.memberships_for_list(user, id), &Json.encode/1)}}
+      {:ok, %{revisions: Wx.ListItems.list_revisions(user, id, trash: trash?(params)), members: Enum.map(Reads.memberships_for_list(user, id), &Json.encode/1)}}
     else
       {:ok, %{revisions: Wx.ListItems.list_revisions(user, :none), members: []}}
     end
@@ -533,7 +535,7 @@ defmodule Wx.Api.Router do
     do: {:ok, %{revisions: Reads.task_revisions(user, list_id)}}
 
   defp route("GET", ["tasks"], %{"list_id" => list_id}, user), do: many(Reads.tasks_for_list(user, list_id))
-  defp route("GET", ["tasks"], params, user), do: many(Reads.tasks_by_ids(user, ids(params)))
+  defp route("GET", ["tasks"], params, user), do: many(Reads.tasks_by_ids(user, ids(params), trash: trash?(params)))
 
   # Writes
 
@@ -563,6 +565,20 @@ defmodule Wx.Api.Router do
   defp route("PUT", ["tasks"], %{"tasks" => changes}, user) when is_list(changes), do: write(Tasks.update_many(user, changes))
   defp route("DELETE", ["tasks", id], params, user), do: write(Tasks.delete(user, id, params))
   defp route("POST", ["tasks", id, "restore"], _params, user), do: write(Tasks.restore(user, id))
+
+  # The Trash (Wx.Trash). `days`: how long things stay; nil when nothing is ever deleted for good.
+  defp route("GET", ["trash"], _params, user), do: {:ok, %{days: Wx.Trash.days(), objects: Enum.map(Wx.Trash.lists(user), &%{&1 | deleted_at: DateTime.to_iso8601(&1.deleted_at)})}}
+  defp route("POST", ["trash", "lists", id, "restore"], _params, user), do: write(Wx.Trash.restore_list(user, id))
+  defp route("POST", ["trash", "shared_folders", id, "restore"], _params, user), do: write(Wx.Trash.restore_folder(user, id))
+  defp route("DELETE", ["trash", "tasks", id], _params, user), do: write(Wx.Trash.delete_task(user, id))
+  defp route("DELETE", ["trash", "lists", id], _params, user), do: write(Wx.Trash.delete_list(user, id))
+  defp route("DELETE", ["trash", "shared_folders", id], _params, user), do: write(Wx.Trash.delete_folder(user, id))
+
+  defp route("DELETE", ["trash"], _params, user) do
+    {results, count} = Wx.Trash.empty(user)
+    Enum.each(results, &Broadcast.changes/1)
+    {:ok, %{deleted: count}}
+  end
 
   # Invite links (online-only; owners manage them, anyone signed in joins).
   defp route("GET", ["invite_links"], params, user), do: link_reply(Wx.InviteLinks.get(user, params))
@@ -673,6 +689,8 @@ defmodule Wx.Api.Router do
 
   defp history({:ok, entries}), do: {:ok, %{history: entries}}
   defp history(error), do: write(error)
+
+  defp trash?(params), do: params["trash"] in [true, "true"]
 
   defp ids(%{"ids" => ids}) when is_list(ids), do: Enum.filter(ids, &Wx.UUIDv7.valid?/1)
   defp ids(%{"ids" => ids}) when is_binary(ids), do: ids |> String.split(",", trim: true) |> ids_from_list()

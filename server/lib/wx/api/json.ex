@@ -20,7 +20,8 @@ defmodule Wx.Api.Json do
       is_inbox: l.is_inbox,
       mixed: l.mixed,
       shared_folder_id: l.shared_folder_id,
-      created_by_id: l.created_by_id
+      created_by_id: l.created_by_id,
+      deleted_by_id: l.deleted_by_id
     })
   end
 
@@ -63,16 +64,19 @@ defmodule Wx.Api.Json do
       assignee_id: t.assignee_id,
       assigned_by_id: t.assigned_by_id,
       assigned_at: datetime(t.assigned_at),
-      created_by_id: t.created_by_id
+      created_by_id: t.created_by_id,
+      deleted_by_id: t.deleted_by_id
     })
   end
+
+  def encode(%Wx.Trash.Gone{} = g), do: gone(g)
 
   def encode(%Wx.PrivateFolder{} = f) do
     base("private_folder", f) |> Map.merge(%{user_id: f.user_id, title: f.title, sidebar_position: f.sidebar_position})
   end
 
   def encode(%Wx.SharedFolder{} = f) do
-    base("shared_folder", f) |> Map.merge(%{title: f.title, created_by_id: f.created_by_id})
+    base("shared_folder", f) |> Map.merge(%{title: f.title, created_by_id: f.created_by_id, deleted_by_id: f.deleted_by_id})
   end
 
   def encode(%Wx.FolderMembership{} = m) do
@@ -208,6 +212,7 @@ defmodule Wx.Api.Json do
   @doc "A stand-in sent to users who may no longer see an object: just enough to remove it."
   def gone(row), do: %{type: type_of(row), id: row.id, gone: true}
 
+  def type_of(%Wx.Trash.Gone{type: type}), do: type
   def type_of(%Root{}), do: "root"
   def type_of(%User{}), do: "user"
   def type_of(%Wx.List{}), do: "list"

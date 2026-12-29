@@ -396,9 +396,12 @@ defmodule Wx.ListItems do
   "comments", "files", "subtasks", "item_links", "links", "pages"; each kind always present):
   what a walk compares, in one query instead of eight. Empty when the user can't read the list.
   """
-  def list_revisions(_user, :none), do: Map.new(["tasks" | Enum.map(@types, &path/1)], &{&1, []})
+  def list_revisions(user, list_id, opts \\ [])
+  def list_revisions(_user, :none, _opts), do: Map.new(["tasks" | Enum.map(@types, &path/1)], &{&1, []})
 
-  def list_revisions(%User{id: user_id}, list_id) do
+  def list_revisions(%User{id: user_id}, list_id, opts) do
+    # With `trash: true`, also what's in the Trash (Wx.Trash): the to-dos as "trash", what's in them with the rest.
+    trash = if opts[:trash], do: Repo.all(Wx.Trash.task_ids(list_id)), else: []
     readable = Reads.readable_list_ids(user_id)
 
     tasks =
@@ -408,6 +411,15 @@ defmodule Wx.ListItems do
         where: t.list_id == ^list_id and is_nil(t.deleted_at) and t.list_id in subquery(readable),
         select: %{kind: type(^"tasks", :string), id: t.id, revision: t.revision}
 
+    trashed =
+      from t in Task,
+        join: l in Wx.List,
+        on: l.id == t.list_id and is_nil(l.deleted_at),
+        where: t.id in ^trash and t.list_id in subquery(readable),
+        select: %{kind: type(^"trash", :string), id: t.id, revision: t.revision}
+
+    tasks = if trash == [], do: tasks, else: union_all(tasks, ^trashed)
+
     query =
       Enum.reduce(@types, tasks, fn type, query ->
         kind = path(type)
@@ -415,7 +427,7 @@ defmodule Wx.ListItems do
         children =
           from r in schema(type),
             join: t in Task,
-            on: t.id == r.task_id and is_nil(t.deleted_at),
+            on: t.id == r.task_id and (is_nil(t.deleted_at) or t.id in ^trash),
             where: r.list_id == ^list_id and is_nil(r.deleted_at) and r.list_id in subquery(readable),
             select: %{kind: type(^kind, :string), id: r.id, revision: r.revision}
 
@@ -423,7 +435,8 @@ defmodule Wx.ListItems do
       end)
 
     rows = Repo.all(query) |> Enum.group_by(& &1.kind, &%{id: &1.id, revision: &1.revision})
-    Map.new(["tasks" | Enum.map(@types, &path/1)], &{&1, Map.get(rows, &1, [])})
+    kinds = if opts[:trash], do: ["tasks", "trash"], else: ["tasks"]
+    Map.new(kinds ++ Enum.map(@types, &path/1), &{&1, Map.get(rows, &1, [])})
   end
 
   @doc "The API path of a kind of child."
@@ -435,23 +448,23 @@ defmodule Wx.ListItems do
   def path(:link), do: "links"
   def path(:page), do: "pages"
 
-  def by_ids(%User{} = user, type, ids) do
-    user |> readable_query(type) |> where([r], r.id in ^ids) |> Repo.all()
+  def by_ids(%User{} = user, type, ids, opts \\ []) do
+    user |> readable_query(type, opts) |> where([r], r.id in ^ids) |> Repo.all()
   end
 
-  defp readable_query(%User{id: user_id} = user, type) do
-    user |> live_query(type) |> where([r], r.list_id in subquery(Reads.readable_list_ids(user_id)))
+  defp readable_query(%User{id: user_id} = user, type, opts \\ []) do
+    user |> live_query(type, opts[:trash] == true) |> where([r], r.list_id in subquery(Reads.readable_list_ids(user_id)))
   end
 
   def for_task(%User{} = user, type, task_id) do
     user |> readable_query(type) |> where([r], r.task_id == ^task_id) |> order_by(:id) |> Repo.all()
   end
 
-  # Live rows whose to-do is live.
-  defp live_query(_user, type) do
+  # Live rows whose to-do is live (or in the Trash, when asked).
+  defp live_query(_user, type, trash?) do
     from r in schema(type),
       join: t in Task,
-      on: t.id == r.task_id and is_nil(t.deleted_at),
+      on: t.id == r.task_id and (is_nil(t.deleted_at) or ^trash?),
       where: is_nil(r.deleted_at),
       order_by: r.id
   end

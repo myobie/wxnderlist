@@ -194,7 +194,7 @@ defmodule Wx.Lists do
              :ok <- if(list.is_inbox, do: {:error, :forbidden}, else: :ok),
              :ok <- Params.check_revision(list, base) do
           now = DateTime.utc_now()
-          Repo.update_all(where(Wx.List, id: ^id), set: [deleted_at: now])
+          Repo.update_all(where(Wx.List, id: ^id), set: [deleted_at: now, deleted_by_id: user.id])
           direct_ids = Enum.map(access.list_memberships, & &1.id)
           Repo.update_all(where(ListMembership, [m], m.id in ^direct_ids), set: [deleted_at: now])
 

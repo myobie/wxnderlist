@@ -38,6 +38,15 @@ defmodule Wx.Sync.Reads do
         "SELECT '#{t}:' || id::text || ':' || revision::text FROM #{t} WHERE user_id = #{param} AND deleted_at IS NULL"
       end)
 
+    # Lists and shared folders of theirs that went to the Trash (Wx.Trash.lists/1), or came back.
+    trash =
+      for {table, of, key} <- [{"list_memberships", "lists", "list_id"}, {"folder_memberships", "shared_folders", "shared_folder_id"}] do
+        " UNION ALL SELECT 'trash:' || o.id::text || ':' || o.revision::text FROM #{table} m JOIN #{of} o ON o.id = m.#{key} AND o.deleted_at = m.deleted_at WHERE m.user_id = #{param} AND m.role = 'owner' AND m.deleted_at IS NOT NULL"
+      end
+
+    in_folders = " UNION ALL SELECT 'trash:' || l.id::text || ':' || l.revision::text FROM folder_memberships m JOIN lists l ON l.shared_folder_id = m.shared_folder_id AND l.deleted_at IS NOT NULL WHERE m.user_id = #{param} AND m.role = 'owner' AND m.deleted_at IS NULL"
+    rows = Enum.join([rows, trash, in_folders])
+
     "SELECT md5(coalesce(string_agg(k, ',' ORDER BY k), '')) FROM (#{rows}) AS t(k)"
   end
 
@@ -191,8 +200,8 @@ defmodule Wx.Sync.Reads do
     user |> tasks_query() |> where([t], t.list_id == ^list_id) |> Repo.all()
   end
 
-  def tasks_by_ids(%User{} = user, ids) do
-    user |> tasks_query() |> where([t], t.id in ^ids) |> Repo.all()
+  def tasks_by_ids(%User{} = user, ids, opts \\ []) do
+    user |> tasks_query(opts[:trash] == true) |> where([t], t.id in ^ids) |> Repo.all()
   end
 
   @doc """
@@ -282,7 +291,7 @@ defmodule Wx.Sync.Reads do
     MapSet.member?(readable_pairs([user_id], [list_id]), {user_id, list_id})
   end
 
-  defp tasks_query(%User{id: user_id}) do
+  defp tasks_query(%User{id: user_id}, trash? \\ false) do
     direct =
       from m in ListMembership,
         where: m.user_id == ^user_id and is_nil(m.deleted_at),
@@ -296,7 +305,7 @@ defmodule Wx.Sync.Reads do
     from t in Task,
       join: l in Wx.List,
       on: l.id == t.list_id and is_nil(l.deleted_at),
-      where: is_nil(t.deleted_at),
+      where: is_nil(t.deleted_at) or ^trash?,
       where: l.id in subquery(direct) or l.shared_folder_id in subquery(folders),
       order_by: t.id
   end

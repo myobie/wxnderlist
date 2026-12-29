@@ -183,7 +183,7 @@ defmodule Wx.Tasks do
              access = Tree.lock_access(lists),
              :ok <- authorize_in(access, user, task.list_id),
              :ok <- Params.check_revision(task, base) do
-          Repo.update_all(where(Task, id: ^id), set: [deleted_at: DateTime.utc_now()])
+          Repo.update_all(where(Task, id: ^id), set: [deleted_at: DateTime.utc_now(), deleted_by_id: user.id])
           users = Tree.bump_lists([task.list_id], access, %{tasks: [id]})
           task = Repo.get!(Task, id)
           %Result{value: task, changes: [task], users: users}
@@ -203,7 +203,7 @@ defmodule Wx.Tasks do
            :ok <- authorize_in(access, user, task.list_id),
            # Back in the list, it counts: a full list takes no more (docs/limits.md).
            :ok <- Wx.Limits.task(task.list_id) do
-        Repo.update_all(where(Task, id: ^id), set: [deleted_at: nil])
+        Repo.update_all(where(Task, id: ^id), set: [deleted_at: nil, deleted_by_id: nil])
         users = Tree.bump_lists([task.list_id], access, %{tasks: [id]})
         task = Repo.get!(Task, id)
         %Result{value: task, changes: [task], users: users}

@@ -103,6 +103,7 @@ defmodule Wx.List do
     field :mixed, :boolean, default: true
     field :shared_folder_id, :binary_id
     field :created_by_id, :binary_id
+    field :deleted_by_id, :binary_id
     synced_fields()
   end
 
@@ -186,6 +187,8 @@ defmodule Wx.Task do
     field :created_by_id, :binary_id
     field :kind, :string, default: "todo"
     field :url, :string
+    # Who put it in the Trash (Wx.Trash); `deleted_at` says when.
+    field :deleted_by_id, :binary_id
     synced_fields()
   end
 
@@ -323,6 +326,7 @@ defmodule Wx.SharedFolder do
   schema "shared_folders" do
     field :title, :string
     field :created_by_id, :binary_id
+    field :deleted_by_id, :binary_id
     synced_fields()
   end
 

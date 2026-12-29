@@ -31,6 +31,9 @@ defmodule Wx.DeletedAtSweeper do
 
   def on?, do: Application.get_env(:wxnderlist, :sweep_deleted_at, false)
 
+  @doc "How long something deleted is kept."
+  def days, do: @days
+
   @doc "Whether an id belonged to something swept (it can't be made again)."
   def swept?(id), do: Repo.exists?(from e in Swept, where: e.id == ^id)
 
@@ -164,29 +167,46 @@ defmodule Wx.DeletedAtSweeper do
       task_ids = Repo.all(from t in Task, where: t.list_id == ^id, order_by: t.id, lock: "FOR UPDATE", select: t.id)
 
       if Repo.one(from l in gone_lists(), where: l.id == ^id, lock: "FOR UPDATE", select: l.id) do
-        keys = sweep_tasks(task_ids)
-        # A to-do's child always has its to-do's list, so nothing in this list is left.
-        for schema <- [ListMembership, Wx.ListPreference, Wx.InviteLink, Wx.History.Entry], do: Repo.delete_all(from r in schema, where: r.list_id == ^id)
-        remember([id])
-        Repo.delete_all(from l in Wx.List, where: l.id == ^id)
-        {:swept, keys}
+        {:swept, delete_list(id, task_ids)}
       else
         :left
       end
     end)
   end
 
+  @doc "Deletes a list and everything in it for good; its to-dos (`task_ids`) are locked. The files' keys. Inside a transaction."
+  def delete_list(id, task_ids) do
+    keys = delete_tasks(task_ids)
+    # A to-do's child always has its to-do's list, so nothing in this list is left.
+    for schema <- [ListMembership, Wx.ListPreference, Wx.InviteLink, Wx.History.Entry], do: Repo.delete_all(from r in schema, where: r.list_id == ^id)
+    remember([id])
+    Repo.delete_all(from l in Wx.List, where: l.id == ^id)
+    keys
+  end
+
+  @doc "Deletes a shared folder and the lists in it for good. The files' keys. Inside a transaction."
+  def delete_folder(id, list_ids, task_ids) do
+    keys = delete_tasks(task_ids)
+    more = Enum.flat_map(list_ids, &delete_list(&1, []))
+    Repo.delete_all(from m in FolderMembership, where: m.shared_folder_id == ^id)
+    Repo.delete_all(from l in Wx.InviteLink, where: l.shared_folder_id == ^id)
+    remember([id])
+    Repo.delete_all(from f in SharedFolder, where: f.id == ^id)
+    keys ++ more
+  end
+
   defp sweep_task(id) do
     transact(fn ->
       if Repo.one(from t in Task, where: t.id == ^id and t.deleted_at < ^ago(@days), lock: "FOR UPDATE", select: t.id),
-        do: {:swept, sweep_tasks([id])},
+        do: {:swept, delete_tasks([id])},
         else: :left
     end)
   end
 
-  defp sweep_tasks([]), do: []
+  @doc "Deletes to-dos and everything in them for good; the caller has them locked. The files' keys. Inside a transaction."
+  def delete_tasks([]), do: []
 
-  defp sweep_tasks(ids) do
+  def delete_tasks(ids) do
     keys = Repo.all(from f in Attachment, where: f.task_id in ^ids, select: f.storage_key)
 
     for {_, schema} <- @children do
@@ -219,11 +239,7 @@ defmodule Wx.DeletedAtSweeper do
   defp sweep_folder(id) do
     transact(fn ->
       if Repo.one(from f in SharedFolder, where: f.id == ^id and f.deleted_at < ^ago(@days), lock: "FOR UPDATE", select: f.id) do
-        Repo.delete_all(from m in FolderMembership, where: m.shared_folder_id == ^id)
-        Repo.delete_all(from l in Wx.InviteLink, where: l.shared_folder_id == ^id)
-        remember([id])
-        Repo.delete_all(from f in SharedFolder, where: f.id == ^id)
-        {:swept, []}
+        {:swept, delete_folder(id, [], [])}
       else
         :left
       end

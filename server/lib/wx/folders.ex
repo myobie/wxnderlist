@@ -206,9 +206,9 @@ defmodule Wx.Folders do
           now = DateTime.utc_now()
           list_ids = Enum.map(lists, & &1.id)
           fm_ids = Enum.map(access.folder_memberships, & &1.id)
-          Repo.update_all(where(Wx.List, [l], l.id in ^list_ids), set: [deleted_at: now])
+          Repo.update_all(where(Wx.List, [l], l.id in ^list_ids), set: [deleted_at: now, deleted_by_id: user.id])
           Repo.update_all(where(FolderMembership, [m], m.id in ^fm_ids), set: [deleted_at: now])
-          Repo.update_all(where(SharedFolder, id: ^id), set: [deleted_at: now])
+          Repo.update_all(where(SharedFolder, id: ^id), set: [deleted_at: now, deleted_by_id: user.id])
 
           users = Tree.bump(%{lists: list_ids, shared_folders: [id], memberships: access.folder_memberships})
           changes = [Repo.get!(SharedFolder, id)] ++ Repo.all(where(Wx.List, [l], l.id in ^list_ids)) ++ reload(access.folder_memberships)
