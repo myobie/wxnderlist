@@ -32,7 +32,7 @@ public struct ListDeck: Equatable, Sendable {
     /// How much of the card still shows under full search.
     public static let strip = 84.0
     /// Over a list's name in its card, in the list's own points.
-    static let overTitle = 20.0
+    public static let overTitle = 20.0
 
     public var cardWidth: Double { max(1, width - 2 * Self.side) }
     /// From one card to the next.

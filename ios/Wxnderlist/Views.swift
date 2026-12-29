@@ -1562,6 +1562,8 @@ struct TasksView: View {
                 }
             }
             .modifier(DeckAction(on: inDeck))
+            // As a card it has an × here: a long name wraps before it, pulled down or not, so it never wraps anew.
+            .padding(.trailing, inDeck && people == nil ? 28 : 0)
             .font(.largeTitle.bold())
                 .foregroundStyle(ink)
                 .offset(y: splitNavigation ? -PadPanes.titleLift : 0)

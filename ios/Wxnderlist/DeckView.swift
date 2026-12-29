@@ -177,10 +177,8 @@ private struct DeckCard: View {
 
     private var close: some View {
         Button { session.changeAtHand { $0.close(place) } } label: {
-            WxImage("xmark", size: .iconSmall)
-                .foregroundStyle(session.swatch.buttons)
-                .frame(width: 32, height: 32)
-                .background(session.swatch.fillArea, in: Circle())
+            // The filters' ×. In light its fill is the ground around the card: fillArea is made for white, and vanishes here.
+            RoundPill(symbol: "xmark", ink: session.swatch.fgPrimary, fill: session.swatch.dark ? session.swatch.fillArea : session.swatch.bgSunken)
                 // 44 to tap, as a card's is smaller than the screen's.
                 .frame(width: 54, height: 54)
                 .contentShape(Rectangle())
@@ -188,9 +186,9 @@ private struct DeckCard: View {
         .buttonStyle(PressScale())
         .accessibilityLabel("Take \(session.name(of: place)) out")
         .accessibilityIdentifier("deck-close")
-        // Level with the name, where the list's people are.
-        .padding(.top, -6.5)
-        .padding(.trailing, 5)
+        // As far from the card's top as from its side, where the rows end: 16, of which the room to tap takes 12.
+        .padding(.top, 4 - ListDeck.overTitle)
+        .padding(.trailing, 4)
         .modifier(ShownInOverview())
     }
 }
