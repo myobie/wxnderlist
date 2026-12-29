@@ -35,7 +35,12 @@ import Testing
                 user.kind = kind
                 if kind == "agent" { user.ownerID = "ann" }
                 try user.save(db)
-                guard id != "ann" else { continue }
+                guard id != "ann" else {
+                    // Ann was on the list before anything was said: what came earlier isn't unread.
+                    try db.execute(sql: "UPDATE list_memberships SET id = ? WHERE list_id = ? AND user_id = 'ann'",
+                                   arguments: [UUIDv7.generate(now: Date().addingTimeInterval(-10_000)), list])
+                    continue
+                }
                 try MembershipRecord(id: UUIDv7.generate(now: Date().addingTimeInterval(-9000)), revision: 1, userID: id, listID: list, role: "editor", canInvite: false,
                                      status: "accepted", invitedByID: "ann", sidebarPosition: "a0", privateFolderID: nil).insert(db)
             }
@@ -47,7 +52,7 @@ import Testing
         await turn()
     }
 
-    deinit {
+    isolated deinit {
         for (key, was) in defaults { UserDefaults.standard.set(was, forKey: key) }
     }
 
