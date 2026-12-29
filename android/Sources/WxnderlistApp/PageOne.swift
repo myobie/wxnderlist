@@ -17,6 +17,8 @@ struct PageOneView: View {
     /// The page while the caret is in a bullet or numbered item (else nil): the to-do shows Outdent and Indent.
     var inList: (PageOne?) -> Void = { _ in }
     @State var page: PageOne
+    /// A link's address or name being changed.
+    @State var editing: Editing?
 
     init(session: Session, taskID: String, subtaskRequest: Int = 0, inList: @escaping (PageOne?) -> Void = { _ in }, chose: @escaping (PageSlashItem) -> Void = { _ in }) {
         self.session = session
@@ -33,7 +35,7 @@ struct PageOneView: View {
         let _ = page.styled
         let _ = page.photos
         let colors = session.colors
-        let palette = [colors.fgPrimary, colors.fgSecondary, colors.fgTertiary, colors.solidBase, colors.borderBase, colors.fillBase, colors.onSolid].joined(separator: "|")
+        let palette = [colors.fgPrimary, colors.fgSecondary, colors.fgTertiary, colors.solidBase, colors.borderBase, colors.fillBase, colors.onSolid, colors.link].joined(separator: "|")
         VStack(alignment: .leading, spacing: 6) {
             PageEditorView(page: page, palette: palette)
             // The "/" menu, under the page as on the iPhone (its items: WxCore PageSlashItem).
@@ -51,6 +53,11 @@ struct PageOneView: View {
             .confirmationDialog(menuTitle, isPresented: Binding(get: { page.menu != nil }, set: { if !$0 { page.menu = nil } })) {
                 if let line = page.menu { menuItems(line) }
             }
+            .sheet(item: $editing) { e in
+                NameSheet(title: e.title, initial: e.text, placeholder: e.what == .linkTitle ? "Name" : "Address") {
+                    if e.what == .linkTitle { session.renameLink(e.id, $0) } else { session.editLinkAddress(e.id, $0) }
+                }
+            }
             .fullScreenCover(isPresented: Binding(get: { page.viewing != nil }, set: { if !$0 { page.viewing = nil } })) {
                 if let file = page.viewing {
                     FileViewer(session: session, file: file)
@@ -67,6 +74,8 @@ struct PageOneView: View {
         Button("Open") { page.open(line) }
         if let link = page.link(line) {
             Button("Copy Address") { UIPasteboard.general.string = link.url }
+            Button("Edit Address…") { editing = Editing(id: link.id, title: "Edit Address", text: link.url, what: .linkAddress) }
+            Button("Rename…") { editing = Editing(id: link.id, title: "Rename Link", text: link.title ?? "", what: .linkTitle) }
         }
         if page.step(line, up: true) { Button("Move Up") { page.move(line, up: true) } }
         if page.step(line, up: false) { Button("Move Down") { page.move(line, up: false) } }
@@ -111,10 +120,10 @@ struct PageEditorView: View {
     var body: some View {
         #if os(Android)
         ComposeView {
-            PageEditorComposer(text: page.text, kinds: page.kinds, labels: page.labels, photos: page.photoPaths, drawn: page.drawn,
+            PageEditorComposer(text: page.text, kinds: page.kinds, looks: page.looks, labels: page.labels, photos: page.photoPaths, drawn: page.drawn,
                                caret: page.caretAt, caretEnd: page.caretEnd, focusAsks: page.focusAsks, palette: palette, edit: { a, b, put, back in page.edit(a, b, put, back: back) },
                                place: { a, b, step in page.place(a, b, step: step) },
-                               tap: { line, spot in page.tap(line, more: spot == 1) })
+                               tap: { line, spot in spot > 1 ? page.openAddress(at: spot - 2) : page.tap(line, more: spot == 1) })
         }
         #else
         Text(page.text)
@@ -126,6 +135,7 @@ struct PageEditorView: View {
 struct PageEditorComposer: ContentComposer {
     let text: String
     let kinds: String
+    let looks: String
     let labels: String
     let photos: String
     let drawn: Int
@@ -138,10 +148,11 @@ struct PageEditorComposer: ContentComposer {
     let tap: (Int, Int) -> Void
 
     // Escaping, spelled out: Skip's generated bridge needs it.
-    init(text: String, kinds: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
+    init(text: String, kinds: String, looks: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
          edit: @escaping (Int, Int, String, Bool) -> String, place: @escaping (Int, Int, Int) -> Bool, tap: @escaping (Int, Int) -> Void) {
         self.text = text
         self.kinds = kinds
+        self.looks = looks
         self.labels = labels
         self.photos = photos
         self.drawn = drawn
@@ -155,7 +166,7 @@ struct PageEditorComposer: ContentComposer {
     }
 
     @Composable func Compose(context: ComposeContext) {
-        WxPageEditor(text, kinds, labels, photos, drawn, caret, caretEnd, focusAsks, palette, edit, place, tap, context.modifier.fillMaxWidth())
+        WxPageEditor(text, kinds, looks, labels, photos, drawn, caret, caretEnd, focusAsks, palette, edit, place, tap, context.modifier.fillMaxWidth())
     }
 }
 #endif
@@ -244,6 +255,9 @@ struct PageEditorComposer: ContentComposer {
             }
         })
     }
+
+    /// Bold, italic, code and addresses in the words (WxCore PageFlat.looks).
+    var looks: String { PageFlat.looks(lines) }
 
     /// Per line: a link's title and address, a file's name and size.
     var labels: String {
@@ -337,6 +351,7 @@ struct PageEditorComposer: ContentComposer {
 
     /// The field's change: `start..<end` of the text became `put` (`back`: it was Backspace).
     /// "" when the field's own change is what the page makes; else "caret\u{1}text" to show instead.
+    /// Then "\u{2}" and the looks, when there are any (`looks`).
     func edit(_ start: Int, _ end: Int, _ put: String, back: Bool) -> String {
         let state = PageKeys.State(lines: lines, caret: PageFlat.caret(at: start, in: lines))
         let e = back ? PageFlat.backspace(NSRange(location: end, length: 0), in: state)
@@ -351,9 +366,11 @@ struct PageEditorComposer: ContentComposer {
         links.merge(e.links.mapValues(Self.lowercasingScheme)) { _, new in new }
         dirty = true
         scheduleSave()
-        if e.plain && next.count == e.state.lines.count { return "" }
+        let looks = PageFlat.looks(next)
+        let after = looks.isEmpty ? "" : "\u{2}" + looks
+        if e.plain && next.count == e.state.lines.count { return after }
         styled += 1
-        return "\(PageFlat.index(of: e.state.caret, in: next))\u{1}\(PageFlat.string(next))"
+        return "\(PageFlat.index(of: e.state.caret, in: next))\u{1}\(PageFlat.string(next))" + after
     }
 
     /// The page drawn again from `lines`, the caret where it was (or at `caret`).
@@ -445,9 +462,14 @@ struct PageEditorComposer: ContentComposer {
         return children.files.first { $0.id.lowercased() == ref }
     }
 
+    /// A tap on an address in the words.
+    func openAddress(at index: Int) {
+        if let url = PageFlat.address(at: index, in: lines) { session.openAddress(url.absoluteString) }
+    }
+
     func open(_ line: Int) {
         if let link = link(line), let url = URL(string: link.url) {
-            session.opener?(url)
+            session.openAddress(url.absoluteString)
         } else if let file = file(line) {
             viewing = file
         }

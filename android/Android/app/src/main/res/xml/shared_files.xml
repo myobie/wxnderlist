@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What FileShare.kt hands to other apps: copies in the cache's "shared" folder, nothing else. -->
+<!-- What other apps can reach: copies in the cache's "shared" folder (FileShare.kt), and "camera", where the
+     camera app writes the photo asked for (FilePick.kt). -->
 <paths>
     <cache-path name="shared" path="shared/" />
+    <cache-path name="camera" path="camera/" />
 </paths>

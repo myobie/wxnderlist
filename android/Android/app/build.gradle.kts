@@ -103,3 +103,8 @@ android {
         }
     }
 }
+
+dependencies {
+    // Scan Document (FilePick.kt): Google's scanner, run on the phone by Play services.
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+}

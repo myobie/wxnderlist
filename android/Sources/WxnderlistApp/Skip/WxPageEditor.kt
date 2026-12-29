@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -52,6 +53,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.OffsetMapping
@@ -80,21 +83,22 @@ private const val NEST = 24f
 /// `kinds`: a letter per line: t writing, h heading, H subheading, b bullet, n number, q quote,
 /// s subtask, S subtask done, d divider, l link, f file, p photo. `labels`: per line, a number's
 /// "1.", a link's title and address (split by \u001E), a file's name and size. `photos`: per line,
-/// a downloaded photo's path. `drawn` counts the times Swift drew the page again (its text replaces
+/// a downloaded photo's path. `looks`: bold, italic, code, underline and addresses, by their places in the
+/// text ("b:3-8,l:12-30"; WxCore PageFlat.looks). `drawn` counts the times Swift drew the page again (its text replaces
 /// what's shown, the caret at `caret` (selecting to `caretEnd`), or where it was when that's -1). Each new `focusAsks` takes
-/// the keyboard. `palette`: text, secondary, tertiary, accent, border, fill, on-accent (CSS).
+/// the keyboard. `palette`: text, secondary, tertiary, accent, border, fill, on-accent, an address (CSS).
 ///
 /// The field owns its text: each change goes to `edit` (start, end, the text put there, whether it
 /// was Backspace), which applies the page's rules and answers "" (keep the field's own change) or
-/// "caret\u0001text" (show this instead). `tap(line, 0)` is a subtask's box or a link or file;
-/// `tap(line, 1)` its ⋯. `place(start, end, 0)`: where the selection is now (-1: the keyboard went);
+/// "caret\u0001text" (show this instead), then "\u0002looks" when there are or were any. `tap(line, 0)`
+/// is a subtask's box or a link or file; `tap(line, 1)` its ⋯; `tap(line, 2 + place)` an address in the words. `place(start, end, 0)`: where the selection is now (-1: the keyboard went);
 /// with 1 or -1, Tab or ⇧Tab on it (true: the page took it).
 ///
 /// An item under another starts with a tab for each level (WxCore's PageIndent.swift). They're drawn
 /// as nothing, the paragraph set in that much further, and the caret never goes among them.
 @Composable
 fun WxPageEditor(
-    text: String, kinds: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
+    text: String, kinds: String, looks: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
     edit: (Int, Int, String, Boolean) -> String, place: (Int, Int, Int) -> Boolean, tap: (Int, Int) -> Unit, modifier: Modifier
 ) {
     val density = LocalDensity.current
@@ -102,6 +106,13 @@ fun WxPageEditor(
     fun color(i: Int) = colors.getOrElse(i) { Color.Gray }
     var value by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     var shownDrawn by remember { mutableStateOf(drawn) }
+    // The looks now: Swift's, or the last answer's (a key typed moves them without drawing the page again).
+    var givenLooks by remember { mutableStateOf(looks) }
+    var shownLooks by remember { mutableStateOf(looks) }
+    if (looks != givenLooks || drawn != shownDrawn) {
+        givenLooks = looks
+        shownLooks = looks
+    }
     if (drawn != shownDrawn) {
         shownDrawn = drawn
         if (caret >= 0) {
@@ -117,6 +128,7 @@ fun WxPageEditor(
     // (Only with the keyboard up: a real one has Tab.)
     @OptIn(ExperimentalLayoutApi::class)
     val typing = focused && WindowInsets.isImeVisible
+    val writing by rememberUpdatedState(typing)
     LaunchedEffect(typing, value.selection, kinds) {
         if (typing) place(value.selection.min, value.selection.max, 0) else place(-1, -1, 0)
     }
@@ -137,8 +149,9 @@ fun WxPageEditor(
     val measurer = rememberTextMeasurer()
     val fg = color(0)
     val gutter = 30f
-    val transform = remember(kinds, labels, colors) {
-        VisualTransformation { t -> TransformedText(styled(t, kinds, colors), OffsetMapping.Identity) }
+    val transform = remember(kinds, labels, colors, shownLooks) {
+        val places = lookPlaces(shownLooks)
+        VisualTransformation { t -> TransformedText(styled(t, kinds, colors, places), OffsetMapping.Identity) }
     }
 
     BasicTextField(
@@ -157,7 +170,10 @@ fun WxPageEditor(
             } else {
                 val (p, ea, put) = change(old, new.text)
                 val back = put.isEmpty() && ea - p == 1 && old.selection.collapsed && old.selection.start == ea
-                val answer = edit(p, ea, put, back)
+                val reply = edit(p, ea, put, back)
+                val looksAt = reply.lastIndexOf('\u0002')
+                val answer = if (looksAt < 0) reply else reply.substring(0, looksAt)
+                shownLooks = if (looksAt < 0) "" else reply.substring(looksAt + 1)
                 if (answer.isEmpty()) {
                     value = new
                 } else {
@@ -203,7 +219,28 @@ fun WxPageEditor(
                     val kind = kinds.getOrElse(line) { 't' }
                     val box = (kind == 's' || kind == 'S') && down.position.x < gutter * density.density
                     val thing = kind == 'l' || kind == 'f' || kind == 'p'
-                    if (!box && !thing) return@awaitEachGesture
+                    if (!box && !thing) {
+                        // An address in the words: a tap opens it, unless the keyboard's up (then it puts the caret
+                        // there, to write); a hold still selects.
+                        if (writing) return@awaitEachGesture
+                        val at = l.getOffsetForPosition(down.position)
+                        val address = lookPlaces(shownLooks).firstOrNull { it.kind == 'l' && at >= it.start && at < it.end } ?: return@awaitEachGesture
+                        val spot = l.getBoundingBox(at.coerceAtMost(l.layoutInput.text.length - 1))
+                        if (down.position.x > spot.right + 8 * density.density) return@awaitEachGesture
+                        // Watched here: with the caret in it, the field takes a finger's small moves, and
+                        // waitForUpOrCancellation would call that cancelled.
+                        val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var change = down
+                            while (change.pressed) {
+                                change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull null
+                                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull null
+                            }
+                            change
+                        } ?: return@awaitEachGesture
+                        up.consume()
+                        tap(line, 2 + address.start)
+                        return@awaitEachGesture
+                    }
                     down.consume()
                     val up = waitForUpOrCancellation(pass = PointerEventPass.Initial) ?: return@awaitEachGesture
                     up.consume()
@@ -356,7 +393,7 @@ private fun lineAt(text: String, offset: Int): Int {
 /// itself, and one with a newline in it gets an empty line after the newline, so the newlines are
 /// drawn as zero-width spaces, each at the end of its line's paragraph: the same length, so places
 /// in the text (the caret, a selection) are the same in both.
-private fun styled(t: AnnotatedString, kinds: String, colors: List<Color>): AnnotatedString {
+private fun styled(t: AnnotatedString, kinds: String, colors: List<Color>, looks: List<Look>): AnnotatedString {
     val text = t.text
     val b = AnnotatedString.Builder(text.split('\n').withIndex().joinToString("\u200B") { (i, line) ->
         val words = if (kinds.getOrElse(i) { 't' }.let { it == 'b' || it == 'n' }) line.trimStart('\t') else line
@@ -393,7 +430,27 @@ private fun styled(t: AnnotatedString, kinds: String, colors: List<Color>): Anno
         }
         start = end + 1
     }
+    for (look in looks) {
+        val from = look.start.coerceAtMost(text.length)
+        val to = look.end.coerceAtMost(text.length)
+        if (to <= from) continue
+        b.addStyle(when (look.kind) {
+            'b' -> SpanStyle(fontWeight = FontWeight.Bold)
+            'i' -> SpanStyle(fontStyle = FontStyle.Italic)
+            'c' -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, background = colors.getOrElse(5) { Color.LightGray })
+            'l' -> SpanStyle(color = colors.getOrElse(7) { Color.Blue }, textDecoration = TextDecoration.Underline)
+            else -> SpanStyle(textDecoration = TextDecoration.Underline)
+        }, from, to)
+    }
     return b.toAnnotatedString()
+}
+
+/// One of `looks`: b bold, i italic, c code, u underline, l an address.
+private class Look(val kind: Char, val start: Int, val end: Int)
+
+private fun lookPlaces(looks: String): List<Look> = if (looks.isEmpty()) emptyList() else looks.split(',').mapNotNull { look ->
+    val (start, end) = look.drop(2).split('-').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
+    Look(look[0], start, end)
 }
 
 /// `image` filling `size` at `at`, cut to fit (as scaledToFill).

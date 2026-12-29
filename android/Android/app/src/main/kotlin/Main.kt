@@ -61,6 +61,7 @@ open class MainActivity: AppCompatActivity {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         logger.info("starting activity")
+        FilePick.register(this, savedInstanceState)
         intent = sharedAsLink(intent)
         UIApplication.launch(this)
         automate(intent)
@@ -140,10 +141,16 @@ open class MainActivity: AppCompatActivity {
         if (json.length() > 0) WxnderlistAppAppDelegate.shared.automate(json.toString())
     }
 
-    /// Text or a link shared from another app (ACTION_SEND) becomes a wxnderlist://share link,
+    /// Files shared from another app go to the Inbox (FilePick). Text or a link (ACTION_SEND) becomes a wxnderlist://share link,
     /// which the app's onOpenURL adds to the Inbox; any other intent is left as it is.
     private fun sharedAsLink(intent: android.content.Intent?): android.content.Intent? {
-        if (intent?.action != android.content.Intent.ACTION_SEND) return intent
+        if (intent?.action != android.content.Intent.ACTION_SEND && intent?.action != android.content.Intent.ACTION_SEND_MULTIPLE) return intent
+        // Photos and files: each becomes an item in the Inbox.
+        val files = FilePick.shared(intent)
+        if (files.isNotEmpty()) {
+            FilePick.take(this, files, "inbox", null)
+            return android.content.Intent(android.content.Intent.ACTION_MAIN)
+        }
         val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT) ?: return intent
         val link = android.net.Uri.Builder().scheme("wxnderlist").authority("share")
             .appendQueryParameter("text", text)
@@ -151,7 +158,10 @@ open class MainActivity: AppCompatActivity {
         return android.content.Intent(android.content.Intent.ACTION_VIEW, link.build())
     }
 
-    override fun onSaveInstanceState(outState: android.os.Bundle): Unit = super.onSaveInstanceState(outState)
+    override fun onSaveInstanceState(outState: android.os.Bundle) {
+        FilePick.save(outState)
+        super.onSaveInstanceState(outState)
+    }
 
     override fun onRestoreInstanceState(bundle: android.os.Bundle) {
         // Usually you restore your state in onCreate(). It is possible to restore it in onRestoreInstanceState() as well, but not very common. (onRestoreInstanceState() is called after onStart(), whereas onCreate() is called before onStart().

@@ -82,6 +82,7 @@ extension AppRoot {
         session.systemDark = deviceScheme == .dark
         let open = openURL
         session.opener = { open($0) }
+        model.addWaiting(to: session)
     }
 }
 
@@ -174,6 +175,12 @@ struct SignInScreen: View {
             .padding(.bottom, 32)
         }
         .background(Color(css: colors.bgBase))
+        .onAppear {
+            guard model.anotherServer else { return }
+            model.anotherServer = false
+            otherServer = true
+            server = ""
+        }
         .task(id: server) { options = await model.options(server: server) }
     }
 
@@ -223,26 +230,66 @@ struct ListsScreen: View {
     @State var dragging: (id: String, items: [String], drag: RowDrag)?
     /// Each Home row's drawn height, for where a dragged list lands.
     @State var heights = RowHeights()
-    /// Completed to-dos show under their heading only when asked (as on the iPhone).
-    @State var showCompleted = false
+    @State var width = 0.0
+    @Environment(\.verticalSizeClass) var tall
 
     var body: some View {
         // Every view that draws from the session reads `version` in its body, so Skip
         // redraws it on every store change: a read inside a method of the session isn't seen.
+        let _ = session.version
+        // A tablet, or a phone that folds, open: the lists (or a list) on the left, the open to-do on the
+        // right (WxCore SideBySide). The left's stack is always the first view here, so opening and
+        // folding the phone keep it.
+        HStack(spacing: 0) {
+            home.frame(width: session.beside ? leftWidth : nil)
+            if session.beside {
+                Rectangle().fill(Color(css: session.colors.borderBase)).frame(width: 1).ignoresSafeArea()
+                RightHalf(session: session)
+            }
+        }
+        .background(Color(css: session.colors.bgBase))
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width = $0; fit() }
+        .onChange(of: tall) { _, _ in fit() }
+        // Out here, not on Home inside its stack: there they don't show while a list is over it.
+        .sheet(item: Binding(get: { session.asking }, set: { session.asking = $0 })) { ask in
+            RowAskSheet(session: session, ask: ask)
+        }
+        .sheet(item: Binding(get: { session.reporting }, set: { session.reporting = $0 })) { item in
+            ReportSheet(session: session, prompt: item.prompt)
+        }
+        // A list's ⋯ asks for these. Hung on the button itself, they left it in the middle of the bar.
+        .sheet(isPresented: Binding(get: { session.renamingList != nil }, set: { if !$0 { session.renamingList = nil } })) {
+            if let list = session.renamingList.flatMap({ session.list($0) }) {
+                NameSheet(title: "Rename List", initial: list.title) { session.renameList(list.id, $0) }
+            }
+        }
+        .fullScreenCover(isPresented: Binding(get: { session.sharingList != nil }, set: { if !$0 { session.sharingList = nil } })) {
+            if let id = session.sharingList { ShareSheet(session: session, target: .list(id)) }
+        }
+        .alert("Move the list?", isPresented: Binding(get: { session.sharedMove != nil }, set: { if !$0 { session.sharedMove = nil } })) {
+            // Taken before the tap: Skip closes the alert (which clears it) before it runs the button.
+            let move = session.sharedMove
+            Button("Move") { if let move { session.moveToSharedFolder(move) } }
+            Button("Cancel", role: .cancel) { session.sharedMove = nil }
+        } message: {
+            Text(session.sharedMove?.message ?? "")
+        }
+    }
+
+    /// Halves meet at the fold; a tablet's list takes less, and the to-do the rest.
+    var leftWidth: Double { width < 1000 ? width / 2 : max(SideBySide.narrowest, width * 0.38) }
+
+    /// Room for both? (The height class, not the height: the keyboard must not fold it.)
+    func fit() { session.setBeside(SideBySide.shows(width: width, tall: tall != .compact)) }
+
+    @ViewBuilder var home: some View {
         let _ = session.version
         let counts = session.openCounts()
         NavigationStack(path: Binding(get: { session.path }, set: { session.path = $0 })) {
             let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
             Group {
             if searching {
-                // As on the iPhone: what matches, as the lists draw their rows.
-                List {
-                    Text("Items").listHeading(session)
-                    ForEach(session.search(query), id: \.task.id) { hit in
-                        TaskLine(session: session, task: hit.task, showList: true)
-                    }
-                }
-                .listStyle(.plain)
+                SearchResults(session: session, query: $query)
             } else {
             List {
                 // Invitations lead the first section: an empty section of their own still takes room in Skip's List.
@@ -292,9 +339,11 @@ struct ListsScreen: View {
             }
             .themed(session)
             .navigationTitle(session.myName)
-            .safeAreaInset(edge: .bottom) { SearchField(session: session, query: $query) }
-            .sheet(item: Binding(get: { session.reporting }, set: { session.reporting = $0 })) { item in
-                ReportSheet(session: session, prompt: item.prompt)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                    ToastBar(session: session)
+                    SearchField(session: session, query: $query)
+                }
             }
             .navigationDestination(for: Place.self) { place in
                 ListScreen(session: session, place: place)
@@ -581,6 +630,7 @@ struct HomeListLink: View {
     var drag: RowDragHandlers? = nil
     @State var holding = false
     @State var movingToFolder = false
+    @State var movingToShared = false
     @State var renaming = false
     @State var sharing = false
     @State var confirming: ListLeaving?
@@ -596,6 +646,7 @@ struct HomeListLink: View {
             ForEach(session.privateFolders(), id: \.id) { f in Button(f.title) { session.moveList(list.id, toFolder: f.id) } }
             if inFolder { Button("Out of the Folder") { session.moveList(list.id, toFolder: nil) } }
         }
+        .confirmationDialog("Move to Shared Folder", isPresented: $movingToShared) { SharedFolderChoices(session: session, list: list) }
         .sheet(isPresented: $renaming) {
             NameSheet(title: "Rename List", initial: list.title) { session.renameList(list.id, $0) }
         }
@@ -627,8 +678,15 @@ struct HomeListLink: View {
                 }
             }
         }
+        if session.canMoveToSharedFolder(list) {
+            if sheet {
+                Button("Move to Shared Folder…") { movingToShared = true }
+            } else {
+                Menu("Move to Shared Folder") { SharedFolderChoices(session: session, list: list) }
+            }
+        }
         Button("Share…") { sharing = true }
-        Button("Copy Link") { UIPasteboard.general.string = WxCore.ListLink.url(for: list.id).absoluteString }
+        Button("Copy Link") { session.copy(WxCore.ListLink.url(for: list.id).absoluteString) }
         if let leaving = session.leaving(list) {
             Button(ListMenu.Item.leave(leaving).title, role: .destructive) { confirming = leaving }
         }
@@ -776,9 +834,6 @@ struct ListScreen: View {
         .themed(session)
         .navigationTitle(session.title(place))
         .toolbar {
-            if session.canUndo {
-                ToolbarItem(placement: .primaryAction) { Button("Undo") { session.undoDelete() } }
-            }
             // A shared list's people (a green ring for those looking at it now, yellow if idle), beside
             // the title as on the iPhone.
             ToolbarItem(placement: .primaryAction) {
@@ -789,7 +844,10 @@ struct ListScreen: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if !isCompleted { AddTaskField(session: session, place: place) }
+            VStack(spacing: 0) {
+                ToastBar(session: session)
+                if !isCompleted { AddTaskField(session: session, place: place) }
+            }
         }
         .onAppear { session.showing(list: listID, task: nil) }
         .onDisappear { session.closed(list: listID, task: nil) }
@@ -1061,7 +1119,8 @@ struct TaskLine: View {
                 switch what {
                 case "box": session.setCompleted(task.id, !task.completed)
                 case "star": session.setStarred(task.id, !task.starred)
-                default: session.open(TaskRoute(id: task.id))
+                case "open": session.open(TaskRoute(id: task.id))
+                default: session.openAddress(what)
                 }
             }
             .cardRow()
@@ -1090,13 +1149,7 @@ struct TaskLine: View {
                 HStack(spacing: 10) {
                     // The title and details take what the indicators leave (Skip: a weighted frame).
                     HStack(spacing: 10) {
-                        Text(row.title)
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                            .strikethrough(struck, color: Color(css: colors.fgTertiary))
-                            .foregroundStyle(Color(css: struck ? colors.fgTertiary : colors.fgPrimary))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        RichText(session: session, title: row.title, struck: struck)
                         let details = [row.listName, row.detail].compactMap { $0 }.joined(separator: " · ")
                         if !details.isEmpty {
                             Text(details).font(.footnote).foregroundStyle(Color(css: colors.fgSecondary)).lineLimit(1)
@@ -1178,9 +1231,16 @@ struct TaskLine: View {
             } else {
                 Button("Turn Into To-Do") { session.setKind(task.id, .todo) }
             }
-            Button("Due Today") { session.setDue(task.id, Store.localDate()) }
-            Button("Due Tomorrow") { session.setDue(task.id, When.shortcuts(today: Store.localDate()).tomorrow) }
-            if task.dueDate != nil { Button("Remove Due Date") { session.setDue(task.id, nil) } }
+            // Only a to-do can be due or be someone's, as on the iPhone.
+            if task.kind == .todo {
+                Button("Assign To…") { session.asking = .assign(task.id) }
+                Button("Due Today") { session.setDue(task.id, Store.localDate()) }
+                Button("Due Tomorrow") { session.setDue(task.id, When.shortcuts(today: Store.localDate()).tomorrow) }
+                Button("Due Date…") { session.asking = .when(task.id) }
+                if task.dueDate != nil { Button("Remove Due Date") { session.setDue(task.id, nil) } }
+            }
+            Button("Move to List…") { session.asking = .move(task.id) }
+            Button("Copy Link") { session.copy(TaskLink.url(for: task.id).absoluteString) }
             if let moving, let index = moving.rows.firstIndex(of: task.id) {
                 if index > 0 { Button("Move Up") { session.reorder(moving.place, rows: moving.rows, from: IndexSet(integer: index), to: index - 1) } }
                 if index < moving.rows.count - 1 { Button("Move Down") { session.reorder(moving.place, rows: moving.rows, from: IndexSet(integer: index), to: index + 2) } }
@@ -1241,31 +1301,6 @@ struct CompleteBox: View {
     }
 }
 
-/// "Add a to-do…" at the top of a list. Its text is its own, so a key redraws only it, not the list.
-struct AddTaskField: View {
-    let session: Session
-    let place: Place
-
-    var body: some View {
-        // At the bottom, a capsule over the list, as on the iPhone.
-        let colors = session.colors
-        let mixed: Bool = { if case .list = place { true } else { false } }()
-        HStack(spacing: 10) {
-            WxImage("plus", size: 24).foregroundStyle(Color(css: colors.fgSecondary))
-            AddField(placeholder: mixed ? "Add a to-do, page, link, or file" : "Add a to-do…",
-                     colors: [colors.fgPrimary, colors.fgTertiary, colors.solidBase]) { session.add($0, to: place) }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 50)
-        .background(Capsule().fill(Color(css: colors.bgRaised)))
-        .overlay(Capsule().stroke(Color(css: colors.borderSubtle), lineWidth: 0.5))
-        .shadow(color: Color.black.opacity(colors.dark ? 0.4 : 0.08), radius: 8, y: 2)
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 8)
-    }
-}
-
 /// How tall a to-do's list is, and each row above its comments.
 @MainActor @Observable final class FoldHeights {
     var list = 0.0
@@ -1290,13 +1325,11 @@ struct FoldSpace: View {
 struct TaskScreen: View {
     let session: Session
     let taskID: String
+    /// In the right half (SideBySide), not over the lists.
+    var beside = false
     // The text fields keep their own text, in views of their own: a key typed redraws only its field,
     // not this whole screen (redrawing it on every key fell behind fast typing and lost keys).
-    @State var attaching = false
     @State var linking = false
-    @State var picked: URL?
-    @State var pickedName: String?
-    @State var pickedType: String?
     /// A comment being edited.
     @State var editing: Editing?
     /// When's sheet: the date, a reminder and a repeat (the iPhone's DuePlanView).
@@ -1405,7 +1438,8 @@ struct TaskScreen: View {
                 PageOneView(session: session, taskID: task.id, subtaskRequest: subtaskRequest, inList: { listPage = $0 }) { item in
                     switch item {
                     case .link: addingLink = true
-                    case .photo, .file: attaching = true
+                    case .photo: FilePick.open(.photos, for: "task:" + task.id)
+                    case .file: FilePick.open(.files, for: "task:" + task.id)
                     default: break
                     }
                 }
@@ -1436,15 +1470,19 @@ struct TaskScreen: View {
                     HStack(alignment: .top, spacing: 10) {
                         PersonDot(session: session, userID: c.authorID, size: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(c.text)
-                            Text(session.name(c.authorID) + (commentTime(c.createdAt).map { " · " + $0 } ?? ""))
+                            RichText(session: session, comment: c.text)
+                            Text(DetailDesign.commentMeta(author: session.name(c.authorID), time: commentTime(c.createdAt) ?? "", edited: c.editedAt != nil))
                                 .font(.caption)
                                 .foregroundStyle(Color(css: colors.fgSecondary))
                         }
                     }
                     .padding(.vertical, 4)
                     .contextMenu {
-                        if c.authorID == session.me { Button("Edit…") { editing = Editing(id: c.id, title: "Edit Comment", text: c.text, what: .comment) } }
+                        Button("Copy Text") { UIPasteboard.general.string = c.text }
+                        if c.authorID == session.me {
+                            Button("Edit…") { editing = Editing(id: c.id, title: "Edit Comment", text: c.text, what: .comment) }
+                            Button("Delete Comment", role: .destructive) { session.deleteComment(c.id) }
+                        }
                         if let prompt = session.reportPrompt(c) {
                             Button(prompt.menuTitle) { session.report(prompt) }
                         }
@@ -1459,6 +1497,8 @@ struct TaskScreen: View {
             .background(Color(css: colors.bgRaised))
             .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { if CommentsFold.moved(fold.list, $0) { fold.list = $0 } }
             .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                ToastBar(session: session)
                 VStack(spacing: 8) {
                     if let page = listPage {
                         // Keyboards on a phone have no Tab.
@@ -1480,6 +1520,7 @@ struct TaskScreen: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
                 .padding(.bottom, 8)
+                }
             }
             }
             .navigationTitle("")
@@ -1513,18 +1554,18 @@ struct TaskScreen: View {
                             }
                         }
                     }
-                    Button("Copy Link") { UIPasteboard.general.string = TaskLink.url(for: task.id).absoluteString }
+                    Button("Copy Link") { session.copy(TaskLink.url(for: task.id).absoluteString) }
                     let markdown = session.pageMarkdown(task.id)
                     if !markdown.isEmpty { Button("Copy Page as Markdown") { UIPasteboard.general.string = markdown } }
                     let files = (try? session.store.files(forTask: task.id)) ?? []
                     if let title = FileDownloads.menuTitle(files) {
                         Button(title) { session.download(FileDownloads.ready(files)) }
                     }
-                    Button("History…") { session.path.append(Session.HistorySubject.task(task.id)) }
+                    Button("History…") { session.push(Session.HistorySubject.task(task.id), beside: beside) }
                     Divider()
                     Button(task.kind == .todo ? "Delete To-Do" : "Delete", role: .destructive) {
                         session.delete(task.id)
-                        dismiss()
+                        close()
                     }
                 } label: {
                     WxImage("ellipsis", size: 24).accessibilityLabel(Text("More"))
@@ -1540,18 +1581,13 @@ struct TaskScreen: View {
             .sheet(isPresented: $addingLink) {
                 NameSheet(title: "Add Link", initial: "", placeholder: "A web page, an email or any address") { session.addLink(task.id, $0) }
             }
-            // Skip's document picker: Android's own, which hands back a copy with its name and type.
-            .withDocumentPicker(isPresented: $attaching, allowedContentTypes: [.item], selectedDocumentURL: $picked,
-                                selectedFilename: $pickedName, selectedFileMimeType: $pickedType)
-            .onChange(of: picked) { _, url in
-                guard let url else { return }
-                session.attach(url, name: pickedName, type: pickedType, to: task.id)
-                picked = nil
-            }
             .onAppear {
                 session.showing(list: task.listID, task: task.id)
                 session.markRead(task.id)
+                moveBeside()
             }
+            // The phone unfolded with this to-do open over its list.
+            .onChange(of: session.beside) { _, _ in moveBeside() }
             .onDisappear {
                 session.closed(list: task.listID, task: task.id)
             }
@@ -1560,10 +1596,21 @@ struct TaskScreen: View {
         }
     }
 
+    /// Over the lists while there's room beside them: goes to the right half.
+    func moveBeside() {
+        guard session.beside, !beside, !session.path.isEmpty else { return }
+        session.path.removeLast()
+        session.openBeside(taskID)
+    }
+
+    func close() {
+        if beside, session.rightPath.isEmpty { session.openBeside(nil) } else { dismiss() }
+    }
+
     /// The comment field's +, as on the iPhone: what can be added to the to-do.
     @ViewBuilder func plusMenu(_ task: TaskRecord) -> some View {
         Button("Subtask") { subtaskRequest += 1 }
-        Button("Photo or File") { attaching = true }
+        FilePickButtons(target: "task:" + task.id)
         Button("Add Link") { addingLink = true }
         if session.canLink(task.id) {
             Button("Link an Item") { linking = true }
@@ -2118,8 +2165,6 @@ enum FileViewKind: Equatable {
 struct ListMenuButton: View {
     let session: Session
     let place: Place
-    @State var renaming = false
-    @State var sharing = false
     @State var confirming: ListLeaving?
     @State var showingHistory = false
 
@@ -2137,25 +2182,25 @@ struct ListMenuButton: View {
                             entry(item, list: list, view: view)
                         }
                         if items.contains(.share), let list, !list.isInbox {
-                            Button("Rename…") { renaming = true }
+                            Button("Rename…") { session.renamingList = list.id }
                             Button("Duplicate") { session.duplicate(list.id) }
-                            Menu("Move to Folder") {
-                                Button("No Folder") { session.moveList(list.id, toFolder: nil) }
-                                ForEach(session.privateFolders(), id: \.id) { f in
-                                    Button(f.title) { session.moveList(list.id, toFolder: f.id) }
+                            // A list in a shared folder stays there, or moves with who gains and loses access said first.
+                            if list.sharedFolderID == nil, !session.privateFolders().isEmpty {
+                                Menu("Move to Folder") {
+                                    Button("No Folder") { session.moveList(list.id, toFolder: nil) }
+                                    ForEach(session.privateFolders(), id: \.id) { f in
+                                        Button(f.title) { session.moveList(list.id, toFolder: f.id) }
+                                    }
                                 }
+                            }
+                            if session.canMoveToSharedFolder(list) {
+                                Menu("Move to Shared Folder") { SharedFolderChoices(session: session, list: list) }
                             }
                         }
                     }
                 }
             } label: {
                 Image(systemName: "ellipsis")
-            }
-            .sheet(isPresented: $renaming) {
-                if let list { NameSheet(title: "Rename List", initial: list.title) { session.renameList(list.id, $0) } }
-            }
-            .fullScreenCover(isPresented: $sharing) {
-                if let list { ShareSheet(session: session, target: .list(list.id)) }
             }
             .navigationDestination(isPresented: $showingHistory) {
                 if let list { HistoryScreen(session: session, subject: .list(list.id)) }
@@ -2181,19 +2226,19 @@ struct ListMenuButton: View {
             }
         case .sortBy:
             if let list {
-                let current = session.sort(list.id)
+                let current = ListMenu.checkedSort(session.sort(list.id), inbox: list.isInbox)
                 Menu(item.title) {
-                    ForEach(ListSort.values, id: \.self) { v in
-                        Button(v == current ? "✓ " + sortLabel(v) : sortLabel(v)) { session.setSort(list.id, v) }
+                    ForEach(ListMenu.sortChoices(inbox: list.isInbox), id: \.value) { v in
+                        Button(v.value == current ? "✓ " + v.title : v.title) { session.setSort(list.id, v.value) }
                     }
                 }
             }
         case .share:
-            Button(item.title) { sharing = true }
+            Button(item.title) { session.sharingList = list?.id }
         case .showHistory:
             if list != nil { Button(item.title) { showingHistory = true } }
         case .copyLink:
-            if let list { Button(item.title) { UIPasteboard.general.string = WxCore.ListLink.url(for: list.id).absoluteString } }
+            if let list { Button(item.title) { session.copy(WxCore.ListLink.url(for: list.id).absoluteString) } }
         case .shareAsText, .copyAsText:
             if let list, item == .shareAsText {
                 ShareLink(item: session.listText(list.id)) { Text(item.title) }
@@ -2204,172 +2249,6 @@ struct ListMenuButton: View {
             Button(item.title, role: .destructive) { confirming = leaving }
         default:
             EmptyView()
-        }
-    }
-
-    func sortLabel(_ v: String) -> String {
-        switch v {
-        case "shared": "Shared Order"
-        case "alpha": "Title"
-        case "recent": "Recently Added"
-        case "due": "Due Date"
-        case "manual": "My Own Order"
-        default: v
-        }
-    }
-}
-
-/// Sharing a list: who's on it, inviting by email, and the invite link.
-struct ShareSheet: View {
-    let session: Session
-    let target: InviteTarget
-    @State var email = ""
-    @State var role = "editor"
-    @State var problem: String?
-    @State var link: String?
-    @State var stopping = false
-    @State var leaving: String?
-    @Environment(\.dismiss) var dismiss
-
-    var body: some View {
-        let _ = session.version
-        let sheet = session.sharingSheet(target, hasLink: link != nil)
-        let folder = target.isFolder
-        NavigationStack {
-            Form {
-                if sheet.throughFolder {
-                    Section { Text("Shared through its folder: the folder's people are here, and the folder is where they change.").foregroundStyle(.secondary) }
-                        .themedRow(session)
-                }
-                Section {
-                    ForEach(sheet.rows) { row in
-                        HStack(spacing: 12) {
-                            PersonDot(session: session, userID: row.userID, idle: nil, size: 36)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.name)
-                                // The role shows once: on the menu, when there is one.
-                                if !row.detail.isEmpty && !(!row.roles.isEmpty && row.detail == Roles.title(row.role)) {
-                                    Text(row.detail).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            // The detail under the name says their role and whether they've joined;
-                            // someone who can change it gets the menu here.
-                            if !row.roles.isEmpty {
-                                // Their role: one of the roles I may give (WxCore Roles), checked.
-                                Menu {
-                                    ForEach(row.roles, id: \.self) { r in
-                                        Button((r == row.role ? "✓ " : "") + SharingSheet.menuTitle(r)) { session.setRole(row.id, r, folder: folder) }
-                                    }
-                                } label: {
-                                    Text(Roles.title(row.role)).foregroundStyle(Color(css: session.colors.fgSecondary))
-                                }
-                            }
-                        }
-                        .contextMenu {
-                            if row.removable { Button(row.isPending ? "Cancel Invitation" : "Remove", role: .destructive) { session.removeMember(row.id, folder: folder) } }
-                        }
-                    }
-                } header: {
-                    Text(sheet.heading)
-                } footer: {
-                    if let note = sheet.note { Text(note) }
-                }
-                .themedRow(session)
-                if sheet.adding == .people {
-                    Section {
-                        TextField("Email", text: $email)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        if sheet.grantable.count > 1 {
-                            Picker("They Can", selection: $role) {
-                                ForEach(sheet.grantable, id: \.self) { Text(SharingSheet.verb($0)).tag($0) }
-                            }
-                            .tint(Color(css: session.colors.fgSecondary))
-                        }
-                        Button("Invite") { invite(sheet) }
-                            .disabled(!email.contains("@"))
-                            .foregroundStyle(Color(css: email.contains("@") ? session.colors.fgPrimary : session.colors.fgTertiary))
-                    } header: {
-                        Text("Invite People")
-                    } footer: {
-                        if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }
-                    }
-                    .themedRow(session)
-                }
-                if sheet.managesLink {
-                    Section("Invite Link") {
-                        if let link {
-                            Text(link).font(.footnote)
-                            ShareLink(item: link) { Text("Share Link…") }.settingsButton(session)
-                        } else {
-                            Button("Make a Link") { makeLink() }.settingsButton(session)
-                        }
-                    }
-                    .themedRow(session)
-                }
-                if sheet.ending == .stopSharing {
-                    Section { Button("Stop Sharing…", role: .destructive) { stopping = true } }
-                        .themedRow(session)
-                }
-                if case .leave(let id)? = sheet.ending {
-                    Section { Button(folder ? "Leave Folder…" : "Leave List…", role: .destructive) { leaving = id } }
-                        .themedRow(session)
-                }
-            }
-            .settingsPage(session)
-            .navigationTitle(session.sharingTitle(target) ?? sheet.title)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.settingsButton(session).fontWeight(.semibold) } }
-            .alert("Stop Sharing?", isPresented: $stopping) {
-                Button("Stop Sharing", role: .destructive) { stop() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(sheet.stopSharingMessage(hasLink: link != nil))
-            }
-            .alert("Leave “\(session.sharingTitle(target) ?? "")”?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } })) {
-                Button("Leave", role: .destructive) {
-                    if let leaving { session.removeMember(leaving, folder: folder) }
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(folder ? "You lose access to every list in it." : "You can only come back if someone invites you again.")
-            }
-            .task {
-                // A link that's already there (server data, not synced).
-                if sheet.managesLink, let current = try? await session.engine.inviteLink(target) { link = current.url }
-            }
-        }
-    }
-
-    func invite(_ sheet: SharingSheet) {
-        problem = nil
-        let chosen = sheet.grantable.contains(role) ? role : (sheet.grantable.first ?? "editor")
-        Task {
-            do {
-                try await session.invite(email, to: target, role: chosen)
-                email = ""
-            } catch {
-                problem = UserFacingError.words(for: error)
-            }
-        }
-    }
-
-    func makeLink() {
-        Task {
-            do { link = try await session.inviteLink(target)?.url } catch { problem = UserFacingError.words(for: error) }
-        }
-    }
-
-    func stop() {
-        Task {
-            do {
-                try await session.stopSharing(target)
-                link = nil
-            } catch {
-                problem = UserFacingError.words(for: error)
-            }
         }
     }
 }
@@ -2444,14 +2323,12 @@ struct TagScreen: View {
         List {
             ForEach(tasks.filter { !$0.completed }, id: \.id) { TaskLine(session: session, task: $0, showList: true) }
             let done = tasks.filter { $0.completed }
-            if !done.isEmpty {
-                Section("Completed") {
-                    ForEach(done, id: \.id) { TaskLine(session: session, task: $0, showList: true) }
-                }
-                .themedRow(session)
-            }
+            if !done.isEmpty { Text("Completed").listHeading(session) }
+            ForEach(done, id: \.id) { TaskLine(session: session, task: $0, showList: true) }
         }
+        .listStyle(.plain)
         .themed(session)
+        .safeAreaInset(edge: .bottom) { ToastBar(session: session) }
         .navigationTitle("#" + tag)
     }
 }
@@ -2495,8 +2372,10 @@ struct HistoryScreen: View {
         .task { await load() }
         .refreshable { await load() }
         .confirmationDialog("Restore the list to this moment?", isPresented: Binding(get: { confirmList != nil }, set: { if !$0 { confirmList = nil } }), titleVisibility: .visible) {
+            // Taken before the tap: Skip closes the question (which clears it) before it runs the button.
+            let moment = confirmList
             Button("Restore") {
-                if let e = confirmList { Task { message = await session.restoreList(subject, to: e); await load() } }
+                if let e = moment { Task { message = await session.restoreList(subject, to: e); await load() } }
             }
         } message: {
             Text("To-dos added since then are deleted, deleted ones come back, and changes are undone.")
@@ -2830,57 +2709,6 @@ struct ReportSheet: View {
     }
 }
 
-/// Settings ▸ Devices: where this account is signed in (this one first), signing one out,
-/// and Add a Device (a code and a link, for 15 minutes).
-struct DevicesScreen: View {
-    let session: Session
-    @State var devices: [Device]?
-    @State var adding: NewDevice?
-    @State var problem: String?
-
-    var body: some View {
-        List {
-            Section {
-                Button("Add a Device") {
-                    problem = nil
-                    Task {
-                        do { adding = try await session.addDevice() } catch { problem = UserFacingError.words(for: error) }
-                    }
-                }
-                if let adding {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("On the other device, sign in with your email, then this code:")
-                        Text(adding.code).font(.largeTitle).monospaced()
-                        Text("It and the link work once, for 15 minutes.").font(.footnote).foregroundStyle(.secondary)
-                        if let link = adding.link { ShareLink(item: link) { Text("Share the Link…") } }
-                    }
-                }
-            } footer: {
-                if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }
-            }
-            .themedRow(session)
-            Section("Signed In") {
-                if devices == nil { Text("Loading…").foregroundStyle(.secondary) }
-                ForEach(devices ?? [], id: \.id) { d in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(d.current ? d.name + " (this one)" : d.name)
-                        Text(d.lastUsed()).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .contextMenu {
-                        if !d.current {
-                            Button("Sign Out", role: .destructive) { Task { await session.revokeDevice(d.id); devices = await session.devices() } }
-                        }
-                    }
-                }
-            }
-            .themedRow(session)
-        }
-        .settingsPage(session)
-        .navigationTitle("Devices")
-        .task { devices = await session.devices() }
-    }
-}
-
 /// An account made without an email: add one (a code by email), and everything in it stays.
 struct KeepAccountSheet: View {
     let session: Session
@@ -3131,6 +2959,7 @@ struct WhenSheet: View {
                 } header: {
                     Text(task.dueDate.map { DueLabel.long($0, today: Store.localDate()) } ?? "No Due Date").textCase(nil)
                 }
+                .themedRow(session)
                 // Reminders and repeats belong to a due date: shown once it has one.
                 if task.dueDate != nil {
                     Section {
@@ -3152,6 +2981,7 @@ struct WhenSheet: View {
                             CustomRepeat(session: session, task: task, repeating: repeating)
                         }
                     }
+                    .themedRow(session)
                 }
             }
             .settingsPage(session)

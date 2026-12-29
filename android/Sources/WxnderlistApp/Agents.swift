@@ -319,8 +319,10 @@ struct AgentScreen: View {
             Text("It leaves every list it's on, and everything signed in as it stops working. Its comments stay.")
         }
         .alert("Revoke “\(revoking?.name ?? "")”?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } })) {
+            // Taken before the tap: Skip closes the question (which clears it) before it runs the button.
+            let signIn = revoking
             Button("Revoke", role: .destructive) {
-                guard let agent, let s = revoking else { return }
+                guard let agent, let s = signIn else { return }
                 act { try await session.engine.signOutAgent(agent.id, signIn: s.id) }
             }
             Button("Cancel", role: .cancel) {}

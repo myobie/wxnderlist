@@ -85,6 +85,14 @@ public struct QuickAdd: Equatable, Sendable {
         return seen
     }
 
+    /// Where the tags are in `text`, each with its #, in UTF-16 units (as Kotlin counts), and its name.
+    public static func hashtagRanges(in text: String) -> [(range: NSRange, tag: String)] {
+        text.matches(of: /(?:^|\s)#([\p{L}\p{N}_-]+)/).map { m in
+            let start = text.utf16.distance(from: text.startIndex, to: m.output.1.startIndex) - 1
+            return (NSRange(location: start, length: m.output.1.utf16.count + 1), m.output.1.lowercased())
+        }
+    }
+
     /// What a date found in typed text would set: offered to tap (the add fields), never
     /// taken on its own. `label` says it ("Tomorrow at 5 PM · Weekly"); `quick` has the dates
     /// and the title with their words taken out (a star or tags stay as typed).

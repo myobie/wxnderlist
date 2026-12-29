@@ -118,7 +118,9 @@ def settled(name, expect=(), absent=(), timeout=30):
     while True:
         now = screen()
         words = "\n".join(texts(now))
-        ready = all(e in words for e in expect) and not any(a in words for a in absent)
+        # Undo shows for a few seconds after completing: wait until it's gone, a fresh launch has none.
+        undo = any(s[5].startswith("Undo. ") for s in now)
+        ready = not undo and all(e in words for e in expect) and not any(a in words for a in absent)
         if ready and now == last:
             return now
         if time.time() > deadline:
@@ -483,15 +485,6 @@ def download_all():
 
 def mention():
     """Picking a name for an "@…" in a comment keeps the keyboard up, and typing goes on after the name."""
-    def setup(cli):
-        cli("list", "add", "Trip")
-        cli("add", "Trip", "Tent")
-        email = f"android-ben-{uuid.uuid4().hex[:8]}@example.com"
-        ben = f"ben-{uuid.uuid4().hex[:6]}"
-        run(WX, "login", "-p", ben, "--dev", "--server", SERVER, "--email", email, "--name", "Ben Brooks", env={"WX_HOME": CLI_HOME})
-        cli("share", "Trip", email)
-        wx(ben, "accept", wx(ben, "invites").split()[0])
-
     def touch():
         tap("Add a comment…")
         time.sleep(1)
@@ -509,7 +502,222 @@ def mention():
         time.sleep(1)
         hide_keyboard()
 
-    oracle("mention", "task:Tent", setup=setup, touch=touch, expect=("Ask @Ben Brooks today",))
+    oracle("mention", "task:Tent", setup=shared_trip, touch=touch, expect=("Ask @Ben Brooks today",))
+
+
+def swipe_hold(label):
+    x, y = spot(label)
+    adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "900")
+
+
+def shared_trip(cli, to_do="Tent"):
+    """Ann's list Trip, shared with Ben, with a to-do in it. Answers Ben's email."""
+    cli("list", "add", "Trip")
+    cli("add", "Trip", to_do)
+    email = f"android-ben-{uuid.uuid4().hex[:8]}@example.com"
+    ben = f"ben-{uuid.uuid4().hex[:6]}"
+    run(WX, "login", "-p", ben, "--dev", "--server", SERVER, "--email", email, "--name", "Ben Brooks", env={"WX_HOME": CLI_HOME})
+    cli("share", "Trip", email)
+    wx(ben, "accept", wx(ben, "invites").split()[0])
+    return email
+
+
+def row_menu():
+    """A row's menu gives a to-do to someone and moves it to another list."""
+    def setup(cli):
+        shared_trip(cli)
+        cli("add", "Trip", "Stove")
+        cli("list", "add", "Garden")
+
+    def touch():
+        settled("rowmenu (opened)", expect=("Tent", "Stove"), timeout=60)
+        swipe_hold("Tent")
+        tap("Assign To…")
+        tap("Ben Brooks", last=True)
+        settled("rowmenu (assigned)", expect=("Tent", "Ben Brooks"), absent=("Assign To",))
+        swipe_hold("Stove")
+        tap("Move to List…")
+        tap("Garden")
+
+    def check(cli):
+        if wx_titles(cli, "Garden") != ["Stove"] or wx_titles(cli, "Trip") != ["Tent"]:
+            failures.append(f"rowmenu: Garden has {wx_titles(cli, 'Garden')}, Trip has {wx_titles(cli, 'Trip')}")
+
+    oracle("rowmenu", "list:Trip", setup=setup, touch=touch, check=check, expect=("Tent", "Ben Brooks"), absent=("Stove", "Move to List"))
+
+
+def undone():
+    """Completing a to-do offers Undo over the add field for a few seconds; it brings the to-do back."""
+    def touch():
+        settled("undo (opened)", expect=("Bread", "Eggs"), timeout=60)
+        field = next(t for t, l, b, r, text, desc, _ in screen() if "Add a to-do, page, link, or file" in (text, desc))
+        width = int(adb("shell", "wm", "size").split()[-1].split("x")[0])
+        density = int(adb("shell", "wm", "density").split()[-1]) / 160
+        tap("Complete")
+        # By place: reading the screen takes about as long as it's there.
+        time.sleep(0.8)
+        adb("shell", "input", "tap", str(width // 2), str(int(field - 44 * density)))
+        time.sleep(1)
+
+    def check(cli):
+        if wx_titles(cli, "Inbox") != ["Eggs", "Bread"]:
+            failures.append(f"undo: the server has {wx_titles(cli, 'Inbox')} open")
+
+    oracle("undo", "list:Inbox", setup=lambda cli: [cli("add", "Inbox", t) for t in ("Bread", "Eggs")], touch=touch, check=check,
+           expect=("Bread", "Eggs"), absent=("Completed",))
+
+
+def date_turned_off():
+    """Typing a date offers it in a chip; turned off, the words stay in the title and it isn't due."""
+    def touch():
+        tap("Add a to-do, page, link, or file", timeout=60)
+        time.sleep(1)
+        adb("shell", "input", "text", "Call%sSam%stomorrow")
+        settled("dateoff (offered)", expect=("Tomorrow",))
+        tap("Tomorrow")
+        time.sleep(0.5)
+        press_key("Done")
+        time.sleep(1)
+        hide_keyboard()
+
+    def check(cli):
+        if wx_task(cli, "Call Sam tomorrow").get("due_date"):
+            failures.append("dateoff: it's due all the same")
+
+    oracle("dateoff", "list:Inbox", touch=touch, check=check, expect=("Call Sam tomorrow",))
+
+
+def written_looks():
+    """Marks in a page are drawn, not shown, and a tap on an address in it opens it."""
+    def touch():
+        settled("looks (opened)", expect=("Pack the big tent",), timeout=60)
+        t, l = next((t, l) for t, l, b, r, text, desc, _ in screen() if "tents.example" in text + desc)
+        adb("shell", "input", "tap", str(l + 100), str(t + 25))
+        time.sleep(3)
+        if "app.wxlist" in adb("shell", "dumpsys", "activity", "activities").split("topResumedActivity=")[1][:120]:
+            failures.append("looks: a tap on an address in the page didn't open it")
+        adb("shell", "am", "start", "-n", ACTIVITY)
+        time.sleep(1)
+
+    oracle("looks", "task:Tent", touch=touch, expect=("Pack the big tent",), absent=("**",),
+           setup=lambda cli: (cli("add", "Inbox", "Tent"), cli("page", "write", "Tent", "--text", "https://tents.example/a has it. Pack the **big** tent")))
+
+
+def searched():
+    """Search finds a list, a command and a to-do by its tag."""
+    def look(words, *expect):
+        tap("Search", timeout=60)
+        time.sleep(1)
+        adb("shell", "input", "text", words)
+        settled(f"search ({words})", expect=expect)
+        tap("Stop searching")
+        time.sleep(1)
+
+    def touch():
+        look("gard", "Garden", "Add “gard” to Inbox")
+        look("dark", "Appearance: Dark")
+        look("'#kitchen'", "Stove #kitchen")
+        hide_keyboard()
+
+    oracle("search", "home", touch=touch, expect=("Garden", "Trip"),
+           setup=lambda cli: (cli("list", "add", "Garden"), cli("list", "add", "Trip"), cli("add", "Trip", "Stove #kitchen")))
+
+
+def into_a_shared_folder():
+    """A list's menu moves it into a shared folder, after asking."""
+    def touch():
+        tap("ellipsis", timeout=60)
+        tap("Move to Shared Folder")
+        tap("House", last=True)
+        settled("sharedfolder (asked)", expect=("Move the list?", "Nobody's access changes."))
+        tap("Move")
+        time.sleep(1)
+
+    def check(cli):
+        if "    " not in next((line for line in cli("lists").splitlines() if "Garden" in line), ""):
+            failures.append("sharedfolder: Garden isn't in House")
+
+    oracle("sharedfolder", "list:Garden", touch=touch, check=check, expect=("Water the roses",), absent=("Move the list?",),
+           setup=lambda cli: (cli("list", "add", "Garden"), cli("add", "Garden", "Water the roses"), cli("folder", "add", "House", "--shared")))
+
+
+def share_sheet():
+    """Several people invited at once, one found by name and one by address; the invite link made and
+    turned off; removing someone asks first."""
+    # An address of its own each time: one can only be invited a few times a day.
+    cat = f"cat-{uuid.uuid4().hex[:8]}@example.com"
+
+    def setup(cli):
+        shared_trip(cli)
+        cli("list", "add", "Garden")
+        cli("add", "Garden", "Water the roses")
+
+    def touch():
+        tap("ellipsis", timeout=60)
+        tap("Share…")
+        tap("Invite People")
+        tap("Add Ben Brooks")
+        tap("Add another")
+        time.sleep(1)
+        adb("shell", "input", "text", cat + ",")
+        settled("share (picked)", expect=("Remove Ben Brooks", f"Remove {cat}"))
+        tap("Invite")
+        settled("share (invited)", expect=("Invitation sent", "Waiting to join".upper(), cat))
+        tap("Make Invite Link")
+        tap("Turn Off Link")
+        settled("share (link off)", expect=("Make Invite Link",))
+        tap("Ben Brooks")
+        tap("Cancel Invitation")
+        settled("share (asked)", expect=("Cancel the invitation to Ben Brooks?",))
+        tap("Cancel Invitation", last=True)
+        settled("share (cancelled)", absent=("Cancel the invitation to Ben Brooks?", "Invitation sent"))
+        if "Done" not in str(screen()):
+            adb("shell", "input", "keyevent", "4")
+        tap("Done")
+
+    oracle("share", "list:Garden", setup=setup, touch=touch, expect=("Water the roses",), absent=("Invite People",))
+
+
+def side_by_side():
+    """The size of a phone that folds, open: a list and the open to-do beside each other. Folded, the
+    to-do is over its list; opened again, beside it."""
+    def size(width, height):
+        adb("shell", "wm", "density", "420")
+        adb("shell", "wm", "size", f"{width}x{height}")
+        time.sleep(3)
+
+    def touch():
+        size(2200, 1840)
+        settled("beside (opened)", expect=("No to-do selected", "Tent"), timeout=60)
+        tap("Tent")
+        settled("beside (both)", expect=("Stove", "Add a comment"), absent=("No to-do selected",))
+        size(1080, 2424)
+        settled("beside (folded)", expect=("Tent", "Add a comment"), absent=("Stove",))
+        size(2200, 1840)
+        settled("beside (opened again)", expect=("Stove", "Add a comment"))
+        size(1080, 2424)
+        adb("shell", "input", "keyevent", "4")
+        settled("beside (Back)", expect=("Stove", "Tent"), absent=("Add a comment",))
+
+    try:
+        oracle("beside", "list:Inbox", setup=lambda cli: [cli("add", "Inbox", t) for t in ("Stove", "Tent")], touch=touch, expect=("Stove", "Tent"))
+    finally:
+        adb("shell", "wm", "size", "reset")
+        adb("shell", "wm", "density", "reset")
+
+
+def account_pages():
+    """Settings ▸ Account: each page opens and shows what it's for."""
+    def touch():
+        tap("Account", timeout=60)
+        for page, expect in (("Emails", ("Primary", "Add Email")), ("Devices", ("This device", "Recent Sign-ins", "Add a Device")), ("Server", ("Address", "Sign In to Another Server…"))):
+            tap(page)
+            settled(f"account ({page})", expect=expect)
+            adb("shell", "input", "keyevent", "4")
+            time.sleep(1)
+        adb("shell", "input", "keyevent", "4")
+
+    oracle("account", "settings", touch=touch, expect=("Account", "Appearance"))
 
 
 def wx_titles(cli, place):
@@ -518,7 +726,8 @@ def wx_titles(cli, place):
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
+         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, side_by_side, account_pages]
 
 
 def main():
