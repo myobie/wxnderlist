@@ -96,7 +96,7 @@ public struct ListDeck: Equatable, Sendable {
         return Search(x: side, width: max(1, width - 2 * side), height: max(searchHeight, top(depth) - Self.gap - searchTop), opacity: s, scale: 0.94 + 0.06 * s)
     }
 
-    /// The dots' and the +'s, at the bottom: only in the overview.
+    /// The dots' (and All lists' ring), at the bottom: only in the overview.
     public static func dots(depth: Double) -> Double {
         max(0, min(1, depth <= 1 ? (depth - 0.4) / 0.6 : 1 - (depth - 1) * 4))
     }

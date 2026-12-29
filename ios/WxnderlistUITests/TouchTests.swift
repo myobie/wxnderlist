@@ -1237,12 +1237,12 @@ final class TouchTests: XCTestCase {
         XCTAssert(close.waitForNonExistence(timeout: 5), "the x left the list")
         XCTAssert(dots.exists, "the x closed the overview")
 
-        // The + goes to All lists, and a tap on a dot to its list: at the glass's edge too, which is lower than the room to tap.
-        let plus = element(app, "deck-all"), groceries = app.buttons.matching(NSPredicate(format: "identifier == 'deck-card' AND label == 'Groceries'")).firstMatch
-        XCTAssert(plus.frame.height >= 44 && plus.frame.width >= 44, "too small to tap: \(plus.frame)")
-        plus.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)).tap()
-        XCTAssert(app.switches["Groceries"].firstMatch.waitForExistence(timeout: 5), "the + didn't go to All lists")
-        XCTAssert(plus.isSelected, "the + isn't marked")
+        // The ring goes to All lists, and a tap on a dot to its list: at the glass's edge too, which is lower than the room to tap.
+        let ring = element(app, "deck-all"), groceries = app.buttons.matching(NSPredicate(format: "identifier == 'deck-card' AND label == 'Groceries'")).firstMatch
+        XCTAssert(ring.frame.height >= 44 && ring.frame.width >= 44, "too small to tap: \(ring.frame)")
+        ring.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)).tap()
+        XCTAssert(app.switches["Groceries"].firstMatch.waitForExistence(timeout: 5), "the ring didn't go to All lists")
+        XCTAssert(ring.isSelected, "the ring isn't marked")
         waitForStill(app.switches["Groceries"].firstMatch)
         dots.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.1)).tap()
         waitForStill(groceries)

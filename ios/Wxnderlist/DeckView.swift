@@ -21,7 +21,8 @@ struct DeckView: View {
                 ForEach(places, id: \.place) { card in
                     DeckCard(place: card.place, closes: places.count > 1 || card.closes)
                         .modifier(InDeck(offset: card.offset))
-                        .transition(.opacity)
+                        // One taken out fades; one that comes is off the screen.
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
                 if deck.built {
                     if let offset = allListsOffset(place), abs(offset) <= Double(deck.reach) {
@@ -509,7 +510,7 @@ private struct CheckedRow: ToggleStyle {
     }
 }
 
-/// The system's page control for the lists at hand, and a + for All lists, on the app's glass at the bottom.
+/// The system's page control for the lists at hand, and a ring for All lists, on the app's glass at the bottom.
 private struct DeckDots: View {
     @CurrentSession var session
 
@@ -522,22 +523,23 @@ private struct DeckDots: View {
             PageDots(names: lists.map(session.name(of:)), page: here, current: UIColor(deck.onAll ? swatch.fgTertiary : swatch.fgPrimary),
                      others: UIColor(swatch.fgTertiary)) { session.moveDeck(to: $0) }
                 .fixedSize()
-            // Its own button: past ten pages the control shows only some, and a + among them would go.
+            // Its own button: past ten pages the control shows only some, and a last one among them would go.
             Button { session.moveDeck(to: lists.count) } label: {
-                PlusMark().stroke(deck.onAll ? swatch.fgPrimary : swatch.fgTertiary, style: StrokeStyle(lineWidth: 2.25, lineCap: .round))
-                    .frame(width: 11 - 2.25, height: 11 - 2.25)
-                    .frame(width: 11, height: 48)
-                    .padding(.leading, 8)
-                    .padding(.trailing, 25)
+                // As big as a dot, and as far from the last one as they are from each other.
+                Circle().strokeBorder(deck.onAll ? swatch.fgPrimary : swatch.fgTertiary, lineWidth: 1.75)
+                    .frame(width: 7.67, height: 7.67)
+                    .frame(height: 48)
+                    .padding(.leading, 9.25)
+                    .padding(.trailing, 28)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.trailing, -25)
+            .padding(.trailing, -28)
             .accessibilityLabel("All lists")
             .accessibilityAddTraits(deck.onAll ? .isSelected : [])
             .accessibilityIdentifier("deck-all")
         }
-        // 48 to tap and slide on, where the glass is 30. 12 from its ends to the first dot (the control has some room itself) and the +.
+        // 48 to tap and slide on, where the glass is 30. 12 from its ends to the first dot (the control has some room itself) and the ring.
         .padding(.leading, PageDots.end)
         .padding(.trailing, 12)
         .background { Color.clear.frame(height: 30).navGlass(Capsule(), swatch: swatch) }
@@ -546,16 +548,6 @@ private struct DeckDots: View {
         .modifier(DotsShown())
         .allowsHitTesting(deck.stage == .overview)
         .accessibilityHidden(deck.stage != .overview)
-    }
-}
-
-/// A + as heavy as the dots beside it.
-private nonisolated struct PlusMark: Shape {
-    func path(in r: CGRect) -> Path {
-        Path { p in
-            p.move(to: CGPoint(x: r.minX, y: r.midY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
-            p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
-        }
     }
 }
 

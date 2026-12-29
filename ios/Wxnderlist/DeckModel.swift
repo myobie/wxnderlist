@@ -353,7 +353,8 @@ extension Session {
     func changeAtHand(_ change: (inout KeptLists<LastPlace>) -> Void) {
         guard var lists = atHand else { return }
         change(&lists)
-        withAnimation(DeckModel.spring) {
+        // From All lists the cards that come and go are off the screen, and one made in an animation may take no taps.
+        withAnimation(deck.onAll ? nil : DeckModel.spring) {
             kept = lists
             saveKept()
             show(lists.current)
