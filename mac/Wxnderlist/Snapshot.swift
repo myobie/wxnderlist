@@ -1019,6 +1019,9 @@ enum Snapshot {
                     // Its lists and folders: one it's on (its ×) or one from + (agentPlace:Trip); agentConfirm:place answers.
                     if let pane = SettingsWindowController.shared?.agentsPane, let id = pane.chosenAgent?.id,
                        let place = (pane.places(id) + pane.placesToAdd(id)).first(where: { $0.title == arg }) { pane.ask(place: place.id) }
+                case "agentsEnd":
+                    // Scrolls the agent's page to its end.
+                    if let pane = SettingsWindowController.shared?.agentsPane, let last = pane.detail.arrangedSubviews.last { last.scrollToVisible(last.bounds) }
                 case "agentNewToken":
                     await SettingsWindowController.shared?.agentsPane.newToken()
                 case "agentRevoke":

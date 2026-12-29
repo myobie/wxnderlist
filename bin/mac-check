@@ -1091,7 +1091,7 @@ def state_account_and_agents_settings_from_another_device():
     expect(dump.count('"Sign Out…"') == 3 and 'field "Check"' in dump, f"the device signed in elsewhere, or your name, isn't in Account:\n{dump}")
     oracle("settings-agents", lambda cli: "; ".join([
         "settings:Agents", "wait:1200", cli("agent", "create", "Claude"), cli("agent", "token", "Claude", "--save", "made"),
-        cli.sh('"$WX" agent queue -p made'), cli("agent", "token", "Claude", "--save", "made"), "wait:2500"]), "settings:Agents; wait:1500")
+        cli.sh('"$WX" agent queue -p made'), cli("agent", "token", "Claude", "--save", "made"), "wait:2500", "agentsEnd"]), "settings:Agents; wait:1500; agentsEnd")
     dump = open(os.path.join(OUT, "settings-agents.live.txt")).read()
     expect("Claude" in dump and "A token" in dump, f"the agent made elsewhere isn't shown:\n{dump}")
 
@@ -2005,14 +2005,14 @@ def check_agents_settings_inline():
     expect("--token" not in clip and clip == pane["prompt"], "the prompt holds a token, or isn't the one shown")
     expect(r["settings_fits"] is True, "Settings ▸ Agents on a new agent doesn't fit its window")
     # Its lists and folders: one from + asks in place, then it's on it; its × asks, then it's off. (Never the Inbox.)
-    for step, places, asks, free in [
+    for n, (step, places, asks, free) in enumerate([
         ("wait:100", [], "", ["Trip"]),
         ("agentPlace:Trip; wait:300", [], "add Trip", ["Trip"]),
         ("agentPlace:Trip; agentConfirm:place; wait:800", ["Trip"], "", ["It's on every list you can add it to"]),
         ("agentPlace:Trip; agentConfirm:place; wait:800; agentPlace:Trip; wait:300", ["Trip"], "remove Trip", ["It's on every list you can add it to"]),
         ("agentPlace:Trip; agentConfirm:place; wait:800; agentPlace:Trip; agentConfirm:place; wait:800", [], "", ["Trip"]),
-    ]:
-        r, _ = launch("agents-places", lambda cli: "; ".join([cli("list", "add", "Trip"), "wait:1200", "settings:Agents", "agentAdd:claude", "wait:600", step]), env={"WX_SNAPSHOT_WINDOW": "settings"})
+    ]):
+        r, _ = launch(f"agents-places-{n}", lambda cli: "; ".join([cli("list", "add", "Trip"), "wait:1200", "settings:Agents", "agentAdd:claude", "wait:600", step]), env={"WX_SNAPSHOT_WINDOW": "settings"})
         pane = r["agents_pane"]
         no_dialogs(r, "Lists and folders")
         expect(pane["places"] == places and pane["confirm_place"] == asks and pane["places_to_add"] == free and pane["errors"] == [], f"{step}: {pane}")

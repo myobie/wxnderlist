@@ -174,6 +174,11 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
         case .app(let id): if let app = d.app(id) { drawApp(app) }
         case .agent(let id): if let agent = d.agent(id) { drawAgent(agent, d) }
         }
+        // What was just asked is in view, whatever it's under.
+        if let asked = parts["confirmPlace"] {
+            detail.layoutSubtreeIfNeeded()
+            asked.scrollToVisible(asked.bounds.insetBy(dx: 0, dy: -12))
+        }
     }
 
     private func add(_ view: NSView, _ part: String? = nil) {
@@ -436,24 +441,28 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
     /// Set up ⟨name⟩: what to do with the prompt, one plain button that copies it, and the prompt itself.
     private func drawSetup(_ agent: Agent) {
         func t(_ s: String) -> String { String(localized: String.LocalizationValue(s)) }
-        add(SettingsGroup.heading(t(AgentSetup.title(agent.name))))
-        let words = note(t(AgentSetup.note), color: .labelColor)
+        let words = note(t(AgentSetup.note), color: .labelColor, width: Self.detailWidth - 24)
         words.font = .systemFont(ofSize: NSFont.systemFontSize)
-        add(words, "setupNote")
+        parts["setupNote"] = words
+        let card = NSStackView(views: [words])
+        card.orientation = .vertical
+        card.alignment = .leading
+        card.spacing = 12
+        card.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
         if let prompt = agent.codePrompt {
             let copied = session.shown(agent.id).copied != nil
-            let copy = button(copied ? String(localized: "Copied") : t(AgentSetup.copy), #selector(copyPrompt))
-            copy.image = NSImage.icon(copied ? "checkmark" : "doc.on.doc")
-            copy.imagePosition = .imageLeading
-            copy.controlSize = .large
-            copy.bezelColor = .controlAccentColor
-            copy.contentTintColor = .white
-            add(copy, "copyPrompt")
+            let copy = AccentButton(copied ? String(localized: "Copied") : t(AgentSetup.copy), icon: copied ? "checkmark" : "doc.on.doc",
+                                    target: self, action: #selector(copyPrompt))
+            parts["copyPrompt"] = copy
+            // Its first lines: Copy takes all of it, and what it works on isn't pushed off the page.
             let text = copyable(prompt, part: "prompt", width: Self.detailWidth - 24)
-            let card = SettingsGroup([text])
-            card.widthAnchor.constraint(equalToConstant: Self.detailWidth).isActive = true
-            add(card)
+            text.textColor = .secondaryLabelColor
+            text.maximumNumberOfLines = 5
+            text.cell?.truncatesLastVisibleLine = true
+            card.addArrangedSubview(copy)
+            card.addArrangedSubview(text)
         }
+        section(t(AgentSetup.title(agent.name)), [card], "setup")
         if let token = session.shown(agent.id).token {
             add(row([copyable(token, part: "token"), button(String(localized: "Copy"), #selector(copyToken))]))
             add(note(String(localized: "Shown only now: it goes when you close Settings.")))
@@ -945,6 +954,36 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
             "read_only": (parts["access"] as? NSPopUpButton)?.indexOfSelectedItem == 1,
             "errors": parts.keys.filter { $0.hasPrefix("error.") }.sorted().compactMap { (parts[$0] as? NSTextField)?.stringValue },
         ]
+    }
+}
+
+/// The one thing to do on a page: filled with the accent colour, in a window behind others too (where the
+/// system's own buttons all go grey).
+private final class AccentButton: NSButton {
+    init(_ title: String, icon: String, target: AnyObject, action: Selector) {
+        super.init(frame: .zero)
+        self.target = target
+        self.action = action
+        isBordered = false
+        image = NSImage.icon(icon)
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        contentTintColor = .white
+        attributedTitle = NSAttributedString(string: title, attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14, weight: .semibold)])
+        setAccessibilityLabel(title)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override var intrinsicContentSize: NSSize {
+        let size = super.intrinsicContentSize
+        return NSSize(width: size.width + 32, height: 36)
+    }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill() }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlAccentColor.blended(withFraction: isHighlighted ? 0.2 : 0, of: .black)?.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        super.draw(dirtyRect)
     }
 }
 
