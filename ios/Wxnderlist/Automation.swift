@@ -284,10 +284,10 @@ enum Automation {
             case "delete":
                 if let t = task(named: target, session) { session.deleteWithUndo(t) }
             case "undo":
-                // The message's Undo, as tapped.
-                session.undoToast()
+                // The message, as tapped: its Undo, or the way to a moved to-do.
+                session.tapToast()
             case "move":
-                if let t = task(named: target, session), let l = list(named: value, session) { try? await engine.moveTask(t.id, toList: l.id) }
+                if let t = task(named: target, session), let l = list(named: value, session) { session.move(t.id, toList: l.id) }
             case "share":
                 // What the share extension writes: "share:List=Title".
                 var item = SharedInbox.Item(title: value.isEmpty ? target : value)

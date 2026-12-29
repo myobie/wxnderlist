@@ -318,7 +318,7 @@ extension AppModel {
 }
 
 extension Notification.Name {
-    /// userInfo: "toast" (`Toast`), none to take away one that says something is under way (`AppModel.say`).
+    /// userInfo: "toast" (`Toast`), none to take one away (`AppModel.say`).
     static let showToast = Notification.Name("WxShowToast")
     /// userInfo: "query" (String).
     static let searchFor = Notification.Name("WxSearchFor")
@@ -329,18 +329,33 @@ extension Notification.Name {
 }
 
 extension AppModel {
-    /// Shows the small message over the list; nil takes away one that says something is under way.
+    /// Shows the small message over the list; nil takes away one that says something is under way, or where to-dos went.
     func say(_ toast: Toast?) {
         NotificationCenter.default.post(name: .showToast, object: windowModel, userInfo: toast.map { ["toast": $0] })
+    }
+
+    /// Says where to-dos just moved, unless that list is on the screen (it shows them).
+    func sayMoved(_ ids: [String], to listID: String) {
+        guard let list = list(listID), !pages.contains(where: { $0.selection == .list(listID) }) else { return }
+        say(.moved(ids.map { Toast.Item(id: $0, title: task($0)?.title ?? "to-do") }, to: listID, named: list.displayName))
+    }
+
+    /// Shows the to-dos where they went: their list, with them selected.
+    func follow(_ moved: Toast) {
+        guard let listID = moved.listID, list(listID) != nil else { return }
+        let ids = moved.items.map(\.id).filter { task($0)?.listID == listID }
+        guard let first = ids.first else { return selection = .list(listID) }
+        open(first, in: listID)
+        if ids.count > 1 { selectedTaskIDs = ids }
     }
 }
 
 /// The small message at the bottom of the list (`Toast`): glass, as wide as its words. All of it is the
-/// button when there's something to undo.
+/// button when there's something to undo, or to-dos to follow to their new list.
 final class ToastView: NSView {
     static let height: CGFloat = 28
     private(set) var toast: Toast?
-    weak var target: UndoActions?
+    weak var target: ToastActions?
     private let glass = NSGlassEffectView()
     private let icon = NSImageView()
     private let spinner = NSProgressIndicator()
@@ -403,17 +418,17 @@ final class ToastView: NSView {
         lines.lineBreakMode = .byWordWrapping
         lines.lineSpacing = 1
         label.attributedStringValue = NSAttributedString(string: toast.words, attributes: [
-            .font: palette.font(12, toast.undoes ? .semibold : .medium), .foregroundColor: palette.fgPrimary, .paragraphStyle: lines])
+            .font: palette.font(12, toast.isButton ? .semibold : .medium), .foregroundColor: palette.fgPrimary, .paragraphStyle: lines])
         wordsWidth.constant = evenWidth()
         fit(wordsWidth.constant)
         needsLayout = true
         icon.isHidden = toast.symbol == nil
         icon.image = toast.symbol.flatMap { NSImage.icon($0, side: 16) }
-        icon.contentTintColor = toast.kind == .problem ? palette.fgDanger : toast.undoes ? palette.fgPrimary : palette.fgSecondary
+        icon.contentTintColor = toast.kind == .problem ? palette.fgDanger : toast.isButton ? palette.fgPrimary : palette.fgSecondary
         spinner.isHidden = toast.symbol != nil
         if toast.symbol == nil { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         setAccessibilityElement(true)
-        setAccessibilityRole(toast.undoes ? .button : .staticText)
+        setAccessibilityRole(toast.isButton ? .button : .staticText)
         setAccessibilityLabel(toast.undoes ? toast.words : toast.message)
         setAccessibilityValue(toast.undoes ? toast.message : nil)
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -486,7 +501,7 @@ final class ToastView: NSView {
 
     // MARK: A button
 
-    override func hitTest(_ point: NSPoint) -> NSView? { toast?.undoes == true && frame.contains(point) ? self : nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { toast?.isButton == true && frame.contains(point) ? self : nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { alphaValue = 0.7 }
 
@@ -496,14 +511,14 @@ final class ToastView: NSView {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        guard toast?.undoes == true else { return false }
-        target?.undoFromToast(self)
+        guard toast?.isButton == true else { return false }
+        target?.toastClicked(self)
         return true
     }
 }
 
-@objc protocol UndoActions {
-    func undoFromToast(_ sender: Any?)
+@objc protocol ToastActions {
+    func toastClicked(_ sender: Any?)
 }
 
 enum Hashtags {

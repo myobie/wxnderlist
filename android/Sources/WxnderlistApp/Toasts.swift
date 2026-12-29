@@ -3,7 +3,7 @@ import SwiftUI
 import WxCore
 
 /// The small message at the bottom (WxCore Toast), over the field there: what was completed or deleted,
-/// with Undo, or what didn't work. Each screen draws it in its own bottom bar, so the keyboard and the
+/// with Undo, where a to-do moved, or what didn't work. Each screen draws it in its own bottom bar, so the keyboard and the
 /// screens' own fields never cover it.
 struct ToastBar: View {
     let session: Session
@@ -13,14 +13,14 @@ struct ToastBar: View {
         // A stack that's always here, so the field under it isn't made again (Skip knows views by their place).
         VStack(spacing: 0) {
             if let toast = session.toast {
-                Button { session.undoToast() } label: {
+                Button { session.tapToast() } label: {
                     HStack(spacing: 6) {
                         if let symbol = toast.symbol {
                             WxImage(symbol, size: 18)
-                                .foregroundStyle(Color(css: toast.kind == .problem ? colors.fgDanger : toast.undoes ? colors.fgPrimary : colors.fgSecondary))
+                                .foregroundStyle(Color(css: toast.kind == .problem ? colors.fgDanger : toast.isButton ? colors.fgPrimary : colors.fgSecondary))
                         }
                         Text(toast.words)
-                            .font(.subheadline).fontWeight(toast.undoes ? .semibold : .medium)
+                            .font(.subheadline).fontWeight(toast.isButton ? .semibold : .medium)
                             .foregroundStyle(Color(css: colors.fgPrimary))
                             .lineLimit(2)
                     }

@@ -9,6 +9,8 @@ public struct Toast: Equatable, Sendable {
         case completed
         /// Undo brings them back.
         case deleted
+        /// They're in another list; a tap goes there.
+        case moved
         /// Something is done.
         case done
         /// Something is under way; it stays until the next message, or until it's taken away.
@@ -17,7 +19,7 @@ public struct Toast: Equatable, Sendable {
         case problem
     }
 
-    /// A to-do that Undo is about.
+    /// A to-do that it's about.
     public struct Item: Equatable, Sendable {
         public let id: String
         public let title: String
@@ -30,13 +32,19 @@ public struct Toast: Equatable, Sendable {
     /// The whole sentence.
     public let message: String
     public private(set) var items: [Item] = []
+    /// The list the to-dos moved to.
+    public let listID: String?
 
-    private init(_ kind: Kind, words: String, message: String, items: [Item] = []) {
-        (self.kind, self.words, self.message, self.items) = (kind, words, message, items)
+    private init(_ kind: Kind, words: String, message: String, items: [Item] = [], listID: String? = nil) {
+        (self.kind, self.words, self.message, self.items, self.listID) = (kind, words, message, items, listID)
     }
 
     public static func completed(_ items: [Item]) -> Toast { undoable(.completed, "Completed", items) }
     public static func deleted(_ items: [Item]) -> Toast { undoable(.deleted, "Deleted", items) }
+    /// To-dos moved to another list, named as it's drawn.
+    public static func moved(_ items: [Item], to listID: String, named name: String) -> Toast {
+        Toast(.moved, words: "Moved to \(name)", message: sentence("Moved", items) + " to \(name)", items: items, listID: listID)
+    }
     /// `message` when the whole sentence says more than what's drawn.
     public static func done(_ words: String, message: String? = nil) -> Toast { Toast(.done, words: words, message: message ?? words) }
     public static func working(_ words: String) -> Toast { Toast(.working, words: words, message: words) }
@@ -52,13 +60,17 @@ public struct Toast: Equatable, Sendable {
     }
 
     private static func undoable(_ kind: Kind, _ verb: String, _ items: [Item]) -> Toast {
-        let one = items.count == 1
-        return Toast(kind, words: one ? "Undo" : "Undo \(items.count)",
-                     message: one ? "\(verb) “\(items[0].title)”" : "\(verb) \(items.count) to-dos", items: items)
+        Toast(kind, words: items.count == 1 ? "Undo" : "Undo \(items.count)", message: sentence(verb, items), items: items)
+    }
+
+    private static func sentence(_ verb: String, _ items: [Item]) -> String {
+        items.count == 1 ? "\(verb) “\(items[0].title)”" : "\(verb) \(items.count) to-dos"
     }
 
     /// The whole message is a button that takes back what it says.
     public var undoes: Bool { kind == .completed || kind == .deleted }
+    /// The whole message is a button: Undo, or the way to where the to-dos went.
+    public var isButton: Bool { undoes || kind == .moved }
 
     /// `new` shown while this one is up: the same thing done again soon after is one Undo for all of them.
     public func followed(by new: Toast) -> Toast {
@@ -80,7 +92,7 @@ public struct Toast: Equatable, Sendable {
     /// How long it stays; nil: until something else takes it away.
     public var seconds: Double? {
         switch kind {
-        case .completed, .deleted: 6
+        case .completed, .deleted, .moved: 6
         case .done: words.count <= Self.short ? 2 : 6
         case .working: nil
         case .problem: 8
@@ -91,6 +103,7 @@ public struct Toast: Equatable, Sendable {
     public var symbol: String? {
         switch kind {
         case .completed, .deleted: "arrow.uturn.backward"
+        case .moved: "arrow.right"
         case .done: "checkmark"
         case .working: nil
         case .problem: "hero-exclamation-circle"
