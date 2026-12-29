@@ -543,6 +543,8 @@ final class AppModel {
         // Every window draws from the first one's drafts.
         (primary ?? self).storeChanged()
         if primary != nil { storeChanged() }
+        // Sent from the list: its words are in the chat's box now, so that opens (unless a to-do is open).
+        if chatList == listID, selectedTaskIDs.isEmpty { chatOpen = true }
     }
 
     /// Opens a to-do a message links to; Back goes to the chat again. False when it isn't here.

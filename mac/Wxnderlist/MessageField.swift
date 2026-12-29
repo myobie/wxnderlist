@@ -3,10 +3,14 @@ import WxCore
 
 /// The box a comment or a message is written in. A to-do in it shows as its title, in the link colour, and is
 /// sent as a link (WxCore's LinkedText); a to-do's link pasted in becomes its title.
-final class MessageField: NSTextField {
+class MessageField: NSTextField {
     /// A to-do's title by its id; nil when it isn't here.
     var linkTitle: (String) -> String? = { _ in nil }
+    /// Who can be named: "@Name" is in the link colour too, as in the message once it's sent.
+    var names: [String] = [] { didSet { if names != oldValue { colour() } } }
     private var linked = LinkedText()
+    /// Some of the text was drawn in the link colour.
+    private var coloured = false
     private var ink: NSColor = .textColor, linkInk: NSColor = .linkColor
 
     /// What's sent, and kept as a draft.
@@ -53,8 +57,8 @@ final class MessageField: NSTextField {
         show(done.caret)
     }
 
-    func draw(_ palette: Palette) {
-        font = palette.font(14)
+    func draw(_ palette: Palette, size: CGFloat = 14) {
+        font = palette.font(size)
         ink = palette.fgPrimary
         linkInk = palette.link
         textColor = ink
@@ -75,10 +79,13 @@ final class MessageField: NSTextField {
     /// The titles in the link colour, in the editor or, while nobody types, in the field.
     private func colour() {
         let text = linked.text
-        let ranges = linked.links.map { link in
+        var ranges = linked.links.map { link in
             let c = text.index(text.startIndex, offsetBy: link.start)
             return NSRange(c..<text.index(c, offsetBy: link.count), in: text)
         }
+        ranges += Mention.ranges(text, names: names).map { NSRange($0, in: text) }
+        guard !ranges.isEmpty || coloured else { return }
+        coloured = !ranges.isEmpty
         if let editor = currentEditor() as? NSTextView, let storage = editor.textStorage {
             guard !editor.hasMarkedText(), storage.string == text else { return }
             storage.beginEditing()
@@ -86,7 +93,10 @@ final class MessageField: NSTextField {
             for r in ranges { storage.addAttribute(.foregroundColor, value: linkInk, range: r) }
             storage.endEditing()
             editor.typingAttributes[.foregroundColor] = ink
-        } else if !ranges.isEmpty, stringValue == text {
+        } else if ranges.isEmpty {
+            // (Set again: the colours go.)
+            stringValue = text
+        } else if stringValue == text {
             let shown = NSMutableAttributedString(string: text, attributes: [.font: font ?? .systemFont(ofSize: 14), .foregroundColor: ink])
             for r in ranges { shown.addAttribute(.foregroundColor, value: linkInk, range: r) }
             attributedStringValue = shown

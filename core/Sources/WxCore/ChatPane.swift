@@ -201,6 +201,17 @@ extension Store {
         return try people(inList: listID).contains(me)
     }
 
+    /// Whether you may write in this list's chat: as with comments, not when you can only view the list.
+    public func canWriteChat(list listID: String) throws -> Bool {
+        guard try hasChat(list: listID), let list = try fetch(ListRecord.self, id: listID), let me = try currentUserID() else { return false }
+        let role: String? = if let folder = list.sharedFolderID {
+            try memberships(ofFolder: folder).first { $0.userID == me && $0.isAccepted }?.role
+        } else {
+            try memberships(ofList: listID).first { $0.userID == me && $0.isAccepted }?.role
+        }
+        return role.map { Roles.can($0, "comment") } ?? false
+    }
+
     /// The list's chat as it is now; nil when there's none to show.
     public func chatPane(list listID: String, now: Date = Date()) throws -> ChatPane? {
         guard try hasChat(list: listID), let list = try fetch(ListRecord.self, id: listID), let me = try currentUserID() else { return nil }
@@ -215,12 +226,7 @@ extension Store {
         let statuses = try ChatStatus.doing(messages.map { ($0.id, $0.writtenAt) }, work: work, now: now).compactMap { asked in
             try people.first { $0.id == asked.agentID }.map { ChatStatus(agent: try agent($0), doing: asked.doing) }
         }
-        let role: String? = if let folder = list.sharedFolderID {
-            try memberships(ofFolder: folder).first { $0.userID == me && $0.isAccepted }?.role
-        } else {
-            try memberships(ofList: listID).first { $0.userID == me && $0.isAccepted }?.role
-        }
-        let canWrite = role.map { Roles.can($0, "comment") } ?? false
+        let canWrite = try canWriteChat(list: listID)
         let others = people.filter { $0.id != me }
         // Your own agent first: it's the one sure to take what you ask.
         let agents = others.filter(\.isAgent)

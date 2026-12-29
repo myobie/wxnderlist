@@ -336,7 +336,7 @@ final class GlassButton: NSButton {
 
 /// A text field that says when typing starts or stops going into it (a click in,
 /// or leaving, even without typing), for drawing it active.
-final class FocusField: NSTextField {
+final class FocusField: MessageField {
     var onFocus: (() -> Void)?
 
     override class var cellClass: AnyClass? {
