@@ -198,7 +198,11 @@ final class ListPagesViewController: NSViewController {
     }
 
     private func show(_ view: NSView, _ pose: Pose) {
-        if view.frame != pose.frame { view.frame = pose.frame }
+        // On whole pixels: between them, a table on a screen that isn't Retina loses its width and its rows stay too wide.
+        let scale = canvas.window?.backingScaleFactor ?? 2, frame = pose.frame
+        let x = frame.minX.onPixel(scale), y = frame.minY.onPixel(scale)
+        let aligned = NSRect(x: x, y: y, width: frame.maxX.onPixel(scale) - x, height: frame.maxY.onPixel(scale) - y)
+        if view.frame != aligned { view.frame = aligned }
         view.alphaValue = pose.alpha
         view.layer?.cornerRadius = DetailLayout.cardRadius * pose.card
     }
@@ -428,4 +432,9 @@ final class ListPagesViewController: NSViewController {
             for page in controller.model.pages { page.selectedTaskIDs = [] }
         }
     }
+}
+
+extension CGFloat {
+    /// The nearest whole pixel, on a screen with `scale` pixels to a point.
+    func onPixel(_ scale: CGFloat) -> CGFloat { (self * scale).rounded() / scale }
 }

@@ -1008,7 +1008,7 @@ struct KeyboardInset: Equatable {
 /// body: that ran out of the main thread's stack in a Debug build as a to-do opened.
 struct PlusMenu: View {
     enum Choice { case subtask, photo, camera, file, link, item }
-    @Environment(Session.self) private var session
+    @CurrentSession private var session
     let taskID: String
     let swatch: Swatch
     let inCard: Bool

@@ -16,7 +16,7 @@ import WxCore
         var told: [Bool] = []
         private let defaults = ["lastSelection", "lastBeside"].map { ($0, UserDefaults.standard.object(forKey: $0)) }
 
-        @MainActor init(width: CGFloat = 1200) async throws {
+        @MainActor init(width: CGFloat = 1200, scale: CGFloat? = nil) async throws {
             home = FileManager.default.temporaryDirectory.appendingPathComponent("list-pages-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
             let was = ProcessInfo.processInfo.environment["WX_APP_HOME"]
@@ -33,7 +33,7 @@ import WxCore
             }
             model.selection = .list(ids["Trip"]!)
             pages = Self.controller(model)
-            window = Self.window(pages, width: width)
+            window = Self.window(pages, width: width, scale: scale)
             pages.onDetail = { [weak self] in self?.told.append($0) }
         }
 
@@ -41,8 +41,9 @@ import WxCore
             ListPagesViewController(model: model, tasks: TaskListViewController(model: model), detail: TaskDetailViewController(model: model))
         }
 
-        @MainActor static func window(_ pages: ListPagesViewController, width: CGFloat) -> NSWindow {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        @MainActor static func window(_ pages: ListPagesViewController, width: CGFloat, scale: CGFloat? = nil) -> NSWindow {
+            let window = ScaledWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+            window.scale = scale
             window.isReleasedWhenClosed = false
             window.contentViewController = pages
             window.setContentSize(NSSize(width: width, height: 600))
@@ -216,8 +217,9 @@ import WxCore
     }
 
     /// At every moment of a move the lists lie side by side, and each row is as wide as its list has room for.
-    @Test func nothingOverlapsOnTheWay() async throws {
-        let f = try await Fixture()
+    /// On a Retina screen and on one that isn't (whole points only).
+    @Test(arguments: [1.0, 2.0]) func nothingOverlapsOnTheWay(scale: Double) async throws {
+        let f = try await Fixture(scale: scale)
         Motion.watched = true
         defer { Motion.watched = false; f.close() }
         func watch(_ step: String) throws {
@@ -229,7 +231,7 @@ import WxCore
                 for page in shown {
                     let row = try #require(page.table.rowView(atRow: 0, makeIfNecessary: true)), room = page.view.bounds
                     let frame = row.convert(row.bounds, to: page.view)
-                    #expect(frame.minX >= 11 && frame.maxX <= room.maxX - 11, "\(step) \(p)")
+                    #expect(frame.minX >= 11 && frame.maxX <= room.maxX - 11, "\(step) \(p): the row is \(frame.minX)–\(frame.maxX) of \(room.maxX)")
                     #expect(page.menuButton.frame.maxX < room.maxX, "\(step) \(p)")
                 }
             }
@@ -324,4 +326,10 @@ import WxCore
         #expect(try await f.shows("Home", ["Dishes", "Plants"]))
         #expect(!home.heldForDrag)
     }
+}
+
+/// A window as on a screen with this many pixels to a point.
+private final class ScaledWindow: NSWindow {
+    var scale: CGFloat?
+    override var backingScaleFactor: CGFloat { scale ?? super.backingScaleFactor }
 }

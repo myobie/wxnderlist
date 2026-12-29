@@ -201,7 +201,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         shareButton.alphaValue = 1 - card
         func mix(_ full: CGFloat, _ inCard: CGFloat) -> CGFloat { full + (inCard - full) * card }
         let side: CGFloat = tight ? 12 : 16
-        let top = (mix(fullTop, Self.titleInCard) * 2).rounded() / 2, left = mix(20, side), right = mix(24, side)
+        let scale = view.window?.backingScaleFactor ?? 2
+        let top = mix(fullTop, Self.titleInCard).onPixel(scale), left = mix(20, side).onPixel(scale), right = mix(24, side).onPixel(scale)
         for (constraint, constant) in [(titleTop!, top), (titleLeading, left + 2), (menuTrailing, -right), (wellLeading, left), (wellTrailing, -right)]
         where constraint.constant != constant { constraint.constant = constant }
         guard let scroll = table.enclosingScrollView, scroll.contentInsets.left != left || scroll.contentInsets.right != right else { return }
