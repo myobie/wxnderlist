@@ -441,11 +441,19 @@ enum Snapshot {
                         NSEvent.mouseEvent(with: $0, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
                     }
-                    // To what's under the mouse, as in the key window (a check's never is, and there the first click
-                    // only brings it forward). The up is waiting: a table follows the mouse until it comes.
-                    guard events.count == 2, let under = window.contentView?.superview?.hitTest(spot) else { break }
-                    NSApp.postEvent(events[1], atStart: false)
-                    under.mouseDown(with: events[0])
+                    // Through the app's queue: a table takes the clicks on its rows' text only while a mouse down is the
+                    // app's current event. Then to what's there, as in the key window (a check's never is, and in another
+                    // the first click only brings it forward). The up is waiting: a table follows the mouse until it comes.
+                    guard events.count == 2 else { break }
+                    let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+                        let under = window.contentView?.superview?.hitTest(spot)
+                        NSApp.postEvent(events[1], atStart: true)
+                        under?.mouseDown(with: event)
+                        return nil
+                    }
+                    NSApp.postEvent(events[0], atStart: false)
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if let monitor { NSEvent.removeMonitor(monitor) }
                 case "tapStar":
                     // Clicks a visible to-do's star, as the mouse does (TaskCell.toggleStarred), one ⌘Z step.
                     let table = controller.tasks.table
