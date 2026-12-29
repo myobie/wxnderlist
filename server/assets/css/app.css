@@ -1078,7 +1078,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-agent-ask { flex-wrap: wrap; padding: 8px; font-size: 13px; }
 .wx-app .wx-agent-ask .wx-grow { flex-basis: 100%; }
 .wx-app .wx-agent-ask button { height: 28px; padding: 0 12px; border: none; border-radius: 8px; background: var(--fill-base); color: var(--fg-primary); font: inherit; font-weight: 600; cursor: pointer; }
-.wx-app .wx-agent-ask .wx-agent-add { background: var(--buttons); color: var(--on-buttons, #fff); }
+.wx-app .wx-agent-ask .wx-agent-add { background: var(--solid-base); color: var(--on-solid); }
 /* Asked about an @: over the comment field, where the names were. */
 .wx-app .wx-comment-form .wx-agent-ask { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; padding: 12px; border-radius: 10px; background: var(--bg-raised); box-shadow: 0 4px 20px rgba(0,0,0,.2); }
 
