@@ -100,13 +100,11 @@ defmodule Wx.ItemQueryTest do
     ann = world.ann
     titles = fn user, kind -> user |> Web.tasks({:smart, kind}, @today) |> Enum.map(&(&1.title |> String.split() |> hd())) |> Enum.sort() end
     assert titles.(ann, "today") == ~w(milk paint rent)
-    assert Web.smart_search(ann, "today", %{}) == nil
 
     setting!(ann, "smart_query.today", "?due:today who:me")
     assert titles.(ann, "today") == ~w(milk rent)
     assert Web.smart_counts(ann, ~w(today starred), @today) == [{"today", 2}, {"starred", 2}]
     assert {"today", 2} in Web.visible_smart_lists(ann, @today)
-    assert Web.smart_search(ann, "today", %{}) == "Due today, Me"
 
     setting!(ann, "smart_query.agents", "?assigned:my-agents due:tomorrow")
     assert titles.(ann, "agents") == ["tickets"]
@@ -116,7 +114,7 @@ defmodule Wx.ItemQueryTest do
     assert titles.(Repo.get!(Wx.User, world.ids["ben"]), "today") == ~w(milk paint rent)
   end
 
-  test "the web says what a changed smart list shows, and draws it when the change arrives" do
+  test "the web draws a smart list again when its search changes" do
     ann = user!("ann")
     list = list!(ann, "Home")
     task!(ann, list, "Milk", %{"starred" => true, "assignee_id" => ann.id})
@@ -124,11 +122,40 @@ defmodule Wx.ItemQueryTest do
     conn = Plug.Test.init_test_session(build_conn(), %{token: Wx.Accounts.issue_token(ann, "Web")})
     {:ok, view, _} = live(conn, "/app/smart/starred")
     assert render(view) =~ "Bread"
-    refute has_element?(view, "#smart-search")
 
     setting!(ann, "smart_query.starred", "?is:starred assigned:me list:#{list.id}")
-    assert eventually(fn -> has_element?(view, "#smart-search") end)
-    assert view |> element("#smart-search") |> render() =~ "Shows: Starred, Assigned to me, In Home"
-    refute render(view) =~ "Bread"
+    assert eventually(fn -> not (render(view) =~ "Bread") end)
+    assert render(view) =~ "Milk"
+  end
+
+  test "a search finds open items by list, and with words completed ones too" do
+    world = world!()
+    names = fn text -> world.ann |> Web.found(ItemQuery.parse(real(text, world.ids)), @today) |> Enum.map(&world.items[&1.id]) end
+    assert names.("") == []
+    assert Enum.sort(names.("who:me")) == ~w(milk rent tickets)
+    assert names.("tour") == ["tour"]
+    assert names.("tour is:completed") == ["tour"]
+    assert names.("due:any") |> Enum.member?("tour") == false
+  end
+
+  test "searches are kept, renamed, changed, counted and deleted; WxCore reads the same value" do
+    world = world!()
+    ann = world.ann
+    {:ok, one} = Web.add_saved_search(ann, " 🏡 Home stuff ", ItemQuery.parse("tag:shop who:me"))
+    {:ok, two} = Web.add_saved_search(ann, "Overdue", ItemQuery.parse("due:overdue"))
+    assert [%{id: ^one, emoji: "🏡", name: "Home stuff"}, %{id: ^two, emoji: nil, name: "Overdue"}] = Web.saved_searches(ann)
+    assert [{_, 1}, {_, 1}] = Web.saved_counts(ann, Web.saved_searches(ann), @today)
+    assert Web.setting(ann, "saved_search." <> two, nil) =~ ~r/\A{"position":"[^"]+","query":"due:overdue","title":"Overdue"}\z/
+
+    {:ok, _} = Web.update_saved_search(ann, one, title: "Mine")
+    {:ok, _} = Web.update_saved_search(ann, one, query: ItemQuery.parse(~s(who:me "quoted" words)))
+    assert [%{id: ^one, title: "Mine", query: %{words: ~s("quoted" words)}}, %{id: ^two}] = Web.saved_searches(ann)
+    assert Web.saved_searches(Repo.get!(Wx.User, world.ids["ben"])) == []
+
+    {:ok, _} = Web.delete_saved_search(ann, one)
+    assert [%{id: ^two}] = Web.saved_searches(ann)
+    assert {:error, _} = Web.update_saved_search(ann, one, title: "Gone")
+    for n <- 2..Wx.Setting.saved_searches(), do: {:ok, _} = Web.add_saved_search(ann, "Search #{n}", ItemQuery.parse("milk"))
+    assert {:error, _} = Web.add_saved_search(ann, "One more", ItemQuery.parse("milk"))
   end
 end

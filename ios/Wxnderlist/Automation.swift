@@ -345,6 +345,21 @@ enum Automation {
                 // In Today: filter:smart:today=tag:shop.
                 let key = target.hasPrefix("smart:") ? target : list(named: target, session)?.id
                 if let key { session.itemFilters[key] = ItemFilter(id: value); session.version += 1 }
+            case "query":
+                // Typed in the open search's field ("query:due:today ga"), as fingers do; "query-edit" is ⋯ ▸ Edit What It Shows…
+                if let selection = selection(session) { session.changeQuery(selection) { $0.change { $0.type(arg + " ") } } } else { problems.append("\(step): no search is open") }
+            case "query-edit":
+                if let selection = selection(session) { session.editQuery(selection) }
+            case "query-save":
+                // Save; a new search is named as given ("query-save:⭐️ Best").
+                guard let selection = selection(session), let edit = session.openQuery(selection) else { problems.append("\(step): no search is open"); break }
+                if edit.place == .search { session.nameSearch(.new(edit.query), arg) } else { session.saveQuery(edit) }
+            case "query-default":
+                if let kind = selection(session)?.smartKind { session.useDefaultQuery(kind) }
+            case "rename-search":
+                if let s = saved(named: target, session) { session.nameSearch(.rename(s.id), value) } else { problems.append("\(step): no such search") }
+            case "delete-search":
+                if let s = saved(named: arg, session) { session.deletingSearch = s.id } else { problems.append("\(step): no such search") }
             case "agents-scope":
                 // The Agents smart list's switcher (mine, everyone).
                 session.agentsScope = AgentsList.Scope(rawValue: arg) ?? .mine; session.version += 1
@@ -630,6 +645,11 @@ enum Automation {
             if let l = list(named: String(r.dropFirst(5)), session) { go([.list(l.id)]) }
         case let r? where r.hasPrefix("smart:"):
             if let kind = Store.SmartList(rawValue: String(r.dropFirst(6))) { go([.smart(kind)]) }
+        case let r? where r.hasPrefix("saved:"):
+            if let s = saved(named: String(r.dropFirst(6)), session) { go([.saved(s.id)]) }
+        case let r? where r.hasPrefix("query:"):
+            // A search that isn't kept ("query:due:today milk").
+            session.search(String(r.dropFirst(6)))
         case let r? where r.hasPrefix("overview:") || r.hasPrefix("all-lists:") || r.hasPrefix("search-lists:"):
             // An iPhone's list pulled down ("overview:Trip"), at its last card ("all-lists:Trip"), or twice ("search-lists:Trip").
             let parts = r.split(separator: ":", maxSplits: 1).map(String.init)
@@ -770,9 +790,15 @@ enum Automation {
             "diagnostic_sheet_shown": .bool(session.diagnosticSheetShown),
             "open_tasks": .number(Double(tasks.filter { !$0.completed }.count)),
             "task_titles": .array(tasks.map { .string($0.title) }),
-            // Today: what's in it, and what it shows when it was changed (null when it's as it came).
+            // Today: what's in it, and what it looks for.
             "smart_titles": .array(((try? session.store.smartList(.today)) ?? []).map { .string($0.title) }),
-            "smart_search": session.store.changedSearch(.today).map(JSONValue.string) ?? .null,
+            "smart_query": .string(((try? session.store.query(.today)) ?? ItemQuery()).text),
+            // The saved searches as the home screen draws them, and the open search's field: its pills, "|", what's typed.
+            "saved_searches": .array(((try? store.countedSearches()) ?? []).map { .string("\($0.search.emoji ?? "") \($0.search.name) \($0.count)") }),
+            "query": selection(session).flatMap(session.openQuery).map { edit in
+                let words = QueryWords(store)
+                return .string(edit.query.pills.map(words.label).joined(separator: ", ") + "|" + edit.typing.text.trimmingCharacters(in: .whitespaces))
+            } ?? .null,
             // The last "invite": what didn't go out, and who was emailed a link; the last "make-link".
             "invite_problems": .array(Self.invited.problems.map { .string($0) }),
             "invite_emailed": Self.invited.emailed.map { .string($0) } ?? .null,
@@ -820,6 +846,8 @@ enum Automation {
                 switch session.path.first {
                 case .list(let id)?: return session.list(id).map { $0.displayName } ?? ""
                 case .smart(let kind)?: return kind.title
+                case .saved(let id)?: return session.name(of: .saved(id))
+                case .search?: return "Search"
                 default: return ""
                 }
             }()),
@@ -873,6 +901,10 @@ enum Automation {
         try? JSONEncoder().encode(JSONValue.object(report)).write(to: url, options: .atomic)
     }
 
+    static func saved(named name: String, _ session: Session) -> SavedSearch? {
+        ((try? session.store.savedSearches()) ?? []).first { $0.title == name || $0.name == name }
+    }
+
     /// An unanswered invitation is open (TasksView.invitation): no pills, no ⋯.
     static func isInvitation(_ selection: TaskSelection, _ session: Session) -> Bool {
         guard case .list(let id) = selection else { return false }
@@ -892,8 +924,12 @@ enum Automation {
     static func groupingView(_ session: Session) -> (view: GroupedView, smart: Store.SmartList?, open: [TaskRecord])? {
         switch session.path.first {
         case .list(let id)?: return (.list(id), nil, ((try? session.store.sortedTasks(inList: id)) ?? []).filter { !$0.completed })
-        case .smart(.agents)?: return (.smart(.agents), .agents, (try? session.store.agentsList(session.agentsScope)) ?? [])
-        case .smart(let kind)?: return (.smart(kind), kind, ((try? session.store.smartList(kind)) ?? []).filter { $0.completed == (kind == .completed) })
+        case .smart(.agents)?: return (.smart(.agents), .agents, (try? session.store.agentsList(session.agentsScope, query: session.openQuery(.smart(.agents))?.query)) ?? [])
+        case .smart(let kind)?: return (.smart(kind), kind, ((try? session.store.smartList(kind, query: session.openQuery(.smart(kind))?.query)) ?? []).filter { $0.completed == (kind == .completed) })
+        case .saved?, .search?:
+            guard let selection = session.path.first?.selection, let query = session.openQuery(selection)?.query else { return nil }
+            let done = query.pills.contains(.completed)
+            return (selection.groupedView, nil, ((try? session.store.items(query)) ?? []).filter { $0.completed == done })
         default: return nil
         }
     }
@@ -906,7 +942,7 @@ enum Automation {
             if filter != .all { view.open = view.open.filter { filter.matches($0, store: session.store) } }
         }
         let by = session.grouping(view.view)
-        guard let groups = session.groupedRows(view.open, by: by, isList: view.smart == nil, smart: view.smart) else { return view.open.map(\.title) }
+        guard let groups = session.groupedRows(view.open, by: by, isList: { if case .list = view.view { true } else { false } }(), smart: view.smart) else { return view.open.map(\.title) }
         // As the list draws them: a folded group (SectionFolds) only as its heading, marked.
         return groups.flatMap { g in
             let folded: Bool = session.sectionFolds.folded(view.view, by, section: g.id)
@@ -925,7 +961,7 @@ enum Automation {
             .array(([c.listName.map { "list: " + $0 }, c.task.assigneeID.map { _ in "assignee" }, c.dateDescription.map { "date: " + $0 }].compactMap { $0 }).map(JSONValue.string))
         }
         let by = session.grouping(view.view)
-        if let groups = session.groupedRows(view.open, by: by, isList: view.smart == nil, smart: view.smart) {
+        if let groups = session.groupedRows(view.open, by: by, isList: { if case .list = view.view { true } else { false } }(), smart: view.smart) {
             return Dictionary(groups.flatMap { g in g.rows.map { (g.title + " › " + $0.task.title, words($0)) } }, uniquingKeysWith: { a, _ in a })
         }
         return Dictionary(view.open.map { ($0.title, words(session.rowContent($0, showList: view.smart != nil, smart: view.smart))) }, uniquingKeysWith: { a, _ in a })
@@ -933,20 +969,16 @@ enum Automation {
 
     /// The open view, as the list view has it.
     static func selection(_ session: Session) -> TaskSelection? {
-        switch session.path.first {
-        case .list(let id)?: .list(id)
-        case .smart(let kind)?: .smart(kind)
-        default: nil
-        }
+        session.path.first?.selection
     }
 
     /// The open view's ⋯ menu as ListOptionsMenu draws it.
     static func listMenu(_ session: Session) -> [String] {
-        guard let selection = selection(session), let subject = selection.menuSubject(session) else { return [] }
+        guard let selection = selection(session), selection.menuSubject(session) != nil else { return [] }
         let invited: Bool = { if case .list(let id) = selection { ((try? session.store.myMemberships()) ?? []).contains { $0.listID == id && !$0.isAccepted } } else { false } }()
         if invited { return [] }
         var out: [String] = []
-        for (i, section) in ListMenu.sections(subject).enumerated() {
+        for (i, section) in ListOptionsMenu.sections(selection, session).enumerated() {
             if i > 0 { out.append("-") }
             for item in section {
                 out.append(item.title)

@@ -36,6 +36,8 @@ defmodule Wx.ItemQuery do
   @doc "How it's kept: the pills, then the words."
   def text(%__MODULE__{} = query), do: Enum.join(Enum.map(query.pills, &token/1) ++ List.wrap(if query.words != "", do: query.words), " ")
 
+  def remove(%__MODULE__{} = query, pill), do: %{query | pills: List.delete(query.pills, pill)}
+
   @doc "Another pill. A second due date (list, kind, person) takes the first one's place."
   def add(%__MODULE__{pills: pills} = query, {slot, _} = pill) do
     at = if slot in @slots, do: Enum.find_index(pills, &(elem(&1, 0) == slot))
@@ -47,9 +49,10 @@ defmodule Wx.ItemQuery do
     end
   end
 
-  defp pill("#" <> rest = part), do: if([String.downcase(rest)] == Wx.Web.hashtags(part), do: {:tag, String.downcase(rest)})
+  @doc "Reads one pill; nil when it's a word."
+  def pill("#" <> rest = part), do: if([String.downcase(rest)] == Wx.Web.hashtags(part), do: {:tag, String.downcase(rest)})
 
-  defp pill(part) do
+  def pill(part) do
     with [name, value] when value != "" <- String.split(part, ":", parts: 2) do
       lower = String.downcase(value)
 
@@ -69,7 +72,8 @@ defmodule Wx.ItemQuery do
     end
   end
 
-  defp token({name, value}), do: "#{name}:#{value}"
+  @doc "How a pill is written: \"due:today\"."
+  def token({name, value}), do: "#{name}:#{value}"
 
   # MARK: The smart lists
 
@@ -86,9 +90,11 @@ defmodule Wx.ItemQuery do
   What a smart list looks for, from its `smart_query.<kind>` setting: "auto" (or none) is its own; "?" and
   a query is the person's. Completed always has what's completed, and Agents what an agent has.
   """
-  def smart(kind, "?" <> text) do
-    query = parse(text)
+  def smart(kind, "?" <> text), do: text |> parse() |> kept(kind)
+  def smart(kind, _), do: standard(kind)
 
+  @doc "With what the smart list always looks for."
+  def kept(%__MODULE__{} = query, kind) do
     case kind do
       "completed" -> add(query, {:is, "completed"})
       "agents" -> if(Enum.any?(query.pills, &agent?/1), do: query, else: add(query, {:assigned, "my-agents"}))
@@ -96,7 +102,12 @@ defmodule Wx.ItemQuery do
     end
   end
 
-  def smart(kind, _), do: standard(kind)
+  @doc "The pills a smart list always has, whatever else it's narrowed to."
+  def fixed(%__MODULE__{}, "completed"), do: [{:is, "completed"}]
+  def fixed(%__MODULE__{} = query, "agents"), do: Enum.filter(query.pills, &agent?/1)
+  def fixed(%__MODULE__{}, _kind), do: []
+
+  def empty?(%__MODULE__{} = query), do: query.pills == [] and String.trim(query.words) == ""
 
   defp agent?({:assigned, who}), do: who not in ~w(me none)
   defp agent?(_), do: false
@@ -150,26 +161,27 @@ defmodule Wx.ItemQuery do
     end
   end
 
-  defp label({:who, "me"}, _), do: "Me"
-  defp label({:assigned, "me"}, _), do: "Assigned to me"
-  defp label({:assigned, "none"}, _), do: "Not assigned"
-  defp label({:assigned, "agents"}, _), do: "Assigned to an agent"
-  defp label({:assigned, "my-agents"}, _), do: "Assigned to my agents"
-  defp label({:assigned, id}, names), do: "Assigned to " <> (names[id] || "someone")
-  defp label({:by, "me"}, _), do: "Added by me"
-  defp label({:by, id}, names), do: "Added by " <> (names[id] || "someone")
-  defp label({:due, "today"}, _), do: "Due today"
-  defp label({:due, "tomorrow"}, _), do: "Due tomorrow"
-  defp label({:due, "overdue"}, _), do: "Overdue"
-  defp label({:due, "week"}, _), do: "Due in the next 7 days"
-  defp label({:due, "any"}, _), do: "Has a due date"
-  defp label({:due, "none"}, _), do: "No due date"
-  defp label({:is, "starred"}, _), do: "Starred"
-  defp label({:is, "completed"}, _), do: "Completed"
-  defp label({:kind, "todo"}, _), do: "To-dos"
-  defp label({:kind, "page"}, _), do: "Pages"
-  defp label({:kind, "link"}, _), do: "Links"
-  defp label({:kind, "file"}, _), do: "Files"
-  defp label({:tag, tag}, _), do: "#" <> tag
-  defp label({:list, id}, names), do: "In " <> (names[id] || "a list that's gone")
+  @doc "What a pill says."
+  def label({:who, "me"}, _), do: "Me"
+  def label({:assigned, "me"}, _), do: "Assigned to me"
+  def label({:assigned, "none"}, _), do: "Not assigned"
+  def label({:assigned, "agents"}, _), do: "Assigned to an agent"
+  def label({:assigned, "my-agents"}, _), do: "Assigned to my agents"
+  def label({:assigned, id}, names), do: "Assigned to " <> (names[id] || "someone")
+  def label({:by, "me"}, _), do: "Added by me"
+  def label({:by, id}, names), do: "Added by " <> (names[id] || "someone")
+  def label({:due, "today"}, _), do: "Due today"
+  def label({:due, "tomorrow"}, _), do: "Due tomorrow"
+  def label({:due, "overdue"}, _), do: "Overdue"
+  def label({:due, "week"}, _), do: "Due in the next 7 days"
+  def label({:due, "any"}, _), do: "Has a due date"
+  def label({:due, "none"}, _), do: "No due date"
+  def label({:is, "starred"}, _), do: "Starred"
+  def label({:is, "completed"}, _), do: "Completed"
+  def label({:kind, "todo"}, _), do: "To-dos"
+  def label({:kind, "page"}, _), do: "Pages"
+  def label({:kind, "link"}, _), do: "Links"
+  def label({:kind, "file"}, _), do: "Files"
+  def label({:tag, tag}, _), do: "#" <> tag
+  def label({:list, id}, names), do: "In " <> (names[id] || "a list that's gone")
 end

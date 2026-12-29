@@ -155,15 +155,12 @@ func taggedTitle(_ title: String, color: Color = .accentColor) -> AttributedStri
 struct SearchResultsView: View {
     @CurrentSession var session
     let query: String
-    @State private var showingAll: String?
 
     var body: some View {
         let _ = session.version
         let q = query.trimmingCharacters(in: .whitespaces)
         if q.hasPrefix("#") && !q.contains(" ") {
-            everything(q, tagged: true)
-        } else if showingAll == q {
-            everything(q, tagged: false)
+            everything(tagged: q)
         } else {
             let results = session.commandResults(q)
             // The quick add row is always there: "nothing found" is when it's all there is.
@@ -200,7 +197,7 @@ struct SearchResultsView: View {
                     Section(heading: "Items") {
                         ForEach(items, id: \.id) { TaskRow(content: session.rowContent($0, showList: true)) }
                         // Like "Show completed": a link under the rows, no card.
-                        Button("Show All Results") { showingAll = q }
+                        Button("Show All Results") { session.search(q) }
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(session.swatch.buttons)
                             .listRowBackground(Color.clear)
@@ -212,9 +209,9 @@ struct SearchResultsView: View {
         }
     }
 
-    /// Every match, grouped by list (a #tag's to-dos, or the full search).
-    @ViewBuilder func everything(_ q: String, tagged: Bool) -> some View {
-        let results: [TaskRecord] = tagged ? ((try? session.store.tagged(q)) ?? []) : ((try? session.store.search(q)) ?? []).map(\.task)
+    /// A #tag's to-dos, grouped by list.
+    @ViewBuilder func everything(tagged q: String) -> some View {
+        let results = (try? session.store.tagged(q)) ?? []
         if results.isEmpty {
             ContentUnavailableView.search(text: q)
         } else {
