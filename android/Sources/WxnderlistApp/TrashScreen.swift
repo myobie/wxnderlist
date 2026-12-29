@@ -89,17 +89,18 @@ struct TrashScreen: View {
 
     func row(_ row: TrashContent.Row) -> some View {
         HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                WxImage(row.symbol, size: 20).foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).lineLimit(row.id == open ? nil : 2)
-                    Text(row.aboutNarrow).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
+            Button { if row.opens { open = row.id == open ? nil : row.id } } label: {
+                HStack(spacing: 0) {
+                    WxImage(row.symbol, size: 20).foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.title).foregroundStyle(Color(css: session.colors.fgPrimary)).lineLimit(row.id == open ? nil : 2)
+                        Text(row.aboutNarrow).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
+                    }
+                    .padding(.leading, 12)
+                    Spacer()
                 }
-                .padding(.leading, 12)
-                Spacer()
             }
-            .contentShape(Rectangle())
-            .onTapGesture { if row.opens { open = row.id == open ? nil : row.id } }
+            .buttonStyle(.plain)
             .contextMenu {
                 if row.canPutBack { Button("Put Back") { putBack(row) } }
                 if row.canDelete { Button("Delete Now…", role: .destructive) { asking = Asking(id: row.id, question: row.deleting) } }
@@ -144,7 +145,6 @@ struct TrashScreen: View {
                 ThemeCheckbox(session: session, checked: done, side: 16)
                 Text(line.text).font(.subheadline).strikethrough(done).foregroundStyle(done ? dim : ink)
             }
-            .accessibilityElement(children: .combine)
         case .file: with("paperclip", line.text)
         case .link: with("link", line.text)
         case .comment(let by):
