@@ -3,10 +3,29 @@ import Testing
 import WxCore
 @testable import Wxnderlist
 
+/// A model with its data in a temporary folder of its own, deleted with it.
+@MainActor final class OwnFolderModel {
+    let home: URL
+    let model: AppModel
+
+    init() throws {
+        home = FileManager.default.temporaryDirectory.appendingPathComponent("presence-capsule-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let was = ProcessInfo.processInfo.environment["WX_APP_HOME"]
+        setenv("WX_APP_HOME", home.path, 1)
+        defer { if let was { setenv("WX_APP_HOME", was, 1) } else { unsetenv("WX_APP_HOME") } }
+        try #require(Account.directory.path == home.path)
+        model = try AppModel(account: Account(server: "http://127.0.0.1:9", email: "ann@example.com", token: "none", userID: "me"))
+    }
+
+    deinit { try? FileManager.default.removeItem(at: home) }
+}
+
 @MainActor struct PresenceCapsuleTests {
     /// Someone comes while the window is covered (nothing moves then): uncovered, they're there.
     @Test func whoCameWhileTheWindowWasCoveredShows() async throws {
-        let model = try AppModel(account: Account(server: "http://127.0.0.1:9", email: "ann@example.com", token: "none", userID: "me"))
+        let own = try OwnFolderModel()
+        let model = own.model
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
@@ -27,16 +46,17 @@ import WxCore
 /// The capsule drawn into a bitmap at chosen times (no window on screen): the avatar comes in
 /// before the eyes and leaves after them, and between looks it waits for the next one.
 @MainActor struct PresenceCapsuleDrawingTests {
-    let model: AppModel
+    let own: OwnFolderModel
+    var model: AppModel { own.model }
     let window: NSWindow
     let view: PresenceCapsuleView
     let colors: ColorSet.Colors
 
     init(dark: Bool = false) throws {
-        model = try AppModel(account: Account(server: "http://127.0.0.1:9", email: "ann@example.com", token: "none", userID: "me"))
+        own = try OwnFolderModel()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        view = PresenceCapsuleView(model: model)
+        view = PresenceCapsuleView(model: own.model)
         window.contentView?.addSubview(view)
         colors = Theme.all[0].set(dark: dark).colors
         view.fill = Palette.color(colors.fillBase)
