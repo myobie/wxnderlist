@@ -11,6 +11,7 @@
 # Needs the test server (bin/test-server start), the app as last built installed on the emulator
 # (bin/android run: a debug build, which takes launch-time automation; Automation.swift), and a
 # Mac build of wx ($WX, else the one on PATH). Output: <bin/test-server out>/android-check.
+import datetime
 import difflib
 import json
 import os
@@ -962,9 +963,98 @@ def trash_from_another_device():
            remote=lambda cli: (cli("rm", "Milk"), cli("trash", "restore", "Eggs")), expect=("Milk",), absent=("Eggs",))
 
 
+def show_widgets(spec):
+    """The app's widgets (Add a To-Do among them) on a screen of their own (WidgetHost.kt, debug builds)."""
+    adb("shell", "appwidget", "grantbind", "--package", APP)
+    adb("shell", " ".join(shlex.quote(a) for a in ["am", "start", "-W", "-n", ACTIVITY.replace(".MainActivity", ".WidgetHost"), "--es", "WX_WIDGETS", spec]))
+    settled("widgets (there)", expect=("Add a To-Do",))
+
+
+def signed_in(name, setup):
+    """Ann, with what `setup` makes, signed in to the app: another device's command line, as `oracle` has it."""
+    profile = f"{name}-{uuid.uuid4().hex[:6]}"
+    email = f"android-{name}-{uuid.uuid4().hex[:8]}@example.com"
+    run(WX, "login", "-p", profile, "--dev", "--server", SERVER, "--email", email, "--name", "Ann Avery", env={"WX_HOME": CLI_HOME})
+    cli = lambda *args: wx(profile, *args)
+    setup(cli)
+    launch("home", email=email)
+    settled(f"{name} (home)", expect=("Inbox",))
+    return cli
+
+
+def widgets_live_and_fresh():
+    """The widgets while the app gets another device's changes, and drawn anew, show the same: what's
+    due (overdue too), a list with its count, and a box ticks its to-do off everywhere."""
+    def setup(cli):
+        cli("list", "add", "Camping")
+        cli("add", "Inbox", "Call mom", "--due", "today")
+        cli("add", "Camping", "Pay the campsite", "--due", (datetime.date.today() - datetime.timedelta(days=2)).isoformat())
+        cli("add", "Camping", "Print the map")
+
+    cli = signed_in("widgets", setup)
+    widgets = "today 379x200; list 379x200 Camping; add 180x80"
+    settled("widgets (list there)", expect=("Camping",))
+    time.sleep(2)   # the app writes the snapshot a second after its changes
+    show_widgets(widgets)
+    settled("widgets (opened)", expect=("Today", "Pay the campsite", "Call mom", "Camping", "Print the map", "Add a To-Do"))
+    # Another device adds one and completes one: they change by themselves.
+    cli("add", "Camping", "Buy snacks", "--due", "today")
+    cli("complete", "Print the map")
+    settled("widgets (changed elsewhere)", expect=("Buy snacks",), absent=("Print the map",))
+    tap("Complete Call mom")
+    live = settled("widgets (live)", expect=("Buy snacks",), absent=("Call mom", "Print the map"))
+    picture("widgets")
+    deadline = time.time() + 20
+    while "Call mom" in cli("tasks", "Inbox") and time.time() < deadline:
+        time.sleep(1)
+    if "Call mom" in cli("tasks", "Inbox"):
+        failures.append("widgets: ticked in the widget, still open on the server")
+    # The app not running, then the widgets put there again.
+    adb("shell", "input", "keyevent", "3")
+    time.sleep(1)
+    adb("shell", "am", "kill", APP)
+    show_widgets(widgets)
+    fresh = settled("widgets (fresh)", expect=("Buy snacks",), absent=("Call mom",))
+    if live != fresh:
+        failures.append(f"widgets: live and fresh differ:\n  {live}\n  {fresh}")
+
+
+def widgets_open():
+    """A widget's to-do, its list and Add a To-Do open their screens; Add's takes the keyboard."""
+    cli = signed_in("widgetlinks", lambda cli: (cli("list", "add", "Camping"), cli("add", "Camping", "Print the map", "--due", "today")))
+    settled("widget links (list there)", expect=("Camping",))
+    time.sleep(2)
+    widgets = "today 379x130; list 379x130 Camping; add 180x80"
+    show_widgets(widgets)
+    tap("Print the map")
+    settled("widget links (a to-do)", expect=("Print the map", "Add a comment…"))
+    show_widgets(widgets)
+    tap("Camping")
+    settled("widget links (a list)", expect=("Camping", "Print the map", "Add a to-do, page, link, or file"))
+    show_widgets(widgets)
+    # The title, not the widget itself: Android describes that as "Today" too.
+    tap("Today", last=True)
+    settled("widget links (Today)", expect=("Today", "Print the map", "Add a to-do…"))
+    show_widgets(widgets)
+    tap("Add a To-Do")
+    settled("widget links (add)", expect=("Inbox", "Add a to-do, page, link, or file"))
+    deadline = time.time() + 10
+    while not keyboard_shown() and time.time() < deadline:
+        time.sleep(0.5)
+    adb("shell", "input", "text", "Tent")
+    adb("shell", "input", "keyevent", "66")
+    settled("widget links (added)", expect=("Tent",))
+    deadline = time.time() + 20
+    while "Tent" not in cli("tasks", "Inbox") and time.time() < deadline:
+        time.sleep(1)
+    if "Tent" not in cli("tasks", "Inbox"):
+        failures.append("widget links: typed after Add a To-Do, not in the Inbox")
+    hide_keyboard()
+
+
 CASES = [trash, trash_from_another_device, comment_from_another_device, page_from_another_device, rename_from_another_device,
          complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
-         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, account_pages, guest_deleted]
+         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, account_pages, guest_deleted]
 
 
 def main():

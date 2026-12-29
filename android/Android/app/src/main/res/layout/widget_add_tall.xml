@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Add a To-Do (AddWidget.kt), where it's high: the words under the plus. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@string/widget_add">
+    <ImageView android:id="@+id/widget_back" style="@style/WidgetBack" />
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center"
+        android:gravity="center" android:orientation="vertical" android:padding="8dp">
+        <ImageView android:id="@+id/widget_add_icon" android:layout_width="40dp" android:layout_height="40dp"
+            android:src="@drawable/widget_plus" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/widget_add_text" style="@style/WidgetAddText" android:layout_marginTop="8dp" android:text="@string/widget_add" />
+    </LinearLayout>
+</FrameLayout>

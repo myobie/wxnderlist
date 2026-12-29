@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Today widget in Android's list of widgets, with made-up to-dos. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView style="@style/WidgetBack" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:paddingTop="14dp" android:paddingBottom="14dp">
+        <LinearLayout style="@style/WidgetHeader">
+            <TextView style="@style/WidgetTitle" android:text="@string/widget_today" />
+            <TextView style="@style/WidgetCount" android:text="4" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_rent" android:textColor="@color/widget_overdue" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_call" />
+            <ImageView style="@style/WidgetStar" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_plants" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_books" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

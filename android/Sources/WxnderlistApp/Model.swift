@@ -162,6 +162,9 @@ enum Place: Hashable {
             session?.openTodo(id)
         } else if let id = WxCore.ListLink.id(from: url.absoluteString) {
             session?.openList(id)
+        } else if let screen = ScreenLink(url) {
+            // A widget's, or Quick Settings'.
+            session?.open(screen)
         }
     }
 
@@ -1384,8 +1387,30 @@ enum Place: Hashable {
 
     func openList(_ id: String) {
         guard list(id) != nil else { return showToast(.problem("That list isn’t here")) }
-        path.append(Place.list(id))
+        show(.list(id))
     }
+
+    /// A widget's smart list, or Add a To-Do.
+    func open(_ screen: ScreenLink) {
+        switch screen {
+        case .smart(let kind): show(.smart(kind.rawValue))
+        case .add:
+            guard let inbox else { return }
+            wantsAdd = inbox.id
+            show(.list(inbox.id))
+        }
+    }
+
+    /// A list's screen over whatever's showing (as a to-do's link), unless it's the one showing.
+    func show(_ place: Place) {
+        if onScreen != place { path.append(place) }
+    }
+
+    /// The list on screen (`ListScreen` says).
+    @ObservationIgnored var onScreen: Place?
+
+    /// The list whose add field takes the keyboard when it shows (Add a To-Do).
+    var wantsAdd: String?
 
     /// Files for a to-do ("task:<id>"), a list ("list:<id>", each an item of its own) or the Inbox.
     func addPicked(_ files: [PickedFile], for target: String) {

@@ -168,7 +168,7 @@ The apps are in English.
 | Feature | Where | Notes |
 |---|---|---|
 | Share sheet | Mac · iPhone · Android | Into a list you choose; on Android, the Inbox. |
-| Widgets | Mac · iPhone | Today and List (tick to complete): editing either one picks what it shows, a smart list (Today, Tomorrow, Starred, Assigned to me, Agents, All) or a list. Today is on the Lock Screen too. Quick add, Control Center. WxCore `WidgetSnapshot`, `ios/Widget`. |
+| Widgets | Mac · iPhone · Android | Today and List (tick to complete): editing either one picks what it shows, a smart list (Today, Tomorrow, Starred, Assigned to me, Agents, All) or a list. On the iPhone, Today is on the Lock Screen too. Add a To-Do, also in Control Center (Quick Settings on Android). WxCore `WidgetSnapshot` and `WidgetFace`, `ios/Widget`, [android.md](android.md). |
 | Browser extension | Chrome · Safari | Add the current page as a to-do ([extension/README.md](../extension/README.md)). |
 | Email to a to-do | `wx mail-url` | A private address for a mail service's webhook: each email becomes a to-do in your Inbox (`Wx.MailIn`). |
 | Calendar feed | Mac · iPhone · web | Due dates as a read-only calendar subscription. |
