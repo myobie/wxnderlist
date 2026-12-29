@@ -415,6 +415,77 @@ extension SyncEngine {
     }
 }
 
+// MARK: - Typing a search
+
+/// A search in its field: the pills it has, and what's typed after them. Every client's field is drawn from it
+/// (`fixtures/query_typing.json`, with the server's `Wx.QueryTyping`).
+public struct QueryTyping: Equatable, Hashable, Sendable {
+    /// What it looks for now.
+    public private(set) var query: ItemQuery
+    /// What's in the field: the words, and a pill that's only half written.
+    public private(set) var text: String
+    /// Pills that stay (Completed in Completed).
+    public var fixed: [ItemQuery.Pill]
+
+    public init(_ query: ItemQuery = ItemQuery(), fixed: [ItemQuery.Pill] = []) {
+        (self.query, text, self.fixed) = (query, query.words, fixed)
+    }
+
+    /// The field says this now. A pill written out ("due:today ") becomes one, and leaves the text.
+    public mutating func type(_ new: String) {
+        let typed = Self.read(new)
+        query.words = typed.words
+        text = typed.pills.isEmpty ? new : typed.words.isEmpty ? "" : typed.words + " "
+        for pill in typed.pills { query.add(pill) }
+    }
+
+    /// Takes an offered pill: what was typed for it goes.
+    public mutating func take(_ offer: QueryWords.Suggestion) {
+        query.words = offer.rest
+        text = offer.rest.isEmpty ? "" : offer.rest + " "
+        query.add(offer.pill)
+    }
+
+    /// Return: takes the pill that was surely meant, or one written out. False when there's neither.
+    public mutating func enter(_ words: QueryWords) -> Bool {
+        if let offer = words.suggestions(text, in: query).first, offer.sure {
+            take(offer)
+            return true
+        }
+        let all = ItemQuery(text)
+        guard !all.pills.isEmpty else { return false }
+        query.words = all.words
+        text = all.words
+        all.pills.forEach { query.add($0) }
+        return true
+    }
+
+    public mutating func remove(_ pill: ItemQuery.Pill) {
+        if !fixed.contains(pill) { query.remove(pill) }
+    }
+
+    /// Backspace at the start of the field: the last pill goes, unless it stays.
+    public mutating func removeLast() {
+        if let last = query.pills.last { remove(last) }
+    }
+
+    /// The query changed elsewhere (Save, Use Default, another device): what's typed stays when it says the same.
+    public mutating func show(_ new: ItemQuery) {
+        if Self.read(text).words != new.words { text = new.words }
+        query = new
+    }
+
+    /// What's typed, as a search: a pill written out ("due:today") counts once a space follows it, and one that's
+    /// half written ("due:to") is no word to look for.
+    public static func read(_ text: String) -> ItemQuery {
+        guard let last = text.split(whereSeparator: \.isWhitespace).last, text.last?.isWhitespace == false else { return ItemQuery(text) }
+        var query = ItemQuery(String(text.dropLast(last.count)))
+        let half = ["who:", "due:", "is:", "kind:", "assigned:", "by:", "list:", "tag:", "#"].contains { last.lowercased().hasPrefix($0) }
+        if !half { query.words = (query.words.isEmpty ? "" : query.words + " ") + last }
+        return query
+    }
+}
+
 // MARK: - What the pills say, and what's offered as you type
 
 /// What a pill says and what could be one, with the names of your lists and people.
@@ -495,7 +566,7 @@ public struct QueryWords: Sendable {
         }
     }
 
-    private func note(_ pill: ItemQuery.Pill) -> String? {
+    func note(_ pill: ItemQuery.Pill) -> String? {
         switch pill {
         case .me: "Added by you or assigned to you"
         case .due(.today): "And what's overdue"
@@ -509,6 +580,9 @@ public struct QueryWords: Sendable {
         let parts = query.pills.map(label) + (words.isEmpty ? [] : ["“\(words)”"])
         return parts.isEmpty ? "Everything" : parts.joined(separator: ", ")
     }
+
+    /// What a search is called until you name it.
+    public func title(for query: ItemQuery) -> String { String(describe(query).prefix(60)) }
 
     /// Every pill there could be, the ones that need nobody's name first.
     var all: [ItemQuery.Pill] {

@@ -159,7 +159,7 @@ final class AppModel {
                 NotificationCenter.default.post(name: .storeDidChange, object: self)
             }
         }
-        let title = String(QueryWords(store).describe(query).prefix(60))
+        let title = QueryWords(store).title(for: query)
         perform { [weak self] engine in
             let saved = try await engine.addSavedSearch(title, query)
             await MainActor.run {
