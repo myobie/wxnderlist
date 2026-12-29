@@ -267,13 +267,18 @@ defmodule WxWeb.AppLive do
     file_types = Web.file_types(tasks)
     # Each web link row's mark, as state: rows redraw when it changes.
     link_marks = for t <- tasks, web_link?(t), into: %{}, do: {t.id, link_mark_image(t.url)}
-    # Only open items count for the pills: completed ones are always to-dos, tucked away.
-    # In a list or Today (Web.item_pills?); none elsewhere.
-    bar = if Web.item_pills?(socket.assigns.view), do: Web.item_bar(Enum.reject(tasks, & &1.completed), file_types, socket.assigns.item_filter), else: %{pills: [], selected: "all"}
+    # Only open items count for the pills: completed ones are always to-dos, tucked away. In the
+    # Completed smart list they're all there is. Where there are pills: Web.item_pills?.
+    completed_view = socket.assigns.view == {:smart, "completed"}
+    counted = Enum.filter(tasks, &(&1.completed == completed_view))
+    bar = if Web.item_pills?(socket.assigns.view), do: Web.item_bar(counted, file_types, socket.assigns.item_filter), else: %{pills: [], selected: "all"}
     filter = bar.selected
     all_tasks = tasks
     tasks = Enum.filter(tasks, &Web.item_matches?(&1, filter, file_types))
     {open, done} = Enum.split_with(tasks, &(not &1.completed))
+    done = Enum.sort_by(done, &(&1.completed_at || &1.updated_at), {:desc, DateTime})
+    # The rows Group by groups: the open ones; in Completed, the completed ones.
+    grouped = if completed_view, do: done, else: open
     detail = socket.assigns.task_id && Web.task_detail(user, socket.assigns.task_id)
     lists = Web.readable_lists(user)
     lists_by_id = Map.new(lists, &{&1.id, &1})
@@ -312,7 +317,7 @@ defmodule WxWeb.AppLive do
       file_types: file_types,
       link_marks: link_marks,
       open: open,
-      done: Enum.sort_by(done, &(&1.completed_at || &1.updated_at), {:desc, DateTime}),
+      done: done,
       detail: detail,
       page: page_view(user, detail, lists_by_id, socket.assigns[:page_pending] || MapSet.new()),
       link_preview: link_preview(detail),
@@ -327,12 +332,12 @@ defmodule WxWeb.AppLive do
       theme_sound: Wx.Theme.get(theme).sound,
       # Smart lists in the sidebar follow the same settings as the apps: show, auto (when not empty), hide.
       smart: Web.visible_smart_lists(user, today),
-      groups: groups(user, socket.assigns.view, open, today, grouping, users, socket.assigns.tz_offset),
+      groups: groups(user, socket.assigns.view, grouped, today, grouping, users, socket.assigns.tz_offset),
       group_by: grouping,
       agents_view: socket.assigns.view == {:smart, "agents"},
       smart_search: smart_search(user, socket.assigns.view, users, lists_by_id),
-      # The Group by button: where the view offers grouping and has open items to group.
-      group_choices: if(grouping && open != [] && !invitation, do: Wx.Grouping.choices(smart_kind(socket.assigns.view)), else: []),
+      # The Group by button: where the view offers grouping and has rows to group.
+      group_choices: if(grouping && grouped != [] && !invitation, do: Wx.Grouping.choices(smart_kind(socket.assigns.view)), else: []),
       row_meta: Web.row_meta(open ++ done, user, local_date(socket)),
       # For load_detail/1: what the rows and the list's text are made from.
       all_tasks: all_tasks,
@@ -475,6 +480,8 @@ defmodule WxWeb.AppLive do
     groups |> Enum.reject(&folded?(assigns, elem(&1, 2))) |> Enum.flat_map(fn g -> Enum.map(elem(g, 1), & &1.id) end) |> Enum.uniq()
   end
 
+  # Completed's rows are the completed ones.
+  defp drawn_ids(%{view: {:smart, "completed"}} = assigns), do: Enum.map(assigns.done, & &1.id)
   defp drawn_ids(assigns), do: Enum.map(assigns.open, & &1.id)
 
   # Groups fold where Group by makes them; a search's headings (its lists) don't.
@@ -707,8 +714,8 @@ defmodule WxWeb.AppLive do
         todo = m.kind == "todo"
         # "@Helper plan the snacks" assigns a to-do to the member (an agent works it).
         {title, mentioned} = if todo, do: Wx.Mention.for_list(user, list_id, m.title), else: {m.title, nil}
-        # A tag pill on: the new item gets the tag, so it stays in view (not a link: its title is its page's, later).
-        title = if m.kind == "link", do: title, else: Web.adding_with_filter(title, socket.assigns[:filter_on] || "all")
+        # A tag pill on: the new item gets the tag, so it stays in view (not a link: its title is its page's, later; nor in Completed, where a new to-do doesn't show).
+        title = if m.kind == "link", do: title, else: Web.adding_with_filter(title, (view != {:smart, "completed"} && socket.assigns[:filter_on]) || "all")
         # Too long: it ends at the last word that fits, the rest at the top of its page.
         {title, rest} = Wx.Task.split_title(title)
 
@@ -829,7 +836,7 @@ defmodule WxWeb.AppLive do
   # Clicks on rows (from the Rows hook, with modifier keys): ⌘ toggles one in
   # the selection, ⇧ selects a range, a plain click opens the to-do.
   def handle_event("row_click", %{"id" => id} = params, socket) do
-    ids = drawn_ids(socket.assigns) ++ Enum.map(if(socket.assigns.show_completed, do: socket.assigns.done, else: []), & &1.id)
+    ids = drawn_ids(socket.assigns) ++ Enum.map(if(socket.assigns.show_completed and socket.assigns.view != {:smart, "completed"}, do: socket.assigns.done, else: []), & &1.id)
     selected = socket.assigns.selected
 
     cond do
@@ -962,8 +969,8 @@ defmodule WxWeb.AppLive do
 
   # Dragged to another section of a grouped list: each to-do changes so it belongs there (Wx.Grouping.change).
   def handle_event("drop_in_group", %{"items" => items, "to" => to}, socket) when is_list(items) do
-    %{current_user: user, group_by: by} = socket.assigns
-    results = for %{"id" => id, "from" => from} <- items, change = group_change(user, id, by, from, to, local_today(socket)), do: Web.update(user, Wx.Task, "tasks", id, change)
+    %{current_user: user, group_by: by, view: view} = socket.assigns
+    results = for %{"id" => id, "from" => from} <- items, Wx.GroupReorder.between?(smart_kind(view)), change = group_change(user, id, by, from, to, local_today(socket)), do: Web.update(user, Wx.Task, "tasks", id, change)
     write(assign(socket, selected: MapSet.new()), Enum.find(results, {:ok, nil}, &match?({:error, _}, &1)))
   end
 
@@ -4253,7 +4260,7 @@ defmodule WxWeb.AppLive do
 
         <div id={@dom <> "rows"} phx-hook="Rows" data-takes={takes?(assigns) && if(match?({:list, _}, @view), do: "place", else: "whole")} data-reorder-in-group={to_string(reorders_in_group?(@view, @sort, @group_by))} data-reorder={to_string(@group_by in [nil, "none"] and ((match?({:list, _}, @view) and @sort in ~w(shared manual)) or @view in [{:smart, "today"}, {:smart, "tomorrow"}]))}>
           <%= if @groups do %>
-            <section :for={{{heading, tasks, section}, n} <- Enum.with_index(@groups)} data-section={section} data-drops={to_string(Wx.Grouping.takes_drops?(section))}>
+            <section :for={{{heading, tasks, section}, n} <- Enum.with_index(@groups)} data-section={section} data-drops={to_string(Wx.GroupReorder.between?(smart_kind(@view)) and Wx.Grouping.takes_drops?(section))}>
               <h2 :if={not foldable?(@view)} class="wx-group">{heading}</h2>
               <h2 :if={foldable?(@view)} class="wx-group">
                 <button type="button" class="wx-fold" phx-click="fold_section" phx-value-section={section} aria-expanded={to_string(not folded?(assigns, section))}>
@@ -4262,7 +4269,7 @@ defmodule WxWeb.AppLive do
               </h2>
               <%!-- Folded, the list stays, empty: a row can still be dropped on the section. --%>
               <ul class="wx-tasks">
-                <li :for={t <- if(folded?(assigns, section), do: [], else: tasks)} id={@dom <> row_dom_id(n, t.id)} data-id={t.id} draggable="true" class={["wx-task", @row_task == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>
+                <li :for={t <- if(folded?(assigns, section), do: [], else: tasks)} id={@dom <> row_dom_id(n, t.id)} data-id={t.id} draggable={!t.completed && "true"} class={["wx-task", t.completed && "wx-done", @row_task == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>
                   <.task_row task={t} lists={@lists} view={@view} meta={@row_meta[t.id]} today={@today} epoch={@epoch} file_type={@file_types[t.id]} mark={@link_marks[t.id]} here={@here.capsules[t.id]} here_now={@here_now} names={names(@users)} users={@users} grouped={@group_by in [nil, "list"]} key={"#{@dom}#{n}-#{t.id}"} />
                 </li>
               </ul>
@@ -4283,7 +4290,8 @@ defmodule WxWeb.AppLive do
           <button :if={@done != [] and @view != {:smart, "completed"}} class="wx-show-completed" phx-click="toggle_completed_list" aria-expanded={to_string(@show_completed)}>
             <span class="wx-completed-name">Completed</span><.icon name="icon-chevron-right-bold-16" class="wx-show-completed-chevron" />
           </button>
-          <ul :if={@show_completed or @view == {:smart, "completed"}} class="wx-tasks">
+          <%!-- Grouped, Completed's rows are in their sections above. --%>
+          <ul :if={(@show_completed and @view != {:smart, "completed"}) or (@view == {:smart, "completed"} and !@groups)} class="wx-tasks">
             <li :for={t <- @done} id={@dom <> "t-#{t.id}"} data-id={t.id} class={["wx-task wx-done", @row_task == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>
               <.task_row task={t} lists={@lists} view={@view} meta={@row_meta[t.id]} today={@today} epoch={@epoch} file_type={@file_types[t.id]} mark={@link_marks[t.id]} here={@here.capsules[t.id]} here_now={@here_now} names={names(@users)} users={@users} key={@dom <> t.id} />
             </li>

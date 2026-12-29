@@ -16,6 +16,9 @@ defmodule Wx.GroupReorder do
   def allowed?(smart, _sort, _grouping) when smart in ~w(today tomorrow), do: true
   def allowed?(smart, _sort, grouping), do: grouping == "list" and smart != "completed"
 
+  @doc "Whether a to-do can be dragged to another group (`Wx.Grouping.change/5`): everywhere but Completed, which only looks back."
+  def between?(smart), do: smart != "completed"
+
   @doc """
   Where the dragged to-dos land when dropped above index `above` of their section (`section`:
   its to-dos' ids as drawn; its length: the end): `{:before, id}` the first one there at or after

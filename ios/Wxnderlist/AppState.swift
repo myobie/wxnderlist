@@ -609,7 +609,10 @@ final class Session {
     struct RowGroup: Identifiable {
         let id: String
         let title: String
-        let rows: [TaskRowContent]
+        let tasks: [TaskRecord]
+        /// What a to-do's row here shows. Read as the row is drawn: Completed can hold thousands.
+        let row: (TaskRecord) -> TaskRowContent
+        var rows: [TaskRowContent] { tasks.map(row) }
         /// By person or agent: whose agent it is, after the heading's name (dimmer).
         var owner: String? = nil
     }
@@ -620,7 +623,7 @@ final class Session {
     func groupedRows(_ open: [TaskRecord], by grouping: Grouping, isList: Bool, smart: Store.SmartList?) -> [RowGroup]? {
         guard let sections = (try? store.sections(open, by: grouping)) ?? nil else { return nil }
         let showList = grouping != .list && !isList
-        return sections.map { s in RowGroup(id: s.id, title: s.title, rows: s.tasks.map { rowContent($0, showList: showList, smart: smart).inSection(s.id) },
+        return sections.map { s in RowGroup(id: s.id, title: s.title, tasks: s.tasks, row: { self.rowContent($0, showList: showList, smart: smart).inSection(s.id) },
                                             owner: Grouping.member(ofSection: s.id).flatMap(store.agentOwner)) }
     }
 

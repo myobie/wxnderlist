@@ -29,7 +29,7 @@ struct MixedDefaultTests {
         try store.setMeta("user_id", "me")
         let engine = try SyncEngine(store: store, transport: NoServer(), userID: "me")
         let list = try await engine.createList(title: "Reading")
-        func bar() throws -> ItemFilter.Bar { ItemFilter.bar(for: try store.tasks(inList: list.id), chosen: .all, store: store) }
+        func bar() throws -> ItemFilter.Bar { ItemFilter.bar(for: try store.tasks(inList: list.id), chosen: .all, smart: nil, store: store) }
         func pills() throws -> [String] { try bar().pills.map(\.filter.id) }
 
         #expect(try pills() == [])  // empty

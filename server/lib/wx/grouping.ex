@@ -12,6 +12,8 @@ defmodule Wx.Grouping do
     * "added" ("Date added"): by the day it was made, newest first, the Finder way: Today,
       Yesterday, Previous 7 days, Previous 30 days, each earlier month of this year by name,
       then earlier years (on the person's day).
+    * "completed" ("Date completed", the Completed smart list only): by the day it was
+      completed, with Date added's sections.
     * "person": by who it's assigned to (people and agents, by name), then "Unassigned".
     * "agent": to-dos assigned to agents, by agent, then "No agent".
     * "status" ("Agent status"): agents' to-dos by where the agent is with them (Working,
@@ -22,14 +24,14 @@ defmodule Wx.Grouping do
   its `group_by.*` setting (`Wx.Web.chosen_grouping/2`).
   """
 
-  @labels %{"none" => "None", "list" => "List", "tag" => "Tag", "date" => "Date", "added" => "Date added", "person" => "Person", "agent" => "Agent", "status" => "Agent status"}
+  @labels %{"none" => "None", "list" => "List", "tag" => "Tag", "date" => "Date", "added" => "Date added", "completed" => "Date completed", "person" => "Person", "agent" => "Agent", "status" => "Agent status"}
 
   def label(by), do: Map.fetch!(@labels, by)
 
   @doc "What a view offers: a list (nil) or a smart list's kind."
   def choices(nil), do: ~w(none tag date added person agent status)
   def choices("agents"), do: ~w(status agent list date added person tag none)
-  def choices("completed"), do: []
+  def choices("completed"), do: ~w(none completed list tag person agent)
   def choices(_smart), do: ~w(none list tag date added person agent status)
 
   @doc "What a view groups by until something else is picked: Today by date while something in it is overdue."
@@ -44,7 +46,7 @@ defmodule Wx.Grouping do
 
   @doc """
   The sections `[{id, title, ids}]` for items (maps with id, title, list, list_title,
-  list_rank, due (a Date or "YYYY-MM-DD"), added (the day it was made, the same), assignee, assignee_name, agent), or nil for none.
+  list_rank, due (a Date or "YYYY-MM-DD"), added and completed (the days it was made and completed, the same), assignee, assignee_name, agent), or nil for none.
   """
   def sections(_items, "none", _today), do: nil
 
@@ -93,12 +95,8 @@ defmodule Wx.Grouping do
 
   # Today (or later, a clock ahead), Yesterday, Previous 7 days (2 to 7 days ago), Previous 30
   # days (8 to 30), a month of this year, an earlier year.
-  defp key(item, "added", today, _) do
-    case Map.get(item, :added) && to_string(item.added) do
-      nil -> {"added:none", "No date", ["6"]}
-      day -> added(Date.from_iso8601!(day), Date.from_iso8601!(today))
-    end
-  end
+  defp key(item, "added", today, _), do: past(Map.get(item, :added), "added", today)
+  defp key(item, "completed", today, _), do: past(Map.get(item, :completed), "completed", today)
 
   defp key(%{assignee: nil}, "person", _, _), do: {"person", "Unassigned", ["1"]}
   defp key(item, "person", _, _), do: {"person:" <> item.assignee, item.assignee_name || "", ["0", String.downcase(item.assignee_name || ""), item.assignee]}
@@ -117,16 +115,20 @@ defmodule Wx.Grouping do
     end
   end
 
-  defp added(day, today) do
+  # `prefix`: the sections' ids.
+  defp past(nil, prefix, _today), do: {prefix <> ":none", "No date", ["6"]}
+
+  defp past(day, prefix, today) do
+    [day, today] = Enum.map([day, today], &(&1 |> to_string() |> Date.from_iso8601!()))
     ago = Date.diff(today, day)
 
     cond do
-      ago <= 0 -> {"added:today", "Today", ["0"]}
-      ago == 1 -> {"added:yesterday", "Yesterday", ["1"]}
-      ago <= 7 -> {"added:7", "Previous 7 days", ["2"]}
-      ago <= 30 -> {"added:30", "Previous 30 days", ["3"]}
-      day.year == today.year -> {"added:" <> String.slice(Date.to_iso8601(day), 0, 7), Enum.at(@months, day.month - 1), ["4", pad(12 - day.month, 2)]}
-      true -> {"added:#{day.year}", "#{day.year}", ["5", pad(9999 - day.year, 4)]}
+      ago <= 0 -> {prefix <> ":today", "Today", ["0"]}
+      ago == 1 -> {prefix <> ":yesterday", "Yesterday", ["1"]}
+      ago <= 7 -> {prefix <> ":7", "Previous 7 days", ["2"]}
+      ago <= 30 -> {prefix <> ":30", "Previous 30 days", ["3"]}
+      day.year == today.year -> {prefix <> ":" <> String.slice(Date.to_iso8601(day), 0, 7), Enum.at(@months, day.month - 1), ["4", pad(12 - day.month, 2)]}
+      true -> {"#{prefix}:#{day.year}", "#{day.year}", ["5", pad(9999 - day.year, 4)]}
     end
   end
 
@@ -157,7 +159,7 @@ defmodule Wx.Grouping do
   def change(_task, by, _from, by, _today) when by in ~w(person agent status), do: %{"assignee_id" => nil}
   def change(_task, _by, _from, _to, _today), do: nil
 
-  @doc "Whether a to-do can be dropped on this section at all (Later, Overdue, the day added and an agent's status don't)."
+  @doc "Whether a to-do can be dropped on this section at all (Later, Overdue, the days added and completed, and an agent's status don't)."
   def takes_drops?(section), do: section in ~w(tag person agent status date:today date:tomorrow date:none) or String.starts_with?(section, ~w(list: tag: person: agent:))
 
   # Without the tags in `old`, and with `new`: in the first old one's place, else at the end; not twice.
@@ -201,13 +203,13 @@ defmodule Wx.Grouping do
       who = t.assignee_id && users[t.assignee_id]
 
       %{id: t.id, title: t.title, list: t.list_id, list_title: list && if(list.is_inbox, do: "Inbox", else: list.title), list_rank: r,
-        due: t.due_date, added: added_day(t, offset), assignee: t.assignee_id, assignee_name: who && name(who, users), agent: who != nil and who.kind == "agent", status: sections[t.id]}
+        due: t.due_date, added: day(t.created_at, offset), completed: t.completed && day(t.completed_at || t.updated_at, offset), assignee: t.assignee_id, assignee_name: who && name(who, users), agent: who != nil and who.kind == "agent", status: sections[t.id]}
     end)
   end
 
-  # The day it was made, on the person's day (`offset`: seconds east of UTC, as the page has it).
-  defp added_day(%{created_at: %DateTime{} = at}, offset), do: at |> DateTime.add(offset) |> DateTime.to_date()
-  defp added_day(_task, _offset), do: nil
+  # A time's day, on the person's day (`offset`: seconds east of UTC, as the page has it).
+  defp day(%DateTime{} = at, offset), do: at |> DateTime.add(offset) |> DateTime.to_date()
+  defp day(_at, _offset), do: nil
 
   defp name(user, _users), do: String.trim(user.name || "")
 end

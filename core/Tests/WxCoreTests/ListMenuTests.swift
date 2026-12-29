@@ -42,8 +42,7 @@ import Testing
     @Test func smartListsOfferGroupByAlone() {
         #expect(titles(.smart(.starred)) == [["Group By"]])
         #expect(titles(.smart(.agents)) == [["Group By"]])
-        // Completed has nothing to group by: no ⋯.
-        #expect(titles(.smart(.completed)) == [])
+        #expect(titles(.smart(.completed)) == [["Group By"]])
     }
 
     @Test func sortChoices() {

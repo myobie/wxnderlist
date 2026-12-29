@@ -10,7 +10,7 @@ extension AppModel {
         guard let listID = listForNewTasks else { return }
         let smart: Store.SmartList? = if case .smart(let kind)? = selection { kind } else { nil }
         // A tag pill picked: the new item gets the tag, so it stays in view.
-        let filter = filterItems().map { ItemFilter.applied(itemFilter, for: $0, store: store) }
+        let filter = filterItems().map { ItemFilter.applied(itemFilter, for: $0, smart: smart, store: store) }
         perform { engine in
             let item = try await engine.addItem(text, toList: listID, dates: dates, starred: tapped, assigneeID: chosen, smart: smart, filter: filter)
             // A bare address takes its page's title once it's read.
@@ -688,7 +688,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             return
         }
         let palette = model.palette
-        let bar = model.filterItems().map { ItemFilter.bar(for: $0, chosen: model.itemFilter, store: model.store) } ?? .none
+        let bar = model.filterItems().map { ItemFilter.bar(for: $0, chosen: model.itemFilter, smart: model.groupingSmart, store: model.store) } ?? .none
         guard !bar.pills.isEmpty else {
             filterBar.isHidden = true
             return
@@ -963,12 +963,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         return out
     }
 
-    /// The open rows in order as words: "# Today" for a section's heading, a to-do's title.
+    /// The open rows (in Completed, its completed ones) in order as words: "# Today" for a section's heading, a to-do's title.
     var rowLines: [String] {
         rows.compactMap { row in
             switch row {
             case .header(let title, let owner, let fold): "# " + title + (owner.map { " " + $0 } ?? "") + (fold?.folded == true ? " (folded)" : "")
-            case .task(let t): t.task.completed ? nil : t.task.title
+            case .task(let t): t.task.completed && model.selection != .smart(.completed) ? nil : t.task.title
             default: nil
             }
         }
@@ -1063,11 +1063,13 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         // Drawn again as the drag ends (draggingEnded).
         if draggingFromList || heldForDrag { return }
         let (open, completed) = model.visibleTasks()
-        var new: [Row] = groupedRows(open)
-        // A search for what's completed shows it, as Completed does.
-        if model.selection == .smart(.completed) || model.query?.pills.contains(.completed) == true {
+        // Completed groups its completed ones; everywhere else they're under their own heading.
+        let completedView = model.selection == .smart(.completed)
+        var new: [Row] = groupedRows(completedView ? completed : open)
+        if !completedView, model.query?.pills.contains(.completed) == true {
+            // A search for what's completed shows it, as Completed does.
             new = completed.map(row)
-        } else if !completed.isEmpty {
+        } else if !completedView, !completed.isEmpty {
             new.append(.completedToggle(count: completed.count, shown: showCompleted))
             if showCompleted { new += completed.map(row) }
         }

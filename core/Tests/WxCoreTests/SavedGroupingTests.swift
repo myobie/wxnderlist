@@ -74,9 +74,11 @@ struct SavedGroupingTests {
 
         try await macEngine.setGrouping(.list("l1"), .tag)
         try await macEngine.setGrouping(.smart(.starred), .ungrouped)
+        try await macEngine.setGrouping(.smart(.completed), .completed)
         try await macEngine.sync()
         try await phoneEngine.sync()
         for store in [mac, phone] {
+            #expect(try store.chosenGrouping(.smart(.completed)) == .completed)
             #expect(try store.chosenGrouping(.list("l1")) == .tag)
             #expect(try store.chosenGrouping(.smart(.starred)) == .ungrouped)
             #expect(try Grouping.applied(store.chosenGrouping(.smart(.starred)), smart: .starred) == .ungrouped)

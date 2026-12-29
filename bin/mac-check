@@ -556,6 +556,74 @@ def check_smart_list_pills():
     expect(r["filter_bar"]["on"] == "#home" and r["row_lines"] == ["# Home", "Paint #home", "Fence #home"], f"#home picked in Starred: {r['filter_bar']} {r['row_lines']}")
 
 
+def completed_seed(name):
+    """An account with seven completed to-dos (today to 12 days ago) and an open one; returns (email, titles, newest first)."""
+    email = f"maccheck-{name}-{TAG}@example.com"
+    home = tempfile.mkdtemp(prefix=f"wx-mac-check-cli-{name}-")
+    def cli(*args):
+        r = subprocess.run([WX, *args, "-p", "other"], env={**os.environ, "WX_HOME": home}, capture_output=True, text=True)
+        expect(r.returncode == 0, f"wx {args}: {r.stdout}{r.stderr}")
+    cli("login", "--dev", "--server", SERVER, "--email", email, "--name", "Ann Avery")
+    cli("list", "add", "Garden")
+    ago = [("Inbox", "Call the plumber", 0), ("Garden", "Plant the tulips #garden", 0), ("Inbox", "Buy paint #home", 1), ("Garden", "Rake the leaves #garden", 1),
+           ("Inbox", "Fix the shelf #home", 3), ("Inbox", "Return the books", 4), ("Inbox", "Order firewood #home", 12)]
+    for list_name, title, _ in ago:
+        cli("add", list_name, title)
+        cli("done", title)
+    cli("add", "Garden", "Sweep the path")
+    for i, (_, title, days) in enumerate(ago):
+        sql(f"update tasks set completed_at = (now() at time zone 'utc') - interval '{days} days {i} seconds' where title = '{title}' and created_by_id = (select id from users where email = '{email}')")
+    return email, [title for _, title, _ in ago]
+
+
+def check_completed_pills_and_groups():
+    # Completed has the pills and Group by: its completed to-dos' tags, not grouped at first; six ways to
+    # group it; nothing in it is dragged to another group or within one; the grouping is kept, a pick isn't.
+    email, titles = completed_seed("completed")
+    home = tempfile.mkdtemp(prefix="wx-mac-check-completed-")
+    show = "wait:1500; show:completed; wait:600; "
+    choices = ["None", "Date completed", "List", "Tag", "Person", "Agent"]
+    r = run_app("completed-plain", show, home, email)
+    expect(r["filter_bar"]["pills"] == ["#garden", "#home"] and r["group_pill"]["pill"] == "Group by" and not r["group_pill"]["on"], f"Completed's pills: {r['filter_bar']} {r['group_pill']}")
+    expect(r["group_pill"]["choices"] == ["None ✓"] + choices[1:] and r["list_menu"][:7] == group_items(choices, "None"), f"its Group By: {r['group_pill']} {r['list_menu']}")
+    expect(r["row_lines"] == titles, f"not grouped: {r['row_lines']}")
+    r = run_app("completed-tag", show + "pressPill:tag:home; wait:300; add:Mop the floor; wait:800", home, email)
+    expect(r["filter_bar"]["on"] == "#home" and r["row_lines"] == [t for t in titles if "#home" in t], f"#home picked: {r['filter_bar']} {r['row_lines']}")
+    expect(mine(email, "string_agg(t.title, ',') filter (where t.title like 'Mop%')") == "Mop the floor", "a to-do added with #home picked got the tag")
+    # Dropped on another group, and within its own: refused, and nothing changed.
+    before = mine(email, "string_agg(t.title || t.revision || t.position || t.list_id, ',' order by t.id)")
+    r = run_app("completed-by-tag", show + "groupPill:tag; wait:400; dropInGroup:Buy paint #home|#garden; wait:300; dropWithinGroup:Buy paint #home|end; wait:800", home, email)
+    expect(r["row_lines"] == ["# #garden", titles[1], titles[3], "# #home", titles[2], titles[4], titles[6], "# No tag", titles[0], titles[5]], f"by tag: {r['row_lines']}")
+    expect(r["group_drops"] == ["refused", "refused"], f"a drop in Completed: {r['group_drops']}")
+    expect(mine(email, "string_agg(t.title || t.revision || t.position || t.list_id, ',' order by t.id)") == before, "a refused drop changed something")
+    # Folded too (a list's heading: folds are kept per section for all of this Mac's accounts, and only a list's is new each run).
+    r = run_app("completed-by-list", show + "group:list; wait:400; foldSection:Garden; wait:300", home, email)
+    expect(r["row_lines"] == ["# Inbox", titles[0], titles[2], titles[4], titles[5], titles[6], "# Garden (folded)"], f"by list, Garden folded: {r['row_lines']}")
+    r = run_app("completed-by-list-open", show + "foldSection:Garden; wait:300", home, email)
+    expect(r["row_lines"][-3:] == ["# Garden", titles[1], titles[3]], f"by list, Garden open again: {r['row_lines']}")
+    for by, heading in [("person", "# No one"), ("agent", "# No agent")]:
+        r = run_app(f"completed-by-{by}", show + f"group:{by}; wait:400", home, email)
+        expect(r["row_lines"][0].startswith("# ") and r["row_lines"][1:] == titles, f"by {by}: {r['row_lines']}")
+    # By date completed: one ticked in another list is first, under Today; one opened again leaves, and its group with it.
+    r = run_app("completed-by-date", show + "groupPill:completed; wait:400; show:Garden; wait:400; tap:Sweep the path; wait:2500; show:completed; wait:600; "
+                "pressPill:tag:garden; wait:300; pressPill:clear; wait:300; tap:Order firewood #home; wait:2500", home, email)
+    by_day = ["# Today", "Sweep the path", *titles[:2], "# Yesterday", *titles[2:4], "# Previous 7 days", *titles[4:6]]
+    expect(r["row_lines"] == by_day, f"by date completed: {r['row_lines']}")
+    # A pick whose last to-do is opened again falls away.
+    r = run_app("completed-kept", show, home, email)
+    expect(r["group_pill"]["pill"] == "Grouped by date completed" and r["filter_bar"]["on"] == "" and r["row_lines"] == by_day, f"opened again: {r['group_pill']} {r['filter_bar']} {r['row_lines']}")
+    r = run_app("completed-last-of-a-tag", show + "pressPill:tag:garden; wait:300; tap:Plant the tulips #garden; wait:2500; tap:Rake the leaves #garden; wait:2500", home, email)
+    expect(r["filter_bar"]["on"] == "" and r["filter_bar"]["pills"] == ["#home"] and "# Yesterday" in r["row_lines"], f"#garden's last one gone: {r['filter_bar']} {r['row_lines']}")
+
+
+def state_completed_from_another_device():
+    # Completed, grouped by date completed: what another device ticks and opens again shows as a fresh launch draws it.
+    oracle("completed-remote", lambda cli: f"{cli('add', 'Inbox', 'Buy paint #home')}; {cli('add', 'Inbox', 'Milk #shop')}; {cli('done', 'Milk #shop')}; wait:1500; show:completed; wait:500; group:completed; wait:500; "
+           f"{cli('done', 'Buy paint #home')}; {cli('done', 'Milk #shop', '--undo')}; wait:1500", "show:completed; wait:1500")
+    live = open(os.path.join(OUT, "completed-remote.live.txt")).read()
+    expect("Buy paint" in live and "Milk" not in live and "Grouped by date completed" in live, f"Completed didn't follow: {live[:600]}")
+
+
 def check_list_menu():
     # The ⋯ opens one menu: Group By and Sort By; Show History
     # and Share…; Copy as Text and Share as Text…; Delete or Leave. The pills' row
@@ -3654,7 +3722,7 @@ def check_use_another_server():
 SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu, check_drag_within_a_group, check_use_another_server, check_restored_server, check_add_a_device, check_sign_in_window, check_sign_in_window_follows_the_server, check_sign_in_link, check_invitation_is_a_list, check_a_closed_folder_stays_closed, check_scroller_at_the_window_edge, check_folder_invitation_in_the_window, check_leave_a_list_in_a_shared_folder, check_sort_lists_a_to_z, state_folder_closed_while_scrolled, state_todo_moved_away_from_a_short_list, state_todo_moved_away_while_scrolled, check_switch_to_an_empty_list, check_switching_lists_fades, check_new_list_starts_empty, complete_then_reopen, undo_a_checkbox_complete, undo_a_star_click, starring_moves_the_row_at_once, critical_flows, invite_an_address_with_no_account, quitting_keeps_the_last_words, complete_shows_done, cancelled_tick_writes_nothing, keyboard_complete_then_reopen,
              state_comment_here, state_comment_from_another_device, state_page_from_another_device, state_link_from_another_device,
              state_edits_from_another_device, state_complete_from_another_device, state_complete_from_another_device_while_typing, state_delete_open_todo_from_another_device,
-             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_lists_side_by_side, check_a_folders_lists_as_columns, check_a_column_from_the_command_bar, state_lists_side_by_side, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device,
+             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_completed_pills_and_groups, state_completed_from_another_device, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_lists_side_by_side, check_a_folders_lists_as_columns, check_a_column_from_the_command_bar, state_lists_side_by_side, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device,
              state_sharing_from_another_device, state_history_window_open, check_history_draws_like_activity, state_selected_list_renamed_from_another_device,
              state_selected_list_deleted_from_another_device, state_show_completed_toggle, state_title_focus_keeps_a_remote_rename, state_title_rename_with_return,
              state_activity_open_while_others_comment, state_sharing_panel_follows_a_rename, state_theme_from_another_device, state_settings_from_another_device, state_account_and_agents_settings_from_another_device,

@@ -102,6 +102,15 @@
       "agent",
       "status"
     ],
+    "group_by.completed": [
+      "auto",
+      "none",
+      "completed",
+      "list",
+      "tag",
+      "person",
+      "agent"
+    ],
     "smart_query.assigned": { "pattern": "^(auto|\\?[^\\n]{0,500})$" },
     "smart_query.starred": { "pattern": "^(auto|\\?[^\\n]{0,500})$" },
     "smart_query.today": { "pattern": "^(auto|\\?[^\\n]{0,500})$" },
