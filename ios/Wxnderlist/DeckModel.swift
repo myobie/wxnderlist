@@ -12,6 +12,8 @@ final class DeckModel {
     private(set) var stage = ListDeck.Stage.list
     /// Search, the other cards and the ground behind them are there: from a pull's start until the list is back at rest.
     private(set) var built = false
+    /// How often the list has come back to rest (TasksView draws itself again then).
+    private(set) var rests = 0
     /// The results are under the search line: from a second pull's start.
     private(set) var showsResults = false
     /// How many cards at each side are made (more while going to a dot further off).
@@ -166,7 +168,7 @@ final class DeckModel {
         guard !pager.isMoving else { return }
         if reach != 1 { reach = 1 }
         if stage == .list {
-            if built { built = false }
+            if built { (built, rests) = (false, rests + 1) }
             if onAll { onAll = false }
         }
     }
