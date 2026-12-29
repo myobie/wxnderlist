@@ -20,6 +20,9 @@ struct ListChatView: View {
     /// How wide each bubble is drawn: the corners of the ones it's joined to go by it.
     @State private var widths: [String: CGFloat] = [:]
     @State private var position = ScrollPosition()
+    /// Whether it's been scrolled to where it opens: the first unread message then. (Nothing is drawn from it.)
+    @State private var opened = Opened()
+    private final class Opened { var done = false, touched = false, at: String? }
     /// When the agents' last seen was last asked for.
     @State private var askedAgents = Date.distantPast
 
@@ -50,11 +53,14 @@ struct ListChatView: View {
     }
 
     private func chat(_ pane: ChatPane, swatch: Swatch) -> some View {
-        Group {
-            if pane.isEmpty { empty(pane, swatch: swatch) } else { messages(pane, swatch: swatch) }
+        // (The header isn't an inset of the messages: as it settled its height, they stayed scrolled by the difference.)
+        VStack(spacing: 0) {
+            header(pane, swatch: swatch)
+            Group {
+                if pane.isEmpty { empty(pane, swatch: swatch) } else { messages(pane, swatch: swatch) }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { AnyView(bar(pane, swatch: swatch)) }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { AnyView(bar(pane, swatch: swatch)) }
-        .safeAreaInset(edge: .top, spacing: 0) { header(pane, swatch: swatch) }
         // A to-do opened from a message has its own keyboard.
         .modifier(IgnoresKeyboardOver(on: !inCard))
         .modifier(OpensLinks())
@@ -69,6 +75,16 @@ struct ListChatView: View {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { cardWriting?.wrappedValue = now }
         }
         .onDisappear { cardWriting?.wrappedValue = false }
+        #if DEBUG
+        .onChange(of: session.chat.typing) { _, typing in
+            guard let typing, typing.inChat else { return }
+            session.chat.typing = nil
+            change { text in
+                text = LinkedText(markdown: typing.words)
+                return text.text.count
+            }
+        }
+        #endif
         // Everything here is seen while it's in front of you.
         .onChange(of: Seen(last: pane.messages.last?.id, unread: pane.firstUnread != nil && inFront), initial: true) { _, seen in
             if seen.unread { let id = listID; session.perform { try await $0.markChatRead(list: id) } }
@@ -191,7 +207,7 @@ struct ListChatView: View {
                     }
                 }
                 .padding(.horizontal, side)
-                .padding(.top, 14)
+                .padding(.top, 9)
                 .padding(.bottom, gap)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: who?.message.id)
             }
@@ -201,14 +217,23 @@ struct ListChatView: View {
             .scrollDismissesKeyboard(.interactively)
             // At the end it stays there: a new message, the keyboard, more lines in the box. Scrolled up, it stays put.
             .onScrollGeometryChange(for: ChatScroll.self) {
-                ChatScroll(end: $0.contentSize.height + $0.contentInsets.bottom, bottom: $0.contentOffset.y + $0.containerSize.height, height: $0.containerSize.height)
+                ChatScroll(end: $0.contentSize.height, bottom: $0.contentOffset.y + $0.containerSize.height, height: $0.containerSize.height)
             } action: { old, new in
-                if new.follows(old) { DispatchQueue.main.async { position.scrollTo(edge: .bottom) } }
+                #if DEBUG
+                DetailMeasure.frames["chat-scroll"] = CGRect(x: 0, y: new.bottom - new.height, width: new.end, height: new.height)
+                #endif
+                // It opens at the first message you haven't seen (once it's laid out: before, it would go to its end after all).
+                if !opened.done, new.height > 0, new.end > 0 {
+                    opened.done = true
+                    if new.end > new.height, let unread = opened.at ?? pane.firstUnread { DispatchQueue.main.async { proxy.scrollTo(unread, anchor: .top) } }
+                } else if new.follows(old) {
+                    DispatchQueue.main.async { position.scrollTo(edge: .bottom) }
+                } else if new.isPushedDown, !opened.touched {
+                    DispatchQueue.main.async { position.scrollTo(edge: .top) }
+                }
             }
-            // It opens at the first message you haven't seen.
-            .onAppear {
-                if let unread = pane.firstUnread { proxy.scrollTo(unread, anchor: .top) }
-            }
+            .onScrollPhaseChange { _, phase in opened.touched = phase == .interacting || phase == .decelerating }
+            .onAppear { if opened.at == nil { opened.at = pane.firstUnread } }
             .onChange(of: pane.messages.last?.id) {
                 if pane.messages.last?.isMine == true { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { position.scrollTo(edge: .bottom) } }
             }
@@ -364,12 +389,14 @@ struct ListChatView: View {
     }
 }
 
-/// Where the chat is scrolled to: its end (with what's over it at the bottom), the bottom of what shows, and how much shows.
+/// Where the chat is scrolled to: its end, the bottom of what shows (above the box), and how much shows.
 nonisolated struct ChatScroll: Equatable {
     var end: CGFloat, bottom: CGFloat, height: CGFloat
 
     /// Less than this from the end counts as there.
     static let near: CGFloat = 24
+    /// It all fits, but is lower than its top: the room for it changed as it opened, or a finger pulls it.
+    var isPushedDown: Bool { end <= height && bottom < height - 0.5 }
     var isAtEnd: Bool { bottom >= end - Self.near }
 
     /// It was at the end and that moved away (a new message, the keyboard, a taller box): it goes after it.

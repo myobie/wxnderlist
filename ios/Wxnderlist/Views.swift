@@ -1735,11 +1735,15 @@ struct TasksView: View {
             .padding(.bottom, splitNavigation ? 0 : writing ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: writing)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: addChips)
+            #if DEBUG
+            .onChange(of: session.chat.typing) { _, typing in typeInAdd(typing) }
+            #endif
     }
 
     @ViewBuilder func addExtras(_ chips: [AddChoices.Chip], _ more: [AddChoices.Chip], writing: Bool) -> some View {
             // "@…": who it could be. A name first makes it a message for the list's chat.
-            if let list = messageList, let offers = nameOffers(list) {
+            let naming = messageList.flatMap { nameOffers($0) }
+            if let list = messageList, let offers = naming {
                 MentionChips(offers: offers, listID: list, swatch: session.swatch,
                              pickName: { name in typedCaret = typed.write(name, at: offers.typing) },
                              pickTask: { task in typedCaret = typed.put(task.id, title: task.title, at: offers.typing) })
@@ -1756,7 +1760,7 @@ struct TasksView: View {
                     .padding(.leading, pushed && !writing ? D.navControl + D.navGap : 0)
                     .transition(.opacity)
             }
-            if !chips.isEmpty || !more.isEmpty {
+            if naming == nil, !chips.isEmpty || !more.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(chips, id: \.id) { chip in chipView(chip) }
@@ -1781,12 +1785,12 @@ struct TasksView: View {
                     .accessibilityLabel("Back")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
-            HStack(spacing: 10) {
+            HStack(alignment: message ? .bottom : .center, spacing: 10) {
                 // Listening: no + (the field is the words being heard).
                 if dictation.listening {
                 } else if message {
                     // A message for the list's chat; tapped, it's a to-do after all.
-                    Button { writeToDo() } label: { Image(icon: "bubble.left").foregroundStyle(swatch.buttons) }
+                    Button { writeToDo() } label: { Image(icon: "bubble.left").foregroundStyle(swatch.link) }
                         .accessibilityLabel("Write a to-do instead")
                         .accessibilityIdentifier("add-is-message")
                 } else if mixedList != nil {
@@ -2228,6 +2232,16 @@ struct TasksView: View {
     }
 
     func chatNames(_ list: String) -> [String] { (try? session.store.mentionNames(inList: list, me: session.me)) ?? [] }
+
+    #if DEBUG
+    /// Automation: typed in the add field.
+    func typeInAdd(_ typing: ChatSession.Typing?) {
+        guard let typing, !typing.inChat else { return }
+        session.chat.typing = nil
+        newTask = typing.words
+        adding = true
+    }
+    #endif
 
     /// What's in the add field is a message, not a to-do.
     var writesMessage: Bool {

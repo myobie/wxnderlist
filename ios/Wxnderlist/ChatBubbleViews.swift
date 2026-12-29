@@ -19,7 +19,7 @@ struct ChatWho: View {
         }
         .frame(height: Self.line)
         .padding(message.isMine ? .trailing : .leading, indent + 4)
-        .alignmentGuide(.bottom) { $0[.top] - 1 }
+        .offset(y: Self.line + 1)
         .accessibilityHidden(true)
         .measured("chat-who", global: true)
         .transition(.opacity)
@@ -115,7 +115,7 @@ struct ChatStatusBubble: View {
                     } label: {
                         Text("How to start \(status.agent.name)")
                             .font(DetailFont.font(15, .medium, .subheadline))
-                            .foregroundStyle(swatch.buttons)
+                            .foregroundStyle(swatch.fgPrimary)
                             .padding(.horizontal, 14).padding(.vertical, 6)
                             .frame(maxWidth: .infinity, minHeight: 34)
                             .background(swatch.bgRaised, in: Capsule())
@@ -254,8 +254,8 @@ struct ChatPill: View {
             if let icon { icon.frame(width: 20, height: 20) }
             Text(words).multilineTextAlignment(.leading)
         }
-        .font(DetailFont.font(15, .medium, .subheadline))
-        .foregroundStyle(swatch.buttons)
+        .font(DetailFont.font(15, .regular, .subheadline))
+        .foregroundStyle(swatch.fgPrimary)
         .padding(.leading, icon == nil ? 16 : 11).padding(.trailing, 16).padding(.vertical, 8)
         .frame(minHeight: 38)
         .background(swatch.fillArea, in: RoundedRectangle(cornerRadius: 19, style: .continuous))

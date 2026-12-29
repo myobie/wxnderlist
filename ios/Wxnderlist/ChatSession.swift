@@ -10,6 +10,11 @@ import WxCore
     var pointed: String?
     /// What was just sent from a list's add field: it shows there for a moment (ChatGlance).
     var sent: ChatGlance.Line?
+    #if DEBUG
+    /// Automation: typed in the open chat's box, or in the list's add field, with the keyboard up.
+    struct Typing: Equatable { let inChat: Bool, words: String }
+    var typing: Typing?
+    #endif
     /// When messages came in while their list was on screen: their words show for a while then.
     @ObservationIgnored private var arrivals = ChatArrivals()
     @ObservationIgnored private var list: String?
