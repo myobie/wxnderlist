@@ -1338,7 +1338,7 @@ struct TasksView: View {
             titleRow
             // 12 under the title before the first row, so the room above it doesn't look larger.
             // A heading there has room of its own above it, which puts its capitals 32 under the title.
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) && !PillRow.shows(session, selection: selection) ? 0 : 12, trailing: 16))
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: ListEdges.title, bottom: headingFirst(open: open, done: done) && !PillRow.shows(session, selection: selection) ? 0 : ListEdges.underTitle, trailing: ListEdges.row))
             .listRowSeparator(.hidden)
             }
             if let m = invitation {
@@ -2413,7 +2413,7 @@ struct TaskRow: View {
                 session.searchQuery = "#" + url.lastPathComponent
                 return .handled
             })
-        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 0, leading: ListEdges.row, bottom: 0, trailing: ListEdges.row))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
     }
@@ -2731,6 +2731,14 @@ struct AddFieldGround: ViewModifier {
             content.navGlass(RoundedRectangle(cornerRadius: D.navControl / 2, style: .continuous), swatch: swatch)
         }
     }
+}
+
+/// Where a list's name and rows are on the iPhone, from the screen's edges (All lists in the overview has the same).
+enum ListEdges {
+    static let title: CGFloat = 20
+    static let row: CGFloat = 16
+    /// From the name to the first row.
+    static let underTitle: CGFloat = 12
 }
 
 /// The lists' style: cards on an iPhone, a plain pane on an iPad.

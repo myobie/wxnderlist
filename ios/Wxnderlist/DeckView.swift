@@ -423,8 +423,8 @@ private struct AllLists: View {
             } header: {
                 ScreenTitle(text: String(localized: "All lists"), color: swatch.title)
                     .textCase(nil)
-                    .padding(.bottom, 12)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 16))
+                    .padding(.bottom, ListEdges.underTitle + PhoneRow.gap)
+                    .listRowInsets(EdgeInsets(top: 0, leading: ListEdges.title - ListEdges.row, bottom: 0, trailing: 0))
             }
             Section {
                 let rows = HomeView.sidebarRows(HomeView.topLevelItems(session), open: session.openFolders)
@@ -438,12 +438,13 @@ private struct AllLists: View {
                     }
                 }
             } header: {
-                Heading("Lists").padding(.bottom, 2.5).padding(.top, -9.5).listRowInsets(.leading, Heading.leading - 16)
+                Heading("Lists").padding(.bottom, 2.5).padding(.top, -9.5).listRowInsets(.leading, Heading.leading - ListEdges.row)
             }
         }
         .modifier(HomeListStyle(pane: false))
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 0, for: .scrollContent)
+        .contentMargins(.horizontal, ListEdges.row, for: .scrollContent)
         // Its bottom is off the screen, and the dots are over it.
         .contentMargins(.bottom, 190, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, 52)
