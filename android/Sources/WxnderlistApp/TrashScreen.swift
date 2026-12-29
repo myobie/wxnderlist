@@ -13,49 +13,16 @@ struct TrashScreen: View {
     @State var asking: Asking?
     struct Asking { let id: String?; let question: TrashWords.Question }
 
-    /// A row, or a line of the open one. One flat array: Skip doesn't draw a ForEach inside another in a List.
-    enum Line: Identifiable {
-        case row(TrashContent.Row)
-        case reading(String, TrashReading.Line)
-        case end(TrashContent.Row, empty: Bool)
-
-        var id: String {
-            switch self {
-            case .row(let row): return row.id
-            case .reading(let row, let line): return "\(row) \(line.id)"
-            case .end(let row, _): return row.id + " end"
-            }
-        }
-    }
-
-    func lines(_ content: TrashContent) -> [Line] {
-        var out: [Line] = []
-        for row in content.rows {
-            out.append(.row(row))
-            guard row.id == open else { continue }
-            let reading = (try? TrashReading.lines(row.id, session.store)) ?? []
-            for line in reading { out.append(.reading(row.id, line)) }
-            if reading.isEmpty || row.canDelete { out.append(.end(row, empty: reading.isEmpty)) }
-        }
-        return out
-    }
-
     var body: some View {
         let _ = session.version
         let content = session.trash()
         List {
             Section {
-                about(content)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 8, trailing: 0))
-                ForEach(lines(content)) { line in
-                    switch line {
-                    case .row(let row): self.row(row).themedRow(session)
-                    case .reading(_, let line): reading(line).padding(.leading, 40).listRowSeparator(.hidden).themedRow(session)
-                    case .end(let row, let empty): end(row, empty: empty).padding(.leading, 40).listRowSeparator(.hidden).themedRow(session)
-                    }
+                ForEach(content.rows) { item in
+                    row(item).themedRow(session)
                 }
+            } header: {
+                about(content).padding(.bottom, 8)
             }
         }
         .themed(session)
@@ -88,6 +55,23 @@ struct TrashScreen: View {
     }
 
     func row(_ row: TrashContent.Row) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            title(row)
+            if row.id == open { opened(row).padding(.leading, 40).padding(.top, 4).padding(.bottom, 6) }
+        }
+    }
+
+    /// What's in the open item, to read.
+    func opened(_ row: TrashContent.Row) -> some View {
+        let lines = (try? TrashReading.lines(row.id, session.store)) ?? []
+        return VStack(alignment: .leading, spacing: 10) {
+            ForEach(lines) { line in reading(line) }
+            if lines.isEmpty { Text("Nothing else in it.").font(.subheadline).fontWeight(.regular).foregroundStyle(Color(css: session.colors.fgSecondary)) }
+            if row.canDelete { pill("Delete Now…", fill: session.colors.bgBase) { asking = Asking(id: row.id, question: row.deleting) } }
+        }
+    }
+
+    func title(_ row: TrashContent.Row) -> some View {
         HStack(spacing: 0) {
             Button { if row.opens { open = row.id == open ? nil : row.id } } label: {
                 HStack(spacing: 0) {
@@ -114,23 +98,16 @@ struct TrashScreen: View {
         session.perform { try await $0.putBack(id) }
     }
 
-    @ViewBuilder func end(_ row: TrashContent.Row, empty: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if empty { Text("Nothing else in it.").font(.subheadline).foregroundStyle(Color(css: session.colors.fgSecondary)) }
-            if row.canDelete { pill("Delete Now…", fill: session.colors.bgBase) { asking = Asking(id: row.id, question: row.deleting) } }
-        }
-    }
-
     @ViewBuilder func reading(_ line: TrashReading.Line) -> some View {
         let ink = Color(css: session.colors.fgPrimary), dim = Color(css: session.colors.fgSecondary)
         switch line.kind {
-        case .text: Text(line.text).font(.subheadline).foregroundStyle(ink)
+        case .text: Text(line.text).font(.subheadline).fontWeight(.regular).foregroundStyle(ink)
         case .heading: Text(line.text).font(.title3).fontWeight(.bold).foregroundStyle(ink)
         case .subheading: Text(line.text).font(.subheadline).fontWeight(.semibold).foregroundStyle(ink)
         case .quote:
             HStack(spacing: 10) {
                 Rectangle().fill(Color(css: session.colors.borderBase)).frame(width: 2)
-                Text(line.text).font(.subheadline).foregroundStyle(dim)
+                Text(line.text).font(.subheadline).fontWeight(.regular).foregroundStyle(dim)
             }
         case .divider: Rectangle().fill(Color(css: session.colors.borderBase)).frame(height: 1)
         case .item(let mark, let level):
@@ -138,19 +115,19 @@ struct TrashScreen: View {
                 Text(mark).foregroundStyle(dim)
                 Text(line.text).foregroundStyle(ink)
             }
-            .font(.subheadline)
+            .font(.subheadline).fontWeight(.regular)
             .padding(.leading, CGFloat(level) * 18)
         case .subtask(let done):
             HStack(spacing: 10) {
-                ThemeCheckbox(session: session, checked: done, side: 16)
-                Text(line.text).font(.subheadline).strikethrough(done).foregroundStyle(done ? dim : ink)
+                WxImage(done ? "checkmark.square" : "square", size: 16).foregroundStyle(dim)
+                Text(line.text).font(.subheadline).fontWeight(.regular).strikethrough(done).foregroundStyle(done ? dim : ink)
             }
         case .file: with("paperclip", line.text)
         case .link: with("link", line.text)
         case .comment(let by):
             VStack(alignment: .leading, spacing: 1) {
                 Text(by).font(.caption).fontWeight(.semibold).foregroundStyle(dim)
-                Text(line.text).font(.subheadline).foregroundStyle(ink)
+                Text(line.text).font(.subheadline).fontWeight(.regular).foregroundStyle(ink)
             }
         }
     }
@@ -158,7 +135,7 @@ struct TrashScreen: View {
     func with(_ symbol: String, _ text: String) -> some View {
         HStack(spacing: 8) {
             WxImage(symbol, size: 16).foregroundStyle(Color(css: session.colors.fgSecondary))
-            Text(text).font(.subheadline).foregroundStyle(Color(css: session.colors.fgPrimary))
+            Text(text).font(.subheadline).fontWeight(.regular).foregroundStyle(Color(css: session.colors.fgPrimary))
         }
     }
 
