@@ -46,6 +46,9 @@ public struct Agent: Sendable, Identifiable, Equatable {
     /// When its connector URL was made and last used; nil when it has none.
     public var connectorCreatedAt: String?
     public var connectorLastUsedAt: String?
+    /// Whether something runs it now (`wx watch`), and when something last did; only its owner is told.
+    public var isOnline: Bool
+    public var lastSeenAt: String?
     public var signIns: [SignIn]
     /// The prompts to copy: ask in a chat, your own scheduled task, a coding agent with `wx`. None holds a secret.
     public var chatPrompt: String
@@ -73,6 +76,8 @@ public struct Agent: Sendable, Identifiable, Equatable {
         pickupFrom = v["pickup_from"]?.stringValue.flatMap(PickupFrom.init(rawValue:)) ?? .owner
         connectorCreatedAt = v["connector"]?["created_at"]?.stringValue
         connectorLastUsedAt = v["connector"]?["last_used_at"]?.stringValue
+        isOnline = v["online"]?.boolValue ?? false
+        lastSeenAt = v["last_seen_at"]?.stringValue
         signIns = (v["sign_ins"]?.arrayValue ?? []).compactMap {
             guard let id = $0["id"]?.stringValue else { return nil }
             return SignIn(id: id, name: $0["name"]?.stringValue ?? "", lastUsedAt: $0["last_used_at"]?.stringValue ?? "")

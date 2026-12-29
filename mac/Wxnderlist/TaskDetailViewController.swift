@@ -293,7 +293,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         let root = DropView()
         // Dropped anywhere on the detail: onto the page, at the cursor or the end.
         root.onDrop = { [weak self] pasteboard in
-            guard let page = self?.pageEditor else { return false }
+            guard let self, !showsChat, let page = pageEditor else { return false }
             return PageDrop.perform(pasteboard, on: page, at: nil)
         }
         // The title's height comes from the pane's width, so it's set before the pane lays out at it.
@@ -311,7 +311,17 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         card.addSubview(star)
         mentionList.onPick = { [weak self] name in self?.pickMention(name) }
         card.addSubview(mentionList)
+        // Over all of it while the list's chat is open instead.
+        chat.translatesAutoresizingMaskIntoConstraints = false
+        chat.isHidden = true
+        chat.onClose = { [weak self] in
+            self?.model.chatOpen = false
+            self?.leaveToList()
+        }
+        card.addSubview(chat)
         NSLayoutConstraint.activate([
+            chat.topAnchor.constraint(equalTo: card.topAnchor), chat.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            chat.leadingAnchor.constraint(equalTo: card.leadingAnchor), chat.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             mentionList.leadingAnchor.constraint(equalTo: commentWell.leadingAnchor),
             mentionList.trailingAnchor.constraint(lessThanOrEqualTo: commentRow.trailingAnchor),
             mentionList.bottomAnchor.constraint(equalTo: commentRow.topAnchor, constant: -6),
@@ -389,6 +399,31 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         pageHost.widthAnchor.constraint(equalTo: content.widthAnchor, constant: inner + 2 * PageEmbedDrawing.rowOut).isActive = true
         relatedLeft.isActive = true
         pageLeft.isActive = true
+    }
+
+    /// The list's chat (ListChatView.swift).
+    lazy var chat = ListChatView(model: model)
+    var showsChat: Bool { !chat.isHidden }
+
+    /// The chat while it's open. Closed with nothing opened instead, it stays as the pane slides away.
+    func drawChat() {
+        if let id = model.openChat, let pane = (try? model.store.chatPane(list: id)) ?? nil {
+            placeChat(true)
+            drawTheme(model.palette)
+            chat.layer?.cornerRadius = card.radius
+            chat.draw(pane)
+        } else if !model.selectedTaskIDs.isEmpty {
+            placeChat(false)
+        }
+    }
+
+    /// What it covers is hidden, so that Tab and VoiceOver don't go there.
+    private func placeChat(_ shown: Bool) {
+        guard showsChat != shown else { return }
+        chat.isHidden = !shown
+        for v in [scroll, header, commentRow, star] as [NSView] { v.isHidden = shown }
+        if shown { mentionList.hide() }
+        drawLatestComment()
     }
 
     /// The scroll's room for the header (the title and pills sit over it).
@@ -761,6 +796,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     }
 
     @objc func reload() {
+        drawChat()
         guard model.selectedTaskIDs.count == 1, let task = model.task(model.selectedTaskIDs[0]) else { return }
         self.task = task
         let palette = model.palette
@@ -842,7 +878,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// A click on the card below where the page starts, on nothing that takes
     /// it (past the writing, beside it): writing starts at the page's end.
     override func mouseDown(with event: NSEvent) {
-        guard let page = pageEditor, page.window != nil else { return super.mouseDown(with: event) }
+        guard !showsChat, let page = pageEditor, page.window != nil else { return super.mouseDown(with: event) }
         let top = page.convert(page.bounds, to: nil).maxY
         let inScroll = scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil))
         guard inScroll, event.locationInWindow.y <= top + 4 else { return super.mouseDown(with: event) }
@@ -890,13 +926,8 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             row.text.attributedStringValue = CommentView.text(c.text, palette: palette)
             row.report = ReportPrompt.comment(c, store: model.store, me: model.me)
             let who = (content.isMine ? String(localized: "You") : content.author)
-            // An agent's: whose it is after its name, dimmer still.
             let owner = content.isMine ? nil : content.authorOwner
-            let meta = [who + (owner.map { " " + $0 } ?? ""), content.time, c.editedAt != nil ? String(localized: "edited") : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            let metaText = NSMutableAttributedString(string: meta, attributes: DetailLayout.attributes(
-                palette.font(DetailLayout.commentMetaSize), line: DetailLayout.commentMetaLine, color: palette.fgTertiary, wraps: false))
-            if let owner { metaText.addAttribute(.foregroundColor, value: palette.fgTertiary.withAlphaComponent(0.7), range: NSRange(location: (who as NSString).length + 1, length: (owner as NSString).length)) }
-            row.meta.attributedStringValue = metaText
+            row.meta.attributedStringValue = CommentView.meta(who, owner: owner, [content.time, c.editedAt != nil ? String(localized: "edited") : ""], palette: palette)
             // Right-click (CommentView.contextMenu): Copy Text; your own: Edit and Delete.
             if c.authorID == model.me {
                 let id = c.id
@@ -939,7 +970,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     /// The newest comment's bubble over the controls, while the comments are out of view.
     func drawLatestComment() {
-        guard let latest = shownComments.last, commentsOutOfView else {
+        guard !showsChat, let latest = shownComments.last, commentsOutOfView else {
             latestBubble.isHidden = true
             latestBubble.fade.isHidden = true
             return

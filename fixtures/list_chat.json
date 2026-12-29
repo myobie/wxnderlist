@@ -1,5 +1,5 @@
 {
-  "comment": "The rules of a list's chat (WxCore/ListChat.swift). unread: messages from others after both the last one read and my own membership. is_message: whether what's typed in the add field goes to the chat. preview: what shows beside the list while the chat is closed; arrived and now are seconds, arrived null means it was there already. agent_state: where an agent is with a message (Wx.ChatWork.state/5, WxCore's ChatWork): agent is asked by text (names are everyone's on the list), picked_up when it has picked it up, said its own messages in the chat (at, and answers: the message it names). live_until: its eyes move until then.",
+  "comment": "The rules of a list's chat (WxCore/ListChat.swift). unread: messages from others after both the last one read and my own membership. is_message: whether what's typed in the add field goes to the chat. preview: what shows beside the list while the chat is closed; arrived and now are seconds, arrived null means it was there already. agent_state: where an agent is with a message (Wx.ChatWork.state/5, WxCore's ChatWork): agent is asked by text (names are everyone's on the list), picked_up when it has picked it up, said its own messages in the chat (at, and answers: the message it names). live_until: its eyes move until then. status: the lines at a chat's end (WxCore's ChatStatus): messages are [id, seconds], work is per message what each agent is doing (working: until, in seconds). questions: what an empty chat offers to ask an agent (ChatQuestions). mentions: the parts of a text that name someone on the list.",
   "unread": [
     {"name": "an empty chat", "messages": [], "read_through": null, "joined": "01", "unread": []},
     {"name": "never read: everything from others", "messages": [["02", "ann"], ["03", "me"], ["04", "bob"]], "read_through": null, "joined": "01", "unread": ["02", "04"]},
@@ -61,6 +61,35 @@
       {"name": "it said something before", "author": "ann", "text": "@Claude plan the snacks", "pickup_from": "owner", "may_write": true, "picked_up": null, "said": [{"at": "2026-12-29T09:00:00.000Z", "answers": null}], "now": "2026-12-29T10:03:00.000Z", "state": "waiting"},
       {"name": "asked more than two weeks ago", "author": "ann", "text": "@Claude plan the snacks", "pickup_from": "owner", "may_write": true, "picked_up": null, "said": [], "now": "2027-01-12T10:00:01.000Z", "state": "none"},
       {"name": "picked up long ago", "author": "ann", "text": "@Claude plan the snacks", "pickup_from": "owner", "may_write": true, "picked_up": "2026-12-29T10:01:00.000Z", "said": [], "now": "2027-01-12T10:00:01.000Z", "state": "working", "live_until": "2026-12-29T10:11:00.000Z"}
+    ]
+  },
+  "status": [
+    {"name": "nothing asked", "messages": [["m1", 0]], "work": {}, "now": 10, "status": []},
+    {"name": "just asked", "messages": [["m1", 0]], "work": {"m1": [["claude", "waiting"]]}, "now": 10, "status": [["claude", "waiting"]]},
+    {"name": "not picked up for five minutes", "messages": [["m1", 0]], "work": {"m1": [["claude", "waiting"]]}, "now": 300, "status": [["claude", "not_picked_up"]]},
+    {"name": "the oldest one waiting counts", "messages": [["m1", 0], ["m2", 290]], "work": {"m1": [["claude", "waiting"]], "m2": [["claude", "waiting"]]}, "now": 300, "status": [["claude", "not_picked_up"]]},
+    {"name": "at work on one while another waits", "messages": [["m1", 0], ["m2", 5]], "work": {"m1": [["claude", "working", 600]], "m2": [["claude", "waiting"]]}, "now": 400, "status": [["claude", "working", 600]]},
+    {"name": "at work on two: its eyes move until the later", "messages": [["m1", 0], ["m2", 5]], "work": {"m1": [["claude", "working", 900]], "m2": [["claude", "working", 600]]}, "now": 400, "status": [["claude", "working", 900]]},
+    {"name": "answered", "messages": [["m1", 0], ["m2", 5]], "work": {"m1": [["claude", "answered"]]}, "now": 400, "status": []},
+    {"name": "takes work only from its owner", "messages": [["m1", 0]], "work": {"m1": [["claude", "not_taken"]]}, "now": 400, "status": [["claude", "not_taken"]]},
+    {"name": "not taken, and something was written since", "messages": [["m1", 0], ["m2", 5]], "work": {"m1": [["claude", "not_taken"]]}, "now": 400, "status": []},
+    {"name": "two agents, in the order asked", "messages": [["m1", 0], ["m2", 5]], "work": {"m1": [["robin", "waiting"]], "m2": [["claude", "working", 600]]}, "now": 10, "status": [["robin", "waiting"], ["claude", "working", 600]]}
+  ],
+  "questions": [
+    {"due": "2026-12-29", "today": "2026-12-29", "others": ["Ben"], "questions": ["What’s left for today?", "Split this between Ben and me", "What did we forget?"]},
+    {"due": "2026-12-30", "today": "2026-12-29", "others": ["Ben", "Cleo"], "questions": ["What’s left for tomorrow?", "Split this between us", "What did we forget?"]},
+    {"due": "2027-01-01", "today": "2026-12-29", "others": ["Ben"], "questions": ["What’s left for Friday?", "Split this between Ben and me", "What did we forget?"]},
+    {"due": "2027-01-05", "today": "2026-12-29", "others": [], "questions": ["What’s left to do?", "What should I do first?", "What did I forget?"]},
+    {"due": null, "today": "2026-12-29", "others": [], "questions": ["What’s left to do?", "What should I do first?", "What did I forget?"]}
+  ],
+  "mentions": {
+    "names": ["Ann Avery", "Ben Okafor", "Claude", "Garden Claude"],
+    "cases": [
+      ["@Claude split this", ["@Claude"]],
+      ["Ask (@Ben), or @garden claude.", ["@Ben", "@garden claude"]],
+      ["@Ben Okafor and @Ann Avery!", ["@Ben Okafor", "@Ann Avery"]],
+      ["Write to ann@example.com or @nobody", []],
+      ["", []]
     ]
   }
 }

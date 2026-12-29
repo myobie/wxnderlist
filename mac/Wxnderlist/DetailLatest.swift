@@ -520,6 +520,17 @@ final class CommentView: NSView {
     /// Your own comment's Edit Comment… and Delete Comment (nil on someone else's).
     var edit: (@MainActor () -> Void)?
     var delete: (@MainActor () -> Void)?
+    /// Told as the pointer comes and goes (a chat message shows its time meanwhile).
+    var onPoint: ((Bool) -> Void)? { didSet { updateTrackingAreas() } }
+    private(set) var isPointed = false { didSet { if isPointed != oldValue { onPoint?(isPointed) } } }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        if onPoint != nil { addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)) }
+    }
+    override func mouseEntered(with event: NSEvent) { isPointed = true }
+    override func mouseExited(with event: NSEvent) { isPointed = false }
 
     init(model: AppModel) {
         self.model = model
@@ -570,6 +581,15 @@ final class CommentView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { contextMenu() }
+
+    /// The line under a comment or message (11/14): who, an agent's owner after its name, dimmer still, and the rest.
+    static func meta(_ who: String, owner: String?, _ rest: [String], palette: Palette) -> NSAttributedString {
+        let words = ([who + (owner.map { " " + $0 } ?? "")] + rest.filter { !$0.isEmpty }).joined(separator: " · ")
+        let out = NSMutableAttributedString(string: words, attributes: DetailLayout.attributes(
+            palette.font(DetailLayout.commentMetaSize), line: DetailLayout.commentMetaLine, color: palette.fgTertiary, wraps: false))
+        if let owner { out.addAttribute(.foregroundColor, value: palette.fgTertiary.withAlphaComponent(0.7), range: NSRange(location: (who as NSString).length + 1, length: (owner as NSString).length)) }
+        return out
+    }
 
     /// A comment's text as drawn (13.5/19): links and inline Markdown from WxCore's CommentText,
     /// the same on every client. Links in the theme's link colour; bold and italic as the
@@ -651,12 +671,16 @@ final class CommentTextField: NSTextField {
     /// A link opens on the first click, even in a window in the background.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Told of a click on a link first: true when that was all (a chat's to-do links open here).
+    var onLink: ((URL) -> Bool)?
+
     /// Links clicked under bin/mac-check (which records them instead of opening a browser).
     nonisolated(unsafe) static var clicked: [String] = []
 
     /// A click on a link: the browser opens it (the field editor's own handling), or under
     /// mac-check it's recorded instead.
     @objc(textView:clickedOnLink:atIndex:) func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        if let url = link as? URL, onLink?(url) == true { return true }
         guard Checks.running else { return false }
         Self.clicked.append((link as? URL)?.absoluteString ?? "\(link)")
         return true

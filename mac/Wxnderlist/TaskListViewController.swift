@@ -92,7 +92,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     let shareButton = GlassButton()
     /// The list's ⋯: its menu (Group By, Sort By, History, Share, the list as text, Delete or Leave).
     let menuButton = GlassButton()
-    let people = NSStackView()
+    /// The list's people: a click opens its chat (Share on a server without chats).
+    let people = PeopleStack(TaskListViewController.headerStack)
+    /// Round them while the chat is open.
+    let peopleRim = NSView()
     let filterBar = PillRow()
     /// The pills scroll sideways when there are more than fit.
     let filterScroll = SidewaysScrollView()
@@ -368,11 +371,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         menuButton.toolTip = String(localized: "List options")
         menuButton.setAccessibilityLabel(String(localized: "List options"))
         menuButton.setAccessibilityIdentifier("list-menu")
-        people.orientation = .horizontal
-        people.spacing = -CGFloat(Self.headerStack.overlap)
-        let peopleClick = NSClickGestureRecognizer(target: self, action: #selector(shareCurrentList))
-        people.addGestureRecognizer(peopleClick)
-        people.toolTip = String(localized: "Members")
+        people.onClick = { [weak self] in self?.peopleClicked() }
+        peopleRim.wantsLayer = true
+        peopleRim.layer?.cornerRadius = Self.headerAvatar / 2 + 2
 
         filterBar.spacing = PillButton.gap
         filterBar.isHidden = true
@@ -394,12 +395,13 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         groupPill.target = self
         groupPill.action = #selector(showGroupMenu(_:))
         groupPill.setAccessibilityIdentifier("group-by")
-        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, people, filterBar, filterScroll, groupPill, queryField] {
+        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, peopleRim, people, filterBar, filterScroll, groupPill, queryField] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
         let root = NSView()
         root.addSubview(background)
         root.addSubview(titleLabel)
+        root.addSubview(peopleRim)
         root.addSubview(people)
         root.addSubview(shareButton)
         root.addSubview(menuButton)
@@ -440,6 +442,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             shareButton.heightAnchor.constraint(equalToConstant: 32),
             people.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -10),
             people.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            peopleRim.topAnchor.constraint(equalTo: people.topAnchor, constant: -2), peopleRim.bottomAnchor.constraint(equalTo: people.bottomAnchor, constant: 2),
+            peopleRim.leadingAnchor.constraint(equalTo: people.leadingAnchor, constant: -2), peopleRim.trailingAnchor.constraint(equalTo: people.trailingAnchor, constant: 2),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: people.leadingAnchor, constant: -12),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: menuButton.leadingAnchor, constant: -12),
             addWell.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: Self.addBelowTitle),
@@ -582,51 +586,25 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let here = Dictionary(model.present.map { ($0.userID, $0.idle) }, uniquingKeysWith: { a, b in a && b })
         func rank(_ id: String) -> Int { here[id].map { $0 ? 1 : 0 } ?? 2 }
         let shown = Array(others.sorted { (rank($0), $0) < (rank($1), $1) }.prefix(3))
-        let key = shown.map { "\($0):\(here[$0].map { $0 ? "idle" : "here" } ?? "away")" }
-        if people.identifier?.rawValue != key.joined(separator: ",") {
-            people.identifier = .init(key.joined(separator: ","))
-            people.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            for id in shown {
-                let avatar = AvatarView(model: model, size: Self.headerAvatar)
-                avatar.initialsSize = CGFloat(Self.headerStack.initialsSize)
-                avatar.userID = id
-                avatar.toolTip = switch here[id] {
-                case false?: String(localized: "\(model.member(id).plain) is here")
-                case true?: String(localized: "\(model.member(id).plain) is here (idle)")
-                case nil: model.member(id).plain
-                }
-                let box = NSView()
-                avatar.translatesAutoresizingMaskIntoConstraints = false
-                box.addSubview(avatar)
-                NSLayoutConstraint.activate([
-                    avatar.topAnchor.constraint(equalTo: box.topAnchor), avatar.bottomAnchor.constraint(equalTo: box.bottomAnchor),
-                    avatar.leadingAnchor.constraint(equalTo: box.leadingAnchor), avatar.trailingAnchor.constraint(equalTo: box.trailingAnchor),
-                ])
-                if let idle = here[id] {
-                    // A ring just outside the picture, with a gap of the background between.
-                    let ring = PresenceRing()
-                    ring.color = idle ? PresenceRing.idle : PresenceRing.active
-                    ring.setAccessibilityElement(true)
-                    ring.setAccessibilityLabel(idle ? "\(model.member(id).plain) is here (idle)" : "\(model.member(id).plain) is here")
-                    ring.translatesAutoresizingMaskIntoConstraints = false
-                    box.addSubview(ring)
-                    NSLayoutConstraint.activate([
-                        ring.centerXAnchor.constraint(equalTo: avatar.centerXAnchor), ring.centerYAnchor.constraint(equalTo: avatar.centerYAnchor),
-                        ring.widthAnchor.constraint(equalTo: avatar.widthAnchor, constant: 7), ring.heightAnchor.constraint(equalTo: avatar.heightAnchor, constant: 7),
-                    ])
-                }
-                people.addArrangedSubview(box)
-            }
-            // Each picture cut out of the one before it by a gap: a cut, not a ring of a
-            // colour, so it reads on any theme; little enough overlap
-            // that the initials of one partly under the next stay whole.
-            // The cut follows the next picture's shape: a hexagon in front of an agent.
-            for (box, nextID) in zip(people.arrangedSubviews, shown.dropFirst()) {
-                box.wantsLayer = true
-                let agent = (try? model.store.fetch(UserRecord.self, id: nextID))??.isAgent == true
-                box.layer?.mask = Self.cutout(Self.headerStack, next: agent ? .hexagon : .circle)
-            }
-        }
+        people.show(shown, here: here, model: model)
+        people.label = model.chatList == nil ? String(localized: "Members")
+            : String(localized: "Chat with \(others.map { model.member($0).plain }.formatted(.list(type: .and)))")
+        drawPeopleRim()
+    }
+
+    /// The people are drawn pressed while the list's chat is open.
+    func drawPeopleRim() {
+        let palette = model.palette
+        peopleRim.isHidden = people.isHidden || model.openChat == nil
+        peopleRim.layer?.backgroundColor = (palette.dark ? palette.fillHoverOnSelected : palette.fillPressed).cgColor
+        people.setAccessibilityValue(peopleRim.isHidden ? nil : String(localized: "Open"))
+    }
+
+    /// Opens the list's chat, or closes it; Share where there's none.
+    func peopleClicked() {
+        guard model.chatList != nil else { return shareCurrentList() }
+        model.chatOpen.toggle()
+        if !model.chatOpen { view.window?.makeFirstResponder(table) }
     }
 
     /// A mask for a stacked picture's box: everything (its presence ring too, a few points
@@ -1236,6 +1214,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     @objc func applyModelTaskSelection() {
+        drawPeopleRim()
         guard visibleSelectionIDs != model.selectedTaskIDs else { return }
         applyingSelection = true
         table.selectRowIndexes(selectionIndexes(model.selectedTaskIDs), byExtendingSelection: false)
