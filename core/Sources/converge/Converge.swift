@@ -35,6 +35,7 @@ struct Converge: AsyncParsableCommand {
     @Flag(name: .shortAndLong) var verbose = false
     @Option(help: "Print the sync log of one device, for example u1d1.") var trace: String?
     @Option(help: "Lose the answer to this many of 100 writes (after the server has done them).") var lose = 3
+    @Flag(help: "Each person's last device never asks for the Trash, as an app from before it.") var olderApps = false
     @Flag(help: "Self-test: corrupt one device's store before verifying. Every run should then fail.") var sabotage = false
 
     func run() async throws {
@@ -49,6 +50,7 @@ struct Converge: AsyncParsableCommand {
                 live: !noLive, verbose: verbose)
             harness.sabotage = sabotage
             harness.losing = lose
+            harness.olderApps = olderApps
             harness.trace = trace
             do {
                 let problems = try await harness.run(steps: steps)
@@ -102,9 +104,18 @@ actor LossyTransport: ApiTransport {
         rng = SeededRandom(seed: seed)
     }
 
+    /// As an app from before the Trash: never asks for it.
+    private(set) var withoutTrash = false
+
     func lose(_ percent: Int) { self.percent = percent }
+    func leaveOutTheTrash() { withoutTrash = true }
 
     func request(_ method: String, _ path: String, _ params: JSONValue) async throws -> JSONValue {
+        var params = params
+        if withoutTrash {
+            if path.hasPrefix("/trash") { throw ApiError(status: 404, body: ["error": "no_route"]) }
+            if var plain = params.objectValue { plain["trash"] = nil; params = .object(plain) }
+        }
         let reply = try await inner.request(method, path, params)
         if method != "GET", Int.random(in: 0..<100, using: &rng) < percent {
             lost += 1
@@ -146,6 +157,7 @@ struct Harness {
     var opCount = 0
     var sabotage = false
     var losing = 0
+    var olderApps = false
     var lost = 0
     var trace: String?
     /// One agent per user (its token): a server-side writer in their lists, as an agent
@@ -184,6 +196,7 @@ struct Harness {
             for d in 0..<devicesPerUser {
                 let transport = SocketTransport(baseURL: server, token: account.session.token, userID: account.session.userID)
                 let lossy = LossyTransport(transport, seed: seed &+ UInt64(devices.count))
+                if olderApps, d == devicesPerUser - 1 { await lossy.leaveOutTheTrash() }
                 let engine = try SyncEngine(store: try Store(), transport: lossy, userID: account.session.userID)
                 devices.append(Device(name: "u\(u)d\(d)", userIndex: u, engine: engine, transport: transport, lossy: lossy))
             }
@@ -823,8 +836,17 @@ struct Harness {
                 problems.append("\(device.name) to-do \(taskID) has \(pages.count) pages")
             }
             let account = accounts[device.userIndex]
-            let truth = try await serverSnapshot(for: account)
-            let local = try device.store.snapshot()
+            var truth = try await serverSnapshot(for: account)
+            var local = try device.store.snapshot()
+            if await device.lossy.withoutTrash {
+                // It shows no Trash: everything else has to be right.
+                let trashed = Set(truth.keys.filter { $0.hasPrefix("trash/") }.map { String($0.dropFirst(6)) })
+                let kept: (String, JSONValue) -> Bool = { key, value in
+                    !key.hasPrefix("trash/") && !(value["task_id"]?.stringValue.map(trashed.contains) ?? false)
+                }
+                truth = truth.filter(kept)
+                local = local.filter(kept)
+            }
             for key in Set(truth.keys).union(local.keys).sorted() where truth[key] != local[key] {
                 problems.append("\(device.name) \(key): server \(truth[key]?.description ?? "missing") / local \(local[key]?.description ?? "missing")")
                 let object = truth[key] ?? local[key]

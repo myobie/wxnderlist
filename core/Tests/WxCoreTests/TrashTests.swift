@@ -7,7 +7,9 @@ private actor TrashServer: ApiTransport {
     var rows: [String: [String: JSONValue]] = [:]
     var refusing: ApiError?
     var requests: [String] = []
+    var refusingDeletes = false
     func refuse(_ error: ApiError?) { refusing = error }
+    func refuseDeletes() { refusingDeletes = true }
     func forget(_ id: String) { rows[id] = nil }
     func change(_ id: String, _ key: String, _ value: JSONValue) {
         rows[id]![key] = value
@@ -17,6 +19,7 @@ private actor TrashServer: ApiTransport {
     func request(_ method: String, _ path: String, _ params: JSONValue) async throws -> JSONValue {
         requests.append("\(method) \(path)")
         let parts = path.split(separator: "/").map(String.init)
+        if refusingDeletes, method == "DELETE" { throw ApiError(status: 403, body: ["error": "forbidden"]) }
         if let refusing, parts.last == "restore" { throw refusing }
         func reply(_ id: String) -> JSONValue { ["object": .object(rows[id]!), "changes": [.object(rows[id]!)]] }
         if method == "POST", parts.count == 1 {
@@ -153,6 +156,27 @@ private actor TrashServer: ApiTransport {
         try await e.deleteTask(task.id)
         await #expect(throws: SyncEngine.EngineError.self) { try await e.deleteForGood(task.id) }
         #expect(try titles(e) == ["Pack"])
+    }
+
+    @Test("A delete the server refuses: the list is back, and not in the Trash too")
+    func refusedDelete() async throws {
+        let (e, server, task) = try await start()
+        await server.refuseDeletes()
+        try await e.deleteList(task.listID)
+        #expect(try titles(e) == ["Trip"])
+        try await e.pushPending()
+        #expect(try titles(e) == [])
+        #expect(try e.store.fetch(ListRecord.self, id: task.listID)?.title == "Trip")
+    }
+
+    @Test("What's left of a list I can't open any more goes, every kind of it")
+    func orphans() async throws {
+        let store = try Store()
+        try store.write { db in
+            try SubtaskRecord(id: "s", revision: 1, taskID: "t", listID: "gone", title: "Socks", completed: false, position: "a0", createdByID: nil).insert(db)
+            try SyncEngine.pruneOrphans(db, me: "me")
+        }
+        #expect(try store.fetchAll(SubtaskRecord.self).isEmpty)
     }
 
     @Test("Days left count down to one, and what the server is about to delete isn't shown")

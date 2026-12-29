@@ -633,6 +633,7 @@ struct IntegrationTests {
 
     @Test func aDeletedListIsInItsOwnersTrashAndComesBackWhole() async throws {
         let ann = try await Device.signIn("ann")
+        try await ann.engine.sync()
         let laptop = try await ann.anotherDevice(email: try ann.email())
         let list = try await ann.engine.createList(title: "Trip")
         let old = try await ann.engine.createTask(listID: list.id, title: "Old")

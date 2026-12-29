@@ -894,6 +894,8 @@ public actor SyncEngine {
                 try row.update(db)
             }
             try Store.clearPending(db, R.entityType, id)
+            // A refused delete: it's back, so it isn't in the Trash.
+            try db.execute(sql: "DELETE FROM trash WHERE id = ?", arguments: [id])
             try markWet(db, lists: lists)
             return true
         }
@@ -1425,10 +1427,9 @@ public actor SyncEngine {
         }
         try prune("DELETE FROM tasks WHERE list_id NOT IN (\(readable))", .task)
         try prune("DELETE FROM trash WHERE type = 'task' AND list_id NOT IN (\(readable))", .task)
-        try prune("DELETE FROM notes WHERE list_id NOT IN (\(readable))", .note)
-        try prune("DELETE FROM comments WHERE list_id NOT IN (\(readable))", .comment)
-        try prune("DELETE FROM files WHERE list_id NOT IN (\(readable))", .file)
-        try prune("DELETE FROM pages WHERE list_id NOT IN (\(readable))", .page)
+        for type in EntityType.allCases where type.isListChild && type != .task {
+            try prune("DELETE FROM \(type.table) WHERE list_id NOT IN (\(readable))", type)
+        }
         try prune("DELETE FROM list_memberships WHERE user_id != :me AND list_id NOT IN (\(readable))", .listMembership)
         try prune("DELETE FROM folder_memberships WHERE user_id != :me AND shared_folder_id NOT IN (\(anyFolder))", .folderMembership)
         try prune(
