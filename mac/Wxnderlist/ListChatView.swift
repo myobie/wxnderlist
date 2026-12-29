@@ -15,9 +15,11 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     let content = FlippedStackView()
     let empty = NSStackView()
     let well = FieldWell()
-    let field = NSTextField()
+    let field = MessageField()
     let send = NSButton(title: "", target: nil, action: nil)
     let mentionList = MentionList()
+    /// Where the box would be, for someone who can only view the list.
+    let readOnly = NSTextField(labelWithString: "")
     /// Esc in the box.
     var onClose: (() -> Void)?
 
@@ -43,9 +45,6 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     private lazy var wellHeight = well.heightAnchor.constraint(equalToConstant: DetailLayout.controls)
     private lazy var fieldTop = field.topAnchor.constraint(equalTo: well.topAnchor)
     private lazy var fieldBottom = field.bottomAnchor.constraint(equalTo: well.bottomAnchor)
-    /// The scroll ends above the box, or at the card's end for people who can only read.
-    private lazy var scrollToWell = scroll.bottomAnchor.constraint(equalTo: well.topAnchor, constant: -DetailLayout.controlsAbove)
-    private lazy var scrollToEnd = scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1)
 
     init(model: AppModel) {
         self.model = model
@@ -86,6 +85,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         field.drawsBackground = false
         field.focusRingType = .none
         field.delegate = self
+        field.linkTitle = { [model] in model.store.linkTitle($0) }
         field.target = self
         field.action = #selector(sendMessage)
         field.cell?.sendsActionOnEndEditing = false
@@ -103,7 +103,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             v.translatesAutoresizingMaskIntoConstraints = false
             well.addSubview(v)
         }
-        for v in [titleLabel, people, addButton, scroll, empty, well] as [NSView] {
+        for v in [titleLabel, people, addButton, scroll, empty, well, readOnly] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -121,6 +121,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             addButton.widthAnchor.constraint(equalToConstant: 24),
             addButton.heightAnchor.constraint(equalToConstant: 24),
             scroll.topAnchor.constraint(equalTo: topAnchor, constant: pad + Self.headerHeight),
+            scroll.bottomAnchor.constraint(equalTo: well.topAnchor, constant: -L.controlsAbove),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             content.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
@@ -132,6 +133,9 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             well.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad),
             well.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -pad),
             well.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -pad),
+            readOnly.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            readOnly.trailingAnchor.constraint(lessThanOrEqualTo: well.trailingAnchor),
+            readOnly.centerYAnchor.constraint(equalTo: well.bottomAnchor, constant: -L.controls / 2),
             wellHeight, fieldTop, fieldBottom,
             field.leadingAnchor.constraint(equalTo: well.leadingAnchor, constant: L.commentFieldLeft),
             field.trailingAnchor.constraint(equalTo: send.leadingAnchor, constant: -6),
@@ -187,9 +191,10 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         drawEmpty(pane, palette: palette)
         scroll.isHidden = pane.isEmpty
         well.isHidden = !pane.canWrite
-        scrollToWell.isActive = false
-        scrollToEnd.isActive = !pane.canWrite
-        scrollToWell.isActive = pane.canWrite
+        // (An empty chat says it in its own words.)
+        readOnly.isHidden = pane.canWrite || pane.isEmpty
+        readOnly.attributedStringValue = NSAttributedString(string: String(localized: "You can only view this list."), attributes: [
+            .font: palette.font(13), .foregroundColor: palette.fgSecondary])
         drawBox(pane, palette: palette)
 
         if opening {
@@ -417,15 +422,18 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
     private func drawBox(_ pane: ChatPane, palette: Palette) {
         well.fill = palette.fillArea
-        field.font = palette.font(14)
-        field.textColor = palette.fgPrimary
+        field.draw(palette)
         let line = NSMutableParagraphStyle()
         line.lineBreakMode = .byTruncatingTail
         field.placeholderAttributedString = NSAttributedString(string: String(localized: "Message \(pane.title)…"), attributes: [
             .foregroundColor: palette.detailActions, .font: palette.font(14), .paragraphStyle: line])
         // Another list's, or one that couldn't be sent: what's written comes from the model.
         let draft = model.chatDraft(pane.listID)
-        if field.stringValue != draft { field.stringValue = draft }
+        if field.markdown != draft {
+            field.markdown = draft
+            // (A bare link in it is a title now: kept that way, or each drawing would write it again.)
+            model.setChatDraft(field.markdown, pane.listID)
+        }
         drawSend()
         fitBox()
     }
@@ -475,7 +483,8 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         guard let pane else { return }
-        model.setChatDraft(field.stringValue, pane.listID)
+        field.typed()
+        model.setChatDraft(field.markdown, pane.listID)
         drawSend()
         fitBox()
         drawMentions()
@@ -484,33 +493,37 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     @objc func sendMessage() {
         mentionTyping = nil
         mentionList.hide()
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = field.markdown.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let pane, pane.canWrite, !text.isEmpty else { return }
-        field.stringValue = ""
+        field.markdown = ""
         drawSend()
         fitBox()
         model.sendMessage(text, to: pane.listID)
     }
 
-    /// The people "@…" at the caret could be, as a list above the box.
+    /// The people and to-dos "@…" at the caret could be, as a list above the box.
     func drawMentions() {
         guard let pane else { return }
-        let text = field.stringValue as NSString
-        let caret = field.currentEditor().map { text.substring(to: min($0.selectedRange.location, text.length)).count } ?? (text as String).count
-        let typing = Mention.typing(text as String, caret: caret)
+        let typing = Mention.typing(field.stringValue, caret: field.caret)
         let all = (try? model.store.mentionNames(inList: pane.listID, me: model.me)) ?? []
         let names = typing.map { t in Mention.offers(t.query, names: all).prefix(6).map { all[$0] } } ?? []
         let offers = typing.flatMap { Agents.offers(inList: pane.listID, model: model)?.typed($0.query) } ?? []
-        mentionTyping = names.isEmpty && offers.isEmpty ? nil : typing
+        let tasks = typing.flatMap { try? model.store.taskOffers($0.query, inList: pane.listID, names: all) } ?? []
+        mentionTyping = names.isEmpty && offers.isEmpty && tasks.isEmpty ? nil : typing
         let members = (try? model.store.mentionMembers(inList: pane.listID, me: model.me)) ?? [:]
         mentionList.show(names.map { MentionList.Name(name: $0, owner: members[$0]?.owner, spoken: members[$0]?.spoken) }
-            + offers.map { MentionList.Name(name: $0.title, offer: $0) }, palette: model.palette)
+            + offers.map { MentionList.Name(name: $0.title, offer: $0) }
+            + tasks.map { MentionList.Name(name: $0.title, task: $0.id) }, palette: model.palette)
     }
 
     private func pickMention(_ name: MentionList.Name) {
         guard let typing = mentionTyping, let pane else { return }
         mentionTyping = nil
         mentionList.hide()
+        if let id = name.task {
+            field.put(id, title: name.name, at: typing)
+            return wrote()
+        }
         guard let offer = name.offer else { return writeMention(name.name, at: typing) }
         Agents.pick(offer, inList: pane.listID, then: .mention(typing), model: model) { [weak self] agent in
             if self?.pane?.listID == pane.listID { self?.writeMention(agent, at: typing) }
@@ -518,9 +531,16 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     }
 
     private func writeMention(_ name: String, at typing: Mention.Typing) {
-        let done = Mention.write(name, in: field.stringValue, at: typing)
-        write(done.text)
-        field.currentEditor()?.selectedRange = NSRange(location: (String(done.text.prefix(done.caret)) as NSString).length, length: 0)
+        field.write(name, at: typing)
+        wrote()
+    }
+
+    /// The box was written in (not typed): the model keeps it, the caret stays where it was put.
+    private func wrote() {
+        guard let pane else { return }
+        model.setChatDraft(field.markdown, pane.listID)
+        drawBox(pane, palette: model.palette)
+        takeKeys()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

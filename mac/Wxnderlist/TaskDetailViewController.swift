@@ -41,7 +41,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// The card's top: up in the window's top row, or under the toolbar's own strip in full screen.
     var cardTop: NSLayoutConstraint!
     let commentsStack = NSStackView()
-    let commentField = NSTextField()
+    let commentField = MessageField()
     let sendComment = NSButton(title: String(localized: "Send"), target: nil, action: nil)
     /// The bottom bar: +, the comment box, ⋯ (laid out by hand so + can shrink away
     /// smoothly while a comment is written, and ⋯ becomes ×; see `drawCommentFocus`).
@@ -152,6 +152,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         commentField.focusRingType = .none
         commentField.font = .systemFont(ofSize: 14)
         commentField.delegate = self
+        commentField.linkTitle = { [model] in model.store.linkTitle($0) }
         // It wraps and grows with what's typed (up to about six lines).
         commentField.cell?.wraps = true
         commentField.cell?.isScrollable = false
@@ -495,8 +496,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         placeholder[.foregroundColor] = palette.fgTertiary
         titleField.placeholderAttributedString = NSAttributedString(string: String(localized: "Title"), attributes: placeholder)
         commentWell.fill = palette.fillArea
-        commentField.textColor = palette.fgPrimary
-        commentField.font = palette.font(14)
+        commentField.draw(palette)
         commentField.placeholderAttributedString = NSAttributedString(string: String(localized: "Add a comment…"), attributes: [.foregroundColor: palette.detailActions, .font: palette.font(14)])
         micButton.contentTintColor = palette.detailActions
         drawSend()
@@ -904,7 +904,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     func commentContents(_ task: TaskRecord, now: Date = Date()) -> [CommentContent] {
         ((try? model.store.comments(forTask: task.id)) ?? []).map { c in
             CommentContent(comment: c, author: model.member(c.authorID).name, authorOwner: model.member(c.authorID).owner, isMine: c.authorID == model.me,
-                           time: UUIDv7.date(of: c.id).map { RelativeTime.text($0, now: now) } ?? "")
+                           time: UUIDv7.date(of: c.id).map { RelativeTime.text($0, now: now) } ?? "", text: model.store.titled(c.text))
         }
     }
 
@@ -923,7 +923,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             // The comment, then "who · when" ("You" for your own).
             let row = CommentView(model: model)
             row.avatar.userID = c.authorID
-            row.text.attributedStringValue = CommentView.text(c.text, palette: palette)
+            row.text.attributedStringValue = CommentView.text(content.text, palette: palette)
             row.report = ReportPrompt.comment(c, store: model.store, me: model.me)
             let who = (content.isMine ? String(localized: "You") : content.author)
             let owner = content.isMine ? nil : content.authorOwner
@@ -1026,6 +1026,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         if (obj.object as? NSTextField) === commentField {
+            commentField.typed()
             sendComment.isEnabled = !commentField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
             drawSend()
             fitCommentBox()
@@ -1148,19 +1149,17 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     /// The people the comment's "@…" at the caret could be, as a list above the box.
     func drawMentions() {
-        let text = commentField.stringValue
-        let caret = (commentField.currentEditor()?.selectedRange.location).map { location in
-            (text as NSString).substring(to: min(location, (text as NSString).length)).count
-        } ?? text.count
-        let typing = task.flatMap { _ in Mention.typing(text, caret: caret) }
+        let typing = task.flatMap { _ in Mention.typing(commentField.stringValue, caret: commentField.caret) }
         let all = (task.flatMap { try? model.store.mentionNames(inList: $0.listID, me: model.me) }) ?? []
         let names = typing.map { t in Mention.offers(t.query, names: all).prefix(6).map { all[$0] } } ?? []
         // In a list with no agents: one of mine, or making one.
         let offers = typing.flatMap { t in task.flatMap { Agents.offers(inList: $0.listID, model: model) }?.typed(t.query) } ?? []
-        mentionTyping = names.isEmpty && offers.isEmpty ? nil : typing
+        let tasks = typing.flatMap { t in task.flatMap { try? model.store.taskOffers(t.query, inList: $0.listID, names: all, except: $0.id) } } ?? []
+        mentionTyping = names.isEmpty && offers.isEmpty && tasks.isEmpty ? nil : typing
         let members = (task.flatMap { try? model.store.mentionMembers(inList: $0.listID, me: model.me) }) ?? [:]
         mentionList.show(names.map { MentionList.Name(name: $0, owner: members[$0]?.owner, spoken: members[$0]?.spoken) }
-            + offers.map { MentionList.Name(name: $0.title, offer: $0) }, palette: model.palette)
+            + offers.map { MentionList.Name(name: $0.title, offer: $0) }
+            + tasks.map { MentionList.Name(name: $0.title, task: $0.id) }, palette: model.palette)
     }
 
     func pickMention(_ name: MentionList.Name) {
@@ -1173,17 +1172,21 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             }
             return
         }
+        if let id = name.task {
+            commentField.put(id, title: name.name, at: typing)
+            wroteMention()
+            return
+        }
         writeMention(name.name, at: typing)
     }
 
     func writeMention(_ name: String, at typing: Mention.Typing) {
-        let done = Mention.write(name, in: commentField.stringValue, at: typing)
-        commentField.stringValue = done.text
-        if let editor = commentField.currentEditor() {
-            editor.selectedRange = NSRange(location: (String(done.text.prefix(done.caret)) as NSString).length, length: 0)
-        } else {
-            view.window?.makeFirstResponder(commentField)
-        }
+        commentField.write(name, at: typing)
+        wroteMention()
+    }
+
+    private func wroteMention() {
+        if commentField.currentEditor() == nil { view.window?.makeFirstResponder(commentField) }
         mentionTyping = nil
         mentionList.hide()
         sendComment.isEnabled = true
@@ -1194,9 +1197,9 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     @objc func addComment() {
         mentionTyping = nil
         mentionList.hide()
-        let text = commentField.stringValue.trimmingCharacters(in: .whitespaces)
+        let text = commentField.markdown.trimmingCharacters(in: .whitespaces)
         guard let id = task?.id, !text.isEmpty else { return }
-        commentField.stringValue = ""
+        commentField.markdown = ""
         sendComment.isEnabled = false
         drawSend()
         // When it's drawn (the store tells the detail), the whole new comment scrolls into view.

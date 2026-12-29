@@ -239,7 +239,7 @@ extension Store {
             messages: messages.map { m in
                 let member = memberName(m.authorID), mine = m.authorID == me
                 return ChatPane.Message(id: m.id, authorID: m.authorID, author: mine ? String(localized: "You") : member?.name ?? String(localized: "Someone"),
-                                        owner: mine ? nil : member?.owner, isMine: mine, text: m.text, edited: m.editedAt != nil, written: m.writtenAt)
+                                        owner: mine ? nil : member?.owner, isMine: mine, text: titled(m.text), edited: m.editedAt != nil, written: m.writtenAt)
             },
             statuses: statuses, firstUnread: try unreadMessages(inList: listID).first?.id, canWrite: canWrite,
             agent: try asks.map(agent), questions: questions)

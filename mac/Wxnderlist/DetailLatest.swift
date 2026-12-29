@@ -773,7 +773,7 @@ final class LatestCommentBubble: NSView {
     func draw(_ comment: CommentContent, more: Int, palette: Palette) {
         avatar.userID = comment.comment.authorID
         // One line, without its marks ("**hi**" shows "hi").
-        let plain = CommentText.plain(comment.comment.text)
+        let plain = CommentText.plain(comment.text)
         text.attributedStringValue = NSAttributedString(string: plain.replacingOccurrences(of: "\n", with: " "),
                                                         attributes: DetailLayout.attributes(palette.font(13), line: 16, color: palette.fgPrimary, wraps: false))
         let author = comment.isMine ? String(localized: "You") : comment.author
