@@ -167,6 +167,13 @@ def test_server(r, what):
     return subprocess.run(["bin/test-server", what], cwd=ROOT, env=r.env, capture_output=True, text=True).stdout.strip()
 
 
+def waiting_for_permission():
+    """Whether macOS is asking someone at this Mac to allow UI tests ("Automation Mode": a password or Touch ID).
+    Until that's answered its test service answers nothing else, and every touch test waits two minutes at its end."""
+    service = subprocess.run(["pgrep", "-fx", "/usr/libexec/testmanagerd"], capture_output=True, text=True).stdout.split()
+    return any("enableAutomationMode" in subprocess.run(["sample", pid, "1"], capture_output=True, text=True).stdout for pid in service)
+
+
 def run():
     r = Run()
     print(f"full run of {r.sha[:7]} → {r.dir}", flush=True)
@@ -227,6 +234,11 @@ def run():
                 shutil.copytree(os.path.join(out, "ios-check"), os.path.join(r.dir, "ios-check-screens"), ignore=shutil.ignore_patterns("*.bmp", "cli"))
 
         def ios_touch(env=None):
+            if waiting_for_permission():
+                why = "not run: this Mac's screen has a question about allowing UI tests (Automation Mode). Answer or cancel it"
+                r.steps.append({"step": "ios-touch", "ok": False, "seconds": 0, "failures": [why]})
+                r.failures.append(("ios-touch", why))
+                return print(f"✗ ios-touch {why}", flush=True)
             failed = lambda t: [l.strip() for l in t.splitlines() if "failed" in l and "Test Case" in l]
             # First the iPad's, on one (the others are an iPhone's, and skip them).
             r.step("ios-touch-ipad", ["bin/ios-touch", "PadTests"], failed_lines=failed, env={"WX_SIMULATOR": "Wx Test iPad"})
