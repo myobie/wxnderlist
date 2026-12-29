@@ -286,6 +286,38 @@ struct ChatPaneTests {
         }
     }
 
+    @Test func howTheBubblesSitTogether() throws {
+        let number = { (v: JSONValue?) in v?.intValue.map(Double.init) }
+        let bubbles = try #require(file["bubbles"])
+        for c in try #require(bubbles["runs"]?.arrayValue) {
+            let authors = (c["authors"]?.arrayValue ?? []).compactMap(\.stringValue), places = ChatBubbles.places(authors)
+            let name = c["name"]?.stringValue ?? ""
+            func indexes(_ key: String) -> [Int] { (c[key]?.arrayValue ?? []).compactMap(\.intValue) }
+            #expect(places.indices.filter { places[$0].isFirst } == indexes("first"), "\(name)")
+            #expect(places.indices.filter { places[$0].isLast } == indexes("last"), "\(name)")
+            for face in ChatBubbles.Face.allCases {
+                #expect(places.indices.filter { face.isOn(places[$0]) } == indexes(face == .beside ? "last" : "first"), "\(name) \(face)")
+            }
+        }
+        for c in try #require(bubbles["corners"]?.arrayValue) {
+            let corners = ChatBubbles.corners(width: number(c["width"]) ?? 0, above: number(c["above"]), below: number(c["below"]))
+            #expect([corners.nearTop, corners.nearBottom, corners.farTop, corners.farBottom] == (c["corners"]?.arrayValue ?? []).compactMap(number), "\(c["name"]?.stringValue ?? "")")
+        }
+        for c in try #require(bubbles["max_width"]?.arrayValue).compactMap(\.arrayValue) {
+            #expect(ChatBubbles.maxWidth(chat: number(c[0]) ?? 0) == number(c[1]))
+        }
+    }
+
+    @Test func whoAndWhenAMessageWasWritten() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        func message(_ author: String, owner: String?, edited: Bool) -> ChatPane.Message {
+            ChatPane.Message(id: "1", authorID: "a", author: author, owner: owner, isMine: false, text: "", edited: edited, written: now.addingTimeInterval(-840))
+        }
+        let time = RelativeTime.text(now.addingTimeInterval(-840), now: now)
+        #expect(message("Ben Okafor", owner: nil, edited: false).who(now: now) == "Ben Okafor · \(time)")
+        #expect(message("Claude", owner: "Ann", edited: true).who(now: now) == "Claude, Ann’s agent · \(time) · edited")
+    }
+
     @Test func whatTheAddFieldsTextIs() throws {
         let names = (file["is_message"]?["names"]?.arrayValue ?? []).compactMap(\.stringValue)
         for c in try #require(file["add_mode"]?.arrayValue).compactMap(\.arrayValue) {
@@ -393,8 +425,7 @@ struct ChatPaneTests {
         }
         let pane = try #require(try store.chatPane(list: "l1", now: now))
         #expect(pane.messages.map(\.author) == ["Ben Okafor", "You"] && pane.messages.map(\.isMine) == [false, true])
-        #expect(pane.messages[0].meta(pointing: false, now: now) == "Ben Okafor")
-        #expect(pane.messages[0].meta(pointing: true, now: now).hasPrefix("Ben Okafor · "))
+        #expect(pane.messages[0].who(now: now).hasPrefix("Ben Okafor · "))
         #expect(pane.firstUnread == "n01")
         #expect(pane.statuses.map(\.text) == ["Claude hasn’t picked this up yet."])
         #expect(pane.questions.isEmpty)

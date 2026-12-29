@@ -33,6 +33,20 @@ import Testing
         }
     }
 
+    /// Your messages and other people's look different on every theme, and the text on them reads.
+    @Test func yourBubbleIsNotTheOthersOnEveryTheme() {
+        for theme in Theme.all {
+            for set in [theme.light, theme.dark] {
+                let c = set.colors, name = "\(theme.name) \(set.dark ? "dark" : "light")", apart = ColorTemplate.apart(c.myBubble, c.fillArea)
+                let text = ColorSystem.M.contrast(c.fgPrimary, c.myBubble), cool = ColorTemplate.areaIsAccented(c)
+                #expect(text >= 4, "\(name): \(text)")
+                #expect(cool == ["Mint", "Purple"].contains(theme.name), "\(name)")
+                // Everforest dark's text is too near its bubbles for the whole step: there the text comes first.
+                #expect(apart >= (cool || name == "Everforest dark" ? 0.035 : 0.05), "\(name): \(apart)")
+            }
+        }
+    }
+
     /// An empty checkbox and star stand out on a selected row of every theme, hovered too.
     @Test func emptyControlsShowOnSelectedRowsOfEveryTheme() {
         for theme in Theme.all {

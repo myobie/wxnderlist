@@ -17,10 +17,10 @@ public struct ChatPane: Equatable, Sendable {
         public let edited: Bool
         public let written: Date
 
-        /// The line under it. The time shows only while it's pointed at.
-        public func meta(pointing: Bool, now: Date) -> String {
-            [author + (owner.map { " " + $0 } ?? ""), edited ? String(localized: "edited") : nil, pointing ? RelativeTime.text(written, now: now) : nil]
-                .compactMap { $0 }.joined(separator: " · ")
+        /// Who wrote it (for an agent whose it is too) and when: shown while it's pointed at, and said by VoiceOver.
+        public func who(now: Date) -> String {
+            [owner.map { String(localized: "\(author), \($0)’s agent") } ?? author, RelativeTime.text(written, now: now), edited ? String(localized: "edited") : ""]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
         }
     }
 

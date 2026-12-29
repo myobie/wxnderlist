@@ -297,6 +297,8 @@ public struct ColorSet: Sendable, Equatable, Hashable {
         public private(set) var navFill = "", navText = "", navCount = ""
         /// The number beside the filled bubble of new comments (the bubble is `link`).
         public private(set) var unreadCount = ""
+        /// Behind your own messages in a chat. (Other people's are on `fillArea`.)
+        public private(set) var myBubble = ""
 
         init(_ set: ColorSet) {
             let v = set.resolved, dark = set.dark
@@ -356,6 +358,7 @@ public struct ColorSet: Sendable, Equatable, Hashable {
             navText = tinted ? ColorTemplate.accentInk(self, on: navFill) : navActive
             navCount = tinted ? navText : fgSecondary
             unreadCount = bright ? fgPrimary : link
+            myBubble = ColorTemplate.myBubble(self)
         }
 
         /// The derived colours by their names in the fixture (`derived`).
@@ -371,6 +374,7 @@ public struct ColorSet: Sendable, Equatable, Hashable {
                 "groupFill": groupFill, "groupText": groupText,
                 "emptyRule": emptyRule, "fillOnSelected": fillOnSelected, "fillHoverOnSelected": fillHoverOnSelected,
                 "navFill": navFill, "navText": navText, "navCount": navCount, "unreadCount": unreadCount,
+                "myBubble": myBubble,
             ]
         }
     }
