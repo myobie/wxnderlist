@@ -2,7 +2,7 @@ defmodule Wx.Export do
   @moduledoc """
   Everything a user can see, as one JSON document: their profile, settings,
   reminders and folders, and every list they can read with its to-dos, notes,
-  comments and file metadata (not file bytes; each file has a download route).
+  comments, chat messages and file metadata (not file bytes; each file has a download route).
   Personal fields of other people's memberships are masked as in sync.
   """
 
@@ -41,6 +41,7 @@ defmodule Wx.Export do
       tasks: encode(children.(Wx.Task)),
       notes: Enum.map(children.(Wx.Note), &Map.delete(Json.encode(&1), :body)),
       comments: encode(children.(Wx.Comment)),
+      messages: encode(children.(Wx.Message)),
       files: encode(children.(Wx.Attachment)),
       subtasks: encode(children.(Wx.Subtask)),
       item_links: encode(children.(Wx.ItemLink)),

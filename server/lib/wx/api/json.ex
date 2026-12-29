@@ -123,6 +123,11 @@ defmodule Wx.Api.Json do
     |> Map.merge(%{task_id: c.task_id, list_id: c.list_id, author_id: c.author_id, created_via: c.created_via, text: c.text, edited_at: datetime(c.edited_at)})
   end
 
+  def encode(%Wx.Message{} = m) do
+    base("message", m)
+    |> Map.merge(%{list_id: m.list_id, author_id: m.author_id, created_via: m.created_via, text: m.text, edited_at: datetime(m.edited_at)})
+  end
+
   def encode(%Wx.ItemLink{} = l) do
     base("item_link", l)
     |> Map.merge(%{task_id: l.task_id, other_task_id: l.other_task_id, list_id: l.list_id, other_list_id: l.other_list_id, created_by_id: l.created_by_id})
@@ -184,7 +189,8 @@ defmodule Wx.Api.Json do
   end
 
   def encode(%Wx.ListPreference{} = p) do
-    base("list_preference", p) |> Map.merge(%{user_id: p.user_id, list_id: p.list_id, sort: p.sort, manual_order: p.manual_order, group_by: p.group_by})
+    base("list_preference", p)
+    |> Map.merge(%{user_id: p.user_id, list_id: p.list_id, sort: p.sort, manual_order: p.manual_order, group_by: p.group_by, chat_read_through_id: p.chat_read_through_id})
   end
 
   @doc """
@@ -224,6 +230,7 @@ defmodule Wx.Api.Json do
   def type_of(%Wx.Note{}), do: "note"
   def type_of(%Wx.Page{}), do: "page"
   def type_of(%Wx.Comment{}), do: "comment"
+  def type_of(%Wx.Message{}), do: "message"
   def type_of(%Wx.Subtask{}), do: "subtask"
   def type_of(%Wx.ItemLink{}), do: "item_link"
   def type_of(%Wx.Link{}), do: "link"

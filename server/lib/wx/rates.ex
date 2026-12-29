@@ -228,6 +228,7 @@ defmodule Wx.Rates do
   def message(:report, wait), do: "Too many reports at once. Try again #{wait(wait)}."
   def message(:diagnostic, wait), do: "Too many diagnostic reports at once. Try again #{wait(wait)}."
   def message(:comment, wait), do: "Too many comments at once. Try again #{wait(wait)}."
+  def message(:message, wait), do: "Too many messages at once. Try again #{wait(wait)}."
   def message(:task, wait), do: "Too many new to-dos at once. Try again #{wait(wait)}."
   def message(:upload_bytes, wait), do: "Too much uploaded for now. Try again #{wait(wait)}."
   def message(:sign_in_email, wait), do: "Too many sign-in emails. Try again #{wait(wait)}."

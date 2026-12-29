@@ -24,6 +24,8 @@
   "name_length": 255,
   "position_length": 2000,
   "comment_length": 10000,
+  "messages_per_list": 5000,
+  "message_length": 10000,
   "document_bytes": 2000000,
   "file_bytes": 1000000000,
   "person_bytes": 5000000000

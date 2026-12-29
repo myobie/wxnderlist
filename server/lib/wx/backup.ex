@@ -10,7 +10,7 @@ defmodule Wx.Backup do
       settings, reminders, list preferences, read markers, folders, the lists
       you can read (with your memberships) and everything in them: to-dos,
       subtasks, notes (their whole document, so later edits still merge),
-      comments, files, item links, links, pages, and their history; plus `people`, the names
+      comments, chat messages, files, item links, links, pages, and their history; plus `people`, the names
       of everyone those rows mention.
     * `files/<file id>`: each file's bytes.
 
@@ -20,7 +20,7 @@ defmodule Wx.Backup do
   along as it was, because the other people aren't on the new server:
 
     * Shared lists and shared folders become your own (re-invite people there).
-    * Comments by others keep their text, written as you with "Name: " first.
+    * Comments and chat messages by others keep their text, written as you with "Name: " first.
     * A to-do assigned to someone else is unassigned; to you, stays yours.
     * History keeps who did it by name; reminders in the past are dropped;
       a completed repeating to-do comes back completed, without its repeat
@@ -166,6 +166,7 @@ defmodule Wx.Backup do
 
     tasks = children.(Wx.Task)
     comments = children.(Wx.Comment)
+    messages = children.(Wx.Message)
     history = Wx.History.Entry |> where([h], h.list_id in ^list_ids) |> order_by([h], h.created_at) |> Repo.all()
 
     data = %{
@@ -186,6 +187,7 @@ defmodule Wx.Backup do
       subtasks: encode(children.(Wx.Subtask)),
       notes: encode(children.(Wx.Note)),
       comments: encode(comments),
+      messages: encode(messages),
       files: encode(children.(Wx.Attachment)),
       item_links: encode(children.(Wx.ItemLink)),
       links: encode(children.(Wx.Link)),
@@ -195,7 +197,7 @@ defmodule Wx.Backup do
 
     people_ids =
       Enum.flat_map(tasks, &[&1.created_by_id, &1.assignee_id, &1.completed_by_id]) ++
-        Enum.map(comments, & &1.author_id) ++ Enum.map(history, & &1.actor_id)
+        Enum.map(comments, & &1.author_id) ++ Enum.map(messages, & &1.author_id) ++ Enum.map(history, & &1.actor_id)
 
     people =
       from(u in User, where: u.id in ^Enum.uniq(Enum.reject(people_ids, &is_nil/1)), select: {u.id, %{name: u.name}})
@@ -486,6 +488,19 @@ defmodule Wx.Backup do
         end)
       end)
 
+    # The lists' chats. A backup from before them has none; a server without them says so.
+    acc =
+      Enum.reduce(data["messages"] || [], acc, fn m, acc ->
+        cond do
+          refused?.(m["list_id"]) -> count.(acc, :messages, m["id"], :parent)
+          not MapSet.member?(lists_here, m["list_id"]) -> acc
+          not Wx.Messages.on?() -> count.(acc, :messages, m["id"], :no_chat)
+          true ->
+            text = if m["author_id"] == me, do: m["text"], else: "#{name.(m["author_id"])}: #{m["text"]}"
+            count.(acc, :messages, m["id"], post.("messages", %{"id" => id.(m["id"]), "list_id" => id.(m["list_id"]), "text" => text}))
+        end
+      end)
+
     acc =
       data["files"]
       |> Enum.filter(&(&1["state"] == "ready"))
@@ -568,7 +583,9 @@ defmodule Wx.Backup do
       Enum.reduce(data["list_preferences"], acc, fn p, acc ->
         if known?.(p["list_id"]) do
           order = for t <- p["manual_order"] || [], known?.(t), do: id.(t)
-          count.(acc, :list_orders, nil, post.("list_preferences", %{"id" => Wx.UUIDv7.generate(), "list_id" => id.(p["list_id"]), "sort" => p["sort"], "manual_order" => order, "group_by" => p["group_by"]}))
+          read = if known?.(p["chat_read_through_id"]), do: id.(p["chat_read_through_id"])
+          params = %{"id" => Wx.UUIDv7.generate(), "list_id" => id.(p["list_id"]), "sort" => p["sort"], "manual_order" => order, "group_by" => p["group_by"], "chat_read_through_id" => read}
+          count.(acc, :list_orders, nil, post.("list_preferences", params))
         else
           acc
         end
@@ -602,11 +619,12 @@ defmodule Wx.Backup do
   # Why something wasn't restored, in the server's words. Its parent's reason is said once, for the parent.
   defp reason(:parent), do: nil
   defp reason(:not_in_backup), do: "Some files' contents weren't in the backup."
+  defp reason(:no_chat), do: "This server doesn't have list chats."
   defp reason({:error, _status, %{message: message}}) when is_binary(message), do: message
   defp reason(_), do: "Something went wrong."
 
   # "Left out: 2 to-dos and 1 file. Your list is full." Every client shows it after the counts.
-  @skipped [folders: "folder", lists: "list", tasks: "to-do", subtasks: "subtask", notes: "note", comments: "comment", files: "file", links: "link between to-dos",
+  @skipped [folders: "folder", lists: "list", tasks: "to-do", subtasks: "subtask", notes: "note", comments: "comment", messages: "message", files: "file", links: "link between to-dos",
             web_links: "link", pages: "page", settings: "setting", reminders: "reminder", list_orders: "list order"]
   defp note(nil, _why), do: nil
 
