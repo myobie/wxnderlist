@@ -1426,6 +1426,10 @@ enum Snapshot {
                     // From here on nothing is sent or fetched, for checks of what the app does by itself.
                     await model.engine.setOffline(true)
                     Settle.noServer = true
+                case "inFront":
+                    // Above other windows: a covered one doesn't animate.
+                    controller.window?.level = .floating
+                    controller.window?.orderFrontRegardless()
                 case "sleep":
                     try? await Task.sleep(for: .milliseconds(Int(arg) ?? 300))
                 case "acceptInvitation": controller.tasks.acceptInvitation()

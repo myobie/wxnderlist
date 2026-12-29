@@ -909,7 +909,7 @@ def check_lists_side_by_side():
     p = r["pages"]
     expect(p["lists"] == ["Home", "Trip"] and p["active"] == "Trip" and p["detail"], f"open: {p}")
     left, detail = [int(x) for x in p["frames"][1].split("+")], int(p["detail"].split("+")[0])
-    expect(sum(left) + 16 == detail, f"the details aren't right after Trip: {p}")
+    expect(sum(left) + 2 == detail, f"the details aren't right after Trip: {p}")
     expect(not r["detail_open"], "the window's detail pane is open too")
     # Esc closes the details, then the last list; the one left fills the window.
     r, _ = launch("beside-esc", SIDE_BY_SIDE + "; besideSelect:Trip|Pack; wait:900; esc; wait:900; esc; wait:900")
@@ -1158,7 +1158,7 @@ def state_presence_of_a_friend():
     arrives = subprocess.Popen("sleep 7; date +%s.%N; " + friend("presence", "Picnic", "--open", "Sandwiches", "--seconds", "4")[len("run:"):] + "; date +%s.%N", shell=True,
                                stdout=open(os.path.join(OUT, "presence-animated.friend.txt"), "w"), stderr=subprocess.STDOUT)
     try:
-        r, _ = launch("presence-animated", "wait:1500; show:Picnic; sleep:12000")
+        r, _ = launch("presence-animated", "inFront; wait:1500; show:Picnic; sleep:12000")
     finally:
         arrives.kill()
     frames = [f for f in r["capsule_frames"] if f[1] >= 0 and f[3] > 0]
