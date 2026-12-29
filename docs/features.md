@@ -94,7 +94,7 @@ What Wxnderlist does, and where: on the Mac, the iPhone and iPad, and the web. "
 | Notifications | Mac · iPhone | Pushes for invitations, assignments, comments, mentions and joins, when the server has them set up ([push.md](push.md)). Reminders ring on the device itself. |
 | Email | Mac · iPhone · web | The same events, for people without a device that gets pushes; invitations are always emailed. |
 | Notification settings | Mac · iPhone · web | Email on or off, and separately reminders, comments and mentions, and activity in shared lists. |
-| Report and block | Mac · iPhone · web · Android | Block a person; report an invitation, a comment or a person. |
+| Report and block | Mac · iPhone · web · Android | Block a person; report an invitation, a comment, a chat message or a person. |
 
 ### Report and block
 
