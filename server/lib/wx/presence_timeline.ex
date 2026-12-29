@@ -10,7 +10,7 @@ defmodule Wx.PresenceTimeline do
   # People found on opening a list appear as they are, without arriving.
   @long_ago 0
   @settle 1.0
-  @vanish 0.22
+  @vanish 0.4
   @leave 0.24
 
   defstruct list_id: nil, settle_until: 0, capsules: %{}

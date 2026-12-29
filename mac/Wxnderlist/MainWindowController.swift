@@ -188,8 +188,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     /// The detail pane is open while one to-do is selected.
     @objc func taskSelectionChanged() {
         // It slides in (and out); in snapshots and with Reduce Motion it just appears.
-        detailPane.follow(animated: window?.isKeyWindow == true && !Motion.reduced && !Checks.running)
+        detailPane.follow(animated: slides?() ?? (window?.isKeyWindow == true && !Motion.reduced && !Checks.running))
     }
+    /// Whether the pane slides, for tests (their windows are never key).
+    var slides: (() -> Bool)?
     private lazy var detailPane = DetailPane(item: detailItem) { [weak self] in
         guard let self else { return false }
         return model.selectedTaskIDs.count == 1 && !pages.detailInPages
@@ -436,7 +438,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     /// Search for something (a tapped #tag): its results.
     @objc func searchFor(_ note: Notification) {
         guard let q = note.userInfo?["query"] as? String else { return }
-        model.selection = .search(q)
+        model.search(q)
     }
 
     // MARK: Toolbar

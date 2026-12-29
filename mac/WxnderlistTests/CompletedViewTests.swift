@@ -73,6 +73,38 @@ import WxCore
         #expect(pills(f) == "#home" && rows(f) == ["# #home", "Fence #home"])
     }
 
+    @Test func withItsSearchChangedPillsAndGroupsAreOfWhatItFinds() async throws {
+        let f = try await completed(["Fence #home", "Paint #home #shop", "Bread #shop"])
+        defer { f.close() }
+        try await group(f, .tag)
+        // Being changed, not saved yet: the list follows, and so do its pills.
+        f.model.editQuery(of: .smart(.completed))
+        f.model.look(for: ItemQuery("is:completed tag:home"))
+        draw(f)
+        let found = ["# #home", "Paint #home #shop", "Fence #home", "# #shop", "Paint #home #shop"]
+        #expect(pills(f) == "#home #shop" && rows(f) == found)
+        f.model.endEditingQuery()
+        try await f.model.engine.setQuery(.completed, ItemQuery("is:completed tag:home"))
+        draw(f)
+        #expect(pills(f) == "#home #shop" && rows(f) == found)
+        f.model.itemFilter = .tag("shop")
+        draw(f)
+        #expect(pills(f) == "× #shop" && !rows(f).contains("Fence #home") && !rows(f).contains("Bread #shop"))
+        // Nothing found: no pills, and no completed heading.
+        try await f.model.engine.setQuery(.completed, ItemQuery("is:completed tag:garden"))
+        draw(f)
+        #expect(pills(f) == "" && !rows(f).contains { $0.hasPrefix("#") || $0 == "Completed ▸" })
+    }
+
+    @Test func aSearchForWhatsCompletedIsNotGroupedAndHasNoPills() async throws {
+        let f = try await completed(["Fence #home", "Bread #shop"])
+        defer { f.close() }
+        try await group(f, .tag)
+        f.model.search("is:completed")
+        draw(f)
+        #expect(pills(f) == "" && rows(f) == ["Bread #shop", "Fence #home"])
+    }
+
     @Test func nothingIsDraggedToAnotherGroup() async throws {
         let f = try await completed(["Fence #home", "Milk #shop"])
         defer { f.close() }

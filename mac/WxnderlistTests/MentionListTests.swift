@@ -12,13 +12,13 @@ import WxCore
     @Test func theFirstIsChosenAndUpAndDownGoRound() {
         let list = MentionList()
         list.show(three, palette: palette)
-        #expect(list.chosenName == "Ann Avery")
+        #expect(list.chosenName?.name == "Ann Avery")
         list.move(1)
-        #expect(list.chosenName == "Ben Bishop")
+        #expect(list.chosenName?.name == "Ben Bishop")
         list.move(1); list.move(1)
-        #expect(list.chosenName == "Ann Avery")
+        #expect(list.chosenName?.name == "Ann Avery")
         list.move(-1)
-        #expect(list.chosenName == "Cleo Castillo")
+        #expect(list.chosenName?.name == "Cleo Castillo")
         // Only the chosen row is drawn chosen.
         #expect(list.rows.map { ($0 as? MentionList.Row)?.chosen } == [false, false, true])
     }
@@ -28,9 +28,9 @@ import WxCore
         list.show(three, palette: palette)
         list.move(1)
         list.show(three, palette: palette)
-        #expect(list.chosenName == "Ben Bishop")
+        #expect(list.chosenName?.name == "Ben Bishop")
         list.show(Array(three.prefix(2)), palette: palette)
-        #expect(list.chosenName == "Ann Avery")
+        #expect(list.chosenName?.name == "Ann Avery")
     }
 
     @Test func itIsSolidAndHidesWithNoNames() {
@@ -47,7 +47,7 @@ import WxCore
     @Test func anAgentShowsWhoseItIsAndAClickPicksIt() {
         let list = MentionList()
         var picked: String?
-        list.onPick = { picked = $0 }
+        list.onPick = { picked = $0.name }
         list.show([MentionList.Name(name: "Claude for Wx", owner: "Ann", spoken: "Claude for Wx, Ann's agent")], palette: palette)
         let row = list.rows.first as? MentionList.Row
         #expect(row?.title == "@Claude for Wx Ann")

@@ -1,0 +1,16 @@
+{
+  "about": "What Assign, and typing @ in a comment, offer in a list with no agents (WxCore AgentOffer, Wx.AgentOffers): your own agents, or making one. `typed`: what's after the @ (null: Assign, which offers them all).",
+  "cases": [
+    { "name": "yours, in their order", "mine": ["Robin", "Garden Claude"], "list_has_agents": false, "can_add": true, "typed": null, "offers": ["Add Robin…", "Add Garden Claude…"] },
+    { "name": "none yet: make one", "mine": [], "list_has_agents": false, "can_add": true, "typed": null, "offers": ["Add an Agent…"] },
+    { "name": "one is on the list already", "mine": ["Robin"], "list_has_agents": true, "can_add": true, "typed": null, "offers": [] },
+    { "name": "you can't add to it (view only, or the Inbox)", "mine": ["Robin"], "list_has_agents": false, "can_add": false, "typed": null, "offers": [] },
+    { "name": "just the @", "mine": ["Robin", "Garden Claude"], "list_has_agents": false, "can_add": true, "typed": "", "offers": ["Add Robin…", "Add Garden Claude…"] },
+    { "name": "a name begun", "mine": ["Robin", "Garden Claude"], "list_has_agents": false, "can_add": true, "typed": "ro", "offers": ["Add Robin…"] },
+    { "name": "its second word", "mine": ["Robin", "Garden Claude"], "list_has_agents": false, "can_add": true, "typed": "cla", "offers": ["Add Garden Claude…"] },
+    { "name": "someone else", "mine": ["Robin"], "list_has_agents": false, "can_add": true, "typed": "ben", "offers": [] },
+    { "name": "none yet, just the @", "mine": [], "list_has_agents": false, "can_add": true, "typed": "", "offers": ["Add an Agent…"] },
+    { "name": "none yet, asking for one", "mine": [], "list_has_agents": false, "can_add": true, "typed": "Age", "offers": ["Add an Agent…"] },
+    { "name": "none yet, a person's name", "mine": [], "list_has_agents": false, "can_add": true, "typed": "an", "offers": [] }
+  ]
+}

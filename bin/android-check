@@ -678,6 +678,14 @@ def share_sheet():
     oracle("share", "list:Garden", setup=setup, touch=touch, expect=("Water the roses",), absent=("Invite People",))
 
 
+def changed_smart_list():
+    """A smart list changed on the Mac: the rows follow, and a line at the top says what it shows."""
+    oracle("changed-smart", "smart:today",
+           setup=lambda cli: (cli("add", "Inbox", "Pay rent", "--due", "today"), cli("add", "Inbox", "Call mom", "--due", "today", "--star")),
+           remote=lambda cli: cli("set", "smart_query.today", "?due:today is:starred"),
+           expect=("Shows: Due today, Starred", "Call mom"), absent=("Pay rent",))
+
+
 def new_agent_for_a_list():
     """Share ▸ Add an Agent ▸ a name: its page has the setup prompt and asks to add it to that list; Add puts it
     there, and its × (which asks too) takes it off."""
@@ -706,6 +714,33 @@ def new_agent_for_a_list():
         tap("Done")
 
     oracle("agent", "list:Garden", setup=setup, touch=touch, expect=("Water the roses",), absent=("Add an Agent",))
+
+
+def agent_offered():
+    """In a list with no agents, typing @ and Assign To offer yours and ask first: Cancel adds nothing, Add puts it
+    on the list, and writes its name in the comment. Once it's on, it's someone to assign like anyone else."""
+    def setup(cli):
+        cli("list", "add", "Garden")
+        cli("add", "Garden", "Water the roses")
+        cli("agent", "create", "Robin")
+
+    def touch():
+        tap("Add a comment…")
+        time.sleep(1)
+        adb("shell", "input", "text", "Hi%s@ro")
+        settled("offer (@)", expect=("Add Robin…",))
+        tap("Add Robin…")
+        settled("offer (asked)", expect=("Add Robin?", "Add Robin to “Garden”? It can see and edit everything in this list."))
+        tap("Cancel")
+        settled("offer (cancelled)", expect=("Add Robin…",), absent=("Add Robin?",))
+        tap("Add Robin…")
+        tap("Add")
+        settled("offer (mentioned)", expect=("Hi @Robin",), absent=("Add Robin…",))
+        tap("Send")
+        time.sleep(1)
+        hide_keyboard()
+
+    oracle("offer", "task:Water the roses", setup=setup, touch=touch, expect=("Hi @Robin",))
 
 
 def side_by_side():
@@ -773,7 +808,7 @@ def wx_titles(cli, place):
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
          complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
-         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, new_agent_for_a_list, side_by_side, account_pages, guest_deleted]
+         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, new_agent_for_a_list, agent_offered, side_by_side, account_pages, guest_deleted]
 
 
 def main():

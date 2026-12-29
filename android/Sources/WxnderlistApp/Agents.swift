@@ -247,6 +247,10 @@ struct AgentScreen: View {
                         }
                         .buttonStyle(.borderedProminent)
                         Text(prompt).font(.caption).monospaced().lineLimit(8)
+                        // It changes here the moment `wx` signs in as it.
+                        let connected = d.isConnected(agent)
+                        Text(connected ? AgentSetup.connected : AgentSetup.waiting(agent.name))
+                            .font(.footnote).foregroundStyle(connected ? Color.green : Color.secondary)
                     }
                     if let token {
                         Text(token).font(.footnote).monospaced()
@@ -316,7 +320,7 @@ struct AgentScreen: View {
         }
         .settingsPage(session)
         .navigationTitle(agent?.name ?? "Agent")
-        .task(id: session.version) { await load() }
+        .task(id: "\(session.version) \(session.accountVersion)") { await load() }
         .onDisappear { if let agent { rename(agent) } }
         .alert("Delete \(agent?.name ?? "")?", isPresented: $deleting) {
             Button("Delete Agent", role: .destructive) {

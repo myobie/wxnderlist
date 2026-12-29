@@ -261,9 +261,12 @@ defmodule Wx.SignInLinkTest do
       view |> element("#add-device") |> render_click()
       new = shown(view)
       assert new != old
+      # The page passes it on to the pane with a message of its own: drawn once, that one has been sent.
       send(view.pid, {:device_expired, old})
+      render(view)
       assert shown(view) == new
       send(view.pid, {:device_expired, new})
+      render(view)
       refute render(view) =~ "device-link-value"
     end
 

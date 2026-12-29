@@ -330,7 +330,7 @@ def pixels(png):
 # far more (text is ~100+): count a pixel as different past this.
 TOLERANCE = 48
 # The status bar isn't the app's: iOS picks its colour by sampling what's under it.
-STATUS_BAR_ROWS = 150
+STATUS_BAR_ROWS = 156  # The camera cutout ends at row 152; the simulator leaves it out of some pictures.
 # Nor is the home indicator: iOS shows it for a while after switching apps (a check that
 # opened Safari) and hides it otherwise. It sits 25 to 39 pixels above the bottom edge;
 # the app draws nothing there but its background.
@@ -426,6 +426,15 @@ def state_leave_ask_follows_a_rename():
 def state_smart_list_from_another_device():
     oracle("smart", "smart:today", "route:smart:today; wait:1500; remote",
            remote=lambda cli: (cli("add", "Inbox", "Pay rent", "--due", "today"), cli("add", "Inbox", "Call mom", "--due", "today", "--star")))
+
+
+def state_changed_smart_list_from_another_device():
+    # A smart list changed on the Mac: the rows follow, and a line at the top says what it shows.
+    live, _, _ = oracle("changed-smart", "smart:today", "route:smart:today; wait:1500; remote",
+                        setup=lambda cli: (cli("add", "Inbox", "Pay rent", "--due", "today"), cli("add", "Inbox", "Call mom", "--due", "today", "--star")),
+                        remote=lambda cli: cli("set", "smart_query.today", "?due:today is:starred"))
+    expect(live["smart_search"] == "Due today, Starred", f"the line at the top says {live['smart_search']!r}")
+    expect(live["smart_titles"] == ["Call mom"], f"Today shows {live['smart_titles']}")
 
 
 def state_tomorrow_comes_and_goes():
@@ -639,6 +648,22 @@ def serve_link_page():
     server = socketserver.TCPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{server.server_address[1]}/page.html?{TAG}", server.shutdown
+
+
+def state_overview_from_another_device():
+    # A list pulled down, with the lists at hand beside it: a to-do added to the one beside it and a list
+    # renamed elsewhere show there, and one deleted elsewhere drops out. Then All lists, the same way.
+    def setup(cli):
+        for l in ("Groceries", "Trip", "Films"):
+            cli("list", "add", l)
+        cli("add", "Groceries", "Milk")
+    live, fresh, _ = oracle("overview", "overview:Trip", "route:list:Groceries; route:list:Trip; route:list:Films; route:overview:Trip; wait:1500; remote; wait:1500", setup=setup,
+                            remote=lambda cli: (cli("add", "Groceries", "Oats"), cli("list", "rename", "Groceries", "Weekly shop"), cli("list", "rm", "Films", "--yes")))
+    for r in (live, fresh):
+        expect(r["at_hand"] == ["Weekly shop", "Trip"], f"the lists at hand: {r['at_hand']}")
+    expect(live["deck_stage"] == 1, f"a change from elsewhere closed the overview: {live['deck_stage']}")
+    oracle("alllists", "all-lists:Trip", "route:list:Trip; route:all-lists:Trip; wait:1500; remote; wait:1500", setup=setup,
+           remote=lambda cli: cli("add", "Films", "The long one"))
 
 
 def state_link_preview():
@@ -875,8 +900,8 @@ def history_draws_like_activity():
     expect(r["automation_problems"] == [], f"the app couldn't: {r['automation_problems']}")
 
 
-ORACLES = [state_comment_from_another_device, state_page_from_another_device, state_detail_keeps_a_remote_rename,
-           state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_tomorrow_comes_and_goes,
+ORACLES = [state_comment_from_another_device, state_overview_from_another_device, state_page_from_another_device, state_detail_keeps_a_remote_rename,
+           state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_changed_smart_list_from_another_device, state_tomorrow_comes_and_goes,
            state_theme_from_another_device, state_settings_from_another_device, state_account_from_another_device, state_agents_settings_from_another_device, state_subtasks_from_another_device, state_mixed_from_another_device, due_plan_and_ribbon, state_detail_like_the_mac, state_link_from_another_device, links_on_a_todo, state_home_in_a_serif_theme, state_row_counts_from_another_device,
            state_presence_of_a_friend, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
 
@@ -1301,6 +1326,11 @@ def completed_pills_and_groups():
     me("done", "Order firewood #home", "--undo")
     r = launch("completed-reopened", route="smart:completed", actions="wait:1500; route:smart:completed; wait:300", email=email)
     expect(r["row_lines"] == by_day[:-2], f"opened again: {r['row_lines']}")
+    # Its search changed: the line at the top, the rows, the pills and the groups are all of what it finds.
+    me("set", "smart_query.completed", "?is:completed tag:home")
+    r = launch("completed-changed", route="smart:completed", actions="wait:1500; route:smart:completed; wait:300", email=email)
+    expect("home" in r["smart_search"] and r["filter_pills"] == ["#home"], f"changed, Completed says {r['smart_search']!r} with the pills {r['filter_pills']}")
+    expect(r["row_lines"] == ["# Yesterday", titles[2], "# Previous 7 days", titles[4]], f"changed, Completed shows {r['row_lines']}")
 
 
 def tomorrow_smart_list():

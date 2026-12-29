@@ -322,6 +322,10 @@ extension Notification.Name {
     static let showToast = Notification.Name("WxShowToast")
     /// userInfo: "query" (String).
     static let searchFor = Notification.Name("WxSearchFor")
+    /// Search was clicked in the sidebar: its field takes the keys.
+    static let typeSearch = Notification.Name("WxTypeSearch")
+    /// A search was just saved: its row in the sidebar is named in place.
+    static let nameSavedSearch = Notification.Name("WxNameSavedSearch")
 }
 
 extension AppModel {

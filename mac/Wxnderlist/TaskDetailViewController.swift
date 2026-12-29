@@ -1124,14 +1124,29 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         let typing = task.flatMap { _ in Mention.typing(text, caret: caret) }
         let all = (task.flatMap { try? model.store.mentionNames(inList: $0.listID, me: model.me) }) ?? []
         let names = typing.map { t in Mention.offers(t.query, names: all).prefix(6).map { all[$0] } } ?? []
-        mentionTyping = names.isEmpty ? nil : typing
+        // In a list with no agents: one of mine, or making one.
+        let offers = typing.flatMap { t in task.flatMap { Agents.offers(inList: $0.listID, model: model) }?.typed(t.query) } ?? []
+        mentionTyping = names.isEmpty && offers.isEmpty ? nil : typing
         let members = (task.flatMap { try? model.store.mentionMembers(inList: $0.listID, me: model.me) }) ?? [:]
-        mentionList.show(names.map { MentionList.Name(name: $0, owner: members[$0]?.owner, spoken: members[$0]?.spoken) }, palette: model.palette)
+        mentionList.show(names.map { MentionList.Name(name: $0, owner: members[$0]?.owner, spoken: members[$0]?.spoken) }
+            + offers.map { MentionList.Name(name: $0.title, offer: $0) }, palette: model.palette)
     }
 
-    func pickMention(_ name: String) {
+    func pickMention(_ name: MentionList.Name) {
         guard let typing = mentionTyping else { return }
-        let done = Mention.complete(commentField.stringValue, typing, name: name)
+        if let offer = name.offer, let task {
+            mentionTyping = nil
+            mentionList.hide()
+            Agents.pick(offer, inList: task.listID, then: .mention(typing), model: model) { [weak self] agent in
+                if self?.task?.id == task.id { self?.writeMention(agent, at: typing) }
+            }
+            return
+        }
+        writeMention(name.name, at: typing)
+    }
+
+    func writeMention(_ name: String, at typing: Mention.Typing) {
+        let done = Mention.write(name, in: commentField.stringValue, at: typing)
         commentField.stringValue = done.text
         if let editor = commentField.currentEditor() {
             editor.selectedRange = NSRange(location: (String(done.text.prefix(done.caret)) as NSString).length, length: 0)
@@ -1201,7 +1216,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
 /// A stack view whose content starts at the top when it's a scroll view's document.
 final class FlippedStackView: NSStackView {
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// Told after each layout (the detail places its comments below the fold from it).
     var onLayout: (() -> Void)?
     override func layout() {
@@ -1303,7 +1318,7 @@ extension TaskDetailViewController {
             "header": frame(header),
             "scroll": frame(scroll),
             "controls": frame(commentRow), "plus": frame(plusButton), "field": frame(commentWell), "options": frame(optionsButton),
-            "mentions": mentionList.isHidden ? [] : mentionList.names.map { "@" + $0.name },
+            "mentions": mentionList.isHidden ? [] : mentionList.names.map(\.words),
             "mention_chosen": mentionList.isHidden ? -1 : mentionList.chosen,
             "mention_list": frame(mentionList),
             "comment_text": commentField.stringValue,

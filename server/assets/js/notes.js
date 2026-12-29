@@ -165,6 +165,12 @@ export const CommentBar = {
   }
 }
 
+// A comment half written stays as it's typed when the page is drawn again: LiveView leaves only the
+// focused field alone. Another to-do's box starts empty.
+export function keepDraft(from, to) {
+  if (from.id === "comment-text" && from.dataset.task === to.dataset.task) to.value = from.value
+}
+
 export const GrowingField = {
   mounted() {
     const fit = () => {
@@ -174,7 +180,9 @@ export const GrowingField = {
     this.el.addEventListener("input", fit)
     // A comment's @-mentions: its list of names takes the keys first while it shows.
     const list = this.el.dataset.mentions && this.el.form && this.el.form.querySelector(".wx-mentions")
-    const mentionKeys = list ? attachMentions(this.el, list) : () => false
+    const mentions = list && attachMentions(this.el, list, agent => this.pushEvent("ask_agent", {agent, for: "mention"}))
+    const mentionKeys = mentions ? mentions.keys : () => false
+    if (mentions) this.handleEvent("mention", ({name}) => mentions.mention(name))
     this.el.addEventListener("keydown", e => {
       if (mentionKeys(e)) return
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {

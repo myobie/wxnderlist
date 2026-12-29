@@ -80,6 +80,13 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     lazy var fieldToMic = addField.trailingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -8)
     lazy var fieldToChip = addField.trailingAnchor.constraint(equalTo: chipBar.leadingAnchor, constant: -6)
     let addWell = FieldWell()
+    /// In a search, where the add field is elsewhere.
+    let queryField = QueryField()
+    lazy var wellHeight = addWell.heightAnchor.constraint(equalToConstant: 44)
+    /// A search's: keeps it in the sidebar, or keeps what's changed. And ×: empties it, or puts it back.
+    let saveSearchButton = PillButton()
+    let clearSearchButton = RoundPillButton()
+    let defaultSearchButton = PillButton()
     /// The add field's +: in a mixed list, a menu (To-do, Page, Files…).
     let addIcon = NSButton()
     let shareButton = GlassButton()
@@ -132,6 +139,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// each in a layer of its own until then, by to-do.
     var dragBeganAt: CFTimeInterval = 0
     var liftLayers: [String: CALayer] = [:]
+    var systemPlacesPictures = DragLook.systemPlacesPictures
     /// The drag's own pictures have taken over from those layers.
     var lifted = false
     /// How far the pointer had moved at the last tick of the drag.
@@ -386,7 +394,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         groupPill.target = self
         groupPill.action = #selector(showGroupMenu(_:))
         groupPill.setAccessibilityIdentifier("group-by")
-        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, people, filterBar, filterScroll, groupPill] {
+        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, people, filterBar, filterScroll, groupPill, queryField] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
         let root = NSView()
@@ -400,6 +408,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         root.addSubview(addField)
         root.addSubview(micButton)
         root.addSubview(chipBar)
+        root.addSubview(queryField)
+        setUpSearch()
         root.addSubview(scroll)
         filterScroll.documentView = filterBar
         root.addSubview(filterScroll)
@@ -435,7 +445,11 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             addWell.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: Self.addBelowTitle),
             wellLeading,
             wellTrailing,
-            addWell.heightAnchor.constraint(equalToConstant: 44),
+            wellHeight,
+            queryField.topAnchor.constraint(equalTo: addWell.topAnchor),
+            queryField.leadingAnchor.constraint(equalTo: addWell.leadingAnchor),
+            queryField.trailingAnchor.constraint(equalTo: addWell.trailingAnchor),
+            queryField.heightAnchor.constraint(equalTo: addWell.heightAnchor),
             // The + centres on the rows' checkbox column and the text starts where their titles do
             // (the well and the rows share a left edge; TaskCell: a 44 column, then 4).
             addIcon.centerXAnchor.constraint(equalTo: addWell.leadingAnchor, constant: 22),
@@ -481,6 +495,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .storeDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(pendingCompletionsChanged), name: .pendingCompletionsDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .selectionDidChange, object: model)
+        NotificationCenter.default.addObserver(self, selector: #selector(typeSearch), name: .typeSearch, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(applyModelTaskSelection), name: .taskSelectionDidChange, object: model)
         selectionChanged()
     }
@@ -529,7 +544,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         filterToWell.isActive = false
         filterToGroup.isActive = !groupPill.isHidden
         filterToWell.isActive = groupPill.isHidden
-        if case .search = model.selection { addField.isHidden = true } else { addField.isHidden = pendingInvitation != nil }
+        addField.isHidden = model.query != nil || pendingInvitation != nil
+        drawSearch()
         background.theme = model.palette.appearance.theme
         background.dark = model.palette.dark
         let palette = model.palette
@@ -667,15 +683,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// with what narrows it once more beside it.
     func drawFilters() {
         if case .smart(.agents)? = model.selection {
-            drawAgentsScope()
-            return
-        }
-        guard let items = model.filterItems() else {
-            filterBar.isHidden = true
+            // Narrowed to one agent, or everyone's already: there's nothing to switch.
+            if !model.editingSmart, model.keptQuery?.pills.contains(.assigned(.myAgents)) == true { drawAgentsScope() } else { filterBar.isHidden = true }
             return
         }
         let palette = model.palette
-        let bar = ItemFilter.bar(for: items, chosen: model.itemFilter, smart: model.groupingSmart, store: model.store)
+        let bar = model.filterItems().map { ItemFilter.bar(for: $0, chosen: model.itemFilter, smart: model.groupingSmart, store: model.store) } ?? .none
         guard !bar.pills.isEmpty else {
             filterBar.isHidden = true
             return
@@ -1051,9 +1064,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if draggingFromList || heldForDrag { return }
         let (open, completed) = model.visibleTasks()
         // Completed groups its completed ones; everywhere else they're under their own heading.
-        let completedView = model.groupingSmart == .completed
+        let completedView = model.selection == .smart(.completed)
         var new: [Row] = groupedRows(completedView ? completed : open)
-        if !completedView, !completed.isEmpty {
+        if !completedView, model.query?.pills.contains(.completed) == true {
+            // A search for what's completed shows it, as Completed does.
+            new = completed.map(row)
+        } else if !completedView, !completed.isEmpty {
             new.append(.completedToggle(count: completed.count, shown: showCompleted))
             if showCompleted { new += completed.map(row) }
         }
@@ -1064,8 +1080,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if let invitation = pendingInvitation {
             new = [.invitation(invitation)]
         }
-        if new.isEmpty, case .search? = model.selection {
-            new = [.empty(String(localized: "Nothing found."))]
+        if new.isEmpty, model.isSearch || model.changedQuery != nil, let query = model.query {
+            new = [.empty(query.isEmpty ? String(localized: "Look for words, or for what's due, starred, tagged or someone's.") : String(localized: "Nothing found."))]
         }
         if new.isEmpty, let text = emptyText { new = [.empty(text)] }
         holdStarredRow(&new)
@@ -1197,7 +1213,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// Search results group by list; everywhere else, as Group by says (Grouping: Starred,
     /// All and Assigned by list until something else is picked).
     func groupedRows(_ open: [TaskRecord]) -> [Row] {
-        if case .search? = model.selection {
+        if model.isSearch {
             let groups = (try? model.store.groupedByList(open)) ?? []
             return groups.flatMap { group in
                 [Row.header(group.list.isInbox ? "Inbox" : group.list.title)] + group.tasks.map(row)
@@ -1405,7 +1421,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         drawAddChips()
     }
 
-    @objc func newTask(_ sender: Any?) { view.window?.makeFirstResponder(addField) }
+    @objc func newTask(_ sender: Any?) { if model.query != nil { typeSearch() } else { view.window?.makeFirstResponder(addField) } }
 
     @objc func doubleClicked() {
         guard table.clickedRow >= 0, table.clickedRow < rows.count else { return }
@@ -1789,7 +1805,7 @@ final class RuledLinesView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// Clicks are the table's (empty space).
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -2165,6 +2181,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         hereCapsule.isHidden = capsule == nil
         hereCapsule.fill = palette.fillBase
         hereCapsule.colors = PresenceCapsule.colors(palette.colors)
+        hereCapsule.seed = PresenceCapsuleView.idleLooks ? PresenceCapsule.seed(task.id) : nil
         hereCapsule.capsule = capsule
         hereCapsule.toolTip = hereLabel
         hereCapsule.setAccessibilityLabel(hereLabel)

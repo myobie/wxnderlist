@@ -1031,7 +1031,7 @@ final class MonthGrid: NSView {
         setAccessibilityRole(.grid)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override func layout() {
         super.layout()
@@ -1167,6 +1167,6 @@ final class DayCell: NSButton {
         let baseline = bounds.midY + font.capHeight / 2
         text.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: baseline - font.ascender))
     }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 }

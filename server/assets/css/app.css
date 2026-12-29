@@ -614,6 +614,7 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-sub-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--bg-base); color: var(--fg-secondary); font-size: 12px; font-weight: 600; }
 
 /* Mixed lists: pills, kind marks, related items. */
+.wx-app .wx-smart-search { margin: 0 0 10px; font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; }
 .wx-app .wx-pills { position: relative; display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; }
 /* Pills on their way out, under the row. */
 .wx-app .wx-pills-gone { position: absolute; inset: 0; pointer-events: none; }
@@ -698,7 +699,7 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 /* Someone else has the to-do open (WxCore PresenceCapsule, presence_capsule.js): a capsule in the checkbox's
    colour (fill.base) with a pair of eyes and their avatars, 13 apart (3 overlapping), each later one ringed in the capsule's colour. */
 /* Light whites and dark pupils in every theme (PresenceCapsule.colors): bg.raised and fg.primary, the other way round when dark. */
-.wx-app .wx-here-capsule { position: relative; display: inline-block; flex: none; height: 22px; border-radius: 11px; background: var(--fill-base); transform-origin: center;
+.wx-app .wx-here-capsule { position: relative; display: inline-block; flex: none; height: 22px; border-radius: 11px; background: var(--fill-base); transform-origin: center; overflow: hidden;
   --wx-eye-white: light-dark(var(--bg-raised), var(--fg-primary)); --wx-eye-pupil: light-dark(var(--fg-primary), var(--bg-raised)); }
 .wx-app .wx-here-eyes { position: absolute; left: 0; top: 0; }
 .wx-app .wx-eye-white { fill: var(--wx-eye-white); }
@@ -1072,6 +1073,14 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-assign-row:hover { background: var(--fill-base); }
 .wx-app .wx-assign-check { width: 20px; height: 20px; background-color: var(--buttons); }
 .wx-app .wx-assign .wx-menu-note { padding: 8px; }
+.wx-app .wx-assign-offer { color: var(--fg-secondary); }
+.wx-app .wx-assign-offer .wx-nav-icon { width: 24px; height: 18px; }
+.wx-app .wx-agent-ask { flex-wrap: wrap; padding: 8px; font-size: 13px; }
+.wx-app .wx-agent-ask .wx-grow { flex-basis: 100%; }
+.wx-app .wx-agent-ask button { height: 28px; padding: 0 12px; border: none; border-radius: 8px; background: var(--fill-base); color: var(--fg-primary); font: inherit; font-weight: 600; cursor: pointer; }
+.wx-app .wx-agent-ask .wx-agent-add { background: var(--solid-base); color: var(--on-solid); }
+/* Asked about an @: over the comment field, where the names were. */
+.wx-app .wx-comment-form .wx-agent-ask { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; padding: 12px; border-radius: 10px; background: var(--bg-raised); box-shadow: 0 4px 20px rgba(0,0,0,.2); }
 
 /* Tags, then a file's or link's preview: 170 tall, radius 10 on the sub-row colour; a click opens it. */
 .wx-app .wx-detail .wx-tags { margin: 0 0 10px 38px; flex-wrap: wrap; }

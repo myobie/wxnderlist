@@ -61,6 +61,7 @@ defmodule WxWeb.SettingsAgentsTest do
 
     assert w == %{
              "title" => words_for(:title, "Claude"), "note" => words_for(:note), "next" => words_for(:next), "copy" => words_for(:copy),
+             "waiting" => words_for(:waiting, "Claude"), "connected" => words_for(:connected),
              "places" => words_for(:places), "places_note" => words_for(:places_note), "nowhere" => words_for(:nowhere),
              "add_place" => words_for(:add_place), "nothing_to_add" => words_for(:nothing_to_add),
              "add_to_list" => words_for(:add, "Claude", list), "add_to_folder" => words_for(:add, "Claude", folder),

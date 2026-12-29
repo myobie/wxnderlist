@@ -171,6 +171,8 @@ public enum ItemFilter: Hashable, Sendable {
         public var clears: Bool { selected != .all }
         /// A tag and a kind are picked: the two pills are drawn as one, cut in two.
         public var joined: Bool { if case .both = selected { true } else { false } }
+        /// No pills: nothing to filter.
+        public static let none = Bar(pills: [], selected: .all)
     }
 
     /// The pills for a list's items. Only open items count: completed ones are tucked away at the

@@ -25,6 +25,12 @@ export function offers(query, names) {
   })
 }
 
+// In a list with no agents, the ones a query could mean (WxCore's AgentOffer.typed): one of yours by its
+// name, or making one ("agent"). `all`: Wx.AgentOffers'.
+export function agentOffers(query, all) {
+  return all.filter(o => o.id ? offers(query, [o.name]).length > 0 : "agent".startsWith(query.toLowerCase()))
+}
+
 // The text with the mention typed replaced by "@Name ", and where the caret goes.
 export function complete(text, t, name) {
   const end = t.start + 1 + t.query.length
@@ -35,9 +41,12 @@ export function complete(text, t, name) {
 
 // Wires a textarea (data-mentions: the names, JSON; data-mention-owners: for an agent's name, whose
 // it is and what a screen reader says, Wx.MemberName) to its list (an element to fill).
+// After the names, in a list with no agents, those it could get (data-agent-offers): picking one calls
+// `ask`, and once it's on the list the "mention" event (its name) writes the mention.
 // Returns a keydown handler that takes Up, Down, Return, Tab and Esc while the list shows.
-export function attach(field, list) {
-  let shown = [], at = 0, t = null
+export function attach(field, list, ask = () => {}) {
+  let shown = [], at = 0, t = null, asked = null
+  const agents = () => { try { return JSON.parse(field.dataset.agentOffers || "[]") } catch { return [] } }
   const names = () => { try { return JSON.parse(field.dataset.mentions || "[]") } catch { return [] } }
   const owners = () => { try { return JSON.parse(field.dataset.mentionOwners || "{}") } catch { return {} } }
   // The focus stays in the field; `aria-activedescendant` says which name is chosen (a screen reader reads it).
@@ -47,7 +56,7 @@ export function attach(field, list) {
     const whose = owners()
     list.replaceChildren(...shown.map((name, i) => {
       const li = document.createElement("li")
-      li.textContent = name
+      li.textContent = name.title || name
       // An agent: whose it is after its name, dimmer ("Claude for Wx" Ann).
       const m = whose[name]
       if (m && m.owner) {
@@ -68,6 +77,14 @@ export function attach(field, list) {
     say()
   }
   const pick = name => {
+    if (name.title) {
+      asked = t
+      hide()
+      return ask(name.id || "")
+    }
+    write(name)
+  }
+  const write = name => {
     const done = complete(field.value, t, name)
     field.value = done.text
     field.setSelectionRange(done.caret, done.caret)
@@ -76,14 +93,23 @@ export function attach(field, list) {
   }
   const look = () => {
     t = typing(field.value, field.selectionStart)
-    shown = t ? offers(t.query, names()).slice(0, 6) : []
+    shown = t ? [...offers(t.query, names()), ...agentOffers(t.query, agents())].slice(0, 6) : []
     at = 0
     draw()
   }
   field.addEventListener("input", look)
   field.addEventListener("click", look)
   field.addEventListener("blur", hide)
-  return e => {
+  // The agent asked about is on the list: its name goes where the @ was being typed, if that's still there.
+  const mention = name => {
+    if (!asked) return
+    const still = field.value.slice(asked.start, asked.start + 1 + asked.query.length) === "@" + asked.query
+    t = still ? asked : {start: field.value.length, query: ""}
+    asked = null
+    field.focus()
+    write(name)
+  }
+  const keys = e => {
     if (shown.length === 0) return false
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       at = (at + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length
@@ -99,4 +125,5 @@ export function attach(field, list) {
     e.stopPropagation()
     return true
   }
+  return {keys, mention}
 }

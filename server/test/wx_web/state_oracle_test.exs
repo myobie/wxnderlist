@@ -363,6 +363,33 @@ defmodule WxWeb.StateOracleTest do
       assert pills(html) == ["#home"] and rows.(html) == [milk.id, fence.id]
     end
 
+    test "Completed with a changed search: it says so, its pills and groups are of what it finds, and nothing found is empty",
+         %{conn: conn, ann: ann, list: list} do
+      path = "/app/smart/completed"
+      for title <- ["Fence #home", "Paint #home #shop", "Bread #shop"] do
+        task = task!(ann, list, title)
+        api!(ann, "PUT", "tasks/#{task.id}", %{"revision" => Repo.get!(Wx.Task, task.id).revision, "completed" => true})
+      end
+
+      change = &({:ok, _} = Router.call("POST", "settings", %{"id" => Wx.UUIDv7.generate(), "key" => "smart_query.completed", "value" => &1}, ann))
+      {:ok, view, _} = live(conn, path)
+      change.("?is:completed tag:home")
+      replay(view, [{"group", %{"by" => "tag"}}])
+      html = assert_fresh(view, conn, path)
+      assert html =~ "Shows: " and html =~ "Fence" and html =~ "Paint" and not (html =~ "Bread")
+      assert pills(html) == ["#home", "#shop"]
+
+      ui = [{"filter", %{"id" => "tag:shop"}}]
+      replay(view, ui)
+      html = assert_fresh(view, conn, path, ui)
+      assert pills(html) == ["×", "#shop*"] and html =~ "Paint" and not (html =~ "Fence")
+
+      change.("?is:completed tag:garden")
+      html = settle(view)
+      assert pills(html) == [] and html =~ "Shows: " and not (html =~ "Paint")
+      assert_fresh(view, conn, path)
+    end
+
     test "a click on a group's heading folds it, another opens it; the list's other groupings stay open",
          %{conn: conn, ann: ann, milk: milk, path: path} do
       {:ok, view, _} = live(conn, path)
@@ -621,7 +648,7 @@ defmodule WxWeb.StateOracleTest do
 
     # Leaving, the capsule fades away for a moment (Wx.PresenceTimeline); then it's gone, as on a fresh load.
     Wx.Presence.untrack(self(), topic, bob.id)
-    Process.sleep(300)
+    Process.sleep(500)
     html = assert_fresh(view, conn, path)
     refute html =~ "wx-here-capsule"
     refute html =~ "bob is here"

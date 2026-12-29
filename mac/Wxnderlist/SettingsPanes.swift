@@ -34,22 +34,6 @@ extension SettingsWindowController {
         return Self.pane([form.grid()])
     }
 
-    func listsPane() -> NSView {
-        let rows = Store.SmartList.allCases.map { kind in
-            let icon = NSImageView(image: NSImage.icon(kind.symbol, pointSize: 15, weight: .regular, smartList: true) ?? NSImage())
-            icon.symbolConfiguration = .init(pointSize: 15, weight: .regular)
-            icon.widthAnchor.constraint(equalToConstant: 20).isActive = true
-            smartIcons.append(icon)
-            let key = "smart_list.\(kind.rawValue)"
-            let choices = popup(key, SettingOptions.smartList, width: nil)
-            choices.isBordered = false
-            choices.setAccessibilityLabel(kind.title)
-            return SettingsGroup.row([icon, NSTextField(labelWithString: kind.title)], [choices])
-        }
-        return Self.pane([SettingsGroup.heading(String(localized: "Smart lists in the sidebar")), SettingsGroup(rows),
-                          SettingsGroup.note(String(localized: "Automatic shows a list only when it has to-dos."))], spacing: 8)
-    }
-
     func appearancePane() -> NSView {
         let top = SettingsForm()
         top.row(String(localized: "Appearance:"), popup("appearance", SettingOptions.appearance))

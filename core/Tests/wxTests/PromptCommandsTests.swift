@@ -28,11 +28,15 @@ import Testing
         return try! JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
     }()
 
-    /// Every `wx …` in backticks, split into words; `<id>` stands for a to-do's id.
+    /// Every `wx …` in backticks, split into words as a shell does; `<id>` stands for a to-do's id, `<list>` for a list.
     static func commands(_ prompt: String) -> [[String]] {
         prompt.split(separator: "`", omittingEmptySubsequences: false).enumerated()
             .filter { $0.offset % 2 == 1 && $0.element.hasPrefix("wx ") }
-            .map { $0.element.replacingOccurrences(of: "<id>", with: "0193abcd").split(separator: " ").map(String.init) }
+            .map { $0.element.replacingOccurrences(of: "<id>", with: "0193abcd").replacingOccurrences(of: "<list>", with: "Trip") }
+            .map { command in
+                command.split(separator: "\"", omittingEmptySubsequences: false).enumerated()
+                    .flatMap { $0.offset % 2 == 1 ? [String($0.element)] : $0.element.split(separator: " ").map(String.init) }
+            }
     }
 
     /// Parses as `wx` does: a leading -p comes off first (GlobalProfile).
@@ -44,7 +48,7 @@ import Testing
     @Test func everyCommandInThePromptParses() throws {
         for c in Self.fixture.watch {
             let commands = Self.commands(c.watch_prompt)
-            #expect(commands.count == 5, "\(c.name): \(commands)")
+            #expect(commands.count == 8, "\(c.name): \(commands)")
             for words in commands {
                 #expect(throws: Never.self, "\(words.joined(separator: " "))") { _ = try Self.parse(words) }
             }
@@ -60,13 +64,21 @@ import Testing
             let skill = try Self.parse(commands[1])
             #expect(skill is SkillCommand.Install)
 
-            let watch = try #require(try Self.parse(commands[2]) as? Watch)
+            // The to-do that shows it works, on a list it's on, or on one it makes.
+            let lists = try #require(try Self.parse(commands[2]) as? Lists)
+            #expect(lists.common.profile == c.profile)
+            let add = try #require(try Self.parse(commands[3]) as? Add)
+            #expect(add.common.profile == c.profile && add.list == "Trip" && add.title == "👋 I'm connected")
+            let make = try #require(try Self.parse(commands[4]) as? ListCommand.AddList)
+            #expect(make.common.profile == c.profile && make.title == "My agent")
+
+            let watch = try #require(try Self.parse(commands[5]) as? Watch)
             #expect(watch.common.profile == c.profile && watch.common.json && watch.others && watch.only == "assigned,comment,mentioned" && watch.assignee == "me")
 
-            let queue = try #require(try Self.parse(commands[3]) as? AgentWorkQueue)
+            let queue = try #require(try Self.parse(commands[6]) as? AgentWorkQueue)
             #expect(queue.common.profile == c.profile && queue.agent == nil && queue.common.json)
 
-            let done = try #require(try Self.parse(commands[4]) as? Complete)
+            let done = try #require(try Self.parse(commands[7]) as? Complete)
             #expect(done.common.profile == c.profile)
         }
     }

@@ -472,7 +472,7 @@ import WxCore
         defer { f.close() }
         f.model.toggleBeside(.smart(.completed))
         #expect(try #require(f.pages.pages.last).arrival([f.ids["Pack"]!], above: 0) == nil)
-        f.model.arrange(OpenLists(f.place("Trip"), beside: [.search("milk")]))
+        f.model.arrange(OpenLists(f.place("Trip"), beside: [.search]))
         #expect(try #require(f.pages.pages.last).arrival([f.ids["Pack"]!], above: 0) == nil)
         f.model.arrange(OpenLists(f.place("Trip"), beside: [.smart(.starred)]))
         #expect(try #require(f.pages.pages.last).arrival([f.ids["Pack"]!], above: 0) == .anywhere)

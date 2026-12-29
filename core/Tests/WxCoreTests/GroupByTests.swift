@@ -286,6 +286,13 @@ struct GroupByTests {
         #expect(Set(try store.agentsList(.mine).map(\.title)) == ["Draft the plan", "Book it"])
         #expect(Set(try store.agentsList(.everyone).map(\.title)) == ["Draft the plan", "Book it", "Research"])
         #expect(try store.smartList(.agents).map(\.id) == store.agentsList(.mine).map(\.id))
+        // Narrowed: to one agent, to what's asked of any of them, and never to what no agent has.
+        #expect(try store.agentsList(.mine, query: ItemQuery("assigned:helper")).map(\.title) == ["Research"])
+        #expect(try store.agentsList(.mine, query: ItemQuery("assigned:my-agents draft")).map(\.title) == ["Draft the plan"])
+        #expect(try store.agentsList(.mine, query: ItemQuery("assigned:my-agents research")).isEmpty)
+        #expect(try store.agentsList(.everyone, query: ItemQuery("assigned:my-agents research")).map(\.title) == ["Research"])
+        #expect(try store.agentsList(.mine, query: ItemQuery("assigned:sam")).isEmpty)
+        #expect(ItemQuery("is:starred").kept(in: .agents) == ItemQuery("is:starred assigned:my-agents"))
         // Draft: claimed two days ago, nothing since: Quiet. Book it: a comment ten minutes ago: Working. Research: Queued.
         let sections = try #require(try store.sections(try store.agentsList(.everyone), by: .status))
         #expect(sections.map(\.title) == ["Working", "Queued", "Quiet"])

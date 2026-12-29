@@ -1,4 +1,5 @@
 import AppKit
+import WxCore
 
 /// The names offered while typing an @mention, as a list above the comment box (as on the web):
 /// on a solid card, so nothing behind it shows through. Up and Down move the choice, Return or
@@ -13,6 +14,9 @@ final class MentionList: NSView {
         var owner: String? = nil
         /// What a screen reader says.
         var spoken: String? = nil
+        /// An agent that could be added, instead of a name ("Add Robin…").
+        var offer: AgentOffer? = nil
+        var words: String { offer?.title ?? "@" + name }
     }
 
     static let width: CGFloat = 240
@@ -22,10 +26,10 @@ final class MentionList: NSView {
     private(set) var names: [Name] = []
     /// The name Return or Tab takes: the first, until Up or Down moves it.
     private(set) var chosen = 0
-    var onPick: ((String) -> Void)?
+    var onPick: ((Name) -> Void)?
     private var palette: Palette?
 
-    var chosenName: String? { names.indices.contains(chosen) ? names[chosen].name : nil }
+    var chosenName: Name? { names.indices.contains(chosen) ? names[chosen] : nil }
     var rows: [NSView] { stack.arrangedSubviews }
 
     init() {
@@ -71,7 +75,7 @@ final class MentionList: NSView {
         self.palette = palette
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (i, name) in names.enumerated() {
-            let row = Row(name, palette: palette) { [weak self] in self?.onPick?(name.name) }
+            let row = Row(name, palette: palette) { [weak self] in self?.onPick?(name) }
             row.index = i
             stack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -8).isActive = true
@@ -119,7 +123,7 @@ final class MentionList: NSView {
             self.pick = pick
             self.palette = palette
             let font = palette.font(13)
-            let title = NSMutableAttributedString(string: "@" + name.name, attributes: [.font: font, .foregroundColor: palette.fgPrimary])
+            let title = NSMutableAttributedString(string: name.words, attributes: [.font: font, .foregroundColor: palette.fgPrimary])
             if let owner = name.owner {
                 title.append(NSAttributedString(string: " " + owner, attributes: [.font: font, .foregroundColor: palette.fgSecondary]))
             }
@@ -141,7 +145,7 @@ final class MentionList: NSView {
             ])
             setAccessibilityElement(true)
             setAccessibilityRole(.button)
-            setAccessibilityLabel(String(localized: "Mention \(name.spoken ?? name.name)"))
+            setAccessibilityLabel(name.offer?.title ?? String(localized: "Mention \(name.spoken ?? name.name)"))
         }
 
         required init?(coder: NSCoder) { fatalError() }

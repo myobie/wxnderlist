@@ -559,6 +559,16 @@ enum Snapshot {
                             for ch in line { editor.insertText(String(ch), replacementRange: editor.selectedRange()) }
                         }
                     }
+                case "answers":
+                    // Confirmations from here on: yes or no, without an alert.
+                    Prompt.automatedAnswer = arg == "yes"
+                case "offerAgent":
+                    // In the open to-do's Assign popover, an agent offered ("Add Robin…").
+                    if let id = controller.detail.task?.id {
+                        let popover = AssignPopover(model: model, taskID: id)
+                        _ = popover.view
+                        if let button = popover.offers.first(where: { $0.offer.title == arg })?.button { popover.pickOffer(button) } else { Snapshot.unhandled.append(step) }
+                    }
                 case "keyComment":
                     // return, shift-return, tab, down or up as the keyboard sends it, to the comment box (through
                     // the app's queue and the window, as a key press goes: anything that takes the key first, takes it).
@@ -670,7 +680,28 @@ enum Snapshot {
                     if let list = await settle.until({ (try? model.store.lists())?.first(where: { $0.title == arg }) }) {
                         SharingWindowController.show(model: model, target: .list(list))
                     }
-                case "search": model.selection = .search(arg)
+                case "search": model.search(arg)
+                case "saveSearch": model.saveSearch()
+                case "savedSearch":
+                    // Opens a saved search, by its name.
+                    if let saved = await settle.until({ (try? model.store.savedSearches())?.first(where: { $0.name == arg }) }) { model.selection = .saved(saved.id) }
+                case "settingsEdit":
+                    // Settings ▸ Lists: the pencil of a smart list ("today") or a saved search (its name), or "new".
+                    if let pane = SettingsWindowController.shared?.lists {
+                        let button = NSButton()
+                        if arg == "new" { pane.addNew() }
+                        else if Store.SmartList(rawValue: arg) != nil { button.identifier = .init(arg); pane.editSmart(button) }
+                        else if let saved = (try? model.store.savedSearches())?.first(where: { $0.name == arg }) { button.identifier = .init(saved.id); pane.editSaved(button) }
+                    }
+                case "typeSearch":
+                    // Typed into the search field, a letter at a time ("⏎" is Return).
+                    let field = controller.tasks.queryField
+                    controller.window?.makeFirstResponder(field.field)
+                    await settle.step()
+                    for letter in arg {
+                        if letter == "⏎" { field.field.currentEditor()?.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+                        else { field.field.currentEditor()?.insertText(String(letter)) }
+                    }
                 case "foldSection":
                     // A click on a group's heading (by its title): its rows hide, or show again.
                     let tasks = controller.tasks
