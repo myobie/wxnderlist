@@ -98,9 +98,14 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
         NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
         if let window { NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged), name: NSWindow.didChangeOcclusionStateNotification, object: window) }
         updateClock()
+        redraw()
     }
 
-    @objc private func visibilityChanged() { updateClock() }
+    /// Covered, it stood still: uncovered, it's as it is now.
+    @objc private func visibilityChanged() {
+        updateClock()
+        redraw()
+    }
     override func viewDidHide() { super.viewDidHide(); updateClock() }
     override func viewDidUnhide() { super.viewDidUnhide(); updateClock() }
 

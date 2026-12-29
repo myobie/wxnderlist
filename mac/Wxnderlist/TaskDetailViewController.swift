@@ -440,12 +440,13 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         card.fill = palette.bgRaised
         // No border and no shadow: the card is only its colour on the pane's ground.
         card.border = .clear
-        card.radius = fillsWindow ? 0 : DetailLayout.cardRadius
+        // Among lists side by side the pages round it (ListPages: the side by its list is cut).
+        card.radius = fillsWindow || inPages ? 0 : DetailLayout.cardRadius
         card.shadowed = false
         if fillsWindow { view.layer?.backgroundColor = palette.bgRaised.cgColor }
         if inPages { view.layer?.backgroundColor = .clear }
         header.layer?.backgroundColor = palette.bgRaised.cgColor
-        header.layer?.cornerRadius = fillsWindow ? 0 : DetailLayout.cardRadius - 1
+        header.layer?.cornerRadius = fillsWindow || inPages ? 0 : DetailLayout.cardRadius - 1
         check.empty = palette.fillBase
         check.fill = palette.solidBase
         check.tick = palette.onSolid

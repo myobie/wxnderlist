@@ -50,7 +50,7 @@ STEPS = """(async () => {
   const row = document.querySelector("#pages")
   const still = async () => { for (let was = NaN, n = 0; n < 6; await sleep(50)) { n = row.scrollLeft === was ? n + 1 : 0; was = row.scrollLeft } }
   const see = () => { const r = row.getBoundingClientRect(); return {room: Math.round(r.width), active: row.dataset.active, places: row.dataset.places.split(","),
-    pages: [...row.querySelectorAll(":scope > .wx-main, :scope > .wx-detail")].map(p => { const b = p.getBoundingClientRect(); return {name: p.matches(".wx-detail") ? "detail" : p.dataset.place, x: Math.round(b.left - r.left), w: Math.round(b.width)} }).sort((a, b) => a.x - b.x)} }
+    pages: [...row.querySelectorAll(":scope > .wx-main, :scope > .wx-detail")].map(p => { const b = p.getBoundingClientRect(); return {name: p.matches(".wx-detail") ? "detail" : p.dataset.place, x: Math.round(b.left - r.left), w: Math.round(b.width), corners: getComputedStyle(p.querySelector(":scope > .wx-card") || p).borderRadius} }).sort((a, b) => a.x - b.x)} }
   const folder = document.querySelector(".wx-folder"), out = {}
   folder.dispatchEvent(new MouseEvent("click", {bubbles: true, altKey: true}))
   await until(() => row.dataset.lists === "5", "five lists"); await sleep(700); await still()
@@ -89,6 +89,8 @@ d = r["detail"]
 names = [p["name"] for p in d["pages"]]
 check("the open to-do is right after its list", names[3:5] == [d["places"][3], "detail"], d)
 check("both are whole", whole(d["pages"][3], d["room"]) and whole(d["pages"][4], d["room"]), d)
+check("they're 2 apart, and 16 from the next", d["pages"][4]["x"] - d["pages"][3]["x"] - d["pages"][3]["w"] == 2 and d["pages"][3]["x"] - d["pages"][2]["x"] - d["pages"][2]["w"] == 16, d)
+check("their corners are smaller where they face each other, and only there", [p["corners"] for p in d["pages"][2:5]] == ["16px", "16px 5px 5px 16px", "5px 16px 16px 5px"], d)
 check("the empty comment box is one line tall", r["box"] <= 44, r["box"])
 
 print(f"screenshots in {out}")
