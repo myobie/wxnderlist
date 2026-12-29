@@ -79,6 +79,25 @@ defmodule WxWeb.UserChannelTest do
     assert_reply ref, :error, %{status: 404}
   end
 
+  test "an agent is online while it's connected, and last seen when it leaves", %{ann: ann} do
+    {:ok, %{agent: agent}} = Wx.Agents.create(ann, "Claude")
+    token = Wx.Accounts.issue_token(agent, "wx on Ann's Mac")
+    seen = fn -> Wx.Agents.json(Wx.Repo.reload!(agent)) end
+    {:ok, connection} = connect(WxWeb.UserSocket, %{"token" => token})
+    {:ok, _, socket} = subscribe_and_join(connection, "user:#{agent.id}", %{})
+    connected = seen.()
+    assert connected.online
+
+    Process.unlink(socket.channel_pid)
+    ref = leave(socket)
+    assert_reply ref, :ok
+    ref = Process.monitor(socket.channel_pid)
+    assert_receive {:DOWN, ^ref, _, _, _}
+    left = seen.()
+    refute left.online
+    assert DateTime.compare(left.last_seen_at, connected.last_seen_at) == :gt
+  end
+
   test "writes push the full object to every member, and only to members", %{ann: ann, bob: bob, list: list} do
     cat = user!("cat")
     socket = join!(ann)

@@ -239,12 +239,15 @@ final class DeckPager: UIScrollView, UIScrollViewDelegate {
 }
 
 extension LastPlace {
-    var destination: Destination { switch self { case .list(let id): .list(id); case .smart(let kind): .smart(kind) } }
-    var selection: TaskSelection { switch self { case .list(let id): .list(id); case .smart(let kind): .smart(kind) } }
+    var destination: Destination { switch self { case .list(let id): .list(id); case .smart(let kind): .smart(kind); case .saved(let id): .saved(id) } }
+    var selection: TaskSelection { switch self { case .list(let id): .list(id); case .smart(let kind): .smart(kind); case .saved(let id): .saved(id) } }
 }
 
 extension Destination {
-    var place: LastPlace? { switch self { case .list(let id): .list(id); case .smart(let kind): .smart(kind); default: nil } }
+    var place: LastPlace? { switch self { case .list(let id): .list(id); case .smart(let kind): .smart(kind); case .saved(let id): .saved(id); default: nil } }
+
+    /// The rows it shows, when it's a list's, a smart list's or a search's.
+    var selection: TaskSelection? { if self == .search { .search } else { place?.selection } }
 }
 
 /// The lists at hand (KeptLists): kept on this iPhone, for the next launch.
@@ -270,13 +273,20 @@ extension Session {
     var atHand: KeptLists<LastPlace>? {
         _ = version
         let there = Set(((try? store.lists()) ?? []).map(\.id))
-        return kept?.keeping { if case .list(let id) = $0 { there.contains(id) } else { true } }
+        return kept?.keeping {
+            switch $0 {
+            case .list(let id): there.contains(id)
+            case .smart: true
+            case .saved(let id): store.kept(.saved(id)) != nil
+            }
+        }
     }
 
     func name(of place: LastPlace) -> String {
         switch place {
         case .list(let id): list(id)?.displayName ?? ""
         case .smart(let kind): kind.title
+        case .saved(let id): ((try? store.savedSearch(id)) ?? nil)?.title ?? ""
         }
     }
 
@@ -288,7 +298,11 @@ extension Session {
             return
         }
         // Not an invitation you haven't answered.
-        let mine: Bool = if case .list(let id) = place { ((try? store.lists()) ?? []).contains { $0.id == id } } else { true }
+        let mine: Bool = switch place {
+        case .list(let id): ((try? store.lists()) ?? []).contains { $0.id == id }
+        case .smart: true
+        case .saved(let id): store.kept(.saved(id)) != nil
+        }
         if mine, kept?.current != place || !(kept?.open.contains(place) ?? false) {
             var lists = atHand ?? KeptLists(place)
             lists.open(place)
@@ -304,7 +318,13 @@ extension Session {
 
     /// Recent, in Search: ids as CommandBarSections keeps them.
     private func remember(_ place: LastPlace) {
-        let id = switch place { case .list(let id): "list:" + id; case .smart(let kind): "command:go:" + kind.rawValue }
+        let id: String
+        switch place {
+        case .list(let list): id = "list:" + list
+        case .smart(let kind): id = "command:go:" + kind.rawValue
+        // Search has no result for one.
+        case .saved: return
+        }
         let recent = UserDefaults.standard.stringArray(forKey: Self.recentKey) ?? []
         UserDefaults.standard.set(CommandBarSections.remember(id, in: recent), forKey: Self.recentKey)
     }
@@ -366,6 +386,8 @@ extension Session {
 
     /// The overview's four buttons. New to-do, New page and New list go to the list they add to.
     func newToDoFromDeck() {
+        // Nothing is added to a search: it goes to the Inbox.
+        if case .saved? = deck.place, let inbox { path = [.list(inbox.id)] }
         pullDeck(to: .list)
         focusAdd = true
     }

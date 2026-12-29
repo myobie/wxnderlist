@@ -1,0 +1,68 @@
+{
+  "description": "Typing a search: what's offered, and what the field does with it (WxCore's QueryWords and QueryTyping, the server's Wx.QueryWords and Wx.QueryTyping). `names`: the lists, people and tags there are, in order. `offers`: with `typed` in the field and the pills in `has`, the pills offered (as they're written), best first; `sure`, whether Return takes the first; `rest`, the words left when it's taken. `types`: `text` typed into the field of a search that has `has`: what it looks for then, and what's left in the field. `enters`: Return with `text` in the field; `took` is false when there was nothing to take.",
+  "names": {
+    "lists": [["l1", "Home"], ["l2", "Paris trip"]],
+    "people": [["u1", "Ben Brooks"], ["u2", "Zoë Lind"]],
+    "tags": ["home", "shop"]
+  },
+  "says": [
+    { "pill": "who:me", "label": "Me", "note": "Added by you or assigned to you", "symbol": "person" },
+    { "pill": "due:today", "label": "Due today", "note": "And what's overdue", "symbol": "calendar" },
+    { "pill": "due:none", "label": "No due date", "note": null, "symbol": "calendar" },
+    { "pill": "is:starred", "label": "Starred", "note": null, "symbol": "star" },
+    { "pill": "is:completed", "label": "Completed", "note": null, "symbol": "checkmark.circle" },
+    { "pill": "by:u1", "label": "Added by Ben Brooks", "note": null, "symbol": "person" },
+    { "pill": "kind:todo", "label": "To-dos", "note": null, "symbol": "checkmark.square" },
+    { "pill": "kind:page", "label": "Pages", "note": null, "symbol": "text.alignleft" },
+    { "pill": "kind:link", "label": "Links", "note": null, "symbol": "link" },
+    { "pill": "kind:file", "label": "Files", "note": null, "symbol": "paperclip" },
+    { "pill": "tag:shop", "label": "#shop", "note": null, "symbol": "number" },
+    { "pill": "list:l2", "label": "In Paris trip", "note": null, "symbol": "list.bullet" }
+  ],
+  "offers": [
+    { "typed": "", "has": "", "offers": ["who:me", "due:today", "due:week", "is:starred", "assigned:me", "kind:page", "kind:link", "is:completed"], "sure": false, "rest": "" },
+    { "typed": "", "has": "who:me is:starred", "offers": ["due:today", "due:week", "assigned:me", "kind:page", "kind:link", "is:completed"], "sure": false, "rest": "" },
+    { "typed": "me", "has": "", "offers": ["who:me", "assigned:me", "by:me"], "sure": true, "rest": "" },
+    { "typed": "ME", "has": "", "offers": ["who:me", "assigned:me", "by:me"], "sure": true, "rest": "" },
+    { "typed": "today", "has": "", "offers": ["due:today"], "sure": true, "rest": "" },
+    { "typed": "due", "has": "", "offers": ["due:today", "due:tomorrow", "due:week", "due:overdue", "due:any", "due:none"], "sure": true, "rest": "" },
+    { "typed": "due", "has": "due:today", "offers": ["due:tomorrow", "due:week", "due:overdue", "due:any", "due:none"], "sure": true, "rest": "" },
+    { "typed": "due:to", "has": "", "offers": ["due:today", "due:tomorrow"], "sure": true, "rest": "" },
+    { "typed": "due to", "has": "", "offers": ["due:today", "due:tomorrow", "kind:todo", "assigned:me", "assigned:my-agents", "assigned:agents", "assigned:u1", "assigned:u2"], "sure": true, "rest": "" },
+    { "typed": "ben", "has": "", "offers": ["assigned:u1", "by:u1"], "sure": false, "rest": "" },
+    { "typed": "zoë", "has": "", "offers": ["assigned:u2", "by:u2"], "sure": false, "rest": "" },
+    { "typed": "assigned:be", "has": "", "offers": ["assigned:u1"], "sure": true, "rest": "" },
+    { "typed": "assigned to b", "has": "", "offers": ["assigned:u1", "by:me", "by:u1", "by:u2"], "sure": true, "rest": "" },
+    { "typed": "assigned", "has": "", "offers": ["assigned:me", "assigned:none", "assigned:my-agents", "assigned:agents", "assigned:u1", "assigned:u2"], "sure": true, "rest": "" },
+    { "typed": "paris", "has": "", "offers": ["list:l2"], "sure": false, "rest": "" },
+    { "typed": "in", "has": "", "offers": ["due:week", "list:l1", "list:l2"], "sure": false, "rest": "" },
+    { "typed": "list:pa", "has": "", "offers": ["list:l2"], "sure": true, "rest": "" },
+    { "typed": "home", "has": "", "offers": ["list:l1", "tag:home"], "sure": false, "rest": "" },
+    { "typed": "#sh", "has": "", "offers": ["tag:shop"], "sure": true, "rest": "" },
+    { "typed": "b", "has": "", "offers": ["by:me", "assigned:u1", "by:u1", "by:u2"], "sure": false, "rest": "" },
+    { "typed": "zebra", "has": "", "offers": [], "sure": false, "rest": "" },
+    { "typed": "milk ", "has": "", "offers": [], "sure": false, "rest": "" },
+    { "typed": "oat milk me", "has": "", "offers": ["who:me", "assigned:me", "by:me"], "sure": true, "rest": "oat milk" },
+    { "typed": "oat milk due to", "has": "", "offers": ["due:today", "due:tomorrow", "kind:todo", "assigned:me", "assigned:my-agents", "assigned:agents", "assigned:u1", "assigned:u2"], "sure": true, "rest": "oat milk" }
+  ],
+  "types": [
+    { "has": "", "text": "milk", "looks_for": "milk", "left": "milk" },
+    { "has": "who:me", "text": "oat milk ", "looks_for": "who:me oat milk", "left": "oat milk " },
+    { "has": "", "text": "due:to", "looks_for": "", "left": "due:to" },
+    { "has": "", "text": "milk due:today", "looks_for": "milk", "left": "milk due:today" },
+    { "has": "", "text": "milk due:today ", "looks_for": "due:today milk", "left": "milk " },
+    { "has": "due:today", "text": "due:tomorrow ", "looks_for": "due:tomorrow", "left": "" },
+    { "has": "", "text": "#ho", "looks_for": "", "left": "#ho" },
+    { "has": "who:me", "text": "#home ", "looks_for": "who:me tag:home", "left": "" },
+    { "has": "who:me milk", "text": "", "looks_for": "who:me", "left": "" }
+  ],
+  "enters": [
+    { "has": "", "text": "today", "looks_for": "due:today", "left": "", "took": true },
+    { "has": "is:starred", "text": "oat milk me", "looks_for": "is:starred who:me oat milk", "left": "oat milk ", "took": true },
+    { "has": "who:me", "text": "me", "looks_for": "who:me me", "left": "me", "took": false },
+    { "has": "", "text": "milk due:week", "looks_for": "due:week milk", "left": "milk ", "took": true },
+    { "has": "", "text": "milk #new", "looks_for": "tag:new milk", "left": "milk", "took": true },
+    { "has": "", "text": "home", "looks_for": "home", "left": "home", "took": false },
+    { "has": "who:me", "text": "", "looks_for": "who:me", "left": "", "took": false }
+  ]
+}

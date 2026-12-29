@@ -12,6 +12,7 @@ extension SyncEngine {
         case .setting: try await sendSettings(item)
         case .note: try await send(item, as: NoteRecord.self)
         case .comment: try await send(item, as: CommentRecord.self)
+        case .message: try await send(item, as: MessageRecord.self)
         case .subtask: try await send(item, as: SubtaskRecord.self)
         case .link: try await send(item, as: LinkRecord.self)
         case .page:
@@ -48,6 +49,7 @@ extension SyncEngine {
         case .setting: try save(SettingRecord.self)
         case .note: try save(NoteRecord.self)
         case .comment: try save(CommentRecord.self)
+        case .message: try save(MessageRecord.self)
         case .subtask: try save(SubtaskRecord.self)
         case .link: try save(LinkRecord.self)
         case .page:

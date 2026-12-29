@@ -213,7 +213,7 @@ extension Session {
         case .command(let c): runCommand(c.id)
         case .list(let id, _): path = [.list(id)]
         case .item(let id, _, _, _, _): if let task = task(id) { path = [.list(task.listID), .task(id)] }
-        case .showAll(let q): searchQuery = q
+        case .showAll(let q): search(q)
         case .add(let text): quickAdd(text)
         }
     }

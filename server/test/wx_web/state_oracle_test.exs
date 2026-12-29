@@ -363,7 +363,7 @@ defmodule WxWeb.StateOracleTest do
       assert pills(html) == ["#home"] and rows.(html) == [milk.id, fence.id]
     end
 
-    test "Completed with a changed search: it says so, its pills and groups are of what it finds, and nothing found is empty",
+    test "Completed with a changed search: its pills and groups are of what it finds, and nothing found is empty",
          %{conn: conn, ann: ann, list: list} do
       path = "/app/smart/completed"
       for title <- ["Fence #home", "Paint #home #shop", "Bread #shop"] do
@@ -376,7 +376,7 @@ defmodule WxWeb.StateOracleTest do
       change.("?is:completed tag:home")
       replay(view, [{"group", %{"by" => "tag"}}])
       html = assert_fresh(view, conn, path)
-      assert html =~ "Shows: " and html =~ "Fence" and html =~ "Paint" and not (html =~ "Bread")
+      assert html =~ "Fence" and html =~ "Paint" and not (html =~ "Bread")
       assert pills(html) == ["#home", "#shop"]
 
       ui = [{"filter", %{"id" => "tag:shop"}}]
@@ -386,7 +386,7 @@ defmodule WxWeb.StateOracleTest do
 
       change.("?is:completed tag:garden")
       html = settle(view)
-      assert pills(html) == [] and html =~ "Shows: " and not (html =~ "Paint")
+      assert pills(html) == [] and not (html =~ "Paint")
       assert_fresh(view, conn, path)
     end
 
@@ -1153,7 +1153,7 @@ defmodule WxWeb.StateOracleTest do
             {"/app/lists/#{Wx.UUIDv7.generate()}", "list", "/app"},
             {"#{path}?task=#{milk.id}", "detail", path},
             {"/app/smart/today?task=#{milk.id}", "detail", "/app/smart/today"},
-            {"/app?q=milk&task=#{milk.id}", "detail", "/app?q=milk"},
+            {"/app?q=milk&task=#{milk.id}", "detail", "/app/search?q=milk"},
             # A to-do that isn't there: its list.
             {"#{path}?task=#{Wx.UUIDv7.generate()}", "list", "/app"}
           ] do

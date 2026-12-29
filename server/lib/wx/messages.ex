@@ -9,6 +9,9 @@ defmodule Wx.Message do
     field :created_via, :string
     field :text, :string
     field :edited_at, :utc_datetime_usec
+    # The agents that have picked it up, and when; the message an agent's own one answers (Wx.ChatWork).
+    field :picked_up, :map, default: %{}
+    field :answers_id, :binary_id
     synced_fields()
   end
 
@@ -73,9 +76,14 @@ defmodule Wx.Messages do
          access = Tree.lock_access([list]),
          :ok <- Lists.authorize(Access.member(access, list.id, user.id), :comment),
          :ok <- room(list.id),
-         {:ok, row} <- %Message{id: id, list_id: list.id, author_id: user.id} |> Message.create_changeset(params) |> Repo.insert() |> saved() do
+         {:ok, row} <- %Message{id: id, list_id: list.id, author_id: user.id, answers_id: answered(list.id, params["answers_id"])} |> Message.create_changeset(params) |> Repo.insert() |> saved() do
       %Result{value: row, changes: [row], users: Tree.bump_lists([list.id], access)}
     end
+  end
+
+  # The message it answers, in the same chat; nil for one that isn't there (any more).
+  defp answered(list_id, id) do
+    if Wx.UUIDv7.valid?(id), do: Repo.one(from m in Message, where: m.id == ^id and m.list_id == ^list_id, select: m.id)
   end
 
   def update(%User{} = user, id, params) do
@@ -116,6 +124,13 @@ defmodule Wx.Messages do
   # ── Reads ────────────────────────────────────────────────────────────────
 
   def by_ids(%User{} = user, ids), do: user |> readable() |> where([m], m.id in ^ids) |> order_by(:id) |> Repo.all()
+
+  @doc "A chat's latest `limit` messages (before the one `before`, if given), oldest first, and whether there are older ones."
+  def latest(%User{} = user, list_id, limit, before \\ nil) do
+    query = user |> readable() |> where([m], m.list_id == ^list_id) |> order_by(desc: :id) |> limit(^(limit + 1))
+    rows = Repo.all(if Wx.UUIDv7.valid?(before), do: where(query, [m], m.id < ^before), else: query)
+    {rows |> Enum.take(limit) |> Enum.reverse(), length(rows) > limit}
+  end
 
   def revisions(%User{} = user, list_id) do
     user |> readable() |> where([m], m.list_id == ^list_id) |> order_by(:id) |> select([m], %{id: m.id, revision: m.revision}) |> Repo.all()

@@ -174,6 +174,16 @@ struct SavedGroupingTests {
         #expect(try store.preference(forList: "l1")?.sort == "due")
     }
 
+    /// How far the list's chat was read on another device, too (v31).
+    @Test func anUpdatedAppFetchesHowFarItsChatWasRead() async throws {
+        var read = Self.grouped
+        read["chat_read_through_id"] = "m7"
+        let (store, engine) = try device(PreferenceServer(preference: read), updated(pending: true))
+        try await engine.sync()
+        #expect(try store.preference(forList: "l1")?.chatReadThroughID == "m7")
+        #expect(try store.preference(forList: "l1")?.sort == "alpha")
+    }
+
     @Test func aChangeWaitingWhileTheAppUpdatesDoesntClearIt() async throws {
         let server = PreferenceServer(preference: Self.grouped)
         let (store, engine) = try device(server, updated(pending: true))

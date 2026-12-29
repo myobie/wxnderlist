@@ -66,7 +66,18 @@ defmodule Wx.MCP do
 
 
   @doc "What the server tells assistants about Wxnderlist (fixtures/mcp_instructions.txt; `wx mcp` says the same)."
-  def instructions do
+  def instructions, do: instructions(Wx.Messages.on?())
+
+  def instructions(chat?), do: if(chat?, do: base_instructions() <> "\n" <> chat_instructions(), else: base_instructions())
+
+  @doc "Added on a server whose lists have chats (fixtures/mcp_instructions_chat.txt)."
+  def chat_instructions do
+    """
+    Each list has a chat, for its people and agents: read it with chat, write in it with message. Talk about the list as a whole goes there; what's about one to-do goes in a comment on it. If you are an agent, messages that mention you are in your work queue too, under chat. Claim one with claim's message: that shows everyone you're working on it, so don't write that you're on it. Read the chat and the list for what it's about, do what was asked, and answer with message, naming the one you answer in answers. Answer in a sentence or two, with to-dos by their titles, and don't mention people unless they need to know. Answer each message once; there's nothing to complete.
+    """
+  end
+
+  defp base_instructions do
     """
     Wxnderlist is a list app. Lists hold to-dos, and pages, links and files as items of their own beside them. A to-do can have a page (its own writing, with its subtasks, links and files in place), subtasks, links, comments and files. Smart lists (today, tomorrow, starred, assigned) gather to-dos across lists. You act as the signed-in user, and other people on shared lists see your changes. Refer to things by id when you have one. A wx://task/… link someone pastes names a to-do: pass it as task.
 
@@ -153,12 +164,16 @@ defmodule Wx.MCP do
   # Your own settings (Wx.MCP.Settings) are only for a person's connection ("As me"); changing
   # them only with Write (a read-only connection isn't offered update_settings).
   @agent_only ~w(work_queue claim)
-  defp tools_for(%User{kind: "agent"}, _opts), do: tools()
+  # A list's chat only where there are chats (Wx.Messages).
+  @chat_only ~w(chat message update_message delete_message)
+  defp tools_for(%User{kind: "agent"}, _opts), do: here()
 
   defp tools_for(%User{kind: "person"}, opts),
-    do: Enum.reject(tools(), &(&1.name in @agent_only)) ++ Wx.MCP.Settings.tools(!opts[:read_only])
+    do: Enum.reject(here(), &(&1.name in @agent_only)) ++ Wx.MCP.Settings.tools(!opts[:read_only])
 
-  defp tools_for(_user, _opts), do: Enum.reject(tools(), &(&1.name in @agent_only))
+  defp tools_for(_user, _opts), do: Enum.reject(here(), &(&1.name in @agent_only))
+
+  defp here, do: if(Wx.Messages.on?(), do: tools(), else: Enum.reject(tools(), &(&1.name in @chat_only)))
 
   defp structured(value) when is_map(value), do: value
   defp structured(value), do: %{results: value}
@@ -249,9 +264,11 @@ defmodule Wx.MCP do
           assignee: str("Assign it to a member of its list (a name, \"me\" for yourself, or \"none\"). An agent hands work back by assigning the person who assigned it.")}, ["task"]),
       tool("work_queue", "Your work queue as an agent (not anyone's Inbox list; for that, use tasks with list Inbox): to-dos assigned to you, and comments asking you something, that you haven't answered yet. " <>
              "Each item: task_id, title, list/list_id, due_date, task_created_at, trigger, reason, at (when it was assigned, or the comment was written), comment (id, author/author_id, text, created_at) and session_url. " <>
+             "chat: messages in lists' chats that mention you (message_id, list/list_id, author/author_id, text, at), on a server that has chats. " <>
              "Claim each one before you start on it. " <> @times, %{}, [], true),
-      tool("claim", "Start on an item from your work queue, so no one else starts it too. Fails if someone already has.",
-        %{task: str(@task_ref), trigger: str("The item's trigger, from the work queue."), session_url: str("Where you're working on it (your claude.ai session link), if you know.")}, ["task", "trigger"]),
+      tool("claim", "Start on an item from your work queue, so no one else starts it too. Fails if someone already has. Give task and trigger, or message.",
+        %{task: str(@task_ref), trigger: str("The item's trigger, from the work queue."), session_url: str("Where you're working on it (your claude.ai session link), if you know."),
+          message: str("A chat message's id (message_id), instead of task and trigger.")}, []),
       tool("add_link", "Add a link to a to-do (a web page, a pull request, your claude.ai session). Answers with its id (added_link) and the link.", %{task: str(@task_ref), url: str("The address."), title: str("What it is.")}, ["task", "url"]),
       tool("delete_task", "Delete a to-do.", %{task: str(@task_ref)}, ["task"]),
       tool("create_list", "Create a list. Lists hold to-dos, and pages and links as items beside them. " <>
@@ -293,6 +310,12 @@ defmodule Wx.MCP do
            %{comment: str("Comment id."), text: str("New text.")}, ["comment", "text"]),
       tool("delete_comment", "Delete your own comment.",
            %{comment: str("Comment id.")}, ["comment"]),
+      tool("chat", "A list's chat: its latest messages, oldest first. Answers with list, list_id, messages (id, author/author_id, text, created_at, edited_at, answers: the id of the message it answers) and more (true when there are older ones). " <> @times,
+        %{list: str(@list_ref), limit: %{type: "integer", description: "At most this many (default 50, at most 200)."}, before: str("Only messages before this one (its id), for older ones.")}, ["list"], true),
+      tool("message", "Write in a list's chat: everyone on the list sees it. For something about one to-do, comment on it instead. Answers with its id (added_message) and the message.",
+        %{list: str(@list_ref), text: str("The message."), answers: str("The id of the message this answers. An agent answering one from its work queue always gives it.")}, ["list", "text"]),
+      tool("update_message", "Edit your own chat message.", %{message: str("Message id."), text: str("New text.")}, ["message", "text"]),
+      tool("delete_message", "Delete your own chat message.", %{message: str("Message id.")}, ["message"]),
       tool("delete_link", "Remove a link from a to-do.",
            %{link: str("Link id.")}, ["link"]),
       tool("delete_file", "Remove an attachment from a to-do.",
@@ -505,10 +528,18 @@ defmodule Wx.MCP do
         })
       end
 
-    {:ok, %{waiting: waiting}}
+    {:ok, if(Wx.Messages.on?(), do: %{waiting: waiting, chat: Enum.map(Wx.ChatWork.waiting(user), &chat_item/1)}, else: %{waiting: waiting})}
   end
 
   def call("work_queue", _args, _user), do: {:error, "Only an agent has a work queue. Use an agent's MCP URL (Settings ▸ Agents)."}
+
+  def call("claim", %{"message" => id}, %User{kind: "agent"} = user) do
+    case Wx.ChatWork.pick_up(user, user, id) do
+      {:ok, message} -> {:ok, %{claimed: message.text}}
+      {:error, :claimed} -> {:error, "Someone else has already started this one; leave it."}
+      {:error, _} -> {:error, "That message isn't waiting for you (see chat in the work queue)."}
+    end
+  end
 
   def call("claim", %{"task" => ref, "trigger" => trigger} = args, %User{kind: "agent"} = user) do
     with {:ok, task} <- find_task(ref, user) do
@@ -523,6 +554,7 @@ defmodule Wx.MCP do
     end
   end
 
+  def call("claim", _args, %User{kind: "agent"}), do: {:error, "Give task and trigger, or message."}
   def call("claim", _args, _user), do: {:error, "Only an agent claims work."}
 
   def call("add_link", %{"task" => ref, "url" => url} = args, user) do
@@ -659,6 +691,36 @@ defmodule Wx.MCP do
     with {:ok, task} <- find_task(ref, user),
          {:ok, %{object: c}} <- Web.api(user, "POST", "comments", %{"id" => Web.new_id(), "task_id" => task.id, "text" => text}),
          do: {:ok, %{added_comment: c.id, comment: comment_json(Repo.get!(Wx.Comment, c.id), people(user))}}
+  end
+
+  def call("chat", %{"list" => ref} = args, user) do
+    with :ok <- chats(), {:ok, list} <- find_list(ref, user) do
+      limit = clamp(args["limit"], 50, 200)
+      {messages, more} = Wx.Messages.latest(user, list.id, limit, args["before"])
+      ctx = people(user)
+      {:ok, %{list: if(list.is_inbox, do: "Inbox", else: list.title), list_id: list.id, messages: Enum.map(messages, &message_json(&1, ctx)), more: more}}
+    end
+  end
+
+  def call("message", %{"list" => ref, "text" => text} = args, user) do
+    with :ok <- chats(),
+         {:ok, list} <- find_list(ref, user),
+         :ok <- answers_here(args["answers"], list, user),
+         {:ok, %{object: m}} <- Web.api(user, "POST", "messages", %{"id" => Web.new_id(), "list_id" => list.id, "text" => text, "answers_id" => args["answers"]}),
+         do: {:ok, %{added_message: m.id, message: message_json(Repo.get!(Wx.Message, m.id), people(user))}}
+  end
+
+  def call(name, %{"message" => id} = args, user) when name in ~w(update_message delete_message) do
+    mine = fn -> Enum.find(Wx.Messages.by_ids(user, [id]), &(&1.author_id == user.id)) end
+
+    with :ok <- chats() do
+      case {name, Wx.UUIDv7.valid?(id) && mine.(), args["text"]} do
+        {_, none, _} when none in [nil, false] -> {:error, "Choose one of your own messages."}
+        {"update_message", _, text} when is_binary(text) -> with {:ok, _} <- Web.update(user, Wx.Message, "messages", id, %{"text" => text}), do: {:ok, %{updated: id}}
+        {"delete_message", _, _} -> with {:ok, _} <- Web.delete(user, Wx.Message, "messages", id), do: {:ok, %{deleted: id}}
+        _ -> {:error, "Give the new text."}
+      end
+    end
   end
 
   def call("write_page", %{"text" => text}, _user) when not is_binary(text) or text == "", do: {:error, "Nothing to write."}
@@ -1217,6 +1279,23 @@ defmodule Wx.MCP do
 
   defp comment_json(c, ctx) do
     %{id: c.id, author: person(ctx, c.author_id) || "Someone", author_id: c.author_id, text: c.text, created_at: iso(c.created_at), edited_at: iso(c.edited_at)}
+  end
+
+  defp message_json(m, ctx) do
+    %{id: m.id, author: person(ctx, m.author_id) || "Someone", author_id: m.author_id, text: m.text, created_at: iso(m.created_at), edited_at: iso(m.edited_at), answers: m.answers_id}
+  end
+
+  defp chat_item(item), do: item |> Wx.ChatWork.json() |> Map.update!(:at, &iso/1)
+
+  defp chats, do: if(Wx.Messages.on?(), do: :ok, else: {:error, "This server has no chats in lists."})
+
+  # A wrong id is said, not dropped: the message it was for would go on waiting.
+  defp answers_here(nil, _list, _user), do: :ok
+
+  defp answers_here(id, list, user) do
+    if Wx.UUIDv7.valid?(id) and Enum.any?(Wx.Messages.by_ids(user, [id]), &(&1.list_id == list.id)),
+      do: :ok,
+      else: {:error, "No message #{id} in this list's chat (answers takes a message's id)."}
   end
 
   defp file_json(f, ctx) do

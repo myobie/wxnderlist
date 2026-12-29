@@ -1,13 +1,11 @@
 import SwiftUI
 import WxCore
 
-/// What the search field finds, as on the iPhone (WxCore CommandSearch): commands, lists, items, then every
-/// match ("Show All Results") and adding what's typed. A #tag shows its to-dos; ">" shows commands only.
+/// What the search field finds, as on the iPhone (WxCore CommandSearch): commands, lists, items, then
+/// "Show All Results" (the words as a search) and adding what's typed. A #tag shows its to-dos; ">" shows commands only.
 struct SearchResults: View {
     let session: Session
     @Binding var query: String
-    /// The query whose every match shows.
-    @State var showingAll: String?
 
     /// One flat array: Skip doesn't draw a ForEach inside another in a List.
     enum Row: Identifiable {
@@ -29,9 +27,8 @@ struct SearchResults: View {
     var rows: [Row] {
         let q = query.trimmingCharacters(in: .whitespaces)
         let tagged = q.hasPrefix("#") && q.count > 1 && !q.contains(" ")
-        if tagged || showingAll == q {
-            let found = tagged ? session.tagged(q) : session.search(q).map(\.task)
-            let rows = ((try? session.store.groupedByList(found)) ?? []).flatMap { group in
+        if tagged {
+            let rows = ((try? session.store.groupedByList(session.tagged(q))) ?? []).flatMap { group in
                 [Row.heading(group.list.displayName)] + group.tasks.map { Row.item($0, showList: false) }
             }
             return rows.isEmpty ? [.nothing] : rows
@@ -68,7 +65,11 @@ struct SearchResults: View {
                 case .item(let task, let showList):
                     TaskLine(session: session, task: task, showList: showList)
                 case .all:
-                    Button { showingAll = query.trimmingCharacters(in: .whitespaces) } label: {
+                    Button {
+                        let words = query
+                        query = ""
+                        session.search(words)
+                    } label: {
                         Text("Show All Results").font(.subheadline).fontWeight(.semibold).foregroundStyle(Color(css: colors.buttons))
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
@@ -98,6 +99,26 @@ struct SearchResults: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, minHeight: 44)
+    }
+}
+
+/// What's typed in Home's search field could mean a pill: taken, the search opens with it.
+struct HomeOffers: View {
+    let session: Session
+    @Binding var query: String
+
+    var body: some View {
+        let _ = session.version
+        let offers = query.contains(where: { !$0.isWhitespace }) && !query.hasPrefix(">") ? QueryWords(session.store).suggestions(query, in: ItemQuery()) : []
+        if !offers.isEmpty {
+            QueryOffers(session: session, offers: offers) { offer in
+                var edit = QueryEdit(.search)
+                edit.change { $0.type(query); $0.take(offer) }
+                query = ""
+                session.open(search: edit, typing: true)
+            }
+            .padding(.top, 8)
+        }
     }
 }
 

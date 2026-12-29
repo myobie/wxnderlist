@@ -29,12 +29,17 @@ public enum MCPTools {
     public static let comments = 100
     public static let activity = 50
     public static let maxActivity = 300
+    public static let messages = 50
+    public static let maxMessages = 200
     public static let searchLimit = 100
     /// The search tool's filters: give query or at least one of these.
     public static let searchFilters = ["list_id", "status", "starred", "assigned_to", "due_before", "due_after", "kind", "tag"]
 
     /// Only an agent has a work queue: a person's "check my inbox" reads their Inbox list.
     public static let agentOnly: Set<String> = ["work_queue", "claim"]
+
+    /// A list's chat, where the server has them (`Store.listChatOn`).
+    public static let chatOnly: Set<String> = ["chat", "message", "update_message", "delete_message"]
 
     public struct Tool: Sendable {
         public let name: String
@@ -122,11 +127,13 @@ public enum MCPTools {
              ["task"]),
         tool("work_queue", "Your work queue as an agent (not anyone's Inbox list; for that, use tasks with list Inbox): to-dos assigned to you, and comments asking you something, that you haven't answered yet. "
              + "Each item: task_id, title, list/list_id, due_date, task_created_at, trigger, reason, at (when it was assigned, or the comment was written), comment (id, author/author_id, text, created_at) and session_url. "
+             + "chat: messages in lists' chats that mention you (message_id, list/list_id, author/author_id, text, at), on a server that has chats. "
              + "Claim each one before you start on it. " + times,
              [:], [], readOnly: true),
-        tool("claim", "Start on an item from your work queue, so no one else starts it too. Fails if someone already has.",
-             ["task": taskRef, "trigger": string("The item's trigger, from the work queue."), "session_url": string("Where you're working on it (your claude.ai session link), if you know.")],
-             ["task", "trigger"]),
+        tool("claim", "Start on an item from your work queue, so no one else starts it too. Fails if someone already has. Give task and trigger, or message.",
+             ["task": taskRef, "trigger": string("The item's trigger, from the work queue."), "session_url": string("Where you're working on it (your claude.ai session link), if you know."),
+              "message": string("A chat message's id (message_id), instead of task and trigger.")],
+             []),
         tool("add_link", "Add a link to a to-do (a web page, a pull request, your claude.ai session). Answers with its id (added_link) and the link.",
              ["task": taskRef, "url": string("The address."), "title": string("What it is.")], ["task", "url"]),
         tool("delete_task", "Delete a to-do.", ["task": taskRef], ["task"]),
@@ -173,6 +180,12 @@ public enum MCPTools {
              ["comment": string("Comment id."), "text": string("New text.")], ["comment","text"]),
         tool("delete_comment", "Delete your own comment.",
              ["comment": string("Comment id.")], ["comment"]),
+        tool("chat", "A list's chat: its latest messages, oldest first. Answers with list, list_id, messages (id, author/author_id, text, created_at, edited_at, answers: the id of the message it answers) and more (true when there are older ones). " + times,
+             ["list": listRef, "limit": integer("At most this many (default \(messages), at most \(maxMessages))."), "before": string("Only messages before this one (its id), for older ones.")], ["list"], readOnly: true),
+        tool("message", "Write in a list's chat: everyone on the list sees it. For something about one to-do, comment on it instead. Answers with its id (added_message) and the message.",
+             ["list": listRef, "text": string("The message."), "answers": string("The id of the message this answers. An agent answering one from its work queue always gives it.")], ["list", "text"]),
+        tool("update_message", "Edit your own chat message.", ["message": string("Message id."), "text": string("New text.")], ["message", "text"]),
+        tool("delete_message", "Delete your own chat message.", ["message": string("Message id.")], ["message"]),
         tool("delete_link", "Remove a link from a to-do.",
              ["link": string("Link id.")], ["link"]),
         tool("delete_file", "Remove an attachment from a to-do.",
@@ -181,9 +194,9 @@ public enum MCPTools {
              ["task": string("To-do id, link or title."), "name": string("File name."), "content_type": string("MIME type."), "data": string("Base64 file contents."), "byte_size": ["type": "integer", "description": "Upload size in bytes."], "file": string("Pending file id to finish.")], []),
     ]
 
-    /// The tools offered to this user: an agent's work queue only to agents.
-    public static func offered(toAgent isAgent: Bool) -> [Tool] {
-        isAgent ? all : all.filter { !agentOnly.contains($0.name) }
+    /// The tools offered to this user: an agent's work queue only to agents, a list's chat only where there are chats.
+    public static func offered(toAgent isAgent: Bool, chats: Bool) -> [Tool] {
+        all.filter { (isAgent || !agentOnly.contains($0.name)) && (chats || !chatOnly.contains($0.name)) }
     }
 
     /// `limit` as the tools read it: the default when missing, between 1 and `most`.
@@ -382,6 +395,23 @@ public struct MCPAnswers {
     public func comment(_ c: CommentRecord) -> JSONValue {
         ["id": .string(c.id), "author": person(c.authorID), "author_id": .string(c.authorID), "text": .string(c.text),
          "created_at": Self.iso(c.createdAt), "edited_at": Self.iso(c.editedAt)]
+    }
+
+    public func message(_ m: MessageRecord) -> JSONValue {
+        ["id": .string(m.id), "author": person(m.authorID), "author_id": .string(m.authorID), "text": .string(m.text),
+         "created_at": Self.iso(m.createdAt), "edited_at": Self.iso(m.editedAt), "answers": Self.optional(m.answersID)]
+    }
+
+    /// A list's chat (the `chat` tool): its latest messages before `before`, oldest first.
+    public func chat(_ list: ListRecord, limit: Int, before: String?) throws -> JSONValue {
+        let all = try store.messages(inList: list.id).filter { m in before.map { m.id < $0 } ?? true }
+        return ["list": .string(listTitle(list)), "list_id": .string(list.id), "messages": .array(all.suffix(limit).map(message)), "more": .bool(all.count > limit)]
+    }
+
+    /// One chat message in the work queue.
+    public func chatItem(_ i: ChatWorkItem) -> JSONValue {
+        ["message_id": .string(i.messageID), "list_id": .string(i.listID), "list": .string(i.list), "text": .string(i.text),
+         "author": .string(i.author), "author_id": .string(i.authorID), "at": Self.iso(i.at), "reason": .string(i.reason)]
     }
 
     public func file(_ f: FileRecord) -> JSONValue {

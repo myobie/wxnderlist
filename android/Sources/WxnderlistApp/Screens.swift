@@ -266,6 +266,7 @@ struct ListsScreen: View {
         .fullScreenCover(isPresented: Binding(get: { session.sharingList != nil }, set: { if !$0 { session.sharingList = nil } })) {
             if let id = session.sharingList { ShareSheet(session: session, target: .list(id)) }
         }
+        .modifier(SearchPrompts(session: session))
         .alert("Move the list?", isPresented: Binding(get: { session.sharedMove != nil }, set: { if !$0 { session.sharedMove = nil } })) {
             // Taken before the tap: Skip closes the alert (which clears it) before it runs the button.
             let move = session.sharedMove
@@ -306,6 +307,19 @@ struct ListsScreen: View {
                         NavigationLink(value: Place.smart(kind.rawValue)) {
                             HomeRow(symbol: kind.symbol, title: kind.title, count: kind == .completed ? 0 : count, tint: Color(css: session.colors.navIcon))
                         }
+                        .contextMenu { Button("Edit What It Shows…") { session.editQuery(.smart(kind.rawValue), open: true) } }
+                        .themedRow(session)
+                    }
+                    // The searches you kept, as on the Mac: an emoji first in the name is its icon.
+                    ForEach(session.savedSearches(), id: \.search.id) { search, count in
+                        NavigationLink(value: Place.saved(search.id)) {
+                            HomeRow(symbol: "magnifyingglass", title: search.name, count: count, emoji: search.emoji, tint: Color(css: session.colors.navIcon))
+                        }
+                        .contextMenu {
+                            Button("Edit What It Shows…") { session.editQuery(.saved(search.id), open: true) }
+                            Button("Rename…") { session.namingSearch = .rename(search.id) }
+                            Button("Delete Saved Search…", role: .destructive) { session.deletingSearch = search }
+                        }
                         .themedRow(session)
                     }
                 }
@@ -342,6 +356,7 @@ struct ListsScreen: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     ToastBar(session: session)
+                    VStack(spacing: 0) { HomeOffers(session: session, query: $query) }
                     SearchField(session: session, query: $query)
                 }
             }
@@ -769,8 +784,11 @@ struct ListScreen: View {
 
     var body: some View {
         let _ = session.version
+        let _ = session.queryEdit
         let (open, done) = session.tasks(place)
-        let isCompleted: Bool = { if case .smart("completed") = place { true } else { false } }()
+        let edit = session.openQuery(place)
+        // What it shows is completed: those are its rows, and not folded under Completed.
+        let isCompleted: Bool = place == .smart("completed") || place.isSearch && edit?.query.pills.contains(.completed) == true
         let isList: Bool = { if case .list = place { true } else { false } }()
         let listID: String? = { if case .list(let id) = place { id } else { nil } }()
         let people = listID.map { session.people(of: $0) } ?? []
@@ -778,15 +796,12 @@ struct ListScreen: View {
         // As on the iPhone: the filter pills over the rows, each row a card of its own, Completed a
         // heading that shows or hides them, and the add field at the bottom.
         List {
-            // A smart list you changed (on the Mac) says what it shows.
-            if let shows = session.changedSearch(place) {
-                Text("Shows: \(shows)")
-                    .font(.footnote)
-                    .foregroundStyle(Color(css: colors.fgSecondary))
+            if place.isSearch, open.isEmpty, done.isEmpty {
+                Text(edit?.query.isEmpty == false ? EmptyState.nothingFound : EmptyState.search)
+                    .font(.subheadline).fontWeight(.regular).foregroundStyle(Color(css: colors.fgSecondary)).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 120)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 6, trailing: 16))
-                    .accessibilityIdentifier("smart-search")
             }
             if let bar = session.filterBar(place) {
                 FilterPills(session: session, place: place, bar: bar)
@@ -794,7 +809,7 @@ struct ListScreen: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
             }
-            let view: GroupedView = { switch place { case .list(let id): .list(id); case .smart(let raw): .smart(Store.SmartList(rawValue: raw) ?? .all) } }()
+            let view = WxnderlistApp.view(place)
             let grouping = session.grouping(view)
             // Completed groups its completed ones, as the others group their open ones; nothing is dragged there.
             if let sections = session.sections(isCompleted ? done : open, by: grouping) {
@@ -859,11 +874,15 @@ struct ListScreen: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 ToastBar(session: session)
-                if !isCompleted { AddTaskField(session: session, place: place) }
+                if edit != nil { QueryBar(session: session, place: place) } else if !isCompleted { AddTaskField(session: session, place: place) }
             }
         }
         .onAppear { session.onScreen = place; session.showing(list: listID, task: nil) }
         .onDisappear { if session.onScreen == place { session.onScreen = nil }; session.closed(list: listID, task: nil) }
+        // Deleted here or elsewhere while it's open: back to the lists.
+        .onChange(of: session.version) { _, _ in
+            if case .saved(let id) = place, session.savedSearch(id) == nil { session.path = NavigationPath() }
+        }
     }
 }
 
@@ -957,6 +976,8 @@ func view(_ place: Place) -> GroupedView {
     switch place {
     case .list(let id): return .list(id)
     case .smart(let raw): return .smart(Store.SmartList(rawValue: raw) ?? .all)
+    case .saved(let id): return .search(id)
+    case .search: return .search("new")
     }
 }
 
@@ -2224,9 +2245,16 @@ struct ListMenuButton: View {
     var body: some View {
         let _ = session.version
         let list: ListRecord? = { if case .list(let id) = place { session.list(id) } else { nil } }()
-        let view: GroupedView = { switch place { case .list(let id): .list(id); case .smart(let raw): .smart(Store.SmartList(rawValue: raw) ?? .all) } }()
-        let subject: ListMenu.Subject = list.map { .list(inbox: $0.isInbox, leaving: session.leaving($0)) } ?? .smart(view.smart ?? .all)
-        let sections = ListMenu.sections(subject)
+        let view = WxnderlistApp.view(place)
+        let _ = session.queryEdit
+        let subject: ListMenu.Subject = {
+            switch place {
+            case .saved: return .saved
+            case .search: return .search(empty: session.openQuery(place)?.query.isEmpty ?? true)
+            case .list, .smart: return list.map { .list(inbox: $0.isInbox, leaving: session.leaving($0)) } ?? .smart(view.smart ?? .all)
+            }
+        }()
+        let sections = ListMenu.phoneSections(subject, standard: view.smart.map { session.store.kept(.smart($0)) == .standard($0) } ?? true)
         if !sections.isEmpty {
             Menu {
                 ForEach(Array(sections.enumerated()), id: \.offset) { _, items in
@@ -2298,6 +2326,16 @@ struct ListMenuButton: View {
             } else if let list {
                 Button(item.title) { UIPasteboard.general.string = session.listText(list.id) }
             }
+        case .editQuery:
+            Button(item.title) { session.editQuery(place, open: false) }
+        case .useDefault:
+            if let kind = view.smart { Button(item.title) { session.useDefaultQuery(kind) } }
+        case .saveSearch:
+            if let query = session.openQuery(place)?.query { Button(item.title) { session.namingSearch = .new(query) } }
+        case .rename:
+            if case .saved(let id) = place { Button(item.title) { session.namingSearch = .rename(id) } }
+        case .deleteSearch:
+            if case .saved(let id) = place { Button(item.title, role: .destructive) { session.deletingSearch = session.savedSearch(id) } }
         case .leave(let leaving):
             Button(item.title, role: .destructive) { confirming = leaving }
         default:

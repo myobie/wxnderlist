@@ -143,6 +143,22 @@ def tap(label, timeout=15, last=False):
     failures.append(f"nothing on screen says {label!r}")
 
 
+def hold(label):
+    """A long press on the thing on screen that says `label`."""
+    for t, l, b, r, text, desc, _ in screen():
+        if label in (text, desc):
+            x, y = str((l + r) // 2), str((t + b) // 2)
+            adb("shell", "input", "swipe", x, y, x, y, "900")
+            return
+    failures.append(f"nothing on screen says {label!r}")
+
+
+def shot(name):
+    """A picture of the screen as it is now."""
+    with open(os.path.join(OUT, f"{name}.png"), "wb") as f:
+        f.write(subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+
+
 def keyboard_shown():
     return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
 
@@ -680,11 +696,123 @@ def share_sheet():
 
 
 def changed_smart_list():
-    """A smart list changed on the Mac: the rows follow, and a line at the top says what it shows."""
+    """A smart list changed on another device: the rows follow."""
     oracle("changed-smart", "smart:today",
            setup=lambda cli: (cli("add", "Inbox", "Pay rent", "--due", "today"), cli("add", "Inbox", "Call mom", "--due", "today", "--star")),
            remote=lambda cli: cli("set", "smart_query.today", "?due:today is:starred"),
-           expect=("Shows: Due today, Starred", "Call mom"), absent=("Pay rent",))
+           expect=("Call mom", "Add a to-do"), absent=("Pay rent",))
+
+
+SAVED = "saved_search.01a2c000-0000-7000-8000-00000000000%d"
+
+
+def saved_search(cli, n, title, query):
+    """A search kept on another device, the nth on Home."""
+    cli("set", SAVED % n, json.dumps({"position": f"a{n}", "query": query, "title": title}))
+
+
+def garden(cli):
+    cli("list", "add", "Chores")
+    cli("add", "Chores", "Water the roses #garden", "--due", "today")
+    cli("add", "Chores", "Fix the gate #garden")
+    cli("add", "Inbox", "Book the tram", "--star")
+
+
+def saved_searches_from_another_device():
+    """Kept on another device: on Home under the smart lists, in their order, with an emoji for an icon."""
+    oracle("saved-home", "home", setup=garden, expect=("Best things", "Garden", "⭐️"),
+           remote=lambda cli: (saved_search(cli, 2, "Garden", "tag:garden"), saved_search(cli, 1, "⭐️ Best things", "is:starred")))
+    words = texts(settled("saved-home (order)"))
+    if not words.index("Today") < words.index("Best things") < words.index("Garden") < words.index("Chores"):
+        failures.append(f"saved-home: Home has them in another order: {words}")
+
+
+def open_saved_search_follows():
+    """Open, it's renamed and changed on another device: its name, pills and rows are the new ones."""
+    oracle("saved-open", "saved:Garden", fresh_route="saved:Today's garden",
+           setup=lambda cli: (garden(cli), saved_search(cli, 1, "Garden", "tag:garden")),
+           remote=lambda cli: saved_search(cli, 1, "Today's garden", "tag:garden due:today"),
+           expect=("Today's garden", "Remove #garden", "Remove Due today", "Water the roses"), absent=("Fix the gate",))
+
+
+def search_kept_here():
+    """Typed on Home, a pill taken, another by the search key, Backspace, kept with a name, changed and saved."""
+    def touch():
+        tap("Search", timeout=60)
+        time.sleep(1)
+        adb("shell", "input", "text", "star")
+        settled("kept (offered)", expect=("Starred",))
+        shot("search-offered")
+        # Home's own Starred row isn't there while it searches: this is the offer.
+        tap("Starred", last=True)
+        settled("kept (pill)", expect=("Remove Starred", "Book the tram"), absent=("Fix the gate",))
+        adb("shell", "input", "text", "'#garden'")
+        adb("shell", "input", "keyevent", "66")
+        settled("kept (two pills)", expect=("Remove Starred", "Remove #garden", "Nothing found"))
+        shot("search-pills")
+        adb("shell", "input", "keyevent", "67")
+        settled("kept (Backspace)", expect=("Remove Starred", "Book the tram"), absent=("Remove #garden",))
+        hide_keyboard()
+        tap("ellipsis")
+        tap("Save Search…")
+        settled("kept (named)", expect=("Save Search", "Starred"))
+        shot("search-named")
+        tap("Done")
+        settled("kept (saved)", expect=("Starred", "Book the tram"), absent=("Save Search",))
+        tap("Remove Starred")
+        # The keyboard was put away: a tap in the field brings it back.
+        tap("Search")
+        time.sleep(1)
+        adb("shell", "input", "text", "gate")
+        settled("kept (changed)", expect=("Save", "Fix the gate"), absent=("Book the tram",))
+        shot("search-changed")
+        tap("Save")
+        settled("kept (saved again)", expect=("Fix the gate",), absent=("Save",))
+        hide_keyboard()
+
+    oracle("search-kept", "home", fresh_route="saved:Starred", setup=garden, touch=touch, expect=("Starred", "gate", "Fix the gate"), absent=("Remove Starred", "Undo the changes"))
+
+
+def saved_search_deleted():
+    """A long press on Home renames it; deleted from its ⋯, it's asked first, and the lists show again without it."""
+    def touch():
+        shot("search-lists")
+        hold("Garden")
+        time.sleep(1)
+        shot("search-held")
+        tap("Rename…")
+        settled("deleted (naming)", expect=("Rename",))
+        adb("shell", "input", "text", "s")
+        tap("Done")
+        settled("deleted (renamed)", expect=("Gardens",))
+        tap("Gardens")
+        settled("deleted (open)", expect=("Remove #garden",))
+        tap("ellipsis")
+        tap("Delete Saved Search…")
+        settled("deleted (asked)", expect=("What it finds stays where it is.",))
+        tap("Delete")
+
+    oracle("search-deleted", "home", setup=lambda cli: (garden(cli), saved_search(cli, 1, "Garden", "tag:garden")), touch=touch,
+           expect=("Chores", "Today"), absent=("Gardens",))
+
+
+def smart_list_changed_here():
+    """⋯ ▸ Edit What It Shows…, a pill, Save; Use Default takes it back."""
+    def touch():
+        settled("smart (opened)", expect=("Water the roses",), timeout=60)
+        tap("ellipsis")
+        tap("Edit What It Shows…")
+        settled("smart (field)", expect=("Due today", "Starred"), absent=("Add a to-do",))
+        tap("Starred", last=True)
+        settled("smart (changed)", expect=("Remove Starred", "Save"), absent=("Water the roses",))
+        shot("search-smart")
+        tap("Save")
+        settled("smart (saved)", expect=("Add a to-do",), absent=("Remove Starred", "Water the roses"))
+        hide_keyboard()
+        tap("ellipsis")
+        tap("Use Default")
+
+    oracle("smart-here", "smart:today", setup=garden, touch=touch, expect=("Water the roses", "Add a to-do"), absent=("Remove Starred",))
 
 
 def new_agent_for_a_list():
@@ -898,7 +1026,7 @@ def widgets_open():
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
          complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
-         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, account_pages, guest_deleted]
+         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, account_pages, guest_deleted]
 
 
 def main():

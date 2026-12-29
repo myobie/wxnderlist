@@ -18,23 +18,23 @@ public enum Backup {
 
     /// What a restore brought in.
     public struct Restored: Equatable, Sendable {
-        public var lists = 0, tasks = 0, subtasks = 0, notes = 0, comments = 0, files = 0
+        public var lists = 0, tasks = 0, subtasks = 0, notes = 0, comments = 0, messages = 0, files = 0
         /// What was left out and why, in the server's words. Nil when everything came in.
         public var note: String?
 
-        public init(lists: Int = 0, tasks: Int = 0, subtasks: Int = 0, notes: Int = 0, comments: Int = 0, files: Int = 0) {
-            (self.lists, self.tasks, self.subtasks, self.notes, self.comments, self.files) = (lists, tasks, subtasks, notes, comments, files)
+        public init(lists: Int = 0, tasks: Int = 0, subtasks: Int = 0, notes: Int = 0, comments: Int = 0, messages: Int = 0, files: Int = 0) {
+            (self.lists, self.tasks, self.subtasks, self.notes, self.comments, self.messages, self.files) = (lists, tasks, subtasks, notes, comments, messages, files)
         }
 
         init(_ reply: JSONValue) {
             let n = { (key: String) in reply["restored"]?[key]?.intValue ?? 0 }
-            self.init(lists: n("lists"), tasks: n("tasks"), subtasks: n("subtasks"), notes: n("notes"), comments: n("comments"), files: n("files"))
+            self.init(lists: n("lists"), tasks: n("tasks"), subtasks: n("subtasks"), notes: n("notes"), comments: n("comments"), messages: n("messages"), files: n("files"))
             note = reply["restored"]?["note"]?.stringValue
         }
 
         /// The same words on every client (the web's Settings ▸ Import says this too).
         public var summary: String {
-            "Restored \(lists) lists, \(tasks) to-dos, \(notes) notes, \(comments) comments and \(files) files." + (note.map { " " + $0 } ?? "")
+            "Restored \(lists) lists, \(tasks) to-dos, \(notes) notes, \(comments) comments\(messages > 0 ? ", \(messages) chat messages" : "") and \(files) files." + (note.map { " " + $0 } ?? "")
         }
     }
 

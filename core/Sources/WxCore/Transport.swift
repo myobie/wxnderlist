@@ -50,6 +50,12 @@ public struct ApiError: LocalizedError, Sendable, CustomStringConvertible {
 /// whatever travels underneath.
 public protocol ApiTransport: Sendable {
     func request(_ method: String, _ path: String, _ params: JSONValue) async throws -> JSONValue
+    /// Whether the server has chats in lists (ListChat.swift). Nil: this transport can't tell.
+    func listChat() async throws -> Bool?
+}
+
+extension ApiTransport {
+    public func listChat() async throws -> Bool? { nil }
 }
 
 /// Requests as pushes on the user's channel. Many can be in flight; replies arrive in any order.
@@ -123,6 +129,7 @@ public actor SocketTransport: ApiTransport {
         }
         joined = true
         pushOn = reply["push"]?.boolValue == true
+        listChatOn = reply["list_chat"]?.boolValue == true
         // A new channel starts without a device: say it again.
         if let pushDevice { _ = try? await client.push(topic, event: "push_device", payload: pushDevice.payload) }
         if pushOn == true, let run = whenPushOn {
@@ -130,6 +137,14 @@ public actor SocketTransport: ApiTransport {
             run()
         }
         for other in topics.keys.sorted() { _ = try? await client.join(other) }
+    }
+
+    var listChatOn: Bool?
+
+    /// From the join's reply (connecting first if needed).
+    public func listChat() async throws -> Bool? {
+        try await ensureConnected()
+        return listChatOn
     }
 
     // MARK: Push notifications (docs/push.md)

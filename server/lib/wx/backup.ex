@@ -497,7 +497,7 @@ defmodule Wx.Backup do
           not Wx.Messages.on?() -> count.(acc, :messages, m["id"], :no_chat)
           true ->
             text = if m["author_id"] == me, do: m["text"], else: "#{name.(m["author_id"])}: #{m["text"]}"
-            count.(acc, :messages, m["id"], post.("messages", %{"id" => id.(m["id"]), "list_id" => id.(m["list_id"]), "text" => text}))
+            count.(acc, :messages, m["id"], post.("messages", %{"id" => id.(m["id"]), "list_id" => id.(m["list_id"]), "text" => text, "answers_id" => if(known?.(m["answers_id"]), do: id.(m["answers_id"]))}))
         end
       end)
 
