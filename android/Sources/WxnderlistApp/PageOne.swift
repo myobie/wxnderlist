@@ -120,7 +120,7 @@ struct PageEditorView: View {
     var body: some View {
         #if os(Android)
         ComposeView {
-            PageEditorComposer(text: page.text, kinds: page.kinds, looks: page.looks, labels: page.labels, photos: page.photoPaths, drawn: page.drawn,
+            PageEditorComposer(text: page.text, kinds: page.kinds, levels: page.levels, looks: page.looks, labels: page.labels, photos: page.photoPaths, drawn: page.drawn,
                                caret: page.caretAt, caretEnd: page.caretEnd, focusAsks: page.focusAsks, palette: palette, edit: { a, b, put, back in page.edit(a, b, put, back: back) },
                                place: { a, b, step in page.place(a, b, step: step) },
                                tap: { line, spot in spot > 1 ? page.openAddress(at: spot - 2) : page.tap(line, more: spot == 1) })
@@ -135,6 +135,7 @@ struct PageEditorView: View {
 struct PageEditorComposer: ContentComposer {
     let text: String
     let kinds: String
+    let levels: String
     let looks: String
     let labels: String
     let photos: String
@@ -148,10 +149,11 @@ struct PageEditorComposer: ContentComposer {
     let tap: (Int, Int) -> Void
 
     // Escaping, spelled out: Skip's generated bridge needs it.
-    init(text: String, kinds: String, looks: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
+    init(text: String, kinds: String, levels: String, looks: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
          edit: @escaping (Int, Int, String, Bool) -> String, place: @escaping (Int, Int, Int) -> Bool, tap: @escaping (Int, Int) -> Void) {
         self.text = text
         self.kinds = kinds
+        self.levels = levels
         self.looks = looks
         self.labels = labels
         self.photos = photos
@@ -166,7 +168,7 @@ struct PageEditorComposer: ContentComposer {
     }
 
     @Composable func Compose(context: ComposeContext) {
-        WxPageEditor(text, kinds, looks, labels, photos, drawn, caret, caretEnd, focusAsks, palette, edit, place, tap, context.modifier.fillMaxWidth())
+        WxPageEditor(text, kinds, levels, looks, labels, photos, drawn, caret, caretEnd, focusAsks, palette, edit, place, tap, context.modifier.fillMaxWidth())
     }
 }
 #endif
@@ -198,7 +200,7 @@ struct PageEditorComposer: ContentComposer {
     private(set) var caretEnd = -1
     /// The caret is in a bullet or numbered item.
     private(set) var inItem = false
-    /// What the field has selected.
+    /// What the field has selected, as places in `PageFlat`'s run.
     @ObservationIgnored private var selection = NSRange(location: 0, length: 0)
     /// Counts the times the page asked for the keyboard (the + menu's Subtask).
     private(set) var focusAsks = 0
@@ -231,7 +233,10 @@ struct PageEditorComposer: ContentComposer {
 
     // MARK: What the field shows
 
-    var text: String { PageFlat.string(lines) }
+    var text: String { PageField.string(lines) }
+
+    /// How deep each line's item is, a digit a line.
+    var levels: String { PageField.levels(lines) }
 
     /// A letter per line (`WxPageEditor`'s kinds).
     var kinds: String {
@@ -257,7 +262,7 @@ struct PageEditorComposer: ContentComposer {
     }
 
     /// Bold, italic, code and addresses in the words (WxCore PageFlat.looks).
-    var looks: String { PageFlat.looks(lines) }
+    var looks: String { PageField.looks(lines) }
 
     /// Per line: a link's title and address, a file's name and size.
     var labels: String {
@@ -353,9 +358,8 @@ struct PageEditorComposer: ContentComposer {
     /// "" when the field's own change is what the page makes; else "caret\u{1}text" to show instead.
     /// Then "\u{2}" and the looks, when there are any (`looks`).
     func edit(_ start: Int, _ end: Int, _ put: String, back: Bool) -> String {
-        let state = PageKeys.State(lines: lines, caret: PageFlat.caret(at: start, in: lines))
-        let e = back ? PageFlat.backspace(NSRange(location: end, length: 0), in: state)
-            : PageFlat.replace(NSRange(location: start, length: max(0, end - start)), with: put, in: state)
+        let old = lines
+        let e = PageField.edit(start, end, put, back: back, in: old)
         let next = withTrailing(e.state.lines)
         lines = next
         // Set only when it changes: a key typed draws nothing again here.
@@ -366,25 +370,30 @@ struct PageEditorComposer: ContentComposer {
         links.merge(e.links.mapValues(Self.lowercasingScheme)) { _, new in new }
         dirty = true
         scheduleSave()
-        let looks = PageFlat.looks(next)
+        let looks = PageField.looks(next)
         let after = looks.isEmpty ? "" : "\u{2}" + looks
         if e.plain && next.count == e.state.lines.count { return after }
         styled += 1
-        return "\(PageFlat.index(of: e.state.caret, in: next))\u{1}\(PageFlat.string(next))" + after
+        // Its own text again only where the rules made it other than what was typed (WxCore PageField).
+        if PageField.keeps(start, end, put, from: old, to: next, caret: e.state.caret) { return after }
+        return "\(PageField.place(PageFlat.index(of: e.state.caret, in: next), in: next))\u{1}\(PageField.string(next))" + after
     }
 
-    /// The page drawn again from `lines`, the caret where it was (or at `caret`).
+    /// The page drawn again from `lines`, the caret where it was (or at `caret`, a place in `PageFlat`'s run).
     private func redraw(caret: Int = -1, end: Int = -1) {
-        caretAt = caret
-        caretEnd = max(caret, end)
+        caretAt = caret < 0 ? caret : PageField.place(caret, in: lines)
+        caretEnd = end < 0 ? caretAt : max(caretAt, PageField.place(end, in: lines))
         drawn += 1
     }
 
     /// The field's selection (`step` 0; `start` -1: it lost the keyboard), or Tab (1) and ⇧Tab (-1)
     /// on it. True: the key was the page's.
     func place(_ start: Int, _ end: Int, step: Int) -> Bool {
-        if start >= 0 { selection = NSRange(location: start, length: max(0, end - start)) }
-        let line = PageFlat.caret(at: max(0, start), in: lines).line
+        if start >= 0 {
+            let from = PageField.flat(start, in: lines)
+            selection = NSRange(location: from, length: max(0, PageField.flat(end, in: lines) - from))
+        }
+        let line = PageFlat.caret(at: PageField.flat(max(0, start), in: lines), in: lines).line
         let now = start >= 0 && lines.indices.contains(line) && PageText.nests(lines[line].style)
         if inItem != now { inItem = now }
         return step != 0 && indent(step)
@@ -464,7 +473,7 @@ struct PageEditorComposer: ContentComposer {
 
     /// A tap on an address in the words.
     func openAddress(at index: Int) {
-        if let url = PageFlat.address(at: index, in: lines) { session.openAddress(url.absoluteString) }
+        if let url = PageFlat.address(at: PageField.flat(index, in: lines), in: lines) { session.openAddress(url.absoluteString) }
     }
 
     func open(_ line: Int) {
