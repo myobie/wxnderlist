@@ -101,9 +101,10 @@ export const Pages = {
   size() {
     const several = Number(this.el.dataset.lists) || 0
     if (!several) return
-    const {list, detail} = widths(this.el.clientWidth, several, this.el.dataset.at !== undefined)
-    this.el.style.setProperty("--list", `${list}px`)
-    this.el.style.setProperty("--detail", `${detail}px`)
+    const width = this.el.clientWidth
+    this.el.style.setProperty("--list", `${widths(width, several, this.el.dataset.at !== undefined).list}px`)
+    // (Known before a to-do opens: its fields measure themselves as they're drawn.)
+    this.el.style.setProperty("--detail", `${widths(width, several, true).detail}px`)
   },
   // The open to-do with its list, else the list in use.
   wanted() {

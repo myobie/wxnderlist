@@ -15,6 +15,7 @@ defmodule Wx.OpenListsTest do
           "only" -> OpenLists.only(open, c["with"])
           "toggle" -> OpenLists.toggle(open, c["with"])
           "all" -> OpenLists.all(open, c["with"])
+          "beside" -> OpenLists.beside(open, c["with"])
           "close" -> OpenLists.close(open, c["with"])
           "close_last" -> OpenLists.close_last(open)
           "keep" -> OpenLists.keep(open, &(&1 in c["existing"]))

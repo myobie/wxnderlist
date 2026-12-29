@@ -90,6 +90,29 @@ defmodule WxWeb.SideBySideTest do
     assert has_element?(view, "#pages[data-lists='2']")
   end
 
+  test "⌥Return in the command bar opens a list, or an item with its list, beside what's open", c do
+    view = open(c.conn, "/app/lists/#{c.garden.id}")
+
+    choose = fn query ->
+      render_hook(view, "key", %{"key" => "command_bar"})
+      view |> form("#cmd-form", %{q: query}) |> render_change()
+      render_hook(view, "cmd_key", %{"key" => "Enter", "altKey" => true})
+      settled(view)
+      refute has_element?(view, "#cmd-form")
+    end
+
+    choose.("Trip")
+    assert_patch(view, "/app/lists/#{c.garden.id}?beside=#{c.trip.id}")
+    # Open already: it stays open, and is the one in use.
+    choose.("Garden")
+    assert_patch(view, "/app/lists/#{c.garden.id}?beside=#{c.trip.id}")
+    assert has_element?(view, "#pages[data-active='#{c.garden.id}']")
+    choose.("Tent")
+    assert_patch(view, "/app/lists/#{c.garden.id}?beside=#{c.trip.id}&task=#{c.tent.id}&in=1")
+    choose.("Go to Today")
+    assert_patch(view, "/app/lists/#{c.garden.id}?beside=#{c.trip.id},today&task=#{c.tent.id}&in=1")
+  end
+
   test "a list closes from its own menu", c do
     view = open(c.conn, "/app/lists/#{c.garden.id}?beside=#{c.trip.id},#{c.books.id}")
     view |> pane(c.trip) |> element("button[phx-click=close_list]") |> render_click()

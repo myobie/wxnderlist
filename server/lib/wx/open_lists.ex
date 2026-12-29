@@ -19,6 +19,9 @@ defmodule Wx.OpenLists do
   def all(open, []), do: open
   def all(_open, places), do: new(places)
 
+  @doc "Option-Return in the command bar: opens it beside the others. One that's open stays where it is."
+  def beside(open, place), do: if(place in open, do: open, else: toggle(open, place))
+
   @doc "A Shift-click: opens it on the right (in the last place when the row is full), or closes it."
   def toggle(open, place) do
     if place in open, do: close(open, place), else: Enum.take(open, @most - 1) ++ [place]

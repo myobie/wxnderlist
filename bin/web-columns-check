@@ -61,7 +61,7 @@ STEPS = """(async () => {
   out.end = see()
   row.querySelectorAll(":scope > .wx-main")[3].querySelector(".wx-task .wx-title, .wx-task").click()
   await until(() => row.dataset.at === "3", "the to-do open"); await sleep(700); await still()
-  out.detail = see()
+  out.detail = see(); out.box = document.querySelector("#comment-text").clientHeight
   return out
 })()"""
 
@@ -89,6 +89,7 @@ d = r["detail"]
 names = [p["name"] for p in d["pages"]]
 check("the open to-do is right after its list", names[3:5] == [d["places"][3], "detail"], d)
 check("both are whole", whole(d["pages"][3], d["room"]) and whole(d["pages"][4], d["room"]), d)
+check("the empty comment box is one line tall", r["box"] <= 44, r["box"])
 
 print(f"screenshots in {out}")
 sys.exit(1 if failed else 0)

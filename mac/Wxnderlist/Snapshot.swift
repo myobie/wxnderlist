@@ -350,7 +350,7 @@ enum Snapshot {
                     // In the open bar: esc, backspace, down, or optreturn (⌥↩ on the chosen row).
                     if let bar = CommandBarPanel.current, let editor = bar.field.currentEditor() as? NSTextView {
                         switch arg {
-                        case "optreturn": bar.otherList(bar.chosen)
+                        case "optreturn": bar.optionReturn(bar.chosen)
                         case "esc": _ = bar.control(bar.field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
                         case "backspace": _ = bar.control(bar.field, textView: editor, doCommandBy: #selector(NSResponder.deleteBackward(_:)))
                         case "down": _ = bar.control(bar.field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:)))

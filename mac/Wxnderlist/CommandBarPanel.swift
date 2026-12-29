@@ -376,7 +376,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
             if flags.contains(.command), drill == nil, let words = CommandSearch.searchWords(field.stringValue) {
                 open(.showAll(words))
             } else if flags.contains(.option) {
-                otherList(chosen)
+                optionReturn(chosen)
             } else {
                 run(chosen)
             }
@@ -400,10 +400,25 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
         open(shown[index])
     }
 
-    /// ⌥↩ on the quick add row: pick the list it goes to.
-    func otherList(_ index: Int) {
-        guard shown.indices.contains(index), case .add(let text) = shown[index] else { return }
-        open(drill: "add-to", adding: text)
+    /// ⌥↩: a list, or an item with its list, opens as a column beside what's open. On the quick add row: pick the list it goes to.
+    func optionReturn(_ index: Int) {
+        guard shown.indices.contains(index) else { return }
+        let model = controller.model, result = shown[index]
+        let place: Selection, item: String?
+        switch result {
+        case .add(let text): return open(drill: "add-to", adding: text)
+        case .list(let id, _): (place, item) = (.list(id), nil)
+        case .item(let id, _, _, _, _):
+            guard let task = model.task(id) else { return }
+            (place, item) = (.list(task.listID), id)
+        case .command(let c):
+            guard let there = controller.place(command: c.id) else { return }
+            (place, item) = (there, nil)
+        case .showAll: return
+        }
+        dismiss()
+        Self.recent = CommandBarSections.remember(result.id, in: Self.recent)
+        model.openBeside(place, item: item)
     }
 
     func open(_ result: CommandSearch.Result) {
@@ -619,6 +634,13 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
 extension MainWindowController {
     @objc func showCommandBar(_ sender: Any?) { CommandBarPanel.toggle(self) }
 
+    /// Where a Go to command goes.
+    func place(command id: String) -> Selection? {
+        guard id.hasPrefix("go:") else { return nil }
+        if id == "go:inbox" { return (try? model.store.lists())?.first(where: \.isInbox).map { .list($0.id) } }
+        return Store.SmartList(rawValue: String(id.dropFirst(3))).map { .smart($0) }
+    }
+
     /// Runs a command bar command by id, on the selected item.
     func run(command id: String) {
         // On the list in use, of several side by side; going somewhere is the window's.
@@ -648,9 +670,7 @@ extension MainWindowController {
                 model.addLink(address)
             }
         case "add-link-clipboard": if let address = CommandBarPanel.clipboardURL() { model.addLink(address) }
-        case "go:inbox": if let inbox = (try? model.store.lists())?.first(where: \.isInbox) { window.selection = .list(inbox.id) }
-        case let s where s.hasPrefix("go:"):
-            if let kind = Store.SmartList(rawValue: String(s.dropFirst(3))) { window.selection = .smart(kind) }
+        case let s where s.hasPrefix("go:"): if let place = place(command: s) { window.selection = place }
         case "totodo": onTask { try await $0.setKind($1, .todo) }
         case "link": detail.showPlusMenu(detail.plusButton)
         case "delete": tasks.deleteTasks(nil)

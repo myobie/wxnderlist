@@ -202,6 +202,14 @@ final class AppModel {
     /// Opens a list beside the others, or closes it (a Shift or Command click).
     func toggleBeside(_ selection: Selection) { change(selection) { $0.toggle(selection) } }
 
+    /// Opens a list beside the others, or goes to it when it's open, with an item of it open (Option-Return in the command bar).
+    func openBeside(_ selection: Selection, item: String? = nil) {
+        change(selection) { $0.beside(selection) }
+        guard let page = windowModel.pages.first(where: { $0.selection == selection }) else { return }
+        page.activate()
+        if let item { page.selectedTaskIDs = [item] }
+    }
+
     func closePage(_ selection: Selection) { change(selection) { $0.close(selection) } }
 
     /// Esc with nothing selected. False when there's only one.

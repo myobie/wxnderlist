@@ -31,6 +31,7 @@ struct OpenListsTests {
             switch c.do {
             case "only": lists.only(try #require(c.with?.places.first))
             case "toggle": lists.toggle(try #require(c.with?.places.first))
+            case "beside": lists.beside(try #require(c.with?.places.first))
             case "close": lists.close(try #require(c.with?.places.first))
             case "all": lists.all(try #require(c.with).places)
             case "close_last": lists.closeLast()

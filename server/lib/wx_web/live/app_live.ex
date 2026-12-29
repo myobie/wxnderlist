@@ -212,6 +212,13 @@ defmodule WxWeb.AppLive do
     push_patch(socket, [to: address(views, at && task, at || 0)] ++ opts)
   end
 
+  # From the command bar with ⌥↩: a list beside the others (or the one that's open), with an item of it open.
+  defp open_beside(socket, view, item) do
+    views = Wx.OpenLists.beside(views(socket.assigns), view)
+    socket = assign(socket, cmd_open: false, cmd_query: "", cmd_index: 0, active: view)
+    if item, do: {:noreply, push_patch(socket, to: address(views, item, Enum.find_index(views, &(&1 == view))))}, else: {:noreply, show_lists(socket, views)}
+  end
+
   # Where to go when the first list goes: the ones beside it, or the lists.
   defp after_gone(%{assigns: %{beside: []}}), do: "/app"
   defp after_gone(%{assigns: %{beside: beside}}), do: address(beside, nil, 0)
@@ -1273,10 +1280,14 @@ defmodule WxWeb.AppLive do
 
   def handle_event("cmd_key", %{"key" => "Escape"}, socket), do: {:noreply, assign(socket, cmd_open: false)}
 
-  # ⌥↩ on the quick add row: pick the list it goes to.
+  # ⌥↩: a list, or an item with its list, opens beside what's open. On the quick add row: pick the list it goes to.
   def handle_event("cmd_key", %{"key" => "Enter", "altKey" => true}, socket) do
     case Enum.at(socket.assigns.commands, socket.assigns.cmd_index) do
       {:add, q} -> {:noreply, socket |> assign(cmd_drill: "add-to", cmd_add: q, cmd_query: "", cmd_index: 0) |> load()}
+      {:list, id, _} -> open_beside(socket, {:list, id}, nil)
+      {:item, hit} -> open_beside(socket, {:list, hit.list_id}, hit.task_id)
+      {:command, {"go:inbox", _, _, _}} -> if(inbox = socket.assigns.sidebar.inbox, do: open_beside(socket, {:list, elem(inbox, 0).id}, nil), else: {:noreply, socket})
+      {:command, {"go:" <> kind, _, _, _}} -> if(view = to_view(kind), do: open_beside(socket, view, nil), else: {:noreply, socket})
       _ -> {:noreply, socket}
     end
   end

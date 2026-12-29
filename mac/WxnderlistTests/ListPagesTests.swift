@@ -346,6 +346,23 @@ import WxCore
         #expect(f.open == ["Trip"])
     }
 
+    /// Option-Return in the command bar: a list, or an item with its list.
+    @Test func theCommandBarOpensAColumn() async throws {
+        let f = try await Fixture(width: 1400)
+        defer { f.close() }
+        f.model.openBeside(f.place("Home"))
+        #expect(f.open == ["Trip", "Home"])
+        #expect(f.pages.activeTasks === (try f.page("Home")))
+        f.model.openBeside(f.place("Shop"), item: f.ids["Milk"]!)
+        #expect(f.open == ["Trip", "Home", "Shop"])
+        try await f.select("Milk", in: "Shop")
+        #expect(f.pages.activeDetail.titleField.stringValue == "Milk")
+        // One that's open stays, and is the one in use.
+        f.model.openBeside(f.place("Trip"), item: f.ids["Pack"]!)
+        #expect(f.open == ["Trip", "Home", "Shop"])
+        #expect(f.model.selectedTaskIDs == [f.ids["Pack"]!] && f.pages.activeTasks === f.pages.tasks)
+    }
+
     /// To-dos held at the edge bring the next list in.
     @Test func draggingToTheEdgeGoesOn() async throws {
         let f = try await Fixture(width: 800)

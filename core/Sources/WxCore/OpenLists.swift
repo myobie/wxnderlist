@@ -20,6 +20,11 @@ public struct OpenLists<Place: Equatable & Sendable>: Equatable, Sendable {
         self = OpenLists(first, beside: Array(places.dropFirst()))
     }
 
+    /// Option-Return in the command bar: opens it beside the others. One that's open stays where it is.
+    public mutating func beside(_ place: Place) {
+        if !open.contains(place) { toggle(place) }
+    }
+
     /// A Shift or Command click: opens it on the right (in the last place when the row is full), or closes it.
     public mutating func toggle(_ place: Place) {
         if open.contains(place) { return close(place) }
