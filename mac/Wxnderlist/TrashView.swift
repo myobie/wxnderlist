@@ -166,13 +166,13 @@ struct TrashedView: DumpedView {
                 .overlay(alignment: .leading) { Rectangle().fill(color(palette.borderBase)).frame(width: 2) }
         case .divider: Rectangle().fill(color(palette.borderBase)).frame(height: 1)
         case .subtask(let done):
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: done ? "checkmark.square" : "square").font(.system(size: 13)).foregroundStyle(dim)
+            HStack(spacing: 8) {
+                mark(done ? "checkmark.square" : "square")
                     .accessibilityLabel(done ? "Completed" : "Not completed")
                 Text(line.text).font(font(14)).strikethrough(done).foregroundStyle(done ? dim : ink)
             }
-        case .file: HStack(spacing: 8) { Image(systemName: "paperclip").font(.system(size: 13)).foregroundStyle(dim); Text(line.text).font(font(14)).foregroundStyle(ink) }
-        case .link: HStack(spacing: 8) { Image(systemName: "link").font(.system(size: 13)).foregroundStyle(dim); Text(line.text).font(font(14)).foregroundStyle(ink).lineLimit(1) }
+        case .file: HStack(spacing: 8) { mark("paperclip"); Text(line.text).font(font(14)).foregroundStyle(ink) }
+        case .link: HStack(spacing: 8) { mark("link"); Text(line.text).font(font(14)).foregroundStyle(ink).lineLimit(1) }
         case .comment(let by):
             VStack(alignment: .leading, spacing: 1) {
                 Text(by).font(font(12, .semibold)).foregroundStyle(dim)
@@ -180,6 +180,10 @@ struct TrashedView: DumpedView {
             }
             .padding(.top, 4)
         }
+    }
+
+    private func mark(_ symbol: String) -> some View {
+        Image(nsImage: NSImage.icon(symbol, pointSize: 12) ?? NSImage()).renderingMode(.template).foregroundStyle(color(palette.fgSecondary))
     }
 
     private func marked(_ mark: String, _ text: String) -> some View {

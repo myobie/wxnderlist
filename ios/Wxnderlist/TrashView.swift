@@ -258,8 +258,8 @@ struct TrashedView: View {
     }
 
     private func with(_ symbol: String, _ text: String, _ color: Color, struck: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol).font(.footnote).foregroundStyle(session.swatch.fgSecondary)
+        HStack(alignment: .top, spacing: 8) {
+            WxImage(symbol, size: 16).padding(.top, 2).foregroundStyle(session.swatch.fgSecondary)
             Text(verbatim: text).font(.subheadline).strikethrough(struck).foregroundStyle(color)
         }
     }
