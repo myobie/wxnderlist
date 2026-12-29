@@ -320,12 +320,14 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             }
         }
         if pane.alone, pane.canWrite {
-            views.append(ChatPill(String(localized: "Invite People"), palette: palette) { [weak self] _ in self?.share() })
+            views.append(ChatPill(String(localized: "Invite People"), icon: .icon("person.2", side: 16), palette: palette) { [weak self] _ in self?.share() })
         }
-        if offers.count == 1, case .add(_, let name)? = offers.first {
-            views.append(ChatPill(String(localized: "Add \(name)"), palette: palette) { [weak self] _ in self?.pick(offers[0]) })
+        if offers.count == 1, case .add(let id, let name)? = offers.first {
+            // Its own face, as it will be in the list's people.
+            let color = Agents.shared?.agents?.first { $0.id == id }.map { AgentColor.of($0.user) } ?? AgentColor.of(key: nil, id: id)
+            views.append(ChatPill(String(localized: "Add \(name)"), icon: AgentFaceDrawing.image(color, size: 16, dark: palette.dark), palette: palette) { [weak self] _ in self?.pick(offers[0]) })
         } else if !offers.isEmpty {
-            views.append(ChatPill(String(localized: "Add an Agent"), palette: palette) { [weak self] in self?.pickAgent(offers, from: $0) })
+            views.append(ChatPill(String(localized: "Add an Agent"), icon: .icon("hexagon", side: 16), palette: palette) { [weak self] in self?.pickAgent(offers, from: $0) })
         }
         empty.setViews(views, in: .top)
         empty.setCustomSpacing(2, after: heading)
@@ -413,6 +415,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     private func drawBox(_ pane: ChatPane, palette: Palette) {
         well.fill = palette.fillArea
         field.draw(palette)
+        field.names = pane.names
         let line = NSMutableParagraphStyle()
         line.lineBreakMode = .byTruncatingTail
         // Someone who can only view the list: the box is there, off, and says why.
@@ -425,7 +428,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         if field.markdown != draft {
             field.markdown = draft
             // (A bare link in it is a title now: kept that way, or each drawing would write it again.)
-            model.setChatDraft(field.markdown, pane.listID)
+            if pane.canWrite { model.setChatDraft(field.markdown, pane.listID) }
         }
         drawSend()
         fitBox()
@@ -641,19 +644,26 @@ final class ChatStatusView: NSView {
     }
 }
 
-/// A capsule with words, 30 high: what to ask, who to add.
+/// A capsule with words, 30 high: what to ask, who to add (with an icon or a face, 16 square, before the words).
 final class ChatPill: NSButton {
     private let fill: NSColor
     private let run: (NSView) -> Void
 
-    init(_ words: String, palette: Palette, _ run: @escaping (NSView) -> Void) {
+    init(_ words: String, icon: NSImage? = nil, palette: Palette, _ run: @escaping (NSView) -> Void) {
         fill = palette.fillArea
         self.run = run
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         isBordered = false
         setButtonType(.momentaryChange)
-        attributedTitle = NSAttributedString(string: words, attributes: [.font: palette.font(13), .foregroundColor: palette.fgPrimary])
+        attributedTitle = NSAttributedString(string: (icon == nil ? "" : " ") + words, attributes: [.font: palette.font(13), .foregroundColor: palette.fgPrimary])
+        setAccessibilityLabel(words)
+        if let icon {
+            image = icon
+            imagePosition = .imageLeading
+            imageHugsTitle = true
+            contentTintColor = palette.fgPrimary
+        }
         cell?.lineBreakMode = .byTruncatingTail
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         heightAnchor.constraint(equalToConstant: 30).isActive = true
@@ -664,7 +674,7 @@ final class ChatPill: NSButton {
     required init?(coder: NSCoder) { fatalError() }
 
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
-    override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 24, height: 30) }
+    override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 24 + (image.map { $0.size.width } ?? 0), height: 30) }
     override func draw(_ dirtyRect: NSRect) {
         fill.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()

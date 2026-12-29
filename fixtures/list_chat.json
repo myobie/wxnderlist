@@ -1,5 +1,5 @@
 {
-  "comment": "The rules of a list's chat (WxCore/ListChat.swift). unread: messages from others after both the last one read and my own membership. is_message: whether what's typed in the add field goes to the chat. preview: what shows beside the list while the chat is closed; arrived and now are seconds, arrived null means it was there already. agent_state: where an agent is with a message (Wx.ChatWork.state/5, WxCore's ChatWork): agent is asked by text (names are everyone's on the list), picked_up when it has picked it up, said its own messages in the chat (at, and answers: the message it names). live_until: its eyes move until then. status: the lines at a chat's end (WxCore's ChatStatus): messages are [id, seconds], work is per message what each agent is doing (working: until, in seconds). questions: what an empty chat offers to ask an agent (ChatQuestions). mentions: the parts of a text that name someone on the list.",
+  "comment": "The rules of a list's chat (WxCore/ListChat.swift). unread: messages from others after both the last one read and my own membership. is_message: whether what's typed in the add field goes to the chat. preview: what shows beside the list while the chat is closed; arrived and now are seconds, arrived null means it was there already. agent_state: where an agent is with a message (Wx.ChatWork.state/5, WxCore's ChatWork): agent is asked by text (names are everyone's on the list), picked_up when it has picked it up, said its own messages in the chat (at, and answers: the message it names). live_until: its eyes move until then. status: the lines at a chat's end (WxCore's ChatStatus): messages are [id, seconds], work is per message what each agent is doing (working: until, in seconds). questions: what an empty chat offers to ask an agent (ChatQuestions). mentions: the parts of a text that name someone on the list. glance: what shows beside the people while the chat is closed (ChatGlance), at 100 seconds: ben's message, what claude was asked (its state and since when), what I sent (when); changes is when it looks different by itself. add_mode: whether the add field's text is a message in each mode (names as in is_message).",
   "unread": [
     {"name": "an empty chat", "messages": [], "read_through": null, "joined": "01", "unread": []},
     {"name": "never read: everything from others", "messages": [["02", "ann"], ["03", "me"], ["04", "bob"]], "read_through": null, "joined": "01", "unread": ["02", "04"]},
@@ -91,5 +91,26 @@
       ["Write to ann@example.com or @nobody", []],
       ["", []]
     ]
-  }
+  },
+  "glance": [
+    {"name": "nothing", "has": {}, "shows": null},
+    {"name": "a new message opens", "has": {"unread": 2, "arrived": 100}, "shows": {"user": "ben", "words": "hi", "unread": 2, "changes": 108}},
+    {"name": "then only the face and the count", "has": {"unread": 2, "arrived": 92}, "shows": {"user": "ben", "unread": 2}},
+    {"name": "it was there already", "has": {"unread": 1}, "shows": {"user": "ben", "unread": 1}},
+    {"name": "pointed at", "has": {"unread": 1, "pointing": true}, "shows": {"user": "ben", "words": "hi", "unread": 1}},
+    {"name": "just asked", "has": {"asked": ["waiting", 99]}, "shows": {"user": "claude", "words": "Waiting", "status": true, "changes": 107}},
+    {"name": "still waiting", "has": {"asked": ["waiting", 50]}, "shows": {"user": "claude", "status": true, "changes": 350}},
+    {"name": "waiting too long: the chat says why", "has": {"asked": ["waiting", -200]}, "shows": null},
+    {"name": "at work", "has": {"asked": ["working", 98]}, "shows": {"user": "claude", "words": "Waiting", "status": true, "live": 698, "changes": 106}},
+    {"name": "at work for a while", "has": {"asked": ["working", 0]}, "shows": {"user": "claude", "status": true, "live": 600, "changes": 600}},
+    {"name": "at work, pointed at", "has": {"asked": ["working", 0], "pointing": true}, "shows": {"user": "claude", "words": "Waiting", "status": true, "live": 600, "changes": 600}},
+    {"name": "nothing heard any more", "has": {"asked": ["working", -501]}, "shows": null},
+    {"name": "it doesn't take it", "has": {"asked": ["not_taken", 99]}, "shows": null},
+    {"name": "an answer comes before what's being done", "has": {"unread": 1, "arrived": 100, "asked": ["working", 99]}, "shows": {"user": "ben", "words": "hi", "unread": 1, "changes": 108}},
+    {"name": "just sent to people", "has": {"sent": 99}, "shows": {"user": "me", "words": "mine", "changes": 102}},
+    {"name": "sent a moment ago", "has": {"sent": 97}, "shows": null}
+  ],
+  "add_mode": [
+    ["@Claude hi", "auto", true], ["Plan it", "auto", false], ["Plan it", "message", true], ["", "message", true], ["@Claude hi", "to_do", false]
+  ]
 }

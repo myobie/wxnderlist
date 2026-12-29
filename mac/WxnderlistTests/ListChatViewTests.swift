@@ -97,7 +97,7 @@ import Testing
             }
         }
         for v in chat.empty.isHidden ? [] : chat.empty.arrangedSubviews {
-            if let words = (v as? NSTextField)?.stringValue ?? (v as? NSButton)?.title { out.append(words) }
+            if let words = (v as? NSTextField)?.stringValue ?? (v as? NSButton)?.accessibilityLabel() { out.append(words) }
         }
         if !chat.well.isHidden { out.append("[\(chat.field.stringValue)]") }
         return out
@@ -257,6 +257,7 @@ import Testing
             fresh.agentOffers = { _ in offers }
             fresh.isLookedAt = { false }
             fresh.draw(try #require(try model.store.chatPane(list: list)))
+            #expect(fresh.empty.arrangedSubviews.compactMap { $0 as? ChatPill }.allSatisfy { $0.image?.size == NSSize(width: 16, height: 16) })
             #expect(shown(fresh) == ["Weekend trip", "Talk about this list", "Everyone on it can read along."] + (button.map { [$0] } ?? []) + ["[]"])
         }
     }
@@ -377,6 +378,102 @@ import Testing
         #expect(chat.control(chat.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:))))
         await turn()
         #expect(!model.chatOpen)
+    }
+
+    // MARK: Beside the people, and from the add field
+
+    @Test func whatsNewShowsBesideThePeopleUntilItsRead() async throws {
+        #expect(tasks.glancePill.isHidden)
+        try says("ben", "I have the **keys**\nand a map", ago: 1)
+        model.storeChanged()
+        await turn()
+        let pill = tasks.glancePill
+        #expect(!pill.isHidden && pill.glance?.words == "I have the keys and a map" && pill.badge.stringValue == "1")
+        let open = pill.width.constant
+        tasks.drawGlance(now: Date().addingTimeInterval(9))
+        #expect(pill.glance?.words == nil && pill.width.constant < open && pill.width.constant == 68)
+        tasks.glancePointed = true
+        tasks.drawGlance(now: Date().addingTimeInterval(9))
+        #expect(pill.width.constant == open)
+        // No room beside a long name: it stays small.
+        pill.draw(pill.glance, listID: list, room: 100, palette: model.palette, animated: false)
+        #expect(pill.width.constant == 68)
+        pill.onClick?()
+        await turn()
+        #expect(model.openChat == list && pill.isHidden)
+        chat.isLookedAt = { true }
+        model.storeChanged()
+        #expect(try await until { try self.model.store.unreadMessages(inList: self.list).isEmpty })
+        model.chatOpen = false
+        await turn()
+        #expect(pill.isHidden)
+    }
+
+    @Test func aMessageThatWasThereAlreadyDoesntOpen() async throws {
+        model.selection = .list(home)
+        await turn()
+        try says("ben", "Hello", ago: 1)
+        model.selection = .list(list)
+        await turn()
+        #expect(!tasks.glancePill.isHidden && tasks.glancePill.glance?.words == nil && tasks.glancePill.glance?.unread == 1)
+    }
+
+    func typeInAddField(_ text: String) throws {
+        let field = tasks.addField
+        if field.currentEditor() == nil { controller.window?.makeFirstResponder(field) }
+        try #require(field.currentEditor() as? NSTextView).insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+
+    @Test func aNameFirstInTheAddFieldWritesToTheChat() async throws {
+        try typeInAddField("@Cl")
+        #expect(tasks.nameList.names.map(\.name) == ["Claude"] && !tasks.writesMessage)
+        #expect(tasks.control(tasks.addField, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(tasks.addField.stringValue == "@Claude " && tasks.writesMessage && !tasks.sendButton.isHidden && tasks.micButton.isHidden)
+        try typeInAddField("what is left tomorrow?")
+        #expect(tasks.addChips.isEmpty && tasks.addMenu.isEmpty && tasks.nameList.isHidden)
+        tasks.addTask()
+        #expect(tasks.addField.stringValue.isEmpty && !tasks.writesMessage && !tasks.micButton.isHidden)
+        #expect(try await until { try self.model.store.messages(inList: self.list).map(\.text) == ["@Claude what is left tomorrow?"] })
+        #expect(try model.store.tasks(inList: list).isEmpty)
+        await turn()
+        // You stay in the list, and see that it waits for Claude.
+        #expect(!model.chatOpen && tasks.glancePill.glance?.words == "Waiting for Claude…" && tasks.glancePill.glance?.unread == 0)
+    }
+
+    @Test func aMessageCanBeAToDoAfterAll() async throws {
+        try typeInAddField("@Ben buy firewood")
+        #expect(tasks.writesMessage)
+        tasks.writeToDo(nil)
+        #expect(!tasks.writesMessage && tasks.addField.stringValue == "@Ben buy firewood")
+        tasks.addTask()
+        #expect(try await until { try self.model.store.tasks(inList: self.list).map(\.title) == ["buy firewood"] })
+        #expect(try model.store.tasks(inList: list).first?.assigneeID == "ben" && model.store.messages(inList: list).isEmpty)
+    }
+
+    @Test func chatInTheMenuWritesAMessageAndEscGoesBack() async throws {
+        tasks.writeToChat(nil)
+        #expect(tasks.writesMessage && tasks.addField.placeholderAttributedString?.string == "Message Weekend trip…")
+        try typeInAddField("Who drives?")
+        #expect(tasks.control(tasks.addField, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        #expect(!tasks.writesMessage && tasks.addField.stringValue == "Who drives?")
+        tasks.writeToChat(nil)
+        tasks.addTask()
+        #expect(try await until { try self.model.store.messages(inList: self.list).map(\.text) == ["Who drives?"] })
+        await turn()
+        #expect(tasks.glancePill.glance?.words == "Who drives?")
+        // Alone on a list, the chat itself opens: there you can add someone.
+        model.selection = .list(home)
+        await turn()
+        tasks.writeToChat(nil)
+        #expect(model.openChat == home && !tasks.writesMessage)
+    }
+
+    @Test func someoneWhoCanOnlyViewWritesNoMessages() async throws {
+        try await model.store.write { [list] db in
+            try db.execute(sql: "UPDATE list_memberships SET role = 'viewer' WHERE list_id = ? AND user_id = 'ann'", arguments: [list])
+        }
+        tasks.addField.stringValue = "@Claude hi"
+        #expect(tasks.messageList == nil && !tasks.writesMessage)
     }
 
     // MARK: Reading

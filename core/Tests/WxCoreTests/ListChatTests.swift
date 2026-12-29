@@ -261,6 +261,42 @@ struct ChatPaneTests {
     let file: JSONValue
     init() throws { file = try Fixtures.load("list_chat.json", as: JSONValue.self) }
 
+    @Test func whatShowsBesideThePeople() throws {
+        let at = { (v: Int) in Date(timeIntervalSince1970: Double(v)) }
+        for c in try #require(file["glance"]?.arrayValue) {
+            let has = c["has"], name = c["name"]?.stringValue ?? ""
+            let asked = has?["asked"]?.arrayValue.map { a -> ChatGlance.Asked in
+                let since = at(a[1].intValue ?? 0)
+                let doing: ChatStatus.Doing = switch a[0].stringValue {
+                case "working": .working(liveUntil: since.addingTimeInterval(600))
+                case "waiting": .waiting
+                default: .notTaken
+                }
+                return ChatGlance.Asked(agentID: "claude", doing: doing, words: "Waiting", since: since)
+            }
+            let unread = has?["unread"]?.intValue ?? 0
+            let shown = ChatGlance.of(
+                latest: unread > 0 ? ChatGlance.Line(userID: "ben", words: "hi", at: at(0)) : nil, unread: unread, arrived: has?["arrived"]?.intValue.map(at),
+                asked: asked, sent: has?["sent"]?.intValue.map { ChatGlance.Line(userID: "me", words: "mine", at: at($0)) }, now: at(100), pointing: has?["pointing"]?.boolValue ?? false)
+            let wanted = c["shows"]?["user"]?.stringValue.map { user in
+                ChatGlance(userID: user, words: c["shows"]?["words"]?.stringValue, isStatus: c["shows"]?["status"]?.boolValue ?? false, unread: c["shows"]?["unread"]?.intValue ?? 0,
+                           liveUntil: c["shows"]?["live"]?.intValue.map(at), changesAt: c["shows"]?["changes"]?.intValue.map(at))
+            }
+            #expect(shown == wanted, "\(name)")
+        }
+    }
+
+    @Test func whatTheAddFieldsTextIs() throws {
+        let names = (file["is_message"]?["names"]?.arrayValue ?? []).compactMap(\.stringValue)
+        for c in try #require(file["add_mode"]?.arrayValue).compactMap(\.arrayValue) {
+            let mode: ListChat.AddMode = switch c[1].stringValue { case "message": .message; case "to_do": .toDo; default: .auto }
+            #expect(ListChat.isMessage(c[0].stringValue ?? "?", mode: mode, names: names) == c[2].boolValue, "\(c)")
+        }
+        // A message turned back into a to-do is one until the "@" is gone.
+        #expect(ListChat.mode(.toDo, typed: "@Claude hi there") == .toDo && ListChat.mode(.toDo, typed: "") == .auto)
+        #expect(ListChat.mode(.message, typed: "") == .message)
+    }
+
     @Test func whatTheAgentsAreDoing() throws {
         let at = { (v: JSONValue?) in Date(timeIntervalSince1970: Double(v?.intValue ?? -1)) }
         for c in try #require(file["status"]?.arrayValue) {
