@@ -1224,6 +1224,10 @@ final class TouchTests: XCTestCase {
         let ask = app.alerts["New List"].firstMatch
         XCTAssert(ask.waitForExistence(timeout: 5))
         ask.textFields.firstMatch.typeText(long)
+        // Typing from here can hide the keyboard until the next touch, which brings it back and moves the alert
+        // (a press on Create would be lost): so touch the title first.
+        ask.staticTexts["New List"].firstMatch.tap()
+        waitForStill(ask.buttons["Create"])
         ask.buttons["Create"].tap()
         opened(long)
         // The card is the same list, smaller: there its x starts 46 from the side, and the name ends 12 before it.
