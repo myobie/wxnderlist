@@ -74,6 +74,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = content
         scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
         empty.orientation = .vertical
         empty.alignment = .leading
