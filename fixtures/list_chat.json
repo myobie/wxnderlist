@@ -1,5 +1,5 @@
 {
-  "comment": "The rules of a list's chat (WxCore/ListChat.swift). unread: messages from others after both the last one read and my own membership. is_message: whether what's typed in the add field goes to the chat. preview: what shows beside the list while the chat is closed; arrived and now are seconds, arrived null means it was there already. agent_state: where an agent is with a message (Wx.ChatWork.state/5, WxCore's ChatWork): agent is asked by text (names are everyone's on the list), picked_up when it has picked it up, said its own messages in the chat (at, and answers: the message it names). live_until: its eyes move until then. status: the lines at a chat's end (WxCore's ChatStatus): messages are [id, seconds], work is per message what each agent is doing (working: until, in seconds). questions: what an empty chat offers to ask an agent (ChatQuestions). mentions: the parts of a text that name someone on the list. glance: what shows beside the people while the chat is closed (ChatGlance), at 100 seconds: ben's message, what claude was asked (its state and since when), what I sent (when); changes is when it looks different by itself. add_mode: whether the add field's text is a message in each mode (names as in is_message).",
+  "comment": "The rules of a list's chat (WxCore/ListChat.swift). unread: messages from others after both the last one read and my own membership. is_message: whether what's typed in the add field goes to the chat. preview: what shows beside the list while the chat is closed; arrived and now are seconds, arrived null means it was there already. agent_state: where an agent is with a message (Wx.ChatWork.state/5, WxCore's ChatWork): agent is asked by text (names are everyone's on the list), picked_up when it has picked it up, said its own messages in the chat (at, and answers: the message it names). live_until: its eyes move until then. status: the lines at a chat's end (WxCore's ChatStatus): messages are [id, seconds], work is per message what each agent is doing (working: until, in seconds). questions: what an empty chat offers to ask an agent (ChatQuestions). mentions: the parts of a text that name someone on the list. glance: what shows beside the people while the chat is closed (ChatGlance), at 100 seconds: ben's message, what claude was asked (its state and since when), what I sent (when); changes is when it looks different by itself. add_mode: whether the add field's text is a message in each mode (names as in is_message). bubbles: how the messages sit together (ChatBubbles): runs are messages in a row by one author, with the indexes of each run's first and last; corners are a bubble's [near top, near bottom, far top, far bottom], from its width and those of the bubbles joined above and below (near is the side its run lines up on; the near bottom is always tight); max_width is [the chat's width, the widest bubble].",
   "unread": [
     {"name": "an empty chat", "messages": [], "read_through": null, "joined": "01", "unread": []},
     {"name": "never read: everything from others", "messages": [["02", "ann"], ["03", "me"], ["04", "bob"]], "read_through": null, "joined": "01", "unread": ["02", "04"]},
@@ -112,5 +112,24 @@
   ],
   "add_mode": [
     ["@Claude hi", "auto", true], ["Plan it", "auto", false], ["Plan it", "message", true], ["", "message", true], ["@Claude hi", "to_do", false]
-  ]
+  ],
+  "bubbles": {
+    "runs": [
+      {"name": "nothing", "authors": [], "first": [], "last": []},
+      {"name": "one", "authors": ["ben"], "first": [0], "last": [0]},
+      {"name": "in a row by one person", "authors": ["ben", "ben", "ben"], "first": [0], "last": [2]},
+      {"name": "someone in between", "authors": ["ben", "me", "ben"], "first": [0, 1, 2], "last": [0, 1, 2]},
+      {"name": "several people", "authors": ["mia", "mia", "ben", "claude", "claude"], "first": [0, 2, 3], "last": [1, 2, 4]}
+    ],
+    "corners": [
+      {"name": "alone", "width": 100, "above": null, "below": null, "corners": [12, 6, 12, 12]},
+      {"name": "the first, narrower", "width": 50, "above": null, "below": 200, "corners": [12, 6, 12, 6]},
+      {"name": "the first, wider", "width": 200, "above": null, "below": 50, "corners": [12, 6, 12, 12]},
+      {"name": "the last, narrower", "width": 50, "above": 200, "below": null, "corners": [6, 6, 6, 12]},
+      {"name": "the last, wider", "width": 200, "above": 50, "below": null, "corners": [6, 6, 12, 12]},
+      {"name": "in the middle, wider than one", "width": 100, "above": 50, "below": 200, "corners": [6, 6, 12, 6]},
+      {"name": "as wide", "width": 100, "above": 100, "below": 99, "corners": [6, 6, 6, 6]}
+    ],
+    "max_width": [[308, 236], [448, 376], [100, 120]]
+  }
 }
