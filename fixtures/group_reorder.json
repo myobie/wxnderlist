@@ -1,5 +1,5 @@
 {
-  "about": "Dragging within a group (Group by): which views allow it, and where a drop lands. allowed: smart is the smart list's name (null: a list, sorted by sort). placement: section is its to-dos as drawn, above is the drop's index in it; the result is before or after one of them, or null (nothing to do). WxCore GroupReorder and Wx.GroupReorder both pass every case.",
+  "about": "Dragging within a group (Group by): which views allow it, and where a drop lands. allowed: smart is the smart list's name (null: a list, sorted by sort). between: whether a to-do can be dragged to another group there. placement: section is its to-dos as drawn, above is the drop's index in it; the result is before or after one of them, or null (nothing to do). WxCore GroupReorder and Wx.GroupReorder both pass every case.",
   "allowed": [
     {"smart": null, "sort": "shared", "grouping": "tag", "allowed": true},
     {"smart": null, "sort": "manual", "grouping": "date", "allowed": true},
@@ -14,7 +14,14 @@
     {"smart": "all", "sort": "shared", "grouping": "list", "allowed": true},
     {"smart": "starred", "sort": "shared", "grouping": "tag", "allowed": false},
     {"smart": "all", "sort": "shared", "grouping": "date", "allowed": false},
-    {"smart": "completed", "sort": "shared", "grouping": "list", "allowed": false}
+    {"smart": "completed", "sort": "shared", "grouping": "list", "allowed": false},
+    {"smart": "completed", "sort": "shared", "grouping": "completed", "allowed": false}
+  ],
+  "between": [
+    {"smart": null, "between": true},
+    {"smart": "today", "between": true},
+    {"smart": "all", "between": true},
+    {"smart": "completed", "between": false}
   ],
   "placement": [
     {"name": "up, before the one it's dropped above", "section": ["a", "b", "c"], "dragged": ["c"], "above": 0, "placement": {"before": "a"}},

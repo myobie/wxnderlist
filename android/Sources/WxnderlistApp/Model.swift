@@ -339,7 +339,6 @@ enum Place: Hashable {
     /// What a screen of to-dos shows: open ones, then completed ones.
     func tasks(_ place: Place) -> (open: [TaskRecord], done: [TaskRecord]) {
         _ = version
-        if case .smart("completed") = place { return ([], (try? store.smartList(.completed)) ?? []) }
         var all = unfiltered(place)
         if let filter = appliedFilter(place, all: all), filter != .all {
             all = all.filter { filter.matches($0, store: store) }
@@ -364,7 +363,7 @@ enum Place: Hashable {
     /// The filter that applies in a place (WxCore ItemFilter.applied), nil where there are no pills.
     private func appliedFilter(_ place: Place, all: [TaskRecord]) -> ItemFilter? {
         guard ItemFilter.filters(smart: smartKind(place)) else { return nil }
-        return ItemFilter.applied(itemFilters[place] ?? .all, for: all, store: store)
+        return ItemFilter.applied(itemFilters[place] ?? .all, for: all, smart: smartKind(place), store: store)
     }
 
     /// The pills above a list, nil when there's nothing to filter.
@@ -373,7 +372,7 @@ enum Place: Hashable {
         guard ItemFilter.filters(smart: smartKind(place)) else { return nil }
         let all = unfiltered(place), chosen = itemFilters[place] ?? .all
         return once("pills \(place) \(chosen.id) \(Store.localDate())") {
-            let bar = ItemFilter.bar(for: all, chosen: chosen, store: store)
+            let bar = ItemFilter.bar(for: all, chosen: chosen, smart: smartKind(place), store: store)
             return bar.pills.isEmpty ? nil : bar
         }
     }

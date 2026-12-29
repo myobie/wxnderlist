@@ -10,6 +10,10 @@ defmodule Wx.GroupReorderTest do
     end
   end
 
+  test "which views let a to-do change groups" do
+    for c <- @fixture["between"], do: assert(Wx.GroupReorder.between?(c["smart"]) == c["between"], inspect(c))
+  end
+
   test "where a drop within a group lands" do
     for c <- @fixture["placement"] do
       want =

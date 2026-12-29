@@ -87,7 +87,7 @@ final class AppModel {
     /// The smart list open, for Grouping's choices (nil in a list).
     var groupingSmart: Store.SmartList? { groupedView?.smart }
 
-    /// What the open view offers to group by (none in a search, or Completed).
+    /// What the open view offers to group by (none in a search).
     var groupingChoices: [Grouping] { groupedView == nil ? [] : Grouping.choices(smart: groupingSmart) }
 
     /// What the open view is grouped by.
@@ -846,7 +846,7 @@ final class AppModel {
         if case .list(let id) = selection, let list = list(id) { list } else { nil }
     }
 
-    /// The open view has filter pills (WxCore `ItemFilter.filters`): a list, or Today.
+    /// The open view has filter pills (WxCore `ItemFilter.filters`): a list, or a smart list but Agents.
     var hasFilterPills: Bool {
         switch selection {
         case .list?: currentMixedList != nil
@@ -855,7 +855,7 @@ final class AppModel {
         }
     }
 
-    /// The items the filter pills count: a list's, or Today's; nil where there are no pills.
+    /// The items the filter pills count: a list's, or a smart list's; nil where there are no pills.
     func filterItems() -> [TaskRecord]? {
         guard hasFilterPills else { return nil }
         switch selection {
@@ -869,7 +869,6 @@ final class AppModel {
         let all: [TaskRecord]
         switch selection {
         case .list(let id): all = (try? store.sortedTasks(inList: id)) ?? []
-        case .smart(.completed): return ([], (try? store.smartList(.completed)) ?? [])
         case .smart(.agents): all = (try? store.agentsList(agentsScope)) ?? []
         case .smart(let kind): all = (try? store.smartList(kind)) ?? []
         // "#tag" finds to-dos tagged with it (in titles, pages or comments); other text searches everything.
@@ -877,8 +876,8 @@ final class AppModel {
         case .search(let q): all = ((try? store.search(q)) ?? []).map(\.task)
         case .folderInvitation, nil: all = []
         }
-        // The filter pill (session state) in a list or Today; All elsewhere.
-        let filter = hasFilterPills ? ItemFilter.applied(itemFilter, for: all, store: store) : .all
+        // The filter pill (session state) where there are pills; All elsewhere.
+        let filter = hasFilterPills ? ItemFilter.applied(itemFilter, for: all, smart: groupingSmart, store: store) : .all
         let filtered = filter == .all ? all : all.filter { filter.matches($0, store: store) }
         return (filtered.filter { !$0.completed }, Store.newestCompletedFirst(filtered.filter(\.completed)))
     }

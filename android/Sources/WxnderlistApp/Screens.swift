@@ -786,7 +786,8 @@ struct ListScreen: View {
             }
             let view: GroupedView = { switch place { case .list(let id): .list(id); case .smart(let raw): .smart(Store.SmartList(rawValue: raw) ?? .all) } }()
             let grouping = session.grouping(view)
-            if let sections = session.sections(open, by: grouping) {
+            // Completed groups its completed ones, as the others group their open ones; nothing is dragged there.
+            if let sections = session.sections(isCompleted ? done : open, by: grouping) {
                 // Within a group, where its order is by position: next to its neighbours there.
                 let movable = session.canReorderInGroups(place, grouping)
                 // One flat list of headings and rows, as on the iPhone: Skip reads how to lay out a ForEach
@@ -826,7 +827,7 @@ struct ListScreen: View {
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 16))
             }
-            if showCompleted || isCompleted {
+            if isCompleted ? grouping == .ungrouped : showCompleted {
                 ForEach(done, id: \.id) { task in
                     TaskLine(session: session, task: task, showList: !isList)
                 }

@@ -15,6 +15,10 @@ public enum GroupReorder {
         return grouping == .list && smart != "completed"
     }
 
+    /// Whether a to-do can be dragged to another group (which changes it so it belongs there:
+    /// `GroupMoves`): everywhere but Completed, which only looks back.
+    public static func between(smart: String?) -> Bool { smart != "completed" }
+
     /// Where the dragged to-dos land when dropped above index `above` of their section
     /// (`section`: its to-dos as drawn; its count: the end). Before the first one there at or
     /// after the drop that isn't being dragged, else after the last one above it; nil when the

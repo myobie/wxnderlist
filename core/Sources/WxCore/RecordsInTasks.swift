@@ -284,7 +284,7 @@ extension Store {
         "languages": "",
         // Each smart list's own default (`Grouping.standard`) until something is picked.
         "group_by.today": "auto", "group_by.tomorrow": "auto", "group_by.starred": "auto", "group_by.assigned": "auto",
-        "group_by.all": "auto", "group_by.agents": "auto",
+        "group_by.all": "auto", "group_by.agents": "auto", "group_by.completed": "auto",
     ]
 
     public func setting(_ key: String) throws -> String {

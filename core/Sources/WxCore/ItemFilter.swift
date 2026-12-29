@@ -1,6 +1,7 @@
 import Foundation
 
-/// The filter pills above a list: a pill per tag its open items have ("#home"), then one per kind
+/// The filter pills above a list: a pill per tag its open items have ("#home"; in the Completed
+/// smart list, its completed ones), then one per kind
 /// (To-dos, Pages, Links, then each file type: PDF, JPG…) where there are two kinds or more. A picked
 /// pill stands alone after a × that clears it, with what narrows it once more beside it: a tag's
 /// kinds, or a kind's tags. At most one tag and one kind, in the order they were picked.
@@ -123,14 +124,19 @@ public enum ItemFilter: Hashable, Sendable {
     }
 
     public func matches(_ item: Item) -> Bool {
+        matches(item, tags: item.tags)
+    }
+
+    /// `tags`: the item's, already read from its title.
+    private func matches(_ item: Item, tags: @autoclosure () -> [String]) -> Bool {
         switch self {
         case .all: true
         case .todos: item.kind == .todo
         case .pages: item.kind == .page
         case .links: item.kind == .link
         case .files(let ext): item.fileType == ext
-        case .tag(let tag): item.tags.contains(tag)
-        case .both(let tag, let kind, _): item.tags.contains(tag) && kind.matches(item)
+        case .tag(let tag): tags().contains(tag)
+        case .both(let tag, let kind, _): tags().contains(tag) && kind.matches(item, tags: [])
         }
     }
 
@@ -167,21 +173,24 @@ public enum ItemFilter: Hashable, Sendable {
         public var joined: Bool { if case .both = selected { true } else { false } }
     }
 
-    /// The pills for a list's items. Only open items count: completed ones are tucked away at the bottom.
-    public static func bar(for items: [Item], chosen: ItemFilter) -> Bar {
-        let open = items.filter { !$0.completed }
-        let tags = Set(open.flatMap(\.tags)), kinds = kinds(of: open)
+    /// The pills for a list's items. Only open items count: completed ones are tucked away at the
+    /// bottom. In the Completed smart list (`completed`) they're what's shown, so only they count.
+    public static func bar(for items: [Item], chosen: ItemFilter, completed: Bool = false) -> Bar {
+        // Each one's tags read once: Completed can hold thousands.
+        let counted = items.filter { $0.completed == completed }.map { (item: $0, tags: $0.tags) }
+        let tags = Set(counted.flatMap(\.tags)), kinds = kinds(of: counted.map(\.item))
         // Kinds to filter: two or more (only to-dos, say, is nothing to filter).
         var kind = kinds.count > 1 ? chosen.kind.flatMap { kinds.contains($0) ? $0 : nil } : nil
         let tag = chosen.tag.flatMap { tags.contains($0) ? $0 : nil }
-        if !open.contains(where: of(tag: tag, kind: kind).matches) { kind = nil }
-        let selected = of(tag: tag, kind: kind, kindFirst: chosen.kindFirst), shown = open.filter(selected.matches)
+        let both = of(tag: tag, kind: kind)
+        if !counted.contains(where: { both.matches($0.item, tags: $0.tags) }) { kind = nil }
+        let selected = of(tag: tag, kind: kind, kindFirst: chosen.kindFirst), shown = counted.filter { selected.matches($0.item, tags: $0.tags) }
 
         func on(_ filter: ItemFilter, leaves: ItemFilter) -> Pill {
             Pill(filter: filter, label: filter.label, count: shown.count, on: true, pick: leaves)
         }
         func off(_ filter: ItemFilter, picks: ItemFilter) -> Pill {
-            Pill(filter: filter, label: filter.label, count: open.filter(picks.matches).count, on: false, pick: picks)
+            Pill(filter: filter, label: filter.label, count: counted.count { picks.matches($0.item, tags: $0.tags) }, on: false, pick: picks)
         }
         let pills: [Pill]
         switch (tag, kind) {
@@ -189,7 +198,7 @@ public enum ItemFilter: Hashable, Sendable {
             let two = [on(.tag(tag), leaves: kind), on(kind, leaves: .tag(tag))]
             pills = selected.kindFirst ? two.reversed() : two
         case (let tag?, nil):
-            let its = Self.kinds(of: shown)
+            let its = Self.kinds(of: shown.map(\.item))
             pills = [on(.tag(tag), leaves: .all)] + (its.count > 1 ? its.map { off($0, picks: .both(tag: tag, kind: $0)) } : [])
         case (nil, let kind?):
             pills = [on(kind, leaves: .all)] + Set(shown.flatMap(\.tags)).sorted().map { off(.tag($0), picks: .both(tag: $0, kind: kind, kindFirst: true)) }
@@ -205,23 +214,21 @@ public enum ItemFilter: Hashable, Sendable {
             + Set(items.compactMap(\.fileType)).sorted().map { .files($0) }
     }
 
-    public static func bar(for tasks: [TaskRecord], chosen: ItemFilter, store: Store) -> Bar {
-        bar(for: tasks.map { Item($0, store: store) }, chosen: chosen)
+    /// `smart`: the smart list they're in, nil for a list.
+    public static func bar(for tasks: [TaskRecord], chosen: ItemFilter, smart: Store.SmartList?, store: Store) -> Bar {
+        bar(for: tasks.map { Item($0, store: store) }, chosen: chosen, completed: smart == .completed)
     }
 
     /// Which views have the filter pills: every list (nil) and every smart list but Agents (its
-    /// row is its scope switcher) and Completed (the pills count open items, and it has none).
+    /// row is its scope switcher).
     /// A view with pills still shows the row only when its `bar` has pills.
     public static func filters(smart: Store.SmartList?) -> Bool {
-        switch smart {
-        case .agents?, .completed?: false
-        default: true
-        }
+        smart != .agents
     }
 
     /// The filter that applies (see `Bar.selected`).
-    public static func applied(_ chosen: ItemFilter, for tasks: [TaskRecord], store: Store) -> ItemFilter {
+    public static func applied(_ chosen: ItemFilter, for tasks: [TaskRecord], smart: Store.SmartList?, store: Store) -> ItemFilter {
         guard chosen != .all else { return .all }
-        return bar(for: tasks, chosen: chosen, store: store).selected
+        return bar(for: tasks, chosen: chosen, smart: smart, store: store).selected
     }
 }

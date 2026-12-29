@@ -358,7 +358,8 @@ extension SyncEngine {
     /// `smart`: added in a smart list, it gets what that list shows, whatever its kind:
     /// Today and Tomorrow a due date (unless one was typed), Starred a star, Assigned you.
     /// `filter`: the list's filter pill; a tag picked gives the new item that tag
-    /// (ItemFilter.adding), so it stays in view. Not a link: its title is its page's, later.
+    /// (ItemFilter.adding), so it stays in view. Not a link: its title is its page's, later. Not
+    /// in Completed: a new to-do doesn't show there.
     @discardableResult
     public func addItem(_ text: String, toList listID: String, now: Date = Date(), dates: QuickAdd.Dates = .read,
                         starred: Bool = false, assigneeID: String? = nil, smart: Store.SmartList? = nil,
@@ -378,7 +379,7 @@ extension SyncEngine {
             parsed.title = found.title
             assignee = found.assigneeID
         }
-        if let filter, parsed.kind != .link { parsed.title = filter.adding(parsed.title) }
+        if let filter, parsed.kind != .link, smart != .completed { parsed.title = filter.adding(parsed.title) }
         if smart == .assigned, assignee == nil { assignee = try store.currentUserID() }
         if let assigneeID { assignee = assigneeID }
         var task = try createTask(listID: listID, title: parsed.title, starred: parsed.starred,

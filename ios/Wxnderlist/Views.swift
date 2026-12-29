@@ -1290,12 +1290,11 @@ struct TasksView: View {
         var all: [TaskRecord]
         switch selection {
         case .list(let id): all = (try? session.store.sortedTasks(inList: id)) ?? []
-        case .smart(.completed): return ([], (try? session.store.smartList(.completed)) ?? [])
         case .smart(.agents): all = (try? session.store.agentsList(session.agentsScope)) ?? []
         case .smart(let kind): all = (try? session.store.smartList(kind)) ?? []
         }
         if ItemFilter.filters(smart: smartKind), let chosen = session.itemFilters[selection.filterKey] {
-            let filter = ItemFilter.applied(chosen, for: all, store: session.store)
+            let filter = ItemFilter.applied(chosen, for: all, smart: smartKind, store: session.store)
             if filter != .all { all = all.filter { filter.matches($0, store: session.store) } }
         }
         return (all.filter { !$0.completed }, Store.newestCompletedFirst(all.filter(\.completed)))
@@ -1311,13 +1310,15 @@ struct TasksView: View {
         let _ = session.version
         let (open, done) = tasks
         let swatch = session.swatch
+        // Read once: it reads every item's tags, and Completed can hold thousands.
+        let bar = PillRow.bar(session, selection: selection), pillRow = PillRow.shows(selection, bar: bar)
         List {
             // The iPad's is above the list, with the add field (header).
             if !splitNavigation {
             titleRow
             // 12 under the title before the first row, so the room above it doesn't look larger.
             // A heading there has room of its own above it, which puts its capitals 32 under the title.
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) && !PillRow.shows(session, selection: selection) ? 0 : 12, trailing: 16))
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: headingFirst(open: open, done: done) && !pillRow ? 0 : 12, trailing: 16))
             .listRowSeparator(.hidden)
             }
             if let m = invitation {
@@ -1344,9 +1345,10 @@ struct TasksView: View {
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .accessibilityIdentifier("invitationNotice")
             }
-            pills(open: open, headingNext: headingFirst(open: open, done: done), swatch: swatch)
+            pills(bar, shown: pillRow, headingNext: headingFirst(open: open, done: done), swatch: swatch)
             // While typing, rows take no taps: a tap anywhere in the list closes the keyboard (below).
-            openRows(open).allowsHitTesting(!typing)
+            // Completed's are its completed ones, grouped as the others group their open ones.
+            openRows(selection == .smart(.completed) ? done : open).allowsHitTesting(!typing)
             // An empty Inbox or smart list says what shows up there (EmptyState, the same words on every client).
             if open.isEmpty, done.isEmpty, invitation == nil, let text = emptyText {
                 Text(text)
@@ -1382,7 +1384,7 @@ struct TasksView: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
                     .listRowSeparator(.hidden)
             }
-            if showCompleted || selection == .smart(.completed) {
+            if showCompleted, selection != .smart(.completed) {
                 ForEach(done, id: \.id) { TaskRow(content: session.rowContent($0, showList: !isList)) }
                     .allowsHitTesting(!typing)
             }
@@ -1414,7 +1416,7 @@ struct TasksView: View {
             adding = false
             editingTitle = false
         }, including: typing ? .all : .subviews)
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: open.map(\.id) + [String(done.count), String(showCompleted)])
+        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: (selection == .smart(.completed) ? done : open).map(\.id) + [String(done.count), String(showCompleted)])
         .background(ListBackground(ground: session.swatch.colors.bgBase))
         .barTitleWhenScrolled(title)
         #if os(iOS)
@@ -1754,8 +1756,12 @@ struct TasksView: View {
             // Headings are rows that stay put (as on the Mac): a to-do dragged under another one changes so it belongs there.
             // A folded group shows only its heading (SectionFolds, as Completed folds).
             let view = selection.groupedView, folds = session.sectionFolds, grouping = grouping
+            // By tag a to-do can be in two groups: its rows after the first have the group in their id too.
+            var seen = Set<String>()
             let lines = groups.flatMap { g in
-                [GroupedLine.heading(g)] + (folds.folded(view, grouping, section: g.id) ? [] : g.rows.map { .row($0, section: g.id, drawn: session.refusedDrops[$0.task.id] ?? 0) })
+                [GroupedLine.heading(g)] + (folds.folded(view, grouping, section: g.id) ? [] : g.tasks.map { t in
+                    .row(t, g, id: seen.insert(t.id).inserted ? t.id : g.id + "/" + t.id, drawn: session.refusedDrops[t.id] ?? 0)
+                })
             }
             // Only a folded group's heading has another right under it.
             let underFolded = Set(zip(lines, lines.dropFirst()).compactMap { above, line in
@@ -1783,26 +1789,27 @@ struct TasksView: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .moveDisabled(true)
-                // Each row as Session.groupedRows makes it (and the checks read): ids are unique per section.
-                case .row(let row, _, _): TaskRow(content: row)
+                // Each row as Session.groupedRows makes it (and the checks read).
+                case .row(let task, let group, _, _): TaskRow(content: group.row(task))
                 }
             }
-            .onMove { from, to in
-                guard let from = from.first, case .row(let row, let section, _) = lines[from] else { return }
-                let into = lines[max(to - 1, 0)].section
+            // Nothing is dragged in Completed: it only looks back.
+            .onMove(perform: !GroupReorder.between(smart: smartKind?.rawValue) ? nil : { from, to in
+                guard let from = from.first, case .row(let task, let group, _, _) = lines[from] else { return }
+                let section = group.id, into = lines[max(to - 1, 0)].section
                 // Within its own section, where the order is by position: next to its neighbours there (GroupReorder).
                 if into == section, GroupReorder.allowed(smart: smartKind?.rawValue, sort: listSort, grouping: grouping) {
                     let inSection = lines.enumerated().compactMap { i, line -> (Int, String)? in
-                        if case .row(let r, let s, _) = line, s == section { (i, r.task.id) } else { nil }
+                        if case .row(let t, let g, _, _) = line, g.id == section { (i, t.id) } else { nil }
                     }
-                    session.reorder(row.task.id, within: inSection.map(\.1), above: inSection.filter { $0.0 < to }.count,
+                    session.reorder(task.id, within: inSection.map(\.1), above: inSection.filter { $0.0 < to }.count,
                                     smart: smartKind, privately: isList && listSort == "manual")
                     return
                 }
                 // A drop nothing takes changes no data, so the list would keep the row where it was dropped:
                 // drawn again, it's where the data says (the to-do's section).
-                if !session.move(row.task.id, from: section, to: into, by: grouping) { session.refuseDrop(row.task.id) }
-            }
+                if !session.move(task.id, from: section, to: into, by: grouping) { session.refuseDrop(task.id) }
+            })
         } else if canReorder {
             // Today and Tomorrow say each to-do's list, not their own day (WxCore's listDay).
             ForEach(open, id: \.id) { task in TaskRow(content: session.rowContent(task, showList: !isList, smart: smartKind)) }
@@ -1817,19 +1824,19 @@ struct TasksView: View {
     enum GroupedLine: Identifiable {
         case heading(Session.RowGroup)
         /// `drawn`: how many drops of it nothing took (each makes it a new row: SwiftUI draws it again).
-        case row(TaskRowContent, section: String, drawn: Int)
+        case row(TaskRecord, Session.RowGroup, id: String, drawn: Int)
 
         var id: String {
             switch self {
             case .heading(let group): "heading " + group.id
-            case .row(let row, _, let drawn): drawn == 0 ? row.id : "\(row.id) \(drawn)"
+            case .row(_, _, let id, let drawn): drawn == 0 ? id : "\(id) \(drawn)"
             }
         }
 
         var section: String {
             switch self {
             case .heading(let group): group.id
-            case .row(_, let section, _): section
+            case .row(_, let group, _, _): group.id
             }
         }
     }
@@ -1843,7 +1850,8 @@ struct TasksView: View {
     /// Whether a heading is the first thing under the title (or the pills): a section's, or Completed when nothing is open.
     func headingFirst(open: [TaskRecord], done: [TaskRecord]) -> Bool {
         guard invitation == nil else { return false }
-        return open.isEmpty ? !done.isEmpty && selection != .smart(.completed) : grouping != .ungrouped
+        if selection == .smart(.completed) { return !done.isEmpty && grouping != .ungrouped }
+        return open.isEmpty ? !done.isEmpty : grouping != .ungrouped
     }
 
     /// What this view is grouped by.
@@ -1899,11 +1907,11 @@ struct TasksView: View {
     /// filter (PillRow), and in Agents for its switcher. With it, pinned at its end, the round
     /// Group by button (WxCore GroupPill); Group By is in the ⋯ too, always.
     @ViewBuilder
-    func pills(open: [TaskRecord], headingNext: Bool, swatch: Swatch) -> some View {
-        if PillRow.shows(session, selection: selection) {
+    func pills(_ bar: ItemFilter.Bar?, shown: Bool, headingNext: Bool, swatch: Swatch) -> some View {
+        if shown {
             HStack(spacing: 8) {
                 if smartKind == .agents { agentsScope(swatch: swatch) }
-                else if let bar = PillRow.bar(session, selection: selection) {
+                else if let bar {
                     let key = selection.filterKey
                     FilterPills(bar: bar, swatch: swatch) { pick($0, key: key) }.id(key)
                 }
@@ -2084,7 +2092,7 @@ struct TasksView: View {
         // A tag pill picked: the new item gets the tag, so it stays in view.
         let shown = tasks
         let filter = ItemFilter.filters(smart: smartKind)
-            ? ItemFilter.applied(session.itemFilters[selection.filterKey] ?? .all, for: shown.open + shown.done, store: session.store) : nil
+            ? ItemFilter.applied(session.itemFilters[selection.filterKey] ?? .all, for: shown.open + shown.done, smart: smartKind, store: session.store) : nil
         switch selection {
         case .list(let id): session.addTask(submit.text, to: id, dates: dates, starred: choices.starred, assigneeID: choices.assigneeID, filter: filter)
         case .smart(let kind): session.addTask(submit.text, to: nil, smart: kind, dates: dates, starred: choices.starred, filter: filter)

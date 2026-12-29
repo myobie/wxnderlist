@@ -1270,6 +1270,39 @@ def smart_list_pills():
     expect(r["filter_on"] == "tag:home" and r["row_lines"] == ["# Inbox", "Fence #home"], f"#home picked in Starred: {r['filter_on']} {r['row_lines']}")
 
 
+def completed_pills_and_groups():
+    # Completed has the pills and Group by too: its completed to-dos' tags, not grouped at first. By
+    # date completed: newest first in each group. #home picked narrows it; opened again, one leaves.
+    # What's added from it with a tag picked goes to the Inbox untagged.
+    for look in ("light", "dark"):
+        email = f"ioscheck-completed-{look}-{TAG}@example.com"
+        me = cli_as(email, f"completed{look}")
+        me("set", "appearance", look)
+        me("list", "add", "Garden")
+        ago = [("Inbox", "Call the plumber", 0), ("Garden", "Plant the tulips #garden", 0), ("Inbox", "Buy paint #home", 1), ("Garden", "Rake the leaves #garden", 1),
+               ("Inbox", "Fix the shelf #home", 3), ("Inbox", "Return the books", 4), ("Inbox", "Order firewood #home", 12)]
+        for list_name, title, _ in ago:
+            me("add", list_name, title)
+            me("done", title)
+        me("add", "Inbox", "Sweep the stairs #stairs")
+        for i, (_, title, days) in enumerate(ago):
+            sql(f"update tasks set completed_at = (now() at time zone 'utc') - interval '{days} days {i} seconds' where title = '{title}' and created_by_id = (select id from users where email = '{email}')")
+        titles = [title for _, title, _ in ago]
+        r = launch(f"completed-{look}", route="smart:completed", actions="wait:1500; route:smart:completed; wait:300", email=email, fresh=True)
+        expect(r["filter_pills"] == ["#garden", "#home"] and r["group_pill"].get("label") == "Group by", f"Completed's pills: {r['filter_pills']} {r['group_pill']}")
+        expect(r["row_lines"] == titles, f"Completed, not grouped: {r['row_lines']}")
+        r = launch(f"completed-home-{look}", route="smart:completed", actions="filter:smart:completed=tag:home; add:Mop the floor; wait:1500; route:smart:completed; wait:300", email=email)
+        home = ["Buy paint #home", "Fix the shelf #home", "Order firewood #home"]
+        expect(r["filter_pills"] == ["×", "#home*"] and r["row_lines"] == home, f"#home picked in Completed: {r['filter_pills']} {r['row_lines']}")
+        r = launch(f"completed-grouped-{look}", route="smart:completed", actions="group:smart:completed=completed; wait:1500; route:smart:completed; wait:300", email=email)
+        by_day = ["# Today", *titles[:2], "# Yesterday", *titles[2:4], "# Previous 7 days", *titles[4:6], "# Previous 30 days", titles[6]]
+        expect(r["row_lines"] == by_day and r["group_pill"].get("label") == "Grouped by date completed", f"by date completed: {r['row_lines']} {r['group_pill']}")
+    # Saved: a fresh launch groups it, and opened again elsewhere, the last to-do of a group takes the group with it.
+    me("done", "Order firewood #home", "--undo")
+    r = launch("completed-reopened", route="smart:completed", actions="wait:1500; route:smart:completed; wait:300", email=email)
+    expect(r["row_lines"] == by_day[:-2], f"opened again: {r['row_lines']}")
+
+
 def tomorrow_smart_list():
     # Tomorrow is auto by default: hidden with nothing due tomorrow (overdue and today's to-dos stay in
     # Today); a to-do added in Tomorrow is due tomorrow (as one added in Today is due today) and shows
@@ -1651,7 +1684,7 @@ def background_refresh():
         expect(ok, f"{message}{why()}")
 
 
-SCENARIOS = ORACLES + [today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, settings_round_trip, agents_settings_inline, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
+SCENARIOS = ORACLES + [today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
                                try_without_an_account, restored_server, diagnostic_report, delete_account, background_refresh]
 
 if __name__ == "__main__":

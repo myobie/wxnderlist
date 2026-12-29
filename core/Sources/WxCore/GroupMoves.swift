@@ -20,7 +20,7 @@ extension Grouping {
         guard from != to else { return nil }
         func after(_ prefix: String) -> String? { to.hasPrefix(prefix) ? String(to.dropFirst(prefix.count)) : nil }
         switch self {
-        case .ungrouped, .added: return nil
+        case .ungrouped, .added, .completed: return nil
         case .list: return after("list:").map { .list($0) }
         case .tag:
             let old = from.hasPrefix("tag:") ? [String(from.dropFirst(4))] : []
@@ -65,7 +65,7 @@ extension Store {
     /// on its list (`people(inList:)`) can be assigned a to-do.
     public func groupDrop(_ dragged: [(task: TaskRecord, from: String)], on to: String, by grouping: Grouping,
                           today: String = Store.localDate()) throws -> [(id: String, change: GroupChange)] {
-        let items = try groupingItems(dragged.map(\.task))
+        let items = try groupingItems(dragged.map(\.task), by: grouping)
         var changes: [(id: String, change: GroupChange)] = []
         for (item, one) in zip(items, dragged) {
             guard let change = grouping.change(item, from: one.from, to: to, today: today) else { continue }

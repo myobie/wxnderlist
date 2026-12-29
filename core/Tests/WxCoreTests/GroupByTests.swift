@@ -14,6 +14,7 @@ struct GroupByTests {
             let list_rank: Int?
             let due: String?
             let added: String?
+            let completed: String?
             let assignee: String?
             let assignee_name: String?
             let agent: Bool?
@@ -52,7 +53,7 @@ struct GroupByTests {
     }
 
     static func item(_ i: Cases.Item) -> Grouping.Item {
-        Grouping.Item(id: i.id, title: i.title, listID: i.list ?? "", listTitle: i.list_title ?? "", listRank: i.list_rank ?? 0, dueDate: i.due, addedDay: i.added,
+        Grouping.Item(id: i.id, title: i.title, listID: i.list ?? "", listTitle: i.list_title ?? "", listRank: i.list_rank ?? 0, dueDate: i.due, addedDay: i.added, completedDay: i.completed,
                                  assigneeID: i.assignee, assigneeName: i.assignee_name, assigneeIsAgent: i.agent ?? false, agentStatus: i.status)
     }
 
@@ -91,6 +92,32 @@ struct GroupByTests {
         #expect(Grouping.applied(.ungrouped, smart: .today, overdue: true) == .ungrouped)
     }
 
+    /// Completed grouped by date completed: newest first inside each day, one just ticked under Today
+    /// before the server's time arrives and after it, and opened again it's gone, its group too.
+    @Test func completedByTheDayItWasCompleted() throws {
+        let store = try Store()
+        try store.setMeta("user_id", "me")
+        let now = Date(), iso = ISO8601DateFormatter()
+        func done(_ title: String, _ at: Date?, list: String = "l1") -> TaskRecord {
+            var t = TaskRecord(id: UUIDv7.generate(), revision: 1, listID: list, title: title, position: "a0")
+            t.completed = true
+            t.completedAt = at.map(iso.string(from:))
+            return t
+        }
+        func shown(_ tasks: [TaskRecord]) throws -> [String]? {
+            try store.sections(Store.newestCompletedFirst(tasks), by: .completed)?.flatMap { ["# " + $0.title] + $0.tasks.map(\.title) }
+        }
+        let old = done("Old", now.addingTimeInterval(-3 * 86400)), older = done("Older", now.addingTimeInterval(-4 * 86400))
+        var ticked = done("Just ticked", nil)
+        let want = ["# Today", "Just ticked", "# Previous 7 days", "Old", "Older"]
+        #expect(try shown([older, ticked, old]) == want)
+        ticked.completedAt = iso.string(from: now)
+        #expect(try shown([older, ticked, old]) == want)
+        #expect(try shown([older, old]) == ["# Previous 7 days", "Old", "Older"])
+        // Nothing in it is dragged to another group.
+        #expect(try store.groupDrop([(task: old, from: "completed:7")], on: "completed:today", by: .completed).isEmpty)
+    }
+
     @Test func quietIsWorkingWithNothingFromTheAgentForADay() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         for q in try #require(try Fixtures.load("grouping.json", as: Cases.self).quiet) {
@@ -106,6 +133,24 @@ struct GroupByTests {
         #expect(Grouping.applied(nil, smart: .starred) == .list)
         #expect(Grouping.applied(.ungrouped, smart: .starred) == .ungrouped)
         #expect(Grouping.applied(.date, smart: nil) == .date)
+    }
+
+    @Test func daysReadTogetherAreTheDaysReadOneByOne() {
+        // Every 5 hours over a year (its clock changes too), forwards, backwards and jumping about.
+        let times = (0..<1752).map { Date(timeIntervalSince1970: 1_790_000_000 + Double($0) * 18_000) }
+        for order in [times, times.reversed(), times.indices.map { times[$0 * 701 % times.count] }] {
+            var days = Store.LocalDays()
+            #expect(order.map { days.day(of: $0) } == order.map { Store.localDate($0) })
+        }
+    }
+
+    /// Date completed is offered in Completed alone.
+    @Test func dateCompletedIsCompletedsAlone() {
+        for smart in [nil] + Store.SmartList.allCases.map(Optional.some) {
+            #expect(Grouping.choices(smart: smart).contains(.completed) == (smart == .completed), "\(String(describing: smart))")
+        }
+        #expect(Grouping.applied(.completed, smart: .all) == .list && Grouping.applied(.date, smart: .completed) == .ungrouped)
+        #expect(GroupPill.make(pillRow: true, smart: .completed, chosen: .completed)?.accessibilityLabel == "Grouped by date completed")
     }
 
     /// Agent status is offered in every list and smart list (but Completed), not only Agents.
@@ -239,8 +284,8 @@ struct GroupByTests {
     @Test func thePillShowsOnlyWithThePillRow() {
         // No row (no tags, one kind of item): Group By is in the ⋯ alone.
         #expect(GroupPill.make(pillRow: false, smart: nil, chosen: .date) == nil)
-        // Completed has nothing to group by, row or not.
-        #expect(GroupPill.make(pillRow: true, smart: .completed, chosen: nil) == nil)
+        // Completed's is off until something is picked.
+        #expect(GroupPill.make(pillRow: true, smart: .completed, chosen: nil)?.on == false)
         let pill = try! #require(GroupPill.make(pillRow: true, smart: nil, chosen: nil))
         #expect(pill.choices == Grouping.choices(smart: nil))
         #expect(!pill.on && pill.accessibilityLabel == "Group by")

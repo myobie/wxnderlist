@@ -860,12 +860,12 @@ enum Automation {
                         "choices": .array(pill.choices.map { .string($0.label + ($0 == pill.applied ? " ✓" : "")) })])
     }
 
-    /// The open view (Group by's) and its open to-dos, from the path.
+    /// The open view (Group by's) and the to-dos it groups (its open ones; Completed's, completed), from the path.
     static func groupingView(_ session: Session) -> (view: GroupedView, smart: Store.SmartList?, open: [TaskRecord])? {
         switch session.path.first {
         case .list(let id)?: return (.list(id), nil, ((try? session.store.sortedTasks(inList: id)) ?? []).filter { !$0.completed })
         case .smart(.agents)?: return (.smart(.agents), .agents, (try? session.store.agentsList(session.agentsScope)) ?? [])
-        case .smart(let kind)?: return (.smart(kind), kind, ((try? session.store.smartList(kind)) ?? []).filter { !$0.completed })
+        case .smart(let kind)?: return (.smart(kind), kind, ((try? session.store.smartList(kind)) ?? []).filter { $0.completed == (kind == .completed) })
         default: return nil
         }
     }
@@ -874,7 +874,7 @@ enum Automation {
         guard var view = groupingView(session) else { return [] }
         // The filter pill picked, as TasksView applies it (a list, or Today).
         if let selection = selection(session), ItemFilter.filters(smart: selection.smartKind), let chosen = session.itemFilters[selection.filterKey] {
-            let filter = ItemFilter.applied(chosen, for: view.open, store: session.store)
+            let filter = ItemFilter.applied(chosen, for: view.open, smart: selection.smartKind, store: session.store)
             if filter != .all { view.open = view.open.filter { filter.matches($0, store: session.store) } }
         }
         let by = session.grouping(view.view)

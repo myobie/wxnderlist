@@ -102,6 +102,15 @@
       "agent",
       "status"
     ],
+    "group_by.completed": [
+      "auto",
+      "none",
+      "completed",
+      "list",
+      "tag",
+      "person",
+      "agent"
+    ],
     "new_todo_position": [
       "top",
       "bottom"
