@@ -61,8 +61,8 @@ final class ListPagesViewController: NSViewController {
         return new
     }
 
-    /// The page whose to-do's details are open, when they're a page here.
-    private var detailAfter: Int? { several ? model.pages.firstIndex { $0.selectedTaskIDs.count == 1 } : nil }
+    /// The page whose to-do's details (or chat) are open, when they're a page here.
+    private var detailAfter: Int? { several ? model.pages.firstIndex(where: \.showsDetail) : nil }
 
     override func loadView() {
         view = canvas
@@ -143,7 +143,7 @@ final class ListPagesViewController: NSViewController {
     private var detailBefore: Pose?
 
     /// The move ends with one list and its to-do's details, which go to the window's own pane then.
-    private var endsInPane: Bool { !several && detailInPages && model.selectedTaskIDs.count == 1 }
+    private var endsInPane: Bool { !several && detailInPages && model.showsDetail }
     private(set) var detailInPages = false
 
     /// From rest to rest, quick in the middle.
@@ -356,7 +356,7 @@ final class ListPagesViewController: NSViewController {
         let at = offset(layout), pages = pages
         func whole(_ i: Int) -> Bool { layout.lists[i].x >= at && layout.lists[i].end <= at + layout.width }
         guard layout.scrolls, let active = pages.firstIndex(where: { $0 === activeTasks }), !whole(active),
-              model.activePage.selectedTaskIDs.isEmpty, !holdsFocus(pages[active].view), let next = pages.indices.first(where: whole) else { return }
+              model.activePage.selectedTaskIDs.isEmpty, !model.activePage.chatOpen, !holdsFocus(pages[active].view), let next = pages.indices.first(where: whole) else { return }
         pages[next].model.activate()
         if view.window?.firstResponder === pages[active].table { view.window?.makeFirstResponder(pages[next].table) }
     }
@@ -368,9 +368,9 @@ final class ListPagesViewController: NSViewController {
     }
 
     /// To-dos dragged to the edge of the row: the next list there comes in, one at a time.
-    func dragged(over point: NSPoint) {
+    func dragged(over point: NSPoint, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard several else { return }
-        let x = canvas.convert(point, from: nil).x, now = ProcessInfo.processInfo.systemUptime
+        let x = canvas.convert(point, from: nil).x
         let side = x > canvas.bounds.width - OpenListsLayout.edge ? 1 : x < OpenListsLayout.edge ? -1 : 0
         // (Asked again and again while a drag is over the lists: a pause means it's another drag.)
         if side != edgeSide || now - edgeLast > 0.3 { (edgeSide, edgeSince) = (side, now) }
@@ -701,7 +701,7 @@ final class ListPagesViewController: NSViewController {
                 return
             }
             // The ground between the cards: nothing stays selected.
-            for page in controller.model.pages { page.selectedTaskIDs = [] }
+            for page in controller.model.pages { page.selectedTaskIDs = []; page.chatOpen = false }
         }
     }
 }

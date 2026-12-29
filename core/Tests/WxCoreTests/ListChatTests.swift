@@ -256,6 +256,151 @@ struct ChatWorkTests {
     }
 }
 
+/// What the apps draw of a chat: the shared rules, and `Store.chatPane`.
+struct ChatPaneTests {
+    let file: JSONValue
+    init() throws { file = try Fixtures.load("list_chat.json", as: JSONValue.self) }
+
+    @Test func whatShowsBesideThePeople() throws {
+        let at = { (v: Int) in Date(timeIntervalSince1970: Double(v)) }
+        for c in try #require(file["glance"]?.arrayValue) {
+            let has = c["has"], name = c["name"]?.stringValue ?? ""
+            let asked = has?["asked"]?.arrayValue.map { a -> ChatGlance.Asked in
+                let since = at(a[1].intValue ?? 0)
+                let doing: ChatStatus.Doing = switch a[0].stringValue {
+                case "working": .working(liveUntil: since.addingTimeInterval(600))
+                case "waiting": .waiting
+                default: .notTaken
+                }
+                return ChatGlance.Asked(agentID: "claude", doing: doing, words: "Waiting", since: since)
+            }
+            let unread = has?["unread"]?.intValue ?? 0
+            let shown = ChatGlance.of(
+                latest: unread > 0 ? ChatGlance.Line(userID: "ben", words: "hi", at: at(0)) : nil, unread: unread, arrived: has?["arrived"]?.intValue.map(at),
+                asked: asked, sent: has?["sent"]?.intValue.map { ChatGlance.Line(userID: "me", words: "mine", at: at($0)) }, now: at(100), pointing: has?["pointing"]?.boolValue ?? false)
+            let wanted = c["shows"]?["user"]?.stringValue.map { user in
+                ChatGlance(userID: user, words: c["shows"]?["words"]?.stringValue, isStatus: c["shows"]?["status"]?.boolValue ?? false, unread: c["shows"]?["unread"]?.intValue ?? 0,
+                           liveUntil: c["shows"]?["live"]?.intValue.map(at), changesAt: c["shows"]?["changes"]?.intValue.map(at))
+            }
+            #expect(shown == wanted, "\(name)")
+        }
+    }
+
+    @Test func whatTheAddFieldsTextIs() throws {
+        let names = (file["is_message"]?["names"]?.arrayValue ?? []).compactMap(\.stringValue)
+        for c in try #require(file["add_mode"]?.arrayValue).compactMap(\.arrayValue) {
+            let mode: ListChat.AddMode = switch c[1].stringValue { case "message": .message; case "to_do": .toDo; default: .auto }
+            #expect(ListChat.isMessage(c[0].stringValue ?? "?", mode: mode, names: names) == c[2].boolValue, "\(c)")
+        }
+        // A message turned back into a to-do is one until the "@" is gone.
+        #expect(ListChat.mode(.toDo, typed: "@Claude hi there") == .toDo && ListChat.mode(.toDo, typed: "") == .auto)
+        #expect(ListChat.mode(.message, typed: "") == .message)
+    }
+
+    @Test func whatTheAgentsAreDoing() throws {
+        let at = { (v: JSONValue?) in Date(timeIntervalSince1970: Double(v?.intValue ?? -1)) }
+        for c in try #require(file["status"]?.arrayValue) {
+            let messages = (c["messages"]?.arrayValue ?? []).compactMap(\.arrayValue).map { (id: $0[0].stringValue ?? "", written: at($0[1])) }
+            let work = (c["work"]?.objectValue ?? [:]).mapValues { asked in
+                (asked.arrayValue ?? []).compactMap(\.arrayValue).map { a -> (agentID: String, state: ChatWork) in
+                    let state: ChatWork = switch a[1].stringValue {
+                    case "waiting": .waiting
+                    case "working": .working(liveUntil: at(a[2]))
+                    case "answered": .answered
+                    default: .notTaken
+                    }
+                    return (a[0].stringValue ?? "", state)
+                }
+            }
+            let expected = (c["status"]?.arrayValue ?? []).compactMap(\.arrayValue).map { s -> String in
+                switch s[1].stringValue {
+                case "waiting": "\(s[0].stringValue!) \(ChatStatus.Doing.waiting)"
+                case "not_picked_up": "\(s[0].stringValue!) \(ChatStatus.Doing.notPickedUp)"
+                case "working": "\(s[0].stringValue!) \(ChatStatus.Doing.working(liveUntil: at(s[2])))"
+                default: "\(s[0].stringValue!) \(ChatStatus.Doing.notTaken)"
+                }
+            }
+            #expect(ChatStatus.doing(messages, work: work, now: at(c["now"])).map { "\($0.agentID) \($0.doing)" } == expected, "\(c["name"]?.stringValue ?? "?")")
+        }
+    }
+
+    @Test func whatToAskInAnEmptyChat() throws {
+        for c in try #require(file["questions"]?.arrayValue) {
+            let strings = { (v: JSONValue?) in (v?.arrayValue ?? []).compactMap(\.stringValue) }
+            #expect(ChatQuestions.of(due: c["due"]?.stringValue, today: c["today"]?.stringValue ?? "", others: strings(c["others"])) == strings(c["questions"]))
+        }
+    }
+
+    @Test func whereATextNamesSomeone() throws {
+        let names = try #require(file["mentions"]?["names"]?.arrayValue).compactMap(\.stringValue)
+        for c in try #require(file["mentions"]?["cases"]?.arrayValue).compactMap(\.arrayValue) {
+            let text = c[0].stringValue ?? ""
+            #expect(Mention.ranges(text, names: names).map { String(text[$0]) } == (c[1].arrayValue ?? []).compactMap(\.stringValue), "\(text)")
+        }
+    }
+
+    @Test func whyItHasNotPickedUp() throws {
+        let agent = ChatStatus.Agent(id: "claude", name: "Claude", ownerID: "ann", ownerName: "Ann")
+        let status = ChatStatus(agent: agent, doing: .notPickedUp)
+        let now = try #require(Store.parseServerTime("2026-12-29T10:00:00.000Z")), utc = try #require(TimeZone(identifier: "UTC"))
+        #expect(status.detail(mine: nil, isMine: false, now: now) == "It may not be running. Ann can start it.")
+        #expect(status.detail(mine: nil, isMine: true, now: now) == "It may not be running.")
+        func mine(online: Bool) throws -> WxCore.Agent {
+            try WxCore.Agent(["id": "claude", "revision": 1, "name": "Claude", "email": "claude@example.com", "kind": "agent", "online": .bool(online), "last_seen_at": "2026-12-28T08:12:00.000Z"])
+        }
+        #expect(status.detail(mine: try mine(online: true), isMine: true, now: now) == "It’s connected, so it may be busy.")
+        #expect(status.detail(mine: try mine(online: false), isMine: true, now: now, timeZone: utc).hasPrefix("It may not be running. Last seen "))
+    }
+
+    /// Me (Ann) and Ben on a list, with my agent Claude.
+    func store(role: String = "owner", chat: Bool = true) throws -> Store {
+        let store = try Store()
+        try store.write { db in
+            try db.execute(sql: "INSERT OR REPLACE INTO meta (key, value) VALUES ('user_id', 'ann'), ('list_chat', ?)", arguments: [chat ? "on" : "off"])
+            try UserRecord(id: "ann", revision: 1, name: "Ann Avery", email: "ann@example.com").insert(db)
+            try UserRecord(id: "ben", revision: 1, name: "Ben Okafor", email: "ben@example.com").insert(db)
+            var claude = UserRecord(id: "claude", revision: 1, name: "Claude", email: "claude@example.com")
+            claude.kind = "agent"
+            claude.ownerID = "ann"
+            try claude.insert(db)
+            try db.execute(sql: "INSERT INTO lists (id, revision, title, position, is_inbox) VALUES ('l1', 1, 'Weekend trip', 'a0', 0)")
+            for (user, role) in [("ann", role), ("ben", "editor"), ("claude", "editor")] {
+                try db.execute(sql: "INSERT INTO list_memberships (id, revision, user_id, list_id, role, can_invite, status, sidebar_position) VALUES (?, 1, ?, 'l1', ?, 1, 'accepted', 'a0')", arguments: ["m-" + user, user, role])
+            }
+        }
+        return store
+    }
+
+    @Test func anEmptyChatOffersWhatToAskMyAgent() throws {
+        let pane = try #require(try store().chatPane(list: "l1"))
+        #expect(pane.title == "Weekend trip" && pane.isEmpty && pane.canWrite && !pane.alone)
+        #expect(Set(pane.others) == ["ben", "claude"])
+        #expect(pane.agent == ChatStatus.Agent(id: "claude", name: "Claude", ownerID: "ann", ownerName: "Ann"))
+        #expect(pane.questions == ["What’s left to do?", "Split this between Ben and me", "What did we forget?"])
+        // Someone who can only look reads along, and isn't asked anything.
+        let looking = try #require(try store(role: "viewer").chatPane(list: "l1"))
+        #expect(!looking.canWrite && looking.agent == nil && looking.questions.isEmpty)
+        #expect(try store(chat: false).chatPane(list: "l1") == nil)
+    }
+
+    @Test func messagesAndWhatClaudeIsDoing() throws {
+        let store = try store()
+        let now = try #require(Store.parseServerTime("2026-12-29T10:06:00.000Z"))
+        try store.write { db in
+            for (id, author, text, minute) in [("n01", "ben", "The cabin is booked.", "00"), ("n02", "ann", "@Claude split what’s left", "01")] {
+                try MessageRecord(id: id, revision: 1, createdAt: "2026-12-29T10:\(minute):00.000Z", listID: "l1", authorID: author, text: text).insert(db)
+            }
+        }
+        let pane = try #require(try store.chatPane(list: "l1", now: now))
+        #expect(pane.messages.map(\.author) == ["Ben Okafor", "You"] && pane.messages.map(\.isMine) == [false, true])
+        #expect(pane.messages[0].meta(pointing: false, now: now) == "Ben Okafor")
+        #expect(pane.messages[0].meta(pointing: true, now: now).hasPrefix("Ben Okafor · "))
+        #expect(pane.firstUnread == "n01")
+        #expect(pane.statuses.map(\.text) == ["Claude hasn’t picked this up yet."])
+        #expect(pane.questions.isEmpty)
+    }
+}
+
 /// Against a running server with `LIST_CHAT=on` (skipped on one without).
 @Suite(.enabled(if: serverURL != nil), .serialized)
 struct ListChatIntegrationTests {

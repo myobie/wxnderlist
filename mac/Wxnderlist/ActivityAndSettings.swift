@@ -877,6 +877,12 @@ final class SettingsWindowController: NSWindowController {
         tabs.selectedTabViewItemIndex = i
     }
 
+    /// Settings ▸ Agents, at this agent (how to start it).
+    func choose(agent id: String) {
+        choose(pane: "Agents")
+        agentsPane.choose(.agent(id))
+    }
+
     /// Settings ▸ Agents ▸ Add Agent, for this list or folder (New Agent… in its Share sheet).
     func addAgent(to place: AgentPlace) {
         choose(pane: "Agents")

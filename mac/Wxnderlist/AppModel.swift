@@ -211,6 +211,8 @@ final class AppModel {
         /// The lists open beside it, and which of them all the to-dos are selected in (0: the first).
         var beside: [Selection] = []
         var page = 0
+        /// That page's chat is open instead.
+        var chat = false
     }
     private(set) var backStack: [Place] = []
     private(set) var forwardStack: [Place] = []
@@ -232,9 +234,11 @@ final class AppModel {
             navigating = true
             if selection == nil { selection = place.selection }
             arrange(OpenLists(place.selection, beside: place.beside.filter(exists)))
-            for page in pages { page.selectedTaskIDs = [] }
+            for page in pages { page.selectedTaskIDs = []; page.chatOpen = false }
             let wanted = ([place.selection] + place.beside).dropFirst(place.page).first
-            (pages.first { $0.selection == wanted } ?? self).selectedTaskIDs = place.taskIDs.filter { task($0) != nil }
+            let page = pages.first { $0.selection == wanted } ?? self
+            page.selectedTaskIDs = place.taskIDs.filter { task($0) != nil }
+            if place.chat { page.chatOpen = true }
             navigating = false
             NotificationCenter.default.post(name: .selectionDidChange, object: self)
             return
@@ -243,8 +247,8 @@ final class AppModel {
 
     /// This window as it is, for the way back, its first list being `first`.
     private func here(at first: Selection) -> Place {
-        let page = pages.firstIndex { !$0.selectedTaskIDs.isEmpty } ?? 0
-        return Place(selection: first, taskIDs: pages[page].selectedTaskIDs, beside: beside.compactMap(\.selection), page: page)
+        let page = pages.firstIndex { !$0.selectedTaskIDs.isEmpty || $0.chatOpen } ?? 0
+        return Place(selection: first, taskIDs: pages[page].selectedTaskIDs, beside: beside.compactMap(\.selection), page: page, chat: pages[page].chatOpen)
     }
 
     private func remember(_ place: Place) {
@@ -361,7 +365,7 @@ final class AppModel {
             arranging = true
             self.selection = lists.first
             if let next {
-                let ids = next.selectedTaskIDs, wasActive = lastActive === next
+                let ids = next.selectedTaskIDs, chat = next.chatOpen, wasActive = lastActive === next
                 itemFilter = next.itemFilter
                 agentsScope = next.agentsScope
                 searchQuery = next.searchQuery
@@ -369,7 +373,9 @@ final class AppModel {
                 editingSmart = next.editingSmart
                 pendingCompletions = next.pendingCompletions
                 next.selectedTaskIDs = []
+                next.chatOpen = false
                 selectedTaskIDs = ids
+                if chat { chatOpen = true }
                 if wasActive { lastActive = self }
             }
             arranging = false
@@ -467,6 +473,7 @@ final class AppModel {
             }
             keepBeside()
             selectedTaskIDs = []
+            chatOpen = false
             itemFilter = .all
             tellPresence()
             NotificationCenter.default.post(name: .selectionDidChange, object: self)
@@ -496,11 +503,79 @@ final class AppModel {
             // To-dos are selected in one list at a time.
             if !selectedTaskIDs.isEmpty {
                 for page in pages where page !== self && !page.selectedTaskIDs.isEmpty { page.selectedTaskIDs = [] }
+                for page in pages { page.chatOpen = false }
                 activate()
             }
             NotificationCenter.default.post(name: .taskSelectionDidChange, object: self)
             tellPresence()
         }
+    }
+
+    // MARK: The list's chat
+
+    /// The open list's chat is open, where a to-do's details would be (session state): one at a time
+    /// in a window, and instead of a selected to-do.
+    var chatOpen = false {
+        didSet {
+            guard chatOpen != oldValue else { return }
+            if chatOpen {
+                for page in pages {
+                    if page !== self { page.chatOpen = false }
+                    page.selectedTaskIDs = []
+                }
+                activate()
+            }
+            NotificationCenter.default.post(name: .taskSelectionDidChange, object: self)
+        }
+    }
+
+    /// The list whose chat could open here; nil for one without (the Inbox, a server without chats).
+    var chatList: String? {
+        guard case .list(let id)? = selection, (try? store.hasChat(list: id)) == true else { return nil }
+        return id
+    }
+
+    /// The open chat's list.
+    var openChat: String? { chatOpen ? chatList : nil }
+
+    /// The details are open: one to-do's, or the list's chat.
+    var showsDetail: Bool { selectedTaskIDs.count == 1 || openChat != nil }
+
+    /// Messages being written, by list: kept while the app runs, for every window.
+    private var chatDrafts: [String: String] = [:]
+
+    func chatDraft(_ listID: String) -> String { (primary ?? self).chatDrafts[listID] ?? "" }
+    func setChatDraft(_ text: String, _ listID: String) { (primary ?? self).chatDrafts[listID] = text.isEmpty ? nil : text }
+
+    /// Sends a message. One that can't be sent goes back in the field, and the reason is shown.
+    func sendMessage(_ text: String, to listID: String) {
+        setChatDraft("", listID)
+        var sent = false
+        perform({ engine in _ = try await engine.addMessage(toList: listID, text: text); await MainActor.run { sent = true } },
+                then: { [weak self] in if !sent { self?.putBack(text, in: listID) } })
+    }
+
+    func putBack(_ text: String, in listID: String) {
+        setChatDraft(ListChat.putBack(text, in: chatDraft(listID)), listID)
+        // Every window draws from the first one's drafts.
+        (primary ?? self).storeChanged()
+        if primary != nil { storeChanged() }
+        // Sent from the list: its words are in the chat's box now, so that opens (unless a to-do is open).
+        if chatList == listID, selectedTaskIDs.isEmpty { chatOpen = true }
+    }
+
+    /// Opens a to-do a message links to; Back goes to the chat again. False when it isn't here.
+    func openFromChat(_ taskID: String) -> Bool {
+        guard let task = task(taskID) else { return false }
+        let place = Selection.list(task.listID), window = windowModel
+        guard selection != place else {
+            if let first = window.selection { window.remember(window.here(at: first)) }
+            selectedTaskIDs = [taskID]
+            NotificationCenter.default.post(name: .selectionDidChange, object: window)
+            return true
+        }
+        go(to: place).selectedTaskIDs = [taskID]
+        return true
     }
 
     /// Presence (ephemeral): who else has the open list open, and which item.
@@ -556,6 +631,7 @@ final class AppModel {
                 DispatchQueue.main.async {
                     guard let model = toastFor.model else { return }
                     model.say(refusal.toast)
+                    if let unsent = refusal.unsent { model.putBack(unsent.text, in: unsent.listID) }
                 }
             }
         }
@@ -720,6 +796,7 @@ final class AppModel {
             paletteCache = nil
             AppIcon.draw(palette)
             repairSelection()
+            if chatOpen, openChat == nil { chatOpen = false }
             Latency.start("redraw")
             NotificationCenter.default.post(name: .storeDidChange, object: self)
             Latency.end("redraw")

@@ -406,10 +406,8 @@ import WxCore
         defer { f.close() }
         f.model.openAll(["Trip", "Home", "Shop", "Work"].map(f.place))
         let edge = f.pages.view.convert(NSPoint(x: 790, y: 300), to: nil)
-        for _ in 0..<7 {
-            f.pages.dragged(over: edge)
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        // Seven looks, 0.1 s apart, by a clock of its own: other tests can hold the main queue up for longer.
+        for i in 0..<7 { f.pages.dragged(over: edge, now: 100 + Double(i) * 0.1) }
         #expect(onScreen(f) == ["Home 16", "Shop 392", "Work 768"])
     }
 
