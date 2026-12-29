@@ -80,20 +80,26 @@ struct ShareForm: View {
                 }
                 // Your agents that aren't on it, and a new one (made in Settings ▸ Agents).
                 if sheet.addsAgents {
-                    Menu {
-                        ForEach(context.agentsToAdd) { a in
-                            Button(a.name) {
-                                let target = target
-                                session.perform { engine in try await ShareContext.addAgent(a.id, to: target, role: "editor", engine: engine) }
+                    let new = {
+                        session.agentsPane.session.add(to: AgentPlace(target: target, title: context.title))
+                        makingAgent = true
+                    }
+                    if context.agentsToAdd.isEmpty {
+                        Button(action: new) { ShareAddLabel(title: "Add an Agent", icon: "hexagon") }
+                            .accessibilityIdentifier("addAgent")
+                    } else {
+                        Menu {
+                            ForEach(context.agentsToAdd) { a in
+                                Button(a.name) {
+                                    let target = target
+                                    session.perform { engine in try await ShareContext.addAgent(a.id, to: target, role: "editor", engine: engine) }
+                                }
                             }
-                        }
-                        Divider()
-                        Button("New Agent…") {
-                            session.agentsPane.session.add(to: AgentPlace(target: target, title: context.title))
-                            makingAgent = true
-                        }
-                    } label: { ShareAddLabel(title: "Add an Agent", icon: "hexagon") }
-                        .accessibilityIdentifier("addAgent")
+                            Divider()
+                            Button("New Agent…", action: new)
+                        } label: { ShareAddLabel(title: "Add an Agent", icon: "hexagon") }
+                            .accessibilityIdentifier("addAgent")
+                    }
                 }
             } header: {
                 Heading(sheet.heading)
@@ -389,7 +395,8 @@ struct ShareAddLabel: View {
                 .foregroundStyle(.tint)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Color(.tertiarySystemFill)))
-            Text(title).foregroundStyle(.primary)
+            // Not .primary: in a menu or a button that's a shade of its tint.
+            Text(title).foregroundStyle(Color.primary)
         }
     }
 }

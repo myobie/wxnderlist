@@ -560,10 +560,13 @@ struct SharingSheetView: View {
         case .none: EmptyView()
         }
         // Your agents that aren't on it, and a new one (made in Settings ▸ Agents).
-        if sheet.addsAgents {
+        if sheet.addsAgents, state.agentsToAdd.isEmpty {
+            Button { state.newAgent() } label: { AddRowLabel(title: String(localized: "Add an Agent"), icon: "hexagon") }
+                .buttonStyle(.plain)
+        } else if sheet.addsAgents {
             Menu {
                 ForEach(state.agentsToAdd) { a in Button(a.name) { state.addAgent(a.id) } }
-                if !state.agentsToAdd.isEmpty { Divider() }
+                Divider()
                 Button(String(localized: "New Agent…")) { state.newAgent() }
             } label: { AddRowLabel(title: String(localized: "Add an Agent"), icon: "hexagon") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)

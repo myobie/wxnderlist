@@ -1946,7 +1946,7 @@ final class TouchTests: XCTestCase {
         app.launchEnvironment = [
             "WX_SERVER_URL": Self.server,
             "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
-            "WX_ACTIONS": "new-list:Harbour; route:list:Harbour",
+            "WX_ACTIONS": "new-list:Harbour; make-agent:Helper; wait:500; route:list:Harbour",
             "WX_NO_ANIMATIONS": "1",
         ]
         app.launch()
@@ -1962,7 +1962,11 @@ final class TouchTests: XCTestCase {
         XCTAssert(add.waitForExistence(timeout: 15), "no Add an Agent in the Share sheet:\n\(app.debugDescription)")
         shot("share")
         add.tap()
-        app.buttons["New Agent…"].firstMatch.tap()
+        let new = app.buttons["New Agent…"].firstMatch
+        XCTAssert(new.waitForExistence(timeout: 10), "Add an Agent didn't open its menu:\n\(app.debugDescription)")
+        XCTAssert(app.buttons["Helper"].exists, "the menu doesn't have your agent:\n\(app.debugDescription)")
+        shot("share-menu")
+        new.tap()
         let name = app.textFields["new-agent-name"].firstMatch
         XCTAssert(name.waitForExistence(timeout: 15), "New Agent… didn't open Add Agent:\n\(app.debugDescription)")
         name.tap()
