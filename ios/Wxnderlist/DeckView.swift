@@ -145,6 +145,9 @@ private struct DeckCard: View {
         let isCard = deck.stage != .list
         TasksView(selection: place.selection)
             .environment(\.inDeck, true)
+            // The cards slide and fade; what's in one doesn't. (Made in an animation, as a list switched on in All
+            // lists is, its Back took no taps later.)
+            .transaction { if deck.built { $0.animation = nil } }
             .allowsHitTesting(!isCard)
             .accessibilityHidden(isCard)
             .overlay {
@@ -508,7 +511,7 @@ private struct DeckDots: View {
                  current: UIColor(swatch.fgPrimary), others: UIColor(swatch.fgTertiary)) { session.moveDeck(to: $0) }
             .fixedSize()
             .frame(height: 48)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 12)
             .navGlass(Capsule(), swatch: swatch)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, D.navBottom(homeIndicator: HomeIndicator.height))

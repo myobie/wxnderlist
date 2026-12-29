@@ -147,7 +147,9 @@ final class DeckModel {
         last = link.targetTimestamp
         // A frame that took long (cards being made) doesn't skip the way there.
         let step = min(max(time, 0), 1.0 / 30)
-        Self.deepening.update(value: &deep.value, velocity: &deep.speed, target: stage.depth, deltaTime: step)
+        var (value, speed) = deep
+        Self.deepening.update(value: &value, velocity: &speed, target: stage.depth, deltaTime: step)
+        deep = (value, speed)
         let rests = abs(deep.value - stage.depth) < 0.0005 && abs(deep.speed) < 0.01
         if rests { deep = (stage.depth, 0) }
         draw()
