@@ -30,7 +30,17 @@ defmodule Wx.Setting do
   def default("time_zone"), do: ""
   def default("languages"), do: ""
   def default("group_by." <> _), do: "auto"
+  def default("smart_query." <> _), do: "auto"
   def default(_), do: "true"
+
+  # A saved search: one row each, `saved_search.` and its id. The value is the JSON of its title,
+  # query and position (WxCore's `SavedSearch`).
+  @saved_search ~r/\Asaved_search\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/
+
+  @doc "How many searches a person can keep."
+  def saved_searches, do: 50
+
+  def saved_search?(key), do: is_binary(key) and Regex.match?(@saved_search, key)
 
   schema "settings" do
     field :user_id, :binary_id
@@ -43,7 +53,7 @@ defmodule Wx.Setting do
     setting
     |> cast(attrs, [:key, :value])
     |> validate_required([:key, :value])
-    |> validate_change(:key, fn :key, key -> if Map.has_key?(@allowed, key), do: [], else: [key: "is not a known setting"] end)
+    |> validate_change(:key, fn :key, key -> if Map.has_key?(@allowed, key) or saved_search?(key), do: [], else: [key: "is not a known setting"] end)
     |> validate_value()
     |> unique_constraint([:user_id, :key], name: :settings_live_user_key_index)
   end
@@ -60,10 +70,21 @@ defmodule Wx.Setting do
       case @allowed[key] do
         values when is_list(values) -> value in values
         %{"pattern" => pattern} -> is_binary(value) and Regex.match?(Regex.compile!(pattern), value)
-        nil -> true
+        nil -> not saved_search?(key) or saved_search_value?(value)
       end
 
     if ok, do: changeset, else: add_error(changeset, :value, "is not allowed for #{key}")
+  end
+
+  defp saved_search_value?(value) do
+    with true <- is_binary(value) and byte_size(value) <= 8_000,
+         {:ok, %{"title" => title, "query" => query, "position" => position} = kept} when map_size(kept) == 3 <- Jason.decode(value) do
+      Enum.all?([{title, 255}, {query, 500}, {position, 2_000}], fn {text, most} ->
+        is_binary(text) and text != "" and String.length(text) <= most
+      end)
+    else
+      _ -> false
+    end
   end
 end
 
@@ -212,6 +233,7 @@ defmodule Wx.UserItems do
 
           nil ->
             with :ok <- check_reference(user, spec, params),
+                 :ok <- check_room(user, type, params),
                  {:ok, row} <- struct(spec.schema, id: id, user_id: user.id) |> spec.create_changeset.(params) |> resolve(params["task_id"]) |> insert_row(),
                  :ok <- after_write(row, row.revision) do
               %Result{value: row, changes: [row], users: Tree.bump(%{users: [user.id]})}
@@ -247,7 +269,7 @@ defmodule Wx.UserItems do
   each changed row and the user are bumped once.
   """
   def write_settings(%User{} = user, items) when is_list(items) and items != [] do
-    most = map_size(Wx.Setting.allowed())
+    most = map_size(Wx.Setting.allowed()) + Wx.Setting.saved_searches()
 
     cond do
       length(items) > most -> {:error, {:invalid, "at most #{most} settings in one write (one for each setting there is)"}}
@@ -321,7 +343,8 @@ defmodule Wx.UserItems do
         {:error, :id_taken}
 
       nil ->
-        with {:ok, row} <- struct(spec.schema, id: item["id"], user_id: user.id) |> spec.create_changeset.(item) |> insert_row(),
+        with :ok <- check_room(user, :setting, item),
+             {:ok, row} <- struct(spec.schema, id: item["id"], user_id: user.id) |> spec.create_changeset.(item) |> insert_row(),
              :ok <- after_write(row, row.revision) do
           {:ok, row, :created}
         end
@@ -343,6 +366,15 @@ defmodule Wx.UserItems do
       end)
     end
   end
+
+  # Saved searches are the settings there can be any number of.
+  defp check_room(user, :setting, %{"key" => "saved_search." <> _}) do
+    kept = from(s in Wx.Setting, where: s.user_id == ^user.id and is_nil(s.deleted_at) and like(s.key, "saved\\_search.%"))
+    most = Wx.Setting.saved_searches()
+    if Repo.aggregate(kept, :count) < most, do: :ok, else: {:error, {:invalid, "at most #{most} saved searches"}}
+  end
+
+  defp check_room(_user, _type, _params), do: :ok
 
   # A reference to a task must point at one the user can read. Lock the to-do
   # (FOR SHARE) first, so the insert's foreign-key share lock on it follows

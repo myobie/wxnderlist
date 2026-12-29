@@ -122,7 +122,7 @@ Key/value preferences, synced across a user's devices.
 | Field | Notes |
 |---|---|
 | `user_id` | |
-| `key`, `value` (text) | Smart list visibility, theme, sounds, badge mode, new-to-do placement, smart dates on/off, `activity_read_at`. |
+| `key`, `value` (text) | Smart list visibility, what a smart list looks for (`smart_query.<kind>`), saved searches (`saved_search.<uuid>`: title, query and position as JSON), theme, sounds, badge mode, new-to-do placement, smart dates on/off, `activity_read_at`. |
 
 ### private_folder
 Per-person grouping in the sidebar. Grants nothing.

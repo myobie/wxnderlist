@@ -69,7 +69,7 @@ defmodule Wx.SettingsTogetherTest do
   test "a write's shape is checked first: at most one item for each setting there is, each key once, each item an object" do
     user = user!("pat")
     put = fn items -> Router.call("PUT", "settings", %{"settings" => items}, user) end
-    most = map_size(Wx.Setting.allowed())
+    most = map_size(Wx.Setting.allowed()) + Wx.Setting.saved_searches()
 
     too_many = for _ <- 0..most, do: %{"id" => Web.new_id(), "key" => "theme", "value" => "Mint"}
     assert {:error, 422, %{error: "invalid", message: message}} = put.(too_many)

@@ -330,7 +330,7 @@ def pixels(png):
 # far more (text is ~100+): count a pixel as different past this.
 TOLERANCE = 48
 # The status bar isn't the app's: iOS picks its colour by sampling what's under it.
-STATUS_BAR_ROWS = 150
+STATUS_BAR_ROWS = 156  # The camera cutout ends at row 152; the simulator leaves it out of some pictures.
 # Nor is the home indicator: iOS shows it for a while after switching apps (a check that
 # opened Safari) and hides it otherwise. It sits 25 to 39 pixels above the bottom edge;
 # the app draws nothing there but its background.
@@ -426,6 +426,15 @@ def state_leave_ask_follows_a_rename():
 def state_smart_list_from_another_device():
     oracle("smart", "smart:today", "route:smart:today; wait:1500; remote",
            remote=lambda cli: (cli("add", "Inbox", "Pay rent", "--due", "today"), cli("add", "Inbox", "Call mom", "--due", "today", "--star")))
+
+
+def state_changed_smart_list_from_another_device():
+    # A smart list changed on the Mac: the rows follow, and a line at the top says what it shows.
+    live, _, _ = oracle("changed-smart", "smart:today", "route:smart:today; wait:1500; remote",
+                        setup=lambda cli: (cli("add", "Inbox", "Pay rent", "--due", "today"), cli("add", "Inbox", "Call mom", "--due", "today", "--star")),
+                        remote=lambda cli: cli("set", "smart_query.today", "?due:today is:starred"))
+    expect(live["smart_search"] == "Due today, Starred", f"the line at the top says {live['smart_search']!r}")
+    expect(live["smart_titles"] == ["Call mom"], f"Today shows {live['smart_titles']}")
 
 
 def state_tomorrow_comes_and_goes():
@@ -876,7 +885,7 @@ def history_draws_like_activity():
 
 
 ORACLES = [state_comment_from_another_device, state_page_from_another_device, state_detail_keeps_a_remote_rename,
-           state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_tomorrow_comes_and_goes,
+           state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_changed_smart_list_from_another_device, state_tomorrow_comes_and_goes,
            state_theme_from_another_device, state_settings_from_another_device, state_account_from_another_device, state_agents_settings_from_another_device, state_subtasks_from_another_device, state_mixed_from_another_device, due_plan_and_ribbon, state_detail_like_the_mac, state_link_from_another_device, links_on_a_todo, state_home_in_a_serif_theme, state_row_counts_from_another_device,
            state_presence_of_a_friend, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
 

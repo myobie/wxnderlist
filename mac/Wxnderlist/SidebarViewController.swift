@@ -13,8 +13,8 @@ final class SidebarNode: Hashable {
         case privateFolder(PrivateFolderRecord)
         case sharedFolder(SharedFolderRecord)
         case invitation(Invite)
-        /// The search you're in, as a place in the sidebar (only while searching).
-        case search(String)
+        case search
+        case saved(SavedSearch)
         case header
     }
 
@@ -50,6 +50,7 @@ final class SidebarNode: Hashable {
         case .sharedFolder(let f): "folder:\(f.id)"
         case .invitation(let i): "invite:\(i.membershipID)"
         case .search: "search"
+        case .saved(let s): "saved:\(s.id)"
         case .header: "header:lists"
         }
     }
@@ -58,7 +59,8 @@ final class SidebarNode: Hashable {
         switch kind {
         case .inbox(let l), .list(let l): .list(l.id)
         case .smart(let s): .smart(s)
-        case .search(let q): .search(q)
+        case .search: .search
+        case .saved(let s): .saved(s.id)
         case .invitation(let i): i.isFolder ? .folderInvitation(i.membershipID) : i.listID.map { .list($0) }
         case .privateFolder, .sharedFolder, .header: nil
         }
@@ -75,7 +77,13 @@ final class SidebarNode: Hashable {
     }
 
     /// A list titled with an emoji first draws it as its icon (`ListRecord.emoji`).
-    var emoji: String? { if case .list(let l) = kind { l.emoji } else { nil } }
+    var emoji: String? {
+        switch kind {
+        case .list(let l): l.emoji
+        case .saved(let s): s.emoji
+        default: nil
+        }
+    }
 
     var symbol: String {
         switch kind {
@@ -85,7 +93,7 @@ final class SidebarNode: Hashable {
         // Folders: a chevron in the icon column, no folder icon (the design).
         case .privateFolder, .sharedFolder: "chevron.right"
         case .invitation(let i): i.isFolder ? "folder" : "list.bullet"
-        case .search: "magnifyingglass"
+        case .search, .saved: "magnifyingglass"
         case .header: ""
         }
     }
@@ -281,6 +289,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .storeDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionMoved), name: .selectionDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionMoved), name: .openListsDidChange, object: model)
+        NotificationCenter.default.addObserver(self, selector: #selector(nameSavedSearch), name: .nameSavedSearch, object: model)
         reload()
     }
 
@@ -342,9 +351,9 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         for (kind, count) in (try? store.visibleSmartLists()) ?? [] {
             result.append(SidebarNode(.smart(kind), title: kind.title, count: kind == .completed ? 0 : count))
         }
-        // While searching, the search is a place you're in (it goes when you leave it).
-        for page in model.pages {
-            if case .search(let q)? = page.selection { result.append(SidebarNode(.search(q), title: "“\(q)”", count: page.visibleTasks().open.count)) }
+        result.append(SidebarNode(.search, title: String(localized: "Search")))
+        for saved in (try? store.savedSearches()) ?? [] {
+            result.append(SidebarNode(.saved(saved), title: saved.name, count: ((try? store.items(saved.query, completedToo: false)) ?? []).count { !$0.completed }))
         }
         if !invitations.isEmpty || items.contains(where: { if case .list(let l, _) = $0 { !l.isInbox } else { true } }) {
             result.append(SidebarNode(.header, title: String(localized: "Lists")))
@@ -369,7 +378,12 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
     }
 
     @objc func selectCurrent() {
-        guard let selection = model.selection else { return outline.deselectAll(nil) }
+        // Nothing open, or a smart list the sidebar doesn't show (an empty one, opened from Settings): no row is lit.
+        func none() {
+            outline.deselectAll(nil)
+            redrawCells()
+        }
+        guard let selection = model.selection else { return none() }
         func find(_ nodes: [SidebarNode]) -> SidebarNode? {
             for n in nodes {
                 if n.selection == selection { return n }
@@ -377,7 +391,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
             }
             return nil
         }
-        guard let node = find(nodes) else { return outline.deselectAll(nil) }
+        guard let node = find(nodes) else { return none() }
         if revealed != selection, let parent = nodes.first(where: { $0.children.contains { $0 === node } }) { outline.expandItem(parent) }
         revealed = selection
         let row = outline.row(forItem: node)
@@ -420,6 +434,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
 
     @objc func clicked() {
         guard let node = outline.item(atRow: outline.clickedRow) as? SidebarNode else { return }
+        if node.kind == .search { NotificationCenter.default.post(name: .typeSearch, object: model) }
         // The first of several open lists is the selected row already: a click still shows it alone.
         if let selection = node.selection, !model.beside.isEmpty { return model.openOnly(selection) }
         guard node.isFolder, NSApp.currentEvent?.clickCount ?? 1 == 1 else { return }
@@ -739,6 +754,10 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         }
     }
 
+    @objc func nameSavedSearch(_ note: Notification) {
+        if let id = note.userInfo?["id"] as? String { renameInPlace(id: "saved:" + id) }
+    }
+
     @objc func selectionMoved() {
         reload()
         selectCurrent()
@@ -754,7 +773,11 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
             return
         }
         // The whole title: a list's emoji icon is part of it (the row shows the rest).
-        let title = if case .list(let l) = node.kind { l.title } else { node.title }
+        let title = switch node.kind {
+        case .list(let l): l.title
+        case .saved(let s): s.title
+        default: node.title
+        }
         renaming = NameEdit(id: id, original: title)
         field.stringValue = title
         field.isEditable = true
@@ -784,6 +807,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
               let node = find(id: edit.id, in: nodes) else { return }
         switch node.kind {
         case .list(let l): model.perform { try await $0.renameList(l.id, title: title) }
+        case .saved(let s): model.perform { try await $0.updateSavedSearch(s.id, title: title) }
         case .privateFolder(let f): model.perform { try await $0.renamePrivateFolder(f.id, title: title) }
         case .sharedFolder(let f): model.perform { try await $0.renameSharedFolder(f.id, title: title) }
         default: break

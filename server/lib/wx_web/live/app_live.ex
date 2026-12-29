@@ -260,7 +260,7 @@ defmodule WxWeb.AppLive do
     sidebar = Web.sidebar(user)
     tasks =
       if socket.assigns.view == {:smart, "agents"} and socket.assigns.agents_scope == "everyone",
-        do: Web.agents_tasks(user, "everyone"),
+        do: Web.agents_tasks(user, "everyone", today),
         else: Web.tasks(user, socket.assigns.view, today)
     # Every list holds pages, links and files beside to-dos (smart lists show only to-dos).
     mixed = match?({:list, _}, socket.assigns.view)
@@ -329,6 +329,7 @@ defmodule WxWeb.AppLive do
       groups: groups(user, socket.assigns.view, open, today, grouping, users, socket.assigns.tz_offset),
       group_by: grouping,
       agents_view: socket.assigns.view == {:smart, "agents"},
+      smart_search: smart_search(user, socket.assigns.view, users, lists_by_id),
       # The Group by button: where the view offers grouping and has open items to group.
       group_choices: if(grouping && open != [] && !invitation, do: Wx.Grouping.choices(smart_kind(socket.assigns.view)), else: []),
       row_meta: Web.row_meta(open ++ done, user, local_date(socket)),
@@ -501,6 +502,14 @@ defmodule WxWeb.AppLive do
     do: Wx.Grouping.applied(Web.chosen_grouping(user, view), smart_kind(view), overdue)
 
   defp grouping(_user, _view, _overdue), do: nil
+
+  # What a smart list its person changed shows, in words.
+  defp smart_search(user, {:smart, kind}, users, lists) do
+    names = Map.merge(Map.new(users, fn {id, u} -> {id, u.name} end), Map.new(lists, fn {id, l} -> {id, if(l.is_inbox, do: "Inbox", else: l.title)} end))
+    Web.smart_search(user, kind, names)
+  end
+
+  defp smart_search(_user, _view, _users, _lists), do: nil
 
   defp title({:list, id}, lists) do
     case Enum.find(lists, &(&1.id == id)) do
@@ -4162,6 +4171,8 @@ defmodule WxWeb.AppLive do
             <button type="button" role="menuitem" data-accept=""><.icon name="icon-folder" /> Choose File</button>
           </div>
         </div>
+        <%!-- A smart list its person changed (on the Mac) says what it shows. --%>
+        <p :if={@smart_search} class="wx-smart-search" id={@dom <> "smart-search"}>Shows: {@smart_search}</p>
         <%!-- Only with something to filter, or the Agents switcher: Group By is in the ⋯ too. --%>
         <div :if={@pills != [] or @agents_view} class="wx-pills" id={@dom <> "pills"} phx-hook="Pills" data-view={elem(@view, 1)}>
           <%!-- Pills that have left the row, for as long as they fade (assets/js/pills.js). --%>

@@ -852,8 +852,8 @@ final class SettingsWindowController: NSWindowController {
     /// Account: its parts, and what the server last said about the account (AccountPane).
     let account = AccountParts()
     private var accountChanged: NSObjectProtocol?
-    /// Lists: each smart list's icon, in the sidebar's colour.
-    var smartIcons: [NSImageView] = []
+    /// Settings ▸ Lists: smart lists and saved searches, and what each looks for (ListsPane.swift).
+    lazy var lists = ListsPane(model: model) { [weak self] in self?.refitPane(of: $0) }
     lazy var themeGrid = ThemeGrid(model: model)
     lazy var appIcons = AppIconRow(model: model)
     // Settings ▸ Agents: its own pane (AgentsPaneController), drawn from Agents' state and this window's session.
@@ -911,7 +911,7 @@ final class SettingsWindowController: NSWindowController {
             tabs.addTabViewItem(item)
         }
         add(generalPane(), String(localized: "General"), "slider.horizontal.3")
-        add(listsPane(), String(localized: "Lists"), "list.bullet")
+        add(ScrollingPane(lists.view), String(localized: "Lists"), "list.bullet")
         add(appearancePane(), String(localized: "Appearance"), "swatchpalette")
         add(notificationsPane(), String(localized: "Notifications"), "bell")
         // Your agents: Claude or ChatGPT as members of your lists, in a sidebar with + and −, the chosen
@@ -955,6 +955,7 @@ final class SettingsWindowController: NSWindowController {
     @objc func settingsWillClose(_ note: Notification) {
         agentsPane.reset()
         supportPane.reset()
+        lists.reset()
         closeSheet()
     }
 
@@ -976,7 +977,7 @@ final class SettingsWindowController: NSWindowController {
         refreshPush()
         themeGrid.draw(selected: model.palette.appearance.theme.name, dark: model.palette.dark, fontChoice: model.palette.appearance.fontChoice)
         appIcons.draw(AppIcon.choice, theme: model.palette.appearance.theme, dark: model.palette.dark)
-        for icon in smartIcons { icon.contentTintColor = model.palette.navIcon }
+        lists.reload()
     }
 
     @objc func pushChanged() { refreshPush() }

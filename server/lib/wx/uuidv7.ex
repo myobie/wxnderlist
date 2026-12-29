@@ -38,6 +38,7 @@ defmodule Wx.UUIDv7 do
   def after_time(%DateTime{} = time), do: Ecto.UUID.load!(<<DateTime.to_unix(time, :millisecond) + 1::48, 7::4, 0::12, 2::2, 0::62>>)
 
   @doc "True when the string is a well-formed UUID (any version)."
-  def valid?(value) when is_binary(value), do: match?({:ok, _}, Ecto.UUID.cast(value))
+  # As text: Ecto takes any 16 bytes for one too, and the database then refuses it.
+  def valid?(value) when is_binary(value) and byte_size(value) == 36, do: match?({:ok, _}, Ecto.UUID.cast(value))
   def valid?(_), do: false
 end

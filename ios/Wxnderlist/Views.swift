@@ -1344,6 +1344,15 @@ struct TasksView: View {
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .accessibilityIdentifier("invitationNotice")
             }
+            // A smart list you changed (on the Mac) says what it shows.
+            if let shows = smartKind.flatMap(session.store.changedSearch) {
+                Text("Shows: \(shows)")
+                    .font(.footnote).foregroundStyle(swatch.fgSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 10, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("smart-search")
+            }
             pills(open: open, headingNext: headingFirst(open: open, done: done), swatch: swatch)
             // While typing, rows take no taps: a tap anywhere in the list closes the keyboard (below).
             openRows(open).allowsHitTesting(!typing)
