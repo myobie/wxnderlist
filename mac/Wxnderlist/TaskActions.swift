@@ -295,6 +295,12 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
         }
     }
 
+    /// Add Robin… in Assign To, in a list with no agents.
+    @objc func offerAgent(_ sender: NSMenuItem) {
+        guard let pick = sender.representedObject as? AgentOfferPick else { return }
+        Agents.pick(pick.offer, inList: pick.listID, then: .assign(pick.taskIDs), model: model)
+    }
+
     func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.delegate = self
@@ -381,6 +387,11 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
             item.representedObject = person.id
             item.target = self
             item.state = tasks.allSatisfy({ $0.assigneeID == person.id }) ? .on : .off
+        }
+        for offer in Agents.offers(inList: listID, model: model)?.offers ?? [] {
+            let item = people.addItem(withTitle: offer.title, action: #selector(offerAgent(_:)), keyEquivalent: "")
+            item.representedObject = AgentOfferPick(offer: offer, listID: listID, taskIDs: tasks.map(\.id))
+            item.target = self
         }
         if tasks.contains(where: { $0.assigneeID != nil }) {
             people.addItem(.separator())

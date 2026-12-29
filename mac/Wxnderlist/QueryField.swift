@@ -8,8 +8,10 @@ import WxCore
 final class QueryField: NSView, NSTextFieldDelegate {
     static let lineHeight: CGFloat = 26
     static let gap: CGFloat = 6
-    /// The least room for typing before the field goes on a line of its own.
+    /// Room for words this wide is enough for any (they scroll); less, and they go on a line of their own.
     static let typing: CGFloat = 110
+    /// Room for the caret, before a letter's typed.
+    static let caret: CGFloat = 12
 
     let field = FocusField()
     let well = FieldWell()
@@ -97,6 +99,7 @@ final class QueryField: NSView, NSTextFieldDelegate {
         guard let palette else { return }
         well.fill = isTyping ? palette.bgRaised : palette.bgSunken
         well.ring = isTyping ? palette.borderSelected : nil
+        needsLayout = true
         icon.contentTintColor = isTyping ? palette.buttons : palette.fgSecondary
     }
 
@@ -126,7 +129,11 @@ final class QueryField: NSView, NSTextFieldDelegate {
             pill.frame = NSRect(x: x, y: y, width: width, height: Self.lineHeight)
             x += width + Self.gap
         }
-        if x > left, right() - x < Self.typing { x = left; y += Self.lineHeight + Self.gap }
+        // Only words that don't fit after the pills get another line: never an empty one.
+        let typed = field.currentEditor()?.string ?? field.stringValue
+        let room = typed.isEmpty ? (isTyping ? Self.caret : -Self.gap)
+            : min(ceil((typed as NSString).size(withAttributes: [.font: field.font ?? .systemFont(ofSize: 14)]).width) + Self.caret, Self.typing)
+        if x > left, right() - x < room { x = left; y += Self.lineHeight + Self.gap }
         let text = field.intrinsicContentSize.height
         field.frame = NSRect(x: x, y: y + (Self.lineHeight - text) / 2, width: max(right() - x, 0), height: text)
         let tall = y + Self.lineHeight + margin
@@ -152,6 +159,7 @@ final class QueryField: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
+        needsLayout = true
         let typed = Self.read(field.stringValue)
         if typed.pills.isEmpty {
             var next = query

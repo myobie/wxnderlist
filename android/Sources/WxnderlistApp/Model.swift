@@ -224,6 +224,10 @@ enum Place: Hashable {
     let engine: SyncEngine
     let coordinator: SyncCoordinator
     var version = 0
+    /// Goes up when the server says the account changed (`wx` signed in as an agent, an app connected).
+    private(set) var accountVersion = 0
+    /// Your agents, as last fetched (nil: not known yet), for Assign and typing @.
+    private(set) var ownAgents: [Agent]?
     /// Groups folded shut on this phone (WxCore SectionFolds): per view and grouping, not synced.
     private(set) var sectionFolds = Session.storedFolds()
     var status: SyncCoordinator.Status?
@@ -255,6 +259,7 @@ enum Place: Hashable {
     /// The app is in the background.
     @ObservationIgnored private var idle = false
     @ObservationIgnored private var observer: StoreObserver?
+    @ObservationIgnored private var accountObserver: NSObjectProtocol?
 
     init(account: Account) throws {
         self.account = account
@@ -274,6 +279,9 @@ enum Place: Hashable {
         }
         TodayWidget.publishSoon(store)
         Session.current = self
+        accountObserver = NotificationCenter.default.addObserver(forName: .wxAccountChanged, object: nil, queue: nil) { [weak self] _ in
+            Task { @MainActor in self?.accountVersion += 1 }
+        }
         Reminders.reconcileSoon(self)
         // To-dos ticked in the widget while the app was closed.
         perform { _ = try await $0.applyWidgetActions(base: TodayWidget.base) }
@@ -1486,6 +1494,15 @@ enum Place: Hashable {
     func people(inList listID: String) -> [String] {
         _ = version
         return once("people " + listID) { (try? store.people(inList: listID)) ?? [] }
+    }
+
+    /// What Assign and typing @ offer in a list with no agents (WxCore AgentOffer).
+    func agentOffers(inList listID: String) -> AgentOffers? {
+        try? store.agentOffers(inList: listID, me: me, mine: ownAgents)
+    }
+
+    func loadOwnAgents() async {
+        if let fetched = try? await engine.agents(server: account.server), fetched != ownAgents { ownAgents = fetched }
     }
 
     func assign(_ taskID: String, to userID: String?) {

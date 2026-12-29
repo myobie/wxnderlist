@@ -154,7 +154,8 @@ import Testing
         #expect(w == ["title": AgentSetup.title("Claude"), "note": AgentSetup.note, "copy": AgentSetup.copy, "places": AgentSetup.places,
                       "places_note": AgentSetup.placesNote, "nowhere": AgentSetup.nowhere, "add_place": AgentSetup.addPlace, "nothing_to_add": AgentSetup.nothingToAdd,
                       "add_to_list": AgentsDirectory.question(add: "Claude", to: list), "add_to_folder": AgentsDirectory.question(add: "Claude", to: folder),
-                      "take_off": AgentsDirectory.question(takeOff: "Claude", list), "next": AgentSetup.next])
+                      "take_off": AgentsDirectory.question(takeOff: "Claude", list), "next": AgentSetup.next,
+                      "waiting": AgentSetup.waiting("Claude"), "connected": AgentSetup.connected])
     }
 
     /// Its shared folders, then its lists, by name; and where it could be added. A shared folder's lists are the

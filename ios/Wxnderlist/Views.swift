@@ -1430,8 +1430,9 @@ struct TasksView: View {
         .toolbarColorScheme(swatch.dark ? .dark : .light, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .modifier(AgentAskAlert(inRow: true))
         // Your agents, for a row's long-press Assign To.
-        .task { if let agents = try? await session.engine.agents(), agents != session.ownAgents { session.ownAgents = agents } }
+        .task { if let agents = try? await session.engine.agents(), agents != session.fetchedAgents { session.ownAgents = agents } }
         // Back is at the bottom, beside the add field (as on a to-do's page).
         .navigationBarBackButtonHidden(true)
         .safeAreaInset(edge: .bottom) {
@@ -2420,7 +2421,7 @@ struct TaskRow: View {
             }
         }
         if task.kind == .todo {
-            Menu("Assign To", icon: "person.crop.circle") { AssignMenuItems(task: task) }
+            Menu("Assign To", icon: "person.crop.circle") { AssignMenuItems(task: task, inRow: true) }
             Button("Due Today", icon: "calendar") {
                 let id = task.id, today = Store.localDate()
                 session.perform { try await $0.updateTask(id) { $0.dueDate = today } }

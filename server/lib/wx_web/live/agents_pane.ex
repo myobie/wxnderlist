@@ -139,7 +139,7 @@ defmodule WxWeb.AgentsPane do
       with {:ok, _} <- Wx.Agents.owned(user, id) do
         cond do
           p = Enum.find(on, &(place_id(&1) == place)) -> take_off(user, p)
-          p = Enum.find(free, &(place_id(&1) == place)) -> add_to(user, id, p)
+          p = Enum.find(free, &(place_id(&1) == place)) -> Wx.Agents.add_to(user, id, p)
           true -> :gone
         end
       end
@@ -189,11 +189,6 @@ defmodule WxWeb.AgentsPane do
   # A refused change: the fields go back to what's stored.
   defp redraw(socket), do: assign(socket, epoch: socket.assigns.epoch + 1)
 
-  defp add_to(user, agent_id, place) do
-    {path, key} = if place.kind == "folder", do: {"folder_memberships", "shared_folder_id"}, else: {"list_memberships", "list_id"}
-    Wx.Web.api(user, "POST", path, %{"id" => Wx.UUIDv7.generate(), key => place.id, "agent_id" => agent_id, "role" => "editor"})
-  end
-
   defp take_off(user, %{kind: "folder", membership: m}), do: Wx.Web.delete(user, Wx.FolderMembership, "folder_memberships", m.id)
   defp take_off(user, %{membership: m}), do: Wx.Web.delete(user, Wx.ListMembership, "list_memberships", m.id)
 
@@ -211,6 +206,7 @@ defmodule WxWeb.AgentsPane do
   defp place_id(place), do: "#{place.kind}:#{place.id}"
 
   @doc "The words on an agent's page, the same in the apps (fixtures/agent-page.json)."
+  def words_for(:waiting, name), do: "Waiting for #{name} to connect…"
   def words_for(:title, name), do: "Set up #{name}"
   def words_for(:add, name, %{kind: "folder"} = place), do: "Add #{name} to “#{place.title}”? It can see and edit every list in this folder."
   def words_for(:add, name, place), do: "Add #{name} to “#{place.title}”? It can see and edit everything in this list."
@@ -218,6 +214,7 @@ defmodule WxWeb.AgentsPane do
   def words_for(:next), do: "Next you get a prompt that sets it up, and choose the lists it works on."
   def words_for(:note), do: "Copy this prompt and paste it into your coding agent (Claude Code, Codex, or any agent that can run commands). It sets itself up and asks you to allow it in your browser."
   def words_for(:copy), do: "Copy Setup Prompt"
+  def words_for(:connected), do: "Connected"
   def words_for(:places), do: "Lists and folders"
   def words_for(:places_note), do: "It sees only the lists and folders you add it to. Then assign it a to-do, or mention it in a comment."
   def words_for(:nowhere), do: "Not on any lists yet. Add it to one so it has something to work on."
@@ -234,6 +231,9 @@ defmodule WxWeb.AgentsPane do
   defp agent_used(agent, connections) do
     Enum.map(agent.sign_ins ++ connections, & &1.last_used_at) |> Enum.reject(&is_nil/1) |> Enum.max(DateTime, fn -> nil end) |> used()
   end
+
+  # Whether something is signed in as the agent: `wx`, a token that's been used, or an app.
+  defp connected?(agent, connections), do: agent.sign_ins != [] or connections != []
 
   defp writes?(app), do: "wx:write" in app.scopes
   defp access(app), do: if(writes?(app), do: "Read and write", else: "Read only")
@@ -379,6 +379,10 @@ defmodule WxWeb.AgentsPane do
         <p>{words_for(:note)}</p>
         <button type="button" class="wx-primary wx-agent-copy" id={"agent-copy-" <> @agent.id} phx-click={JS.dispatch("wx:copy", to: "#agent-watch-prompt-" <> @agent.id)}><.icon name="icon-doc-on-doc" /> {words_for(:copy)}</button>
         <textarea readonly rows="6" id={"agent-watch-prompt-" <> @agent.id} aria-label="Setup prompt" data-copied="Copied" onclick="this.select()">{@agent.prompts.watch}</textarea>
+        <%!-- It changes here the moment `wx` signs in as it. --%>
+        <p class={["wx-agent-status", connected?(@agent, @connections) && "wx-on"]} id={"agent-status-" <> @agent.id} role="status">
+          <.icon :if={connected?(@agent, @connections)} name="icon-checkmark" />{if connected?(@agent, @connections), do: words_for(:connected), else: words_for(:waiting, @agent.name)}
+        </p>
         <div :if={@shown[:token]} class="wx-created-url" id={"agent-token-" <> @agent.id}>
           <div class="wx-row">
             <input readonly value={@shown.token} id={"agent-token-value-" <> @agent.id} data-copied="Copied" class="wx-grow" onclick="this.select()" />

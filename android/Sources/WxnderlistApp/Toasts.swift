@@ -69,6 +69,8 @@ struct RowAskSheet: View {
 struct AssignSheet: View {
     let session: Session
     let task: TaskRecord
+    /// An agent offered, in a list with none: asked about before it's added.
+    @State var asking: AgentOfferAsk?
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
@@ -97,6 +99,20 @@ struct AssignSheet: View {
                     }
                 }
                 .themedRow(session)
+                if let offered = session.agentOffers(inList: task.listID) {
+                    Section {
+                        ForEach(offered.offers) { offer in
+                            switch offer {
+                            case .add(let id, let name):
+                                Button(offer.title) { asking = AgentOfferAsk(agentID: id, name: name, place: offered.place, then: .assign([task.id])) }
+                                    .settingsButton(session)
+                            case .new:
+                                NavigationLink(offer.title) { AddAgentScreen(session: session, addingTo: offered.place) }
+                            }
+                        }
+                    }
+                    .themedRow(session)
+                }
                 if task.assigneeID != nil {
                     Section {
                         Button("No One") {
@@ -110,8 +126,27 @@ struct AssignSheet: View {
             }
             .settingsPage(session)
             .navigationTitle("Assign To")
+            .task { await session.loadOwnAgents() }
+            .asksToAddAgent($asking) { ask in
+                session.perform { try await $0.addAgent(ask) }
+                dismiss()
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.settingsButton(session) } }
+        }
+    }
+}
+
+extension View {
+    /// "Add Robin?", before an agent offered in a list with none is added to it.
+    func asksToAddAgent(_ asking: Binding<AgentOfferAsk?>, add: @escaping (AgentOfferAsk) -> Void) -> some View {
+        // Taken before the tap: Skip closes the question (which clears it) before it runs the button.
+        let ask = asking.wrappedValue
+        return alert(ask?.title ?? "", isPresented: Binding(get: { asking.wrappedValue != nil }, set: { if !$0 { asking.wrappedValue = nil } })) {
+            Button("Add") { if let ask { add(ask) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(ask?.question ?? "")
         }
     }
 }

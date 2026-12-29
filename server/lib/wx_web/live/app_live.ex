@@ -37,7 +37,7 @@ defmodule WxWeb.AppLive do
      |> assign(time_zone: when_zone(user, zone))
      # The When popover's session state: the month browsed (nil: the due month or this one),
      # and a refused reminder time's message.
-     |> assign(when_month: nil, when_problem: nil, when_custom: false)
+     |> assign(when_month: nil, when_problem: nil, when_custom: false, agent_ask: nil)
      |> assign(tz_offset: offset * 60, show_completed: false, folds: MapSet.new(), error: nil, sharing: nil, renaming: nil, refresh_queued: false)
      |> assign(folder_sharing: nil, moving: nil, page_pending: MapSet.new(), inviting: nil, invite_problems: [], invite_not_here: [])
      # Report or block (WxWeb.Reporting): what's being reported, nil when the dialog is closed.
@@ -316,6 +316,7 @@ defmodule WxWeb.AppLive do
       detail: detail,
       page: page_view(user, detail, lists_by_id, socket.assigns[:page_pending] || MapSet.new()),
       link_preview: link_preview(detail),
+      agent_offers: agent_offers(user, detail, lists_by_id, users),
       # "Link an item": this list's items, then other lists' (all at once when the list is
       # private to you; after "Other lists" when it's shared). Wx.Web.link_candidates/3.
       link_candidates: detail && Web.link_candidates(user, detail, socket.assigns.link_others == detail.task.id),
@@ -395,6 +396,7 @@ defmodule WxWeb.AppLive do
       detail: detail,
       page: page_view(user, detail, lists_by_id, socket.assigns[:page_pending] || MapSet.new()),
       link_preview: link_preview(detail),
+      agent_offers: agent_offers(user, detail, lists_by_id, socket.assigns.users),
       link_candidates: detail && Web.link_candidates(user, detail, socket.assigns.link_others == detail.task.id),
       row_meta: Web.row_meta(socket.assigns.open ++ socket.assigns.done, user, local_date(socket)),
       list_text: (list && Wx.ListText.for_tasks(list.title, socket.assigns.all_tasks)) || nil,
@@ -1893,6 +1895,36 @@ defmodule WxWeb.AppLive do
   def handle_event("assign", %{"assignee" => who}, socket) do
     write(socket, Web.update(socket.assigns.current_user, Wx.Task, "tasks", socket.assigns.task_id, %{"assignee_id" => blank(who)}))
   end
+
+  # In a list with no agents, one of yours picked in Assign or after an @: asks first, as it can then see
+  # the list. With none of your own: making one, for this list.
+  def handle_event("ask_agent", %{"agent" => id, "for" => then}, socket) when then in ["assign", "mention"] do
+    case socket.assigns.agent_offers do
+      %{place: place, offers: [%{id: nil}]} ->
+        {:noreply, push_patch(socket, to: "/app/settings/agents/new?to=#{place.kind}:#{place.id}")}
+
+      %{place: place, offers: offers} ->
+        offer = Enum.find(offers, &(&1.id == id))
+        {:noreply, assign(socket, agent_ask: offer && %{task_id: socket.assigns.task_id, agent: offer, place: place, for: then})}
+
+      nil ->
+        {:noreply, assign(socket, agent_ask: nil)}
+    end
+  end
+
+  def handle_event("agent_ask_cancel", _, socket), do: {:noreply, assign(socket, agent_ask: nil)}
+
+  def handle_event("agent_ask_add", _, %{assigns: %{agent_ask: %{task_id: task_id} = ask, task_id: task_id, current_user: user}} = socket) do
+    socket = assign(socket, agent_ask: nil)
+
+    case Wx.Agents.add_to(user, ask.agent.id, ask.place) do
+      {:ok, _} when ask.for == "assign" -> write(socket, Web.update(user, Wx.Task, "tasks", task_id, %{"assignee_id" => ask.agent.id}))
+      {:ok, _} -> {:noreply, socket |> load() |> push_event("mention", %{name: ask.agent.name})}
+      _ -> write(socket, {:error, {:invalid, "Couldn't add #{ask.agent.name}. Try again."}})
+    end
+  end
+
+  def handle_event("agent_ask_add", _, socket), do: {:noreply, assign(socket, agent_ask: nil)}
 
   # The When popover. Browsing months writes nothing.
   def handle_event("when_month", %{"step" => step}, socket) do
@@ -3508,6 +3540,10 @@ defmodule WxWeb.AppLive do
 
   def name(users, id), do: (users[id] && users[id].name) || "Someone"
 
+  # In a list with no agents: what Assign and typing @ offer (Wx.AgentOffers).
+  defp agent_offers(_user, nil, _lists, _users), do: nil
+  defp agent_offers(user, detail, lists, users), do: Wx.AgentOffers.for_list(user, lists[detail.task.list_id], Enum.map(detail.members, &users[&1.user_id]))
+
   # Who a comment can @mention (auto-complete): the list's other members, as JSON.
   defp mention_names(detail, users, me) do
     detail.members
@@ -3830,7 +3866,8 @@ defmodule WxWeb.AppLive do
                 <span :if={@detail.task.assignee_id not in [nil, @current_user.id]}><.member m={member_of(@users, @detail.task.assignee_id)} /></span>
               </summary>
               <div class="wx-chip-menu wx-who-menu" id="who-menu" phx-mounted={JS.ignore_attributes(["popover"])}>
-                <.assign_control task={@detail.task} assignable={@detail.assignable} users={@users} current_user={@current_user} />
+                <.assign_control task={@detail.task} assignable={@detail.assignable} users={@users} current_user={@current_user}
+                  offers={@agent_offers} ask={asking_agent(@agent_ask, @detail, "assign")} />
               </div>
             </details>
           </div>
@@ -3937,8 +3974,9 @@ defmodule WxWeb.AppLive do
               </form>
             </div>
           </details>
+          <.agent_ask :if={asking_agent(@agent_ask, @detail, "mention")} ask={@agent_ask} />
           <form phx-submit="comment" id="comment-form" phx-hook="CommentForm" class="wx-comment-form wx-grow">
-            <textarea name="text" id="comment-text" rows="1" placeholder="Add a comment…" autocomplete="off" required phx-hook="GrowingField" class="wx-growing" aria-label="Comment" data-mentions={mention_names(@detail, @users, @current_user)} data-mention-owners={mention_owners(@detail, @users, @current_user)}
+            <textarea name="text" id="comment-text" rows="1" placeholder="Add a comment…" autocomplete="off" required phx-hook="GrowingField" class="wx-growing" aria-label="Comment" data-agent-offers={@agent_offers && Jason.encode!(@agent_offers.offers)} data-mentions={mention_names(@detail, @users, @current_user)} data-mention-owners={mention_owners(@detail, @users, @current_user)}
                       aria-autocomplete="list" aria-controls="comment-mentions" phx-mounted={JS.ignore_attributes(["aria-activedescendant"])}></textarea>
             <button class="wx-send" title="Send (or press Return)">Send</button>
             <ul id="comment-mentions" class="wx-mentions" role="listbox" aria-label="Mention" phx-update="ignore" hidden></ul>
@@ -4689,11 +4727,28 @@ defmodule WxWeb.AppLive do
     end
   end
 
+  # The question about this to-do, in Assign or over the comment.
+  defp asking_agent(%{task_id: id, for: place} = ask, %{task: %{id: id}}, place), do: ask
+  defp asking_agent(_, _, _), do: nil
+
+  # "Add Robin to “Garden”?", before an agent offered in a list with none is added to it.
+  defp agent_ask(assigns) do
+    ~H"""
+    <div class="wx-row wx-confirm wx-agent-ask" id="agent-ask">
+      <span class="wx-grow">{WxWeb.AgentsPane.words_for(:add, @ask.agent.name, @ask.place)}</span>
+      <button type="button" phx-click="agent_ask_cancel">Cancel</button>
+      <button type="button" class="wx-agent-add" phx-click="agent_ask_add" phx-mounted={JS.focus()}>Add</button>
+    </div>
+    """
+  end
+
   # The Who pill's popover: everyone it can be assigned to, a check by who has it; picking them again unassigns.
   attr :task, :map, required: true
   attr :assignable, :list, required: true
   attr :users, :map, required: true
   attr :current_user, :map, default: nil
+  attr :offers, :map, default: nil
+  attr :ask, :map, default: nil
 
   def assign_control(assigns) do
     ~H"""
@@ -4704,6 +4759,11 @@ defmodule WxWeb.AppLive do
         <span class="wx-grow"><.member m={member_of(@users, id, agent_name, @current_user)} /></span>
         <.icon :if={id == @task.assignee_id} name="icon-checkmark" class="wx-assign-check" />
       </button>
+      <button :for={o <- (@offers && @offers.offers) || []} type="button" class="wx-assign-row wx-assign-offer" id={"assign-offer-#{o.id || "new"}"}
+              phx-click="ask_agent" phx-value-agent={o.id || ""} phx-value-for="assign">
+        <.icon name="icon-plus" class="wx-nav-icon" /> <span class="wx-grow">{o.title}</span>
+      </button>
+      <.agent_ask :if={@ask} ask={@ask} />
       <p :if={length(@assignable) < 2} class="wx-menu-note">Share the list to assign others</p>
     </div>
     """

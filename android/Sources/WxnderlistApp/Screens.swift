@@ -1679,6 +1679,24 @@ struct CommentField<Plus: View>: View {
     /// Where the caret is, in characters, worked out from each edit (WxCore Mention.caretAfterEdit):
     /// an "@" typed anywhere offers people, not only at the end.
     @State var caret = 0
+    /// An agent offered, in a list with none: asked about before it's added.
+    @State var asking: AgentOfferAsk?
+    /// Add an Agent… picked: where it would go.
+    @State var making: AgentPlace?
+
+    /// "@Name " where the "@…" was typed, the caret after it.
+    func mention(_ name: String, _ typing: Mention.Typing) {
+        let done = Mention.write(name, in: newComment, at: typing)
+        newComment = done.text
+        let at = min(done.caret, newComment.count)
+        let index = newComment.index(newComment.startIndex, offsetBy: at)
+        #if os(Android)
+        selection = TextSelection(insertionPoint: TextSelectionIndex(index, in: newComment))
+        #else
+        selection = TextSelection(insertionPoint: index)
+        #endif
+        caret = at
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1690,28 +1708,37 @@ struct CommentField<Plus: View>: View {
                 if let typing = Mention.typing(newComment, caret: caret) {
                     let names = (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? []
                     let offers = Mention.offers(typing.query, names: names).map { names[$0] }
-                    if !offers.isEmpty {
+                    // In a list with no agents: one of yours, or making one.
+                    let offered = session.agentOffers(inList: task.listID)
+                    let agents = offered?.typed(typing.query) ?? []
+                    if !offers.isEmpty || !agents.isEmpty {
                         ScrollView(.horizontal) {
                             HStack(spacing: 8) {
                                 ForEach(offers, id: \.self) { name in
-                                    Button {
-                                        let done = Mention.complete(newComment, typing, name: name)
-                                        newComment = done.text
-                                        let at = min(done.caret, newComment.count)
-                                        let index = newComment.index(newComment.startIndex, offsetBy: at)
-                                        #if os(Android)
-                                        selection = TextSelection(insertionPoint: TextSelectionIndex(index, in: newComment))
-                                        #else
-                                        selection = TextSelection(insertionPoint: index)
-                                        #endif
-                                        caret = at
-                                    } label: {
+                                    Button { mention(name, typing) } label: {
                                         Text("@" + name)
                                             .font(.subheadline).fontWeight(.medium)
                                             .foregroundStyle(Color(css: session.colors.onButtons))
                                             .padding(.horizontal, 16)
                                             .frame(height: 32)
                                             .background(Capsule().fill(Color(css: session.colors.buttons)))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                ForEach(agents) { offer in
+                                    Button {
+                                        guard let place = offered?.place else { return }
+                                        switch offer {
+                                        case .add(let id, let name): asking = AgentOfferAsk(agentID: id, name: name, place: place, then: .mention(typing))
+                                        case .new: making = place
+                                        }
+                                    } label: {
+                                        Text(offer.title)
+                                            .font(.subheadline).fontWeight(.medium)
+                                            .foregroundStyle(Color(css: session.colors.fgPrimary))
+                                            .padding(.horizontal, 16)
+                                            .frame(height: 32)
+                                            .background(Capsule().fill(Color(css: session.colors.fillArea)))
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -1756,6 +1783,19 @@ struct CommentField<Plus: View>: View {
             .background(RoundedRectangle(cornerRadius: 25).fill(Color(css: colors.bgRaised)))
             .overlay(RoundedRectangle(cornerRadius: 25).stroke(Color(css: colors.borderSubtle), lineWidth: 0.5))
             .shadow(color: Color.black.opacity(colors.dark ? 0.4 : 0.08), radius: 8, y: 2)
+        }
+        .task { await session.loadOwnAgents() }
+        .asksToAddAgent($asking) { ask in
+            Task {
+                do {
+                    try await session.engine.addAgent(ask)
+                    if case .mention(let typing) = ask.then { mention(ask.name, typing) }
+                } catch { session.showToast(.problem(UserFacingError.words(for: error))) }
+                await session.coordinator.nudge()
+            }
+        }
+        .sheet(isPresented: Binding(get: { making != nil }, set: { if !$0 { making = nil; Task { await session.loadOwnAgents() } } })) {
+            if let making { NavigationStack { AddAgentScreen(session: session, addingTo: making) } }
         }
     }
 }

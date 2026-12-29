@@ -779,6 +779,7 @@ final class AssignPopover: NSViewController {
     let model: AppModel
     let taskID: String
     var rows: [(id: String?, button: NSButton)] = []
+    var offers: [(offer: AgentOffer, button: NSButton)] = []
 
     init(model: AppModel, taskID: String) {
         self.model = model
@@ -810,6 +811,13 @@ final class AssignPopover: NSViewController {
         var views: [NSView] = []
         for person in people {
             views.append(row(person.id, person.name, on: task?.assigneeID == person.id, palette: palette, member: person.member))
+        }
+        for offer in Agents.offers(inList: task?.listID ?? "", model: model)?.offers ?? [] {
+            let button = AssignRow(model: model, userID: nil, name: offer.title, on: false, palette: palette, adds: true)
+            button.target = self
+            button.action = #selector(pickOffer(_:))
+            offers.append((offer, button))
+            views.append(button)
         }
         if task?.assigneeID != nil {
             views.append(row(nil, String(localized: "Unassign"), on: false, palette: palette))
@@ -852,13 +860,22 @@ final class AssignPopover: NSViewController {
     }
 }
 
+extension AssignPopover {
+    /// Add Robin…, or Add an Agent…, in a list with no agents.
+    @objc func pickOffer(_ sender: NSButton) {
+        guard let offer = offers.first(where: { $0.button === sender })?.offer, let task = model.task(taskID) else { return }
+        Self.shown?.close()
+        Agents.pick(offer, inList: task.listID, then: .assign([taskID]), model: model)
+    }
+}
+
 /// A person in the Assign popover: avatar, name, a check when it's them.
 final class AssignRow: NSButton {
     private var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
     private var hoverFill: NSColor = .clear
 
     /// `member`: the name as drawn (an agent's with whose it is after it, dimmer).
-    init(model: AppModel, userID: String?, name: String, on: Bool, palette: Palette, member: MemberName? = nil) {
+    init(model: AppModel, userID: String?, name: String, on: Bool, palette: Palette, member: MemberName? = nil, adds: Bool = false) {
         super.init(frame: .zero)
         title = ""
         isBordered = false
@@ -866,7 +883,7 @@ final class AssignRow: NSButton {
         hoverFill = palette.bgBase
         let label = NSTextField(labelWithString: name)
         label.font = palette.font(13)
-        label.textColor = userID == nil ? palette.fgDanger : palette.fgPrimary
+        label.textColor = adds ? palette.fgSecondary : userID == nil ? palette.fgDanger : palette.fgPrimary
         if let member { label.attributedStringValue = member.attributed(font: palette.font(13), color: palette.fgPrimary, ownerColor: palette.fgSecondary) }
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -875,6 +892,13 @@ final class AssignRow: NSButton {
             let avatar = AvatarView(model: model, size: 24)
             avatar.userID = userID
             views.append(avatar)
+        }
+        if adds {
+            // An agent to add: + where a picture would be.
+            let plus = NSImageView(image: NSImage.icon("plus", side: 16) ?? NSImage())
+            plus.contentTintColor = palette.fgSecondary
+            plus.widthAnchor.constraint(equalToConstant: 24).isActive = true
+            views.append(plus)
         }
         views.append(label)
         let check = NSImageView(image: NSImage.icon("checkmark", on ? "Assigned" : nil) ?? NSImage())

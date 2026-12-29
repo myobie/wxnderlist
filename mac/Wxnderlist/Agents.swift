@@ -39,6 +39,27 @@ final class Agents {
         changed()
     }
 
+    /// What Assign and typing @ offer in a list with no agents (WxCore AgentOffer).
+    static func offers(inList listID: String, model: AppModel) -> AgentOffers? {
+        try? model.store.agentOffers(inList: listID, me: model.me, mine: shared?.agents)
+    }
+
+    /// An offer picked: making an agent opens Settings; one of yours asks first, then joins the list and
+    /// does what was asked for (`done`: its name).
+    static func pick(_ offer: AgentOffer, inList listID: String, then: AgentOfferAsk.Then, model: AppModel, done: @escaping (String) -> Void = { _ in }) {
+        guard let place = offers(inList: listID, model: model)?.place else { return }
+        switch offer {
+        case .new:
+            SettingsWindowController.show(model: model)
+            SettingsWindowController.shared?.addAgent(to: place)
+        case .add(let id, let name):
+            let ask = AgentOfferAsk(agentID: id, name: name, place: place, then: then)
+            guard Prompt.confirm(ask.title, message: ask.question, button: String(localized: "Add")) else { return }
+            var added = false
+            model.perform({ engine in try await engine.addAgent(ask); await MainActor.run { added = true } }, then: { if added { done(name) } })
+        }
+    }
+
     func addAgent(_ assistant: Agent.Assistant) async throws -> Agent {
         let made = try await model.engine.createAgent(assistant: assistant).agent
         await model.coordinator.nudge()
@@ -105,4 +126,11 @@ final class Agents {
         await model.coordinator.nudge()
         await refresh()
     }
+}
+
+/// What a menu's "Add Robin…" is for.
+struct AgentOfferPick {
+    let offer: AgentOffer
+    let listID: String
+    let taskIDs: [String]
 }

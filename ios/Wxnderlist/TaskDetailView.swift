@@ -161,7 +161,7 @@ struct TaskDetailView: View {
                             goBackToReading()
                         }
                     }
-                    .task { if let agents = try? await session.engine.agents(), agents != session.ownAgents { session.ownAgents = agents } }
+                    .task { if let agents = try? await session.engine.agents(), agents != session.fetchedAgents { session.ownAgents = agents } }
                     // A to-do opened from this one has its own keyboard.
                     .modifier(IgnoresKeyboardOver())
                     .onAppear {
@@ -197,6 +197,12 @@ struct TaskDetailView: View {
                         }
                     }
             }
+            .modifier(AgentAskAlert(inRow: false) { name, typing in
+                let done = Mention.write(name, in: comment, at: typing)
+                comment = done.text
+                commentSelection = TextSelection(insertionPoint: comment.index(comment.startIndex, offsetBy: min(done.caret, comment.count)))
+                writingComment = true
+            })
             .alert("Add Link", isPresented: $addingLink) {
                 TextField("https://…", text: $newLink)
                     .textInputAutocapitalization(.never)
@@ -541,9 +547,12 @@ struct TaskDetailView: View {
         // "@" and some letters before the caret: the people it could be, to tap.
         let typing = writingComment ? Mention.typing(comment, caret: commentCaret) : nil
         let names: [String] = mentionOffers(typing, listID: task.listID)
+        // In a list with no agents: one of yours, or making one.
+        let offered = typing == nil ? nil : session.agentOffers(inList: task.listID)
+        let agents: [AgentOffer] = typing.flatMap { offered?.typed($0.query) } ?? []
         return VStack(alignment: .leading, spacing: 8) {
-        if let typing, !names.isEmpty {
-            mentionChips(typing, names: names, listID: task.listID, swatch: swatch)
+        if let typing, !names.isEmpty || !agents.isEmpty {
+            mentionChips(typing, names: names, agents: agents, place: offered?.place, listID: task.listID, swatch: swatch)
         }
         // One glass group (the native way to draw glass side by side).
         GlassEffectContainer(spacing: D.navGap) { HStack(alignment: .bottom, spacing: D.navGap) {
@@ -661,7 +670,7 @@ struct TaskDetailView: View {
     }
 
     /// The people an "@…" before the caret could be, to tap: a tap writes "@Name ".
-    func mentionChips(_ typing: Mention.Typing, names: [String], listID: String, swatch: Swatch) -> some View {
+    func mentionChips(_ typing: Mention.Typing, names: [String], agents: [AgentOffer], place: AgentPlace?, listID: String, swatch: Swatch) -> some View {
         let members = (try? session.store.mentionMembers(inList: listID, me: session.me)) ?? [:]
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -682,6 +691,20 @@ struct TaskDetailView: View {
                     .buttonStyle(PressScale())
                     .accessibilityLabel("Mention \(members[name]?.spoken ?? name)")
                     .accessibilityIdentifier("mention:" + name)
+                }
+                if let place {
+                    ForEach(agents) { offer in
+                        Button { session.pick(offer, at: place, then: .mention(typing)) } label: {
+                            Text(offer.title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(swatch.pills)
+                                .padding(.horizontal, 16)
+                                .frame(height: 32)
+                                .background(swatch.fillArea, in: Capsule())
+                        }
+                        .buttonStyle(PressScale())
+                        .accessibilityIdentifier("mention:" + offer.title)
+                    }
                 }
             }
             .padding(.vertical, 2)

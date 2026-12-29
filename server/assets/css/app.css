@@ -1073,6 +1073,10 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-assign-row:hover { background: var(--fill-base); }
 .wx-app .wx-assign-check { width: 20px; height: 20px; background-color: var(--buttons); }
 .wx-app .wx-assign .wx-menu-note { padding: 8px; }
+.wx-app .wx-assign-offer { color: var(--fg-secondary); }
+.wx-app .wx-assign-offer .wx-nav-icon { width: 24px; height: 18px; }
+.wx-app .wx-agent-ask { flex-wrap: wrap; padding: 8px; font-size: 13px; }
+.wx-app .wx-agent-ask .wx-grow { flex-basis: 100%; }
 
 /* Tags, then a file's or link's preview: 170 tall, radius 10 on the sub-row colour; a click opens it. */
 .wx-app .wx-detail .wx-tags { margin: 0 0 10px 38px; flex-wrap: wrap; }

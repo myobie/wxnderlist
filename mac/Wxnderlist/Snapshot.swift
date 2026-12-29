@@ -559,6 +559,16 @@ enum Snapshot {
                             for ch in line { editor.insertText(String(ch), replacementRange: editor.selectedRange()) }
                         }
                     }
+                case "answers":
+                    // Confirmations from here on: yes or no, without an alert.
+                    Prompt.automatedAnswer = arg == "yes"
+                case "offerAgent":
+                    // In the open to-do's Assign popover, an agent offered ("Add Robin…").
+                    if let id = controller.detail.task?.id {
+                        let popover = AssignPopover(model: model, taskID: id)
+                        _ = popover.view
+                        if let button = popover.offers.first(where: { $0.offer.title == arg })?.button { popover.pickOffer(button) } else { Snapshot.unhandled.append(step) }
+                    }
                 case "keyComment":
                     // return, shift-return, tab, down or up as the keyboard sends it, to the comment box (through
                     // the app's queue and the window, as a key press goes: anything that takes the key first, takes it).

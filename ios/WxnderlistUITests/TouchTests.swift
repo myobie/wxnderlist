@@ -1986,6 +1986,48 @@ final class TouchTests: XCTestCase {
         shot("new-agent-on")
     }
 
+    /// In a list with no agents, Who and typing @ offer yours, and ask first: Cancel adds nothing, Add
+    /// puts it on the list and then assigns the to-do, or writes its name in the comment.
+    @MainActor func testAnAgentIsOfferedInAListWithNone() {
+        let app = launch(animations: false, then: "new-list:Garden; add-to:Garden=roses; make-agent:Helper; wait:500")
+        func shot(_ name: String) {
+            if let dir = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {
+                try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+            }
+        }
+        func wait(_ element: XCUIElement, _ why: String) {
+            XCTAssert(element.waitForExistence(timeout: 15), "\(why):\n\(app.debugDescription)")
+        }
+        let row = app.buttons["stamps"].firstMatch
+        wait(row, "no to-do")
+        row.tap()
+        let offer = app.buttons["Add Helper…"].firstMatch, asked = app.alerts["Add Helper?"], who = app.buttons["Who"].firstMatch
+        wait(who, "no Who")
+        who.tap()
+        wait(offer, "Who doesn't offer your agent")
+        shot("agent-offer-who")
+        offer.tap()
+        wait(asked, "it didn't ask first")
+        XCTAssert(asked.staticTexts["Add Helper to “Errands”? It can see and edit everything in this list."].exists, app.debugDescription)
+        shot("agent-offer-asks")
+        asked.buttons["Cancel"].tap()
+        wait(who, "Cancel assigned it")
+
+        // An @ offers it too; Add writes its name where the @ was.
+        let comment = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Add a comment…'")).firstMatch
+        wait(comment, "no comment box")
+        comment.tap()
+        comment.typeText("Hi @he")
+        wait(offer, "@ doesn't offer your agent")
+        shot("agent-offer-mention")
+        offer.tap()
+        wait(asked, "it didn't ask first")
+        asked.buttons["Add"].tap()
+        let written = app.descendants(matching: .any).matching(NSPredicate(format: "value BEGINSWITH 'Hi @Helper'")).firstMatch
+        wait(written, "its name isn't in the comment")
+        shot("agent-offer-mentioned")
+    }
+
     // MARK: - The page's blocks
 
     /// Opens "stamps", whose page is "Before", a subtask "Buy milk", then "After".

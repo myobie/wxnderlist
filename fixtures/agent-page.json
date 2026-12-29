@@ -3,6 +3,8 @@
   "note": "Copy this prompt and paste it into your coding agent (Claude Code, Codex, or any agent that can run commands). It sets itself up and asks you to allow it in your browser.",
   "next": "Next you get a prompt that sets it up, and choose the lists it works on.",
   "copy": "Copy Setup Prompt",
+  "waiting": "Waiting for Claude to connect…",
+  "connected": "Connected",
   "places": "Lists and folders",
   "places_note": "It sees only the lists and folders you add it to. Then assign it a to-do, or mention it in a comment.",
   "nowhere": "Not on any lists yet. Add it to one so it has something to work on.",

@@ -8,6 +8,8 @@ import WxCore
 struct AssignMenuItems: View {
     @CurrentSession var session
     let task: TaskRecord
+    /// In a row's menu, over the list (not the open to-do's).
+    var inRow = false
 
     var body: some View {
         let _ = session.version
@@ -28,6 +30,15 @@ struct AssignMenuItems: View {
             }
             .accessibilityIdentifier("assign:\(name(id, agents: agents))")
             .accessibilityLabel(member(id, agents: agents).spoken)
+        }
+        // In a list with no agents: one of yours, or making one.
+        if let offered = session.agentOffers(inList: task.listID) {
+            Section {
+                ForEach(offered.offers) { offer in
+                    Button(offer.title, icon: "plus") { session.pick(offer, at: offered.place, then: .assign([task.id]), inRow: inRow) }
+                        .accessibilityIdentifier("assign:\(offer.title)")
+                }
+            }
         }
         if choices.filter({ $0 != session.me }).isEmpty {
             // Nobody else here yet (the design's popover says so too).
@@ -59,6 +70,30 @@ struct AssignMenuItems: View {
         }
         return session.member(id)
     }
+}
+
+/// "Add Robin?": before an agent offered in a list with none is added to it. On the screen it was
+/// picked on, as a menu can't show an alert.
+struct AgentAskAlert: ViewModifier {
+    @CurrentSession var session
+    let inRow: Bool
+    var mention: (String, Mention.Typing) -> Void = { _, _ in }
+
+    func body(content: Content) -> some View {
+        let ask = session.agentAsk.flatMap { $0.inRow == inRow ? $0.ask : nil }
+        content.alert(ask?.title ?? "", isPresented: Binding(get: { ask != nil }, set: { if !$0 { session.agentAsk = nil } }), presenting: ask) { ask in
+            Button("Add") {
+                session.agentAsk = nil
+                let added = Added()
+                session.perform({ try await $0.addAgent(ask); await added.set() }, then: {
+                    if added.done, case .mention(let typing) = ask.then { mention(ask.name, typing) }
+                })
+            }
+            Button("Cancel", role: .cancel) { session.agentAsk = nil }
+        } message: { ask in Text(ask.question) }
+    }
+
+    @MainActor final class Added { var done = false; func set() { done = true } }
 }
 
 /// Someone's picture for a menu item (menus take an image, not a view), as AvatarView draws

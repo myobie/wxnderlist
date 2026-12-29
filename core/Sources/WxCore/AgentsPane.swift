@@ -206,6 +206,9 @@ public struct AgentsDirectory: Sendable, Equatable {
             : "\(app.name) can view to-dos on your behalf. To let it change them, connect it again from the app."
     }
 
+    /// Whether something is signed in as the agent: `wx`, a token that's been used, or an app.
+    public func isConnected(_ agent: Agent) -> Bool { !agent.signIns.isEmpty || !connections(signedInAs: agent.id).isEmpty }
+
     /// When an agent was last used, through whichever of its sign-in methods.
     public func used(_ agent: Agent, now: Date = Date(), calendar: Calendar = .current) -> String {
         let last = (agent.signIns.map(\.lastUsedAt) + connections(signedInAs: agent.id).compactMap(\.lastUsedAt)).max { (Self.date($0) ?? .distantPast) < (Self.date($1) ?? .distantPast) }
@@ -299,6 +302,9 @@ public enum AgentSetup {
     /// Under a new agent's name, before it's made.
     public static let next = "Next you get a prompt that sets it up, and choose the lists it works on."
     public static let copy = "Copy Setup Prompt"
+    /// Under the prompt, until it has signed in and then from then on.
+    public static func waiting(_ name: String) -> String { "Waiting for \(name) to connect…" }
+    public static let connected = "Connected"
     public static let places = "Lists and folders"
     /// Under its lists and folders.
     public static let placesNote = "It sees only the lists and folders you add it to. Then assign it a to-do, or mention it in a comment."

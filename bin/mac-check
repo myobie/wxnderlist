@@ -2006,6 +2006,22 @@ def check_agents_sidebar():
     expect(r["settings_fits"] is True, "Settings ▸ Agents with its sidebar doesn't fit its window exactly")
 
 
+def check_agent_offers():
+    # In a list with no agents, Assign and typing @ offer yours, and ask before it's added: No adds nothing,
+    # Add puts it on the list and then assigns the to-do, or writes its name in the comment.
+    made = lambda cli: "; ".join([cli("list", "add", "Garden"), cli("add", "Garden", "Water the roses"), cli("agent", "create", "Robin"),
+                                  "agentsRefresh", "wait:1500", "show:Garden", "wait:600", "select:Water the roses", "wait:500"])
+    row = lambda r: next(t for t in r["rows"] if t["title"] == "Water the roses")
+    r, _ = launch("agent-offer-no", lambda cli: made(cli) + "; answers:no; offerAgent:Add Robin…; wait:800")
+    expect(r["confirmed"] == ["Add Robin?"] and row(r)["assignee"] == "", f"No: asked {r['confirmed']}, assigned {row(r)['assignee']!r}")
+    r, _ = launch("agent-offer-yes", lambda cli: made(cli) + "; answers:yes; offerAgent:Add Robin…; wait:1500")
+    expect(r["confirmed"] == ["Add Robin?"] and row(r)["assignee"] == "agent", f"Add: asked {r['confirmed']}, assigned {row(r)['assignee']!r}")
+    r, _ = launch("agent-offer-mention", lambda cli: made(cli) + "; keysComment:hi @ro; wait:400")
+    expect(r["detail_latest"]["mentions"] == ["Add Robin…"], f"typing @ro offered {r['detail_latest']['mentions']}")
+    r, _ = launch("agent-offer-mentioned", lambda cli: made(cli) + "; keysComment:hi @ro; wait:400; answers:yes; keyComment:return; wait:1500")
+    expect(r["detail_latest"]["comment_text"] == "hi @Robin " and row(r)["assignee"] == "", f"it wrote {r['detail_latest']['comment_text']!r}")
+
+
 def check_agents_settings_inline():
     # Settings ▸ Agents has no alerts or sheets: Add, Make, the Setup prompt, a token, Delete all happen in the pane.
     def no_dialogs(r, name):
@@ -2026,6 +2042,7 @@ def check_agents_settings_inline():
     no_dialogs(r, "Make")
     expect(pane["showing"] == "agent" and pane["agent"] == "Claude" and "paste it into your coding agent" in pane["setup_note"], f"made: {pane}")
     expect(pane["signed_in"] == [] and pane["copied"] == "Copied the prompt." and pane["errors"] == [], f"the new agent: {pane}")
+    expect(pane["status"] == "Waiting for Claude to connect…", f"before it signs in: {pane['status']!r}")
     clip = r["clipboard"]
     expect(pane["copy_above_prompt"], "Copy isn't above the prompt")
     for part in ["wx login -p agent-claude --agent ", f" --server {SERVER}`", "wx skill install", "wx watch -p agent-claude --only assigned,comment,mentioned --assignee me --others --exit-on-event --json"]:
@@ -3648,7 +3665,7 @@ SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu,
              state_several_windows, check_offline_is_an_icon, check_edits_are_quick,
              check_detail_icons_line_up, check_back_and_forward, check_full_screen_keeps_the_header_in_view, check_add_field_text_stays_put, check_list_header_level_with_the_detail_checkbox, check_search_is_a_place, check_pencil_edits_a_smart_list_in_place, state_saved_search_from_another_device,
              check_new_page_and_row_menu, check_add_offers_dates, check_page_links, check_today_drag_reorders, check_link_preview_lets_the_detail_narrow, check_writing_starts_in_view, check_right_click_keeps_the_detail_closed, check_right_click_menus_offer_delete, check_task_links, check_folders_named_in_place, check_naming_a_new_list_names_only_it, check_tags_are_links, check_title_stays_put_while_editing, check_title_stays_put_after_return,
-             check_settings_fit_each_pane, check_choosing_a_theme_keeps_the_font, check_theme_cards_follow_the_font, check_a_refused_theme_says_why, check_settings_clicks_land_where_aimed, check_windows_follow_the_appearance_setting, check_agents_sidebar, check_agents_settings_inline, check_empty_is_ruled_lines, check_command_bar, check_due_month_grid, check_links_on_a_todo, check_capture_email_and_page, check_inbox_has_one_manual_order,
+             check_settings_fit_each_pane, check_choosing_a_theme_keeps_the_font, check_theme_cards_follow_the_font, check_a_refused_theme_says_why, check_settings_clicks_land_where_aimed, check_windows_follow_the_appearance_setting, check_agents_sidebar, check_agent_offers, check_agents_settings_inline, check_empty_is_ruled_lines, check_command_bar, check_due_month_grid, check_links_on_a_todo, check_capture_email_and_page, check_inbox_has_one_manual_order,
              check_click_to_deselect, check_comment_box_grows, check_comment_links,
              check_detail_page_empty, check_file_item_page, check_drag_picture_shows, check_drag_look_follows_the_place, check_list_holds_still_while_dragging, state_group_titles_stay_after_a_drag, check_list_drag_only_reorders, check_detail_page_format_bar, state_format_bar_here, check_detail_page_file_quick_look, check_detail_page_drops_fit, check_tiles_two_to_a_row, check_detail_page_writes_in_order, check_detail_page_saves_once_while_typing, check_detail_page_delete_and_undo,
              check_detail_page_backspace_selects_then_deletes, check_detail_page_paste_markdown, check_detail_page_edit_address, check_detail_page_right_click_delete, check_detail_page_typing_makes_blocks, check_detail_page_hint_on_the_caret_line, check_detail_page_empty_line_marks, check_detail_page_return_spacing, check_detail_page_subtask_at_once, check_detail_page_untitled_subtask_draws_at_once, check_detail_page_subtask_rows_drawn_whole, check_detail_page_subtasks_added_elsewhere, check_detail_page_subtask_box_pointer, check_detail_page_subtask_title_keeps_its_space, check_detail_page_slash_on_an_empty_page, check_detail_page_blank_line_before_a_list, check_detail_page_move_a_block, check_detail_page_end_places_what_is_above,

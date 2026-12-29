@@ -461,6 +461,11 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
             text.cell?.truncatesLastVisibleLine = true
             card.addArrangedSubview(copy)
             card.addArrangedSubview(text)
+            // It changes here the moment `wx` signs in as it.
+            let connected = AgentsDirectory(agents: nil, connections: Agents.shared?.connections).isConnected(agent)
+            let status = note(t(connected ? AgentSetup.connected : AgentSetup.waiting(agent.name)), color: connected ? .systemGreen : .secondaryLabelColor)
+            parts["status"] = status
+            card.addArrangedSubview(status)
         }
         section(t(AgentSetup.title(agent.name)), [card], "setup")
         if let token = session.shown(agent.id).token {
@@ -942,6 +947,7 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
                 }
             }(),
             "signed_in": agent?.signIns.map(\.line) ?? [],
+            "status": (parts["status"] as? NSTextField)?.stringValue ?? "",
             "copied": agent.flatMap { session.shown($0.id).copied } ?? "",
             // Copy is above the prompt.
             "copy_above_prompt": { () -> Bool in
