@@ -19,6 +19,8 @@ defmodule Wx.DeletedAtSweeper do
   @account_days 7
   @batch 2_000
   @children [subtask: Wx.Subtask, note: Wx.Note, comment: Wx.Comment, file: Attachment, link: Wx.Link, page: Wx.Page]
+  # What can be deleted on its own: a to-do's children, and a list's chat messages.
+  @items @children ++ [message: Wx.Message]
 
   defmodule Swept do
     @moduledoc false
@@ -52,14 +54,14 @@ defmodule Wx.DeletedAtSweeper do
 
   @doc "How many things are old enough to sweep now."
   def counts do
-    %{lists: length(lists()), tasks: length(tasks()), items: Enum.sum(for {_, s} <- @children, do: length(children(s))),
+    %{lists: length(lists()), tasks: length(tasks()), items: Enum.sum(for {_, s} <- @items, do: length(children(s))),
       folders: length(folders()) + length(private_folders()), accounts: length(accounts()), blocks: length(blocks())}
   end
 
   def run do
     lists = Enum.count(lists(), &sweep_list/1)
     tasks = Enum.count(tasks(), &sweep_task/1)
-    items = Enum.sum(for {_, schema} <- @children, do: Enum.count(children(schema), &sweep_child(schema, &1)))
+    items = Enum.sum(for {_, schema} <- @items, do: Enum.count(children(schema), &sweep_child(schema, &1)))
     folders = Enum.count(folders(), &sweep_folder/1) + Enum.count(private_folders(), &sweep_private_folder/1)
     accounts = Enum.count(accounts(), &sweep_account/1)
     blocks = sweep_blocks()
@@ -105,7 +107,7 @@ defmodule Wx.DeletedAtSweeper do
     Repo.all(from t in Task, where: t.deleted_at < ^ago(@days), order_by: t.id, limit: @batch, select: t.id)
   end
 
-  # Deleted on their own (the to-do is still there).
+  # Deleted on their own (the to-do, or a message's list, is still there).
   defp children(schema) do
     Repo.all(from r in schema, where: r.deleted_at < ^ago(@days), order_by: r.id, limit: @batch, select: r.id)
   end
@@ -165,8 +167,9 @@ defmodule Wx.DeletedAtSweeper do
 
       if Repo.one(from l in gone_lists(), where: l.id == ^id, lock: "FOR UPDATE", select: l.id) do
         keys = sweep_tasks(task_ids)
+        remember(Repo.all(from m in Wx.Message, where: m.list_id == ^id, select: m.id))
         # A to-do's child always has its to-do's list, so nothing in this list is left.
-        for schema <- [ListMembership, Wx.ListPreference, Wx.InviteLink, Wx.History.Entry], do: Repo.delete_all(from r in schema, where: r.list_id == ^id)
+        for schema <- [Wx.Message, ListMembership, Wx.ListPreference, Wx.InviteLink, Wx.History.Entry], do: Repo.delete_all(from r in schema, where: r.list_id == ^id)
         remember([id])
         Repo.delete_all(from l in Wx.List, where: l.id == ^id)
         {:swept, keys}

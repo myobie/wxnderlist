@@ -87,6 +87,7 @@ flowchart TD
   fm --> sfolder["shared_folder"]
   sfolder --> list["list"]
   lm --> list
+  list --> message["message"]
   list --> task["task"]
   task --> note["note<br/>(older apps only)"]
   task --> comment["comment"]
@@ -235,6 +236,15 @@ A to-do could have many notes, ordered by id.
 | `text` | |
 | `edited_at` | Authors can edit their own comments. |
 
+### message
+A message in a list's chat: a child of the list itself, with no to-do. Everyone who can read the list reads its chat. A server has chats only with `LIST_CHAT=on` (`Wx.Messages`); it then says `list_chat: true` when an app connects, and `GET /lists/:id/children` has `messages`. Otherwise `/messages` answers `no_route`.
+
+| Field | Notes |
+|---|---|
+| `list_id`, `author_id` | |
+| `text` | |
+| `edited_at` | Authors can edit their own messages. |
+
 ### file
 
 | Field | Notes |
@@ -326,7 +336,7 @@ Each person sets their own. Lives under the user, so nobody else's devices recei
 Someone who has left the to-do's list isn't reminded, and their reminder no longer follows its due date.
 
 ### list_preference
-One user's view settings for one list. Only exists once they pick a sort, move something in their own order, or pick what to group by. What a smart list is grouped by is a `setting` (`group_by.today`…).
+One user's view settings for one list. Only exists once they pick a sort, move something in their own order, pick what to group by, or read the list's chat. What a smart list is grouped by is a `setting` (`group_by.today`…).
 
 | Field | Notes |
 |---|---|
@@ -334,6 +344,7 @@ One user's view settings for one list. Only exists once they pick a sort, move s
 | `sort` | `shared` (default), `alpha`, `recent`, `due` (by due date, no date last), `manual`. |
 | `manual_order` | Array of task ids, used when `sort` is `manual`. Only this user's devices edit it, so a plain array is fine. Tasks not in the array (new, or moved in) show after the ordered ones, newest first, until dragged. |
 | `group_by` | What the list is grouped by: `none`, `tag`, `date`, `added`, `person`, `agent`, `status`. Null until something is picked (the list's default). A write that leaves it out keeps it. |
+| `chat_read_through_id` | Last message seen in the list's chat. Unread = messages from others with a greater id. A write that leaves it out keeps it. |
 
 ### read_marker
 Unread state for comments.
@@ -351,11 +362,11 @@ Not an entity. Each client builds it locally from fields it already has: `create
 | Action | owner | admin | editor | commenter | viewer |
 |---|:-:|:-:|:-:|:-:|:-:|
 | See list/folder and its to-dos | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Comment | ✓ | ✓ | ✓ | ✓ | |
+| Comment, write in the chat | ✓ | ✓ | ✓ | ✓ | |
 | Create, edit, complete, move, delete to-dos | ✓ | ✓ | ✓ | | |
 | Rename list/folder | ✓ | ✓ | ✓ | | |
 | Invite, make and manage invite links (editors: invite only, with `can_invite`) | ✓ | ✓ | ✓* | | |
-| Change roles, remove members, delete others' comments | ✓ | ✓† | | | |
+| Change roles, remove members, delete others' comments and messages | ✓ | ✓† | | | |
 | Make someone owner, change or remove an owner | ✓ | | | | |
 | Delete list/folder; move a list that's shared on its own into a shared folder | ✓ | | | | |
 | Leave | | ✓ | ✓ | ✓ | ✓ |
@@ -391,11 +402,11 @@ Their replies carry every changed row. The client applies them like live updates
 
 ## Revision propagation
 
-Every write bumps the written entity and every ancestor on every path up to every affected root, **in the same transaction**. A to-do's comments, subtasks, files, links and page bump the list, not the to-do, because the walk lists them per list.
+Every write bumps the written entity and every ancestor on every path up to every affected root, **in the same transaction**. A to-do's comments, subtasks, files, links and page bump the list, not the to-do, because the walk lists them per list. So does a chat message.
 
 ```mermaid
 flowchart BT
-  n["comment, subtask, page…"] --> l["list"]
+  n["comment, subtask, page, message…"] --> l["list"]
   t["task"] --> l
   l --> f["shared folder<br/>(if list is in one)"]
   l --> lm["list_memberships<br/>(if not in a shared folder)"]
@@ -478,7 +489,7 @@ Each type has a **fetch strategy** declared in the client, and one generic walke
 | Strategy | Types | Why |
 |---|---|---|
 | **Full**: fetch children in full, diff locally | private_folder, folder_membership, list_membership, shared_folder, setting, list_preference, reminder, read_marker | Thin objects; the full object is about the size of `{id, revision}`. One request instead of two. |
-| **Revisions, then full**: fetch revisions, then only the changed ids | list, task, comment, file, note, subtask, item_link, link, page | Many per parent, or big (pages carry Automerge bytes). |
+| **Revisions, then full**: fetch revisions, then only the changed ids | list, task, comment, file, note, subtask, item_link, link, page, message | Many per parent, or big (pages carry Automerge bytes). |
 
 The server endpoints stay uniform, so moving a type between strategies is a one-line client change.
 

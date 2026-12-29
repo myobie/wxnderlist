@@ -23,6 +23,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | Devices that get pushes (Wx.Push) | one per sign-in, 20 a person (registering another drops the least recently seen) |
 | On one to-do: comments | 2,000 |
 | On one to-do: subtasks | 500 |
+| Messages in a list's chat (`messages_per_list`) | 5,000 |
 | On one to-do: notes, links, files or linked items (each) | 200 |
 | … of which linked items in other lists | the same 200: a link counts toward the item it was made on, wherever the other item is (links made on other items, to this one, don't count here) |
 | Agents / MCP URLs a person has | 10 / 20 |
@@ -30,7 +31,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | A to-do, list or folder name (shared or private) | 255 characters. A to-do's title that's longer ends at the last word that fits, and the rest goes at the top of its page (`Wx.Task.split_title`, `TaskRecord.split`). |
 | A person's or agent's name (`name_length`) | 255 characters |
 | A position key (`position_length`; fractional index, docs/architecture.md) | 2,000 bytes (Postgres can't index much past 2.7 KB; nothing ordered by hand gets near) |
-| A comment | 10,000 characters |
+| A comment; a chat message (`message_length`) | 10,000 characters |
 | A note or page | 2 MB, and 2 MB of plain text |
 | A file | 1 GB (its `byte_size` a whole number; its upload URL takes exactly that many bytes, for 15 minutes) |
 | A file's name, and its type | 1,000 characters; 255 |
@@ -66,6 +67,7 @@ These stop abuse, and are far above what anyone does by hand. These are the defa
 | Reports (of an invitation, a comment or a person; `report`) | 20 an hour | 60 an hour |
 | Diagnostic reports (`diagnostic`) | 5 an hour | 30 an hour |
 | Comments | 300 an hour | 1,000 an hour |
+| Chat messages (`message`) | 300 an hour | 1,000 an hour |
 | New to-dos (restoring a deleted one, and mail-in, count too) | 2,000 an hour | 5,000 an hour |
 | Putting a list back the way it was (`list_restore`) | 20 an hour | 100 an hour |
 | Uploads (bytes; files and profile pictures) | 5 GB a day | 20 GB a day |
