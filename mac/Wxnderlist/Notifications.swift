@@ -154,8 +154,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     func openPending() {
         guard let p = pending, let model else { return }
         if let task = model.task(p.taskID) {
-            model.selection = .list(task.listID)
-            model.selectedTaskIDs = [p.taskID]
+            model.open(p.taskID, in: task.listID)
             pending = nil
         } else {
             if let listID = p.listID, model.list(listID) != nil, model.selection != .list(listID) { model.selection = .list(listID) }

@@ -410,8 +410,7 @@ final class ActivityViewController: NSViewController, NSTableViewDataSource, NST
         guard let list, model.list(list) != nil else { return }
         // In a window of its own, the main window can be closed or behind others: it comes forward.
         if staysOpen, let app = NSApp.delegate as? AppDelegate { return app.show(list: list, task: task, near: model) }
-        model.selection = .list(list)
-        if let task { model.selectedTaskIDs = [task] }
+        if let task { model.open(task, in: list) } else { model.selection = .list(list) }
         if !staysOpen { view.window?.performClose(nil) }
     }
 

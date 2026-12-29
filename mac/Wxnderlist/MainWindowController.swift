@@ -355,6 +355,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         }
         activityPopover.contentViewController = ActivityViewController(model: model)
         // Stays open while you look elsewhere (another app); a click in the window closes it.
+        activityPopover.animates = Motion.animates(in: window)
         activityPopover.behavior = .semitransient
         activityPopover.delegate = self
         activityPopover.show(relativeTo: activityButton.bounds, of: activityButton, preferredEdge: .minY)

@@ -3530,6 +3530,23 @@ def check_diagnostic_report():
     shutil.copy(os.path.join(OUT, "diagnostic-dialog1.png"), os.path.join(OUT, "diagnostic-sheet.png"))
 
 
+def check_completed_item_opens_from_elsewhere():
+    # Completed folded (an earlier run may have left it open): an item under it opens from the activity all the same, its row on screen, and
+    # folding Completed again closes it.
+    email, _, friend = friend_setup("completed-open", lambda me: [("list", "add", "Trip"), ("add", "Trip", "Tent"), ("add", "Trip", "Map"), ("share", "Trip", me)])
+    home = tempfile.mkdtemp(prefix="wx-mac-check-completed-open-")
+    run_app("completed-open-join", "acceptInvites; wait:1500", home, email)
+    friend("comment", "add", "Tent", "see you there")
+    friend("done", "Tent")
+    r = run_app("completed-open", "showCompleted; toggleShowCompleted:; wait:1500; show:Inbox; activity; wait:1000; activityClick:Tent; wait:1000", home, email)
+    expect(r["selection"] == "Trip" and r["selected"] == ["Tent"], f"the completed to-do didn't open: {r['selection']}, {r['selected']}, rows {list(r['rows'])}")
+    expect("Tent" in r["rows"], f"its row isn't on screen: {list(r['rows'])}")
+    r = run_app("completed-open-fold", "wait:1000; show:Inbox; activity; wait:1000; activityClick:Tent; wait:800; toggleShowCompleted:; wait:500", home, email)
+    expect(r["selected"] == [] and "Tent" not in r["rows"], f"folded again: {r['selected']}, {list(r['rows'])}")
+    r = run_app("completed-open-after", "wait:1000; show:Trip; wait:500", home, email)
+    expect("Tent" not in r["rows"], "Completed stayed open for good")
+
+
 def check_activity_tears_off():
     # Dragged away, the activity list becomes a window of its own (only it: popoverShouldDetach) and
     # keeps following the store there: a comment from someone else arrives in it. AppKit's tear-off
@@ -3764,7 +3781,7 @@ SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu,
              check_detail_page_backspace_selects_then_deletes, check_detail_page_paste_markdown, check_detail_page_edit_address, check_detail_page_right_click_delete, check_detail_page_typing_makes_blocks, check_detail_page_hint_on_the_caret_line, check_detail_page_empty_line_marks, check_detail_page_return_spacing, check_detail_page_subtask_at_once, check_detail_page_untitled_subtask_draws_at_once, check_detail_page_subtask_rows_drawn_whole, check_detail_page_subtasks_added_elsewhere, check_detail_page_subtask_box_pointer, check_detail_page_subtask_title_keeps_its_space, check_detail_page_slash_on_an_empty_page, check_detail_page_blank_line_before_a_list, check_detail_page_move_a_block, check_detail_page_end_places_what_is_above,
              check_detail_page_leftovers, check_detail_page_write_around_an_attachment, check_file_download, check_undo_after_the_save, check_page_editing_rules, state_detail_page_from_another_device, check_detail_matches_latest,
              check_try_without_an_account, check_new_account_is_asked_its_name,
-             check_report_an_invitation, check_block_from_the_sidebar_and_activity, check_report_a_comment_and_a_person, check_report_needs_a_connection, check_diagnostic_report, check_activity_tears_off, check_quick_capture_previews_the_link, check_sent_comment_scrolls_into_view]
+             check_report_an_invitation, check_block_from_the_sidebar_and_activity, check_report_a_comment_and_a_person, check_report_needs_a_connection, check_diagnostic_report, check_activity_tears_off, check_completed_item_opens_from_elsewhere, check_quick_capture_previews_the_link, check_sent_comment_scrolls_into_view]
 
 if __name__ == "__main__":
     if not os.path.exists(APP):

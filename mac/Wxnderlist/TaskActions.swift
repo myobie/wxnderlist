@@ -259,7 +259,7 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
         case #selector(paste(_:)):
             return model.listForNewTasks != nil && TaskLinks.pasteboard.string(forType: .string) != nil
         case #selector(toggleShowCompleted(_:)):
-            item.title = showCompleted ? "Hide Completed To-Dos" : "Show Completed To-Dos"
+            item.title = completedOpen ? "Hide Completed To-Dos" : "Show Completed To-Dos"
             return true
         case #selector(setSort(_:)):
             // The Inbox can't be shared: one manual order ("Manual Order"), no "My Own Order".
