@@ -56,6 +56,11 @@ public struct TrashContent: Equatable, Sendable {
         public let canPutBack: Bool
         public let canDelete: Bool
         public let deleting: TrashWords.Question
+        /// `about` for a narrow screen: a line never ends inside "30 days left".
+        public var aboutNarrow: String {
+            guard about.hasSuffix(" left"), let dot = about.range(of: " · ", options: .backwards) else { return about }
+            return about[..<dot.upperBound] + about[dot.upperBound...].replacingOccurrences(of: " ", with: "\u{00A0}")
+        }
         /// An item can be opened and read; a list or folder can't.
         public var opens: Bool { kind == .task }
     }

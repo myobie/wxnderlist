@@ -66,6 +66,7 @@ import Testing
             let content = try TrashContent.make(store, now: now)
             let row = try #require(content.rows.first)
             #expect(row.about == "Trip · Deleted by Ben Brooks · 20 days left")
+            #expect(row.aboutNarrow == "Trip · Deleted by Ben Brooks · 20\u{00A0}days\u{00A0}left")
             #expect(row.canPutBack == putBack && row.canDelete == delete, "\(role)")
             #expect((content.emptying != nil) == delete, "\(role)")
         }

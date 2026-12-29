@@ -93,7 +93,7 @@ struct TrashScreen: View {
                 WxImage(row.symbol, size: 20).foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.title).lineLimit(row.id == open ? nil : 2)
-                    Text(row.about).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
+                    Text(row.aboutNarrow).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
                 }
                 .padding(.leading, 12)
                 Spacer()

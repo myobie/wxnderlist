@@ -107,7 +107,7 @@ private struct TrashCard: View {
                 WxImage(row.symbol).foregroundStyle(swatch.fgSecondary).frame(width: 44).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: row.title).font(.subheadline).foregroundStyle(swatch.fgPrimary).lineLimit(open ? nil : 2)
-                    Text(verbatim: row.about).font(.caption).foregroundStyle(swatch.fgSecondary)
+                    Text(verbatim: row.aboutNarrow).font(.caption).foregroundStyle(swatch.fgSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
