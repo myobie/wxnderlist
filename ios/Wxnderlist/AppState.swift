@@ -71,10 +71,12 @@ final class AppState {
         // last one left would be under it otherwise.
         if let email = Automation.env["WX_SIGN_IN_EMAIL"], email != "guest", let old = Account.load(), old.email != email {
             Account.forget()
+            Session.forgetKept()
         }
         // The sign-in screen, whoever was signed in before.
         if Automation.env["WX_SIGNED_OUT"] != nil {
             Account.forget()
+            Session.forgetKept()
             LastServer.forget(in: .standard)
             signInServer = Self.freshSignInServer()
         }
