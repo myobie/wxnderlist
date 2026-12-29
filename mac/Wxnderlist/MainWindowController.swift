@@ -6,7 +6,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     let toast = ToastView()
 
     let model: AppModel
-    let split = NSSplitViewController()
+    let split = MainSplitViewController()
     let sidebar: SidebarViewController
     let tasks: TaskListViewController
     let detail: TaskDetailViewController
@@ -67,6 +67,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         detailItem.maximumThickness = 460
         detailItem.holdingPriority = .init(260)
         detailItem.isCollapsed = true
+        split.sidebarItem = sidebarItem
+        split.keysWithoutSidebar = { [weak self] in self?.activeTasks.table }
         split.addSplitViewItem(sidebarItem)
         split.addSplitViewItem(tasksItem)
         split.addSplitViewItem(detailItem)
@@ -567,6 +569,22 @@ extension MainWindowController: NSMenuItemValidation {
         case #selector(showMoveTo(_:)): model.activePage.selectedTaskIDs.count == 1
         default: true
         }
+    }
+}
+
+/// The window's sidebar, to-dos and details.
+final class MainSplitViewController: NSSplitViewController {
+    weak var sidebarItem: NSSplitViewItem?
+    /// What takes the keys when the sidebar hides with them.
+    var keysWithoutSidebar: (() -> NSView?)?
+
+    /// The keys leave the sidebar before it hides: AppKit would give them to the next field, and typing would change it.
+    override func toggleSidebar(_ sender: Any?) {
+        if let sidebarItem, !sidebarItem.isCollapsed, let window = view.window,
+           let focused = window.firstResponder as? NSView, focused.isDescendant(of: sidebarItem.viewController.view) {
+            window.makeFirstResponder(keysWithoutSidebar?())
+        }
+        super.toggleSidebar(sender)
     }
 }
 
