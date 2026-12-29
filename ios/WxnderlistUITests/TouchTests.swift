@@ -616,8 +616,9 @@ final class TouchTests: XCTestCase {
         let copy = app.buttons["Copy Link"].firstMatch
         XCTAssert(copy.waitForExistence(timeout: 5), "no Copy Link in the menu:\n\(app.debugDescription)")
         copy.tap()
-        XCTAssert(copy.waitForNonExistence(timeout: 5), "the menu stayed open")
+        // The toast first: it's gone after 2 s.
         XCTAssert(app.staticTexts["Copied a link to “stamps”"].firstMatch.waitForExistence(timeout: 5), "no toast:\n\(app.debugDescription)")
+        XCTAssert(copy.waitForNonExistence(timeout: 5), "the menu stayed open")
         XCTAssert(element(app, "listTitleField").exists, "Copy Link opened the to-do:\n\(app.debugDescription)")
     }
 
