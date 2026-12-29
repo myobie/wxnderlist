@@ -33,7 +33,7 @@ The official pages:
 **The page** draws from the tool result:
 - `tasks`: the list's title, open and done counts, and its to-dos. A checkbox completes or reopens one (`update_task`). Pages, links and files in the list show with an icon. A title opens the to-do in the same view, with a way back.
 - `task`: a checkbox and a star, list, due date, repeat, assignee, agent status, subtasks with progress (each tickable, `update_subtask`), the page, links (opened through the host), files and the last three comments.
-- `work_queue`: each waiting to-do with its list and the reason or comment.
+- `work_queue`: each waiting to-do with its list and the reason or comment, and each waiting chat message with its list and who wrote it.
 - `open`: the smart lists and lists with their counts, and the open one's to-dos (up to 200). A list has a field to add a to-do (`add_task`). From Today, Tomorrow and Starred it goes in the Inbox with that day or a star. It asks for everything again when you come back to it, when its result is more than a minute old (a chat opened again later), and with the ↻ button. When the host gives it no result, it asks for one itself.
 
 It also:

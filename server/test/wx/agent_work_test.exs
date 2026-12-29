@@ -165,8 +165,10 @@ defmodule Wx.AgentWorkTest do
     assert {:ok, %{agent: %{pickup_from: "anyone"}}} = Router.call("PUT", "agents/#{agent.id}", %{"pickup_from" => "anyone"}, ann)
     assert {:error, 422, _} = Router.call("PUT", "agents/#{agent.id}", %{"pickup_from" => "everyone"}, ann)
     assert {:error, 404, _} = Router.call("PUT", "agents/#{agent.id}", %{"pickup_from" => "owner"}, bob)
-    # The synced user row doesn't carry the owner-only settings.
-    refute Map.has_key?(Wx.Api.Json.encode(Wx.Repo.get!(Wx.User, agent.id)), :pickup_from)
+    # Everyone on its lists can tell whose work it takes; which assistant it is stays its owner's.
+    row = Wx.Api.Json.encode(Wx.Repo.get!(Wx.User, agent.id))
+    assert row.pickup_from == "anyone"
+    refute Map.has_key?(row, :assistant) or Map.has_key?(row, :last_seen_at)
   end
 
   test "picking up work: only its owner's by default, anyone's in its lists when set" do

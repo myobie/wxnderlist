@@ -67,6 +67,9 @@ final class MCPServer: @unchecked Sendable {
         return user.isAgent
     }
 
+    /// Whether lists have chats, as the server last said.
+    var chatsOn: Bool { (try? store.listChatOn()) ?? false }
+
     /// Handles one JSON-RPC message; nil for notifications.
     func handle(_ message: JSONValue) async -> JSONValue? {
         let id = message["id"]
@@ -80,12 +83,12 @@ final class MCPServer: @unchecked Sendable {
                 "protocolVersion": .string(requested),
                 "capabilities": ["tools": [:]],
                 "serverInfo": ["name": "wxnderlist", "version": .string(WxVersion.number)],
-                "instructions": .string(Self.instructions),
+                "instructions": .string(MCPInstructions.text(chats: chatsOn)),
             ])
         case "ping":
             return result([:])
         case "tools/list":
-            return result(["tools": .array(MCPTools.offered(toAgent: isAgent).map(\.definition))])
+            return result(["tools": .array(MCPTools.offered(toAgent: isAgent, chats: chatsOn).map(\.definition))])
         case "tools/call":
             let name = message["params"]?["name"]?.stringValue ?? ""
             let args = message["params"]?["arguments"]?.objectValue ?? [:]
@@ -125,9 +128,6 @@ final class MCPServer: @unchecked Sendable {
         }
     }
 
-    /// The same as the server's (fixtures/mcp_instructions.txt; tests check both).
-    static let instructions = MCPInstructions.text
-
     // MARK: Tools
 
     /// Runs a tool. Writes sync afterwards, and the answer is read after that,
@@ -158,6 +158,10 @@ final class MCPServer: @unchecked Sendable {
             return (.object(value), [])
         }
         return (.object(value), [MCPFile.block(f, try await engine.fileData(f))])
+    }
+
+    func needsChats() throws {
+        if !chatsOn { throw ToolError(message: "This server has no chats in lists.") }
     }
 
     func perform(_ name: String, _ a: [String: JSONValue]) async throws -> Answer {
@@ -367,6 +371,29 @@ final class MCPServer: @unchecked Sendable {
             }
             try await engine.deleteComment(id)
             return { _ in ["deleted": .string(id)] }
+        case "chat":
+            try needsChats()
+            let list = try session.list(try arg("list"))
+            let limit = MCPTools.clamp(a["limit"], MCPTools.messages, MCPTools.maxMessages)
+            return { try $0.chat(list, limit: limit, before: a["before"]?.stringValue) }
+        case "message":
+            try needsChats()
+            let list = try session.list(try arg("list")), answers = a["answers"]?.stringValue
+            if let answers, try store.fetch(MessageRecord.self, id: answers)?.listID != list.id {
+                throw ToolError(message: "No message \(answers) in this list's chat (answers takes a message's id).")
+            }
+            let message = try await engine.addMessage(toList: list.id, text: try arg("text"), answers: answers)
+            return { ["added_message": .string(message.id), "message": $0.message(try self.store.fetch(MessageRecord.self, id: message.id) ?? message)] }
+        case "update_message", "delete_message":
+            try needsChats()
+            let id = try arg("message")
+            guard try store.fetch(MessageRecord.self, id: id)?.authorID == session.profile.userID else { throw ToolError(message: "Choose one of your own messages.") }
+            if name == "update_message" {
+                try await engine.editMessage(id, text: arg("text"))
+                return { _ in ["updated": .string(id)] }
+            }
+            try await engine.deleteMessage(id)
+            return { _ in ["deleted": .string(id)] }
         case "delete_link", "delete_file":
             let id = try arg(name == "delete_link" ? "link" : "file")
             if name == "delete_link" { try await engine.deleteLink(id) }
@@ -434,13 +461,27 @@ final class MCPServer: @unchecked Sendable {
         case "work_queue", "inbox": // "inbox": its older name
             guard isAgent else { throw ToolError(message: "Only an agent has a work queue. Use an agent's MCP URL (Settings ▸ Agents).") }
             let items = try await engine.agentWorkQueue("me")
-            return { answers in ["waiting": .array(try items.map(answers.workItem))] }
+            return { answers in
+                var value: [String: JSONValue] = ["waiting": .array(try items.tasks.map(answers.workItem))]
+                if let chat = items.chat { value["chat"] = .array(chat.map(answers.chatItem)) }
+                return .object(value)
+            }
 
         case "claim":
             guard isAgent else { throw ToolError(message: "Only an agent claims work.") }
+            if let id = a["message"]?.stringValue {
+                let text = try store.fetch(MessageRecord.self, id: id)?.text ?? id
+                do {
+                    guard case .claimed = try await engine.pickUp(message: id) else { throw ToolError(message: "Someone else has already started this one; leave it.") }
+                } catch let error as ApiError where error.status == 422 {
+                    throw ToolError(message: "That message isn't waiting for you (see chat in the work queue).")
+                }
+                return { _ in ["claimed": .string(text)] }
+            }
+            guard a["task"] != nil, a["trigger"] != nil else { throw ToolError(message: "Give task and trigger, or message.") }
             let t = try session.task(try arg("task"))
             let trigger = try arg("trigger")
-            guard let item = try await engine.agentWorkQueue("me").first(where: { $0.taskID == t.id && $0.trigger == trigger }) else {
+            guard let item = try await engine.agentWorkQueue("me").tasks.first(where: { $0.taskID == t.id && $0.trigger == trigger }) else {
                 throw ToolError(message: "That isn't waiting for you (check the work queue for its trigger).")
             }
             switch try await engine.claimAgentWork("me", item: item, runner: "mcp", sessionURL: a["session_url"]?.stringValue) {

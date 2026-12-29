@@ -7,6 +7,9 @@ struct MixedDefaultTests {
     @Test func mcpInstructionsMatchTheSharedText() throws {
         let fixture = try String(contentsOf: Fixtures.directory.appendingPathComponent("mcp_instructions.txt"), encoding: .utf8)
         #expect(MCPInstructions.text == fixture.trimmingCharacters(in: .newlines))
+        let chat = try String(contentsOf: Fixtures.directory.appendingPathComponent("mcp_instructions_chat.txt"), encoding: .utf8)
+        #expect(MCPInstructions.text(chats: true) == fixture.trimmingCharacters(in: .newlines) + "\n\n" + chat.trimmingCharacters(in: .newlines))
+        #expect(MCPInstructions.text(chats: false) == MCPInstructions.text)
     }
 
     /// A title is at most 255 characters: one cut to fit when made or renamed here.

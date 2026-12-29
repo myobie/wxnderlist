@@ -160,6 +160,7 @@ With several lists open (`/app/lists/<id>?beside=<id>,today`), `AppLive` is the 
 | `Wx.MCP.Settings` | `lib/wx/mcp/settings.ex` | The `settings` and `update_settings` tools: your own settings, for a connection acting as you only ([mcp-oauth.md](../mcp-oauth.md)) |
 | `Wx.MCP.Apps` | `lib/wx/mcp/apps.ex`, `priv/mcp/app.html` | MCP Apps: the list, to-do and work queue views drawn in the chat, for clients that say they draw them ([mcp-apps.md](../mcp-apps.md)) |
 | `Wx.Agents`, `Wx.AgentWork`, `Wx.AgentSignIn` | `lib/wx/agents.ex`, `agent_work.ex`, `agent_sign_in.ex` | Agent users you own; their work queue and claims; `wx login --agent` ([your-claude.md](../your-claude.md)) |
+| `Wx.ChatWork` | `lib/wx/chat_work.ex` | Messages in lists' chats that mention an agent: waiting, picked up, answered |
 | `Wx.InviteLinks` | `lib/wx/invite_links.ex` | Invite links for lists and folders; also defines `Wx.InviteLink` |
 | `Wx.History` | `lib/wx/history.ex` | Snapshots after each write, diffs, restore (for people, not sync) |
 | `Wx.Notify` | `lib/wx/notify.ex` | Who to tell after a write, by push or email; `Wx.Notify.EmailJob` (Oban) |

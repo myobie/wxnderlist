@@ -202,6 +202,7 @@ public final class Store: Sendable {
             try db.execute(sql: "UPDATE roots SET revision = -1")
         }
         registerListChatMigration(&migrator)
+        registerChatWorkMigration(&migrator)
         return migrator
     }
 

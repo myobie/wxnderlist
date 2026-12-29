@@ -94,6 +94,15 @@ defmodule WxWeb.UserChannel do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
+  # When an agent was last here, for "Last seen" (Wx.Agents.json/2): a connection may stay open for days.
+  @impl true
+  def terminate(_reason, %{assigns: %{user: %{kind: "agent"}}} = socket) do
+    if hash = token_hash(socket), do: Wx.Accounts.touch_token_hash(hash)
+    :ok
+  end
+
+  def terminate(_reason, _socket), do: :ok
+
   # The sign-in (API token row) this socket was opened with.
   defp push_token_id(socket), do: if(hash = token_hash(socket), do: Wx.Push.api_token_id(hash))
 

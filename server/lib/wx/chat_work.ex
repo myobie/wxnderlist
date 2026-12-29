@@ -1,0 +1,161 @@
+defmodule Wx.ChatWork do
+  @moduledoc """
+  An agent's work in lists' chats: the messages (`Wx.Messages`) that mention it. They're in its
+  work queue beside its to-dos (`Wx.AgentWork`).
+
+  A message waits for each agent it mentions until that agent picks it up or answers it. Picking
+  it up is written on the message (`picked_up`), so everyone in the chat sees it's being worked
+  on, and the first to do it wins. The agent's answer is a message of its own that names the one
+  it answers (`answers_id`). An agent's later message that names none counts as an answer to
+  everything before it.
+
+  `state/5` is the rule for the clients and the queue alike (WxCore's `ChatWork`,
+  fixtures/list_chat.json, `agent_state`).
+  """
+
+  import Ecto.Query
+  alias Wx.{AgentWork, Mention, Message, Messages, Permissions, Repo, User}
+  alias Wx.Sync.{Reads, Result, Tree}
+  alias Wx.Sync.Tree.Access
+
+  # As for comments: a stale @ shouldn't wake an agent.
+  @mention_days 14
+
+  @doc """
+  Where an agent is with a message:
+
+    * `:none`: it isn't asked (or was asked too long ago to be waiting);
+    * `:not_taken`: it's asked, but only takes work from its owner, or may not write here;
+    * `:waiting`, `:working` (picked up), `:answered`.
+
+  `agent`: `%{id, name, owner_id, pickup_from, may_write}`. `names`: everyone's on the list, so
+  "@Claude (Bob)" doesn't ask Claude (Ann). `said`: the agent's own messages in the chat.
+  """
+  def state(message, agent, names, said, now) do
+    cond do
+      message.author_id == agent.id or not asks?(message.text, agent.name, names) -> :none
+      Enum.any?(said, &answers?(&1, message)) -> :answered
+      Map.has_key?(message.picked_up, agent.id) -> :working
+      DateTime.diff(now, message.created_at) > @mention_days * 86_400 -> :none
+      not agent.may_write or not takes_from?(agent, message.author_id) -> :not_taken
+      true -> :waiting
+    end
+  end
+
+  # The agent's own name first: a first name two members share asks each of them.
+  defp asks?(text, name, names), do: 0 in Mention.in_comment(text, [name | List.delete(names, name)])
+
+  defp answers?(%{answers_id: nil, created_at: at}, message), do: DateTime.compare(at, message.created_at) == :gt
+  defp answers?(%{answers_id: id}, message), do: id == message.id
+
+  defp takes_from?(agent, author_id), do: agent.pickup_from == "anyone" or author_id == agent.owner_id
+
+  @doc "The messages waiting for the agent, oldest first: `%{message, list, at}`."
+  def waiting(%User{kind: "agent"} = agent) do
+    if Messages.on?(), do: read_waiting(agent), else: []
+  end
+
+  def waiting(_user), do: []
+
+  defp read_waiting(agent) do
+    lists = agent |> Wx.Web.readable_lists() |> Map.new(&{&1.id, &1})
+    now = DateTime.utc_now()
+    since = DateTime.add(now, -@mention_days * 86_400)
+
+    asked =
+      Repo.all(
+        from m in Message,
+          where: m.list_id in ^Map.keys(lists) and is_nil(m.deleted_at) and m.author_id != ^agent.id and m.created_at > ^since and ilike(m.text, ^AgentWork.mentions_like(agent.name)),
+          order_by: [m.created_at, m.id]
+      )
+
+    list_ids = asked |> Enum.map(& &1.list_id) |> Enum.uniq()
+    said = said(agent.id, list_ids)
+    people = Map.new(list_ids, &{&1, names(&1)})
+    views = Map.new(list_ids, &{&1, view(agent, &1)})
+
+    for m <- asked, state(m, views[m.list_id], people[m.list_id], Map.get(said, m.list_id, []), now) == :waiting do
+      %{message: m, list: lists[m.list_id], at: m.created_at}
+    end
+  end
+
+  defp view(agent, list_id) do
+    may_write = Permissions.can?(Reads.membership_in_list(agent, list_id), :comment)
+    agent |> Map.take([:id, :name, :owner_id, :pickup_from]) |> Map.put(:may_write, may_write)
+  end
+
+  defp names(list_id), do: list_id |> Mention.members() |> Enum.map(&(&1.name || ""))
+
+  defp said(agent_id, list_ids) do
+    from(m in Message, where: m.author_id == ^agent_id and m.list_id in ^list_ids and is_nil(m.deleted_at), select: map(m, [:list_id, :answers_id, :created_at]))
+    |> Repo.all()
+    |> Enum.group_by(& &1.list_id)
+  end
+
+  @doc "`waiting/1` as `user` may see it: the agent itself, or its owner (only lists the owner is in)."
+  def waiting_seen_by(%User{id: id}, %User{id: id} = agent), do: waiting(agent)
+
+  def waiting_seen_by(user, agent) do
+    case waiting(agent) do
+      [] ->
+        []
+
+      items ->
+        mine = user |> Wx.Web.readable_lists() |> MapSet.new(& &1.id)
+        Enum.filter(items, &(&1.message.list_id in mine))
+    end
+  end
+
+  @doc """
+  Picks a message up for the agent. The first wins; later ones get `{:error, :claimed}`. Only the
+  agent or its owner can, and only a message that's waiting for it.
+  """
+  def pick_up(%User{} = by, %User{kind: "agent"} = agent, message_id) do
+    cond do
+      by.id != agent.id and by.id != agent.owner_id -> {:error, :forbidden}
+      not Messages.on?() or not Wx.UUIDv7.valid?(message_id) -> {:error, :not_waiting}
+      true -> with({:ok, result} <- Result.transact(fn -> write_pick_up(agent, message_id) end), do: {:ok, broadcast(result)})
+    end
+  end
+
+  defp broadcast(result) do
+    Wx.Api.Broadcast.changes(result)
+    result.value
+  end
+
+  # Locks the message, then its list and access rows (the global order, Wx.Sync.Tree).
+  defp write_pick_up(agent, message_id) do
+    with %Message{deleted_at: nil} = message <- Message |> where(id: ^message_id) |> lock("FOR NO KEY UPDATE") |> Repo.one(),
+         {:ok, list} <- Wx.Lists.locked_live_list(message.list_id),
+         access = Tree.lock_access([list]),
+         me when me != nil <- Access.member(access, list.id, agent.id),
+         :ok <- if(Map.has_key?(message.picked_up, agent.id), do: {:error, :claimed}, else: :ok),
+         view = agent |> Map.take([:id, :name, :owner_id, :pickup_from]) |> Map.put(:may_write, Permissions.can?(me, :comment)),
+         :waiting <- state(message, view, names(list.id), Map.get(said(agent.id, [list.id]), list.id, []), DateTime.utc_now()) do
+      picked_up = Map.put(message.picked_up, agent.id, DateTime.to_iso8601(DateTime.utc_now()))
+      message |> Ecto.Changeset.change(picked_up: picked_up) |> Repo.update!()
+      users = Tree.bump_lists([list.id], access, %{rows: [{Message, message.id}]})
+      row = Repo.get!(Message, message.id)
+      %Result{value: row, changes: [row], users: users}
+    else
+      {:error, :claimed} -> {:error, :claimed}
+      _ -> {:error, :not_waiting}
+    end
+  end
+
+  @reason "You were mentioned in this list's chat."
+
+  @doc "An item as JSON for runners."
+  def json(%{message: m, list: list, at: at}) do
+    %{
+      message_id: m.id,
+      list_id: m.list_id,
+      list: if(list.is_inbox, do: "Inbox", else: list.title),
+      text: m.text,
+      author: (Repo.get(User, m.author_id) || %{name: "Someone"}).name,
+      author_id: m.author_id,
+      at: at,
+      reason: @reason
+    }
+  end
+end

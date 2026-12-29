@@ -266,10 +266,20 @@ defmodule Wx.Api.Router do
   end
 
   # An agent's work queue and claims: the agent itself ("me") or its owner.
-  # Older apps call it "inbox".
+  # Older apps call it "inbox". Chat messages are in a list of their own (`chat`): older `wx` expects a to-do in every `waiting` item.
   defp route("GET", ["agents", id, queue], _params, user) when queue in ["work_queue", "inbox"] do
     case Wx.Agents.self_or_owned(user, id) do
-      {:ok, agent} -> {:ok, %{agent: Json.encode(agent), waiting: Enum.map(Wx.AgentWork.waiting_seen_by(user, agent), &Wx.AgentWork.json/1)}}
+      {:ok, agent} -> {:ok, %{agent: Json.encode(agent), waiting: Enum.map(Wx.AgentWork.waiting_seen_by(user, agent), &Wx.AgentWork.json/1)} |> Map.merge(waiting_chat(user, agent))}
+      error -> write(error)
+    end
+  end
+
+  defp route("POST", ["agents", id, "claims"], %{"message_id" => message_id}, user) do
+    with {:ok, agent} <- Wx.Agents.self_or_owned(user, id),
+         {:ok, message} <- Wx.ChatWork.pick_up(user, agent, message_id) do
+      {:ok, %{claim: %{message_id: message.id}, object: Json.encode(message)}}
+    else
+      {:error, reason} when reason in [:claimed, :not_waiting] -> not_claimed(reason)
       error -> write(error)
     end
   end
@@ -279,8 +289,7 @@ defmodule Wx.Api.Router do
          {:ok, claim} <- Wx.AgentWork.claim(user, agent, params["task_id"], params["trigger"], params["runner"] || "api", params["session_url"]) do
       {:ok, %{claim: %{id: claim.id, task_id: claim.task_id, trigger: claim.trigger, runner: claim.runner, session_url: claim.session_url}}}
     else
-      {:error, :claimed} -> {:error, 409, %{error: "claimed", message: "Another runner has already started this."}}
-      {:error, :not_waiting} -> {:error, 422, %{error: "not_waiting", message: "That isn't waiting for this agent."}}
+      {:error, reason} when reason in [:claimed, :not_waiting] -> not_claimed(reason)
       error -> write(error)
     end
   end
@@ -593,6 +602,13 @@ defmodule Wx.Api.Router do
   defp messages("PUT", [id], params, user), do: write(Wx.Messages.update(user, id, params))
   defp messages("DELETE", [id], params, user), do: write(Wx.Messages.delete(user, id, params))
   defp messages(method, rest, _params, _user), do: no_route(method, ["messages" | rest])
+
+  defp waiting_chat(user, agent) do
+    if Wx.Messages.on?(), do: %{chat: Enum.map(Wx.ChatWork.waiting_seen_by(user, agent), &Wx.ChatWork.json/1)}, else: %{}
+  end
+
+  defp not_claimed(:claimed), do: {:error, 409, %{error: "claimed", message: "Another runner has already started this."}}
+  defp not_claimed(:not_waiting), do: {:error, 422, %{error: "not_waiting", message: "That isn't waiting for this agent."}}
 
   defp no_route(method, segments) do
     {:error, 404, %{error: "no_route", message: "#{method} /#{Enum.join(segments, "/")}"}}

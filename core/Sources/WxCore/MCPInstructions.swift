@@ -1,6 +1,14 @@
 /// What Wxnderlist tells assistants over MCP (`wx mcp`; the server says the same:
 /// fixtures/mcp_instructions.txt, checked by tests on both sides).
 public enum MCPInstructions {
+    /// `chats`: whether the server's lists have them (`Store.listChatOn`).
+    public static func text(chats: Bool) -> String { chats ? text + "\n\n" + chat : text }
+
+    /// Added when they do (fixtures/mcp_instructions_chat.txt).
+    static let chat = """
+        Each list has a chat, for its people and agents: read it with chat, write in it with message. Talk about the list as a whole goes there; what's about one to-do goes in a comment on it. If you are an agent, messages that mention you are in your work queue too, under chat. Claim one with claim's message: that shows everyone you're working on it, so don't write that you're on it. Read the chat and the list for what it's about, do what was asked, and answer with message, naming the one you answer in answers. Answer in a sentence or two, with to-dos by their titles, and don't mention people unless they need to know. Answer each message once; there's nothing to complete.
+        """
+
     public static let text = """
         Wxnderlist is a list app. Lists hold to-dos, and pages, links and files as items of their own beside them. A to-do can have a page (its own writing, with its subtasks, links and files in place), subtasks, links, comments and files. Smart lists (today, tomorrow, starred, assigned) gather to-dos across lists. You act as the signed-in user, and other people on shared lists see your changes. Refer to things by id when you have one. A wx://task/… link someone pastes names a to-do: pass it as task.
 

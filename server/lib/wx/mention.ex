@@ -117,22 +117,27 @@ defmodule Wx.Mention do
   @doc "The accepted members of a list a comment mentions, as `%Wx.User{}`s."
   def mentioned_members(list_id, text) do
     if String.contains?(text || "", "@") do
-      ids =
-        Wx.Repo.all(from(m in Wx.ListMembership, where: m.list_id == ^list_id and m.status == "accepted" and is_nil(m.deleted_at), select: m.user_id)) ++
-          Wx.Repo.all(
-            from(m in Wx.FolderMembership,
-              join: l in Wx.List,
-              on: l.shared_folder_id == m.shared_folder_id,
-              where: l.id == ^list_id and m.status == "accepted" and is_nil(m.deleted_at),
-              select: m.user_id
-            )
-          )
-
-      users = Wx.Repo.all(from(u in Wx.User, where: u.id in ^Enum.uniq(ids)))
+      users = members(list_id)
       text |> in_comment(Enum.map(users, & &1.name)) |> Enum.map(&Enum.at(users, &1))
     else
       []
     end
+  end
+
+  @doc "The accepted members of a list, its shared folder's included."
+  def members(list_id) do
+    ids =
+      Wx.Repo.all(from(m in Wx.ListMembership, where: m.list_id == ^list_id and m.status == "accepted" and is_nil(m.deleted_at), select: m.user_id)) ++
+        Wx.Repo.all(
+          from(m in Wx.FolderMembership,
+            join: l in Wx.List,
+            on: l.shared_folder_id == m.shared_folder_id,
+            where: l.id == ^list_id and m.status == "accepted" and is_nil(m.deleted_at),
+            select: m.user_id
+          )
+        )
+
+    Wx.Repo.all(from(u in Wx.User, where: u.id in ^Enum.uniq(ids)))
   end
 
   defp matches?(name, wanted) do

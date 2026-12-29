@@ -285,6 +285,7 @@ New rows start at revision 1 and aren't bumped themselves. "Chain" means: the li
 | Update / delete one | the row + list chain | `list_items.ex` |
 | Create chat message | list chain | `lib/wx/messages.ex` |
 | Update / delete one | the row + list chain | `messages.ex` |
+| Agent picks one up | the row + list chain | `lib/wx/chat_work.ex` |
 | Create list (direct) | creator's user and root (list and owner membership are new) | `lib/wx/lists.ex` |
 | Create list in a shared folder | folder + its memberships, their users, roots | `lists.ex` |
 | Rename / reposition list | list chain | `lists.ex` |
