@@ -15,6 +15,7 @@ final class SidebarNode: Hashable {
         case invitation(Invite)
         case search
         case saved(SavedSearch)
+        case trash
         case header
     }
 
@@ -50,6 +51,7 @@ final class SidebarNode: Hashable {
         case .sharedFolder(let f): "folder:\(f.id)"
         case .invitation(let i): "invite:\(i.membershipID)"
         case .search: "search"
+        case .trash: "trash"
         case .saved(let s): "saved:\(s.id)"
         case .header: "header:lists"
         }
@@ -60,6 +62,7 @@ final class SidebarNode: Hashable {
         case .inbox(let l), .list(let l): .list(l.id)
         case .smart(let s): .smart(s)
         case .search: .search
+        case .trash: .trash
         case .saved(let s): .saved(s.id)
         case .invitation(let i): i.isFolder ? .folderInvitation(i.membershipID) : i.listID.map { .list($0) }
         case .privateFolder, .sharedFolder, .header: nil
@@ -94,6 +97,7 @@ final class SidebarNode: Hashable {
         case .privateFolder, .sharedFolder: "chevron.right"
         case .invitation(let i): i.isFolder ? "folder" : "list.bullet"
         case .search, .saved: "magnifyingglass"
+        case .trash: TrashWords.symbol
         case .header: ""
         }
     }
@@ -374,6 +378,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
             default: break
             }
         }
+        if (try? store.showsTrash()) == true { result.append(SidebarNode(.trash, title: String(localized: "Trash"))) }
         return result
     }
 

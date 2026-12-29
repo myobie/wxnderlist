@@ -125,9 +125,19 @@ extension SidebarViewController: NSMenuDelegate {
             menu.addItem(.separator())
             add(String(localized: "Rename…"), #selector(renameItem(_:)))
             add(String(localized: "Delete Saved Search…"), #selector(deleteItem(_:)))
+        case .trash:
+            guard (try? TrashContent.make(model.store))?.emptying != nil else { break }
+            menu.addItem(.separator())
+            add(String(localized: "Empty Trash…"), #selector(emptyTrash(_:)))
         case .inbox, .header, .search:
             break
         }
+    }
+
+    @objc func emptyTrash(_ sender: Any?) {
+        guard let ask = (try? TrashContent.make(model.store))?.emptying,
+              Prompt.confirm(ask.ask, message: ask.message, button: ask.button) else { return }
+        model.perform { _ = try await $0.emptyTrash() }
     }
 
     @objc func openOnly(_ sender: NSMenuItem) {

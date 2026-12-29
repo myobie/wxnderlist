@@ -26,6 +26,8 @@ nonisolated enum Selection: Equatable, Sendable {
     case search
     /// A saved search, by its id.
     case saved(String)
+    /// What was deleted (TrashView.swift).
+    case trash
     /// A shared folder you're invited to and haven't answered (its folder membership's id):
     /// the window asks Accept or Decline, as for a list.
     case folderInvitation(String)
@@ -35,7 +37,7 @@ nonisolated enum Selection: Equatable, Sendable {
         switch self {
         case .list(let id): LastPlace.list(id).saved
         case .smart(let kind): LastPlace.smart(kind).saved
-        case .search, .saved, .folderInvitation: nil
+        case .search, .saved, .trash, .folderInvitation: nil
         }
     }
 
@@ -72,6 +74,11 @@ final class AppModel {
     /// The filter pill chosen above a list or Today (session state, reset when the view changes).
     var itemFilter: ItemFilter = .all {
         didSet { if itemFilter != oldValue { NotificationCenter.default.post(name: .storeDidChange, object: self) } }
+    }
+
+    /// The item open in the Trash, to read (session state, gone when you leave).
+    var openInTrash: String? {
+        didSet { if openInTrash != oldValue { NotificationCenter.default.post(name: .storeDidChange, object: self) } }
     }
 
     /// What Search looks for (session state).
@@ -442,6 +449,7 @@ final class AppModel {
             guard selection != oldValue else { return }
             changedQuery = nil
             editingSmart = false
+            openInTrash = nil
             // A list open beside the window's: the window remembers where you've been.
             if host != nil {
                 if case .list(let id)? = selection { CommandBarPanel.opened(list: id) }
@@ -932,6 +940,7 @@ final class AppModel {
         case .list(let id): list(id).map { $0.isInbox ? "Inbox" : $0.title } ?? ""
         case .smart(let kind): kind.title
         case .search: String(localized: "Search")
+        case .trash: String(localized: "Trash")
         case .saved(let id): ((try? store.savedSearch(id)) ?? nil)?.title ?? ""
         case .folderInvitation(let id):
             ((try? store.myFolderMemberships()) ?? []).first { $0.id == id }
@@ -979,7 +988,7 @@ final class AppModel {
         case .smart(.agents): all = (try? store.agentsList(editingSmart ? .mine : agentsScope, query: changedQuery)) ?? []
         case .smart(let kind): all = (try? store.smartList(kind, query: changedQuery)) ?? []
         case .search, .saved: all = query.flatMap { try? store.items($0) } ?? []
-        case .folderInvitation, nil: all = []
+        case .trash, .folderInvitation, nil: all = []
         }
         // The filter pill (session state) in a list or Today; All elsewhere.
         let filter = hasFilterPills ? ItemFilter.applied(itemFilter, for: all, store: store) : .all

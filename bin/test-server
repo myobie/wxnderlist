@@ -96,6 +96,8 @@ start() {
   export MIX_ENV=dev PORT="$(port)" WX_DEV_DB="$DB" PUBLIC_URL="$(url)" WX_GIT_SHA="$sha"
   # Tips are on, with links that lead nowhere; the iPhone app still shows them only where there are tips to buy (docs/tip-jar.md).
   export TIP_JAR=on
+  # As the hosted servers: what's in the Trash says how many days it stays.
+  export SWEEP_DELETED_AT=on
   local tier
   for tier in COOKIE COFFEE LUNCH THANKS; do export "TIP_JAR_STRIPE_$tier=https://buy.stripe.com/test_$tier"; done
   # Importing from Microsoft To Do is offered; signing in there needs a real registration.

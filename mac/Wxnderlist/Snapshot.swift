@@ -681,6 +681,13 @@ enum Snapshot {
                         SharingWindowController.show(model: model, target: .list(list))
                     }
                 case "search": model.search(arg)
+                case "trash": model.selection = .trash
+                case "trashOpen", "trashPutBack", "trashDelete":
+                    // A row's own action, once it's there.
+                    if let row = await settle.until({ controller.tasks.trashView?.rootView.content.rows.first { $0.title == arg } }), let shown = controller.tasks.trashView?.rootView {
+                        verb == "trashOpen" ? shown.toggle(row.id) : verb == "trashPutBack" ? shown.putBack(row) : shown.delete(row)
+                    }
+                case "trashEmpty": controller.tasks.trashView?.rootView.empty()
                 case "saveSearch": model.saveSearch()
                 case "savedSearch":
                     // Opens a saved search, by its name.
@@ -1673,7 +1680,7 @@ enum Snapshot {
             _ = controller.tasks.validateMenuItem(item)
             return item.isHidden ? nil : item.title + (item.state == .on ? " ✓" : "")
         }
-        if let data = try? JSONSerialization.data(withJSONObject: Self.more(controller).merging(["rows": rows, "pages": controller.pages.report, "filter_bar": controller.tasks.filterReport, "list_menu": controller.tasks.listMenuReport, "group_pill": controller.tasks.groupReport, "list_history_shown": controller.tasks.listHistoryShown, "row_lines": controller.tasks.rowLines, "selected_rows": controller.tasks.selectedRowLines, "detail_axis": axis, "detail_writing": controller.detail.writingAxis(), "row_menu": rowMenu, "sidebar": sidebar, "sidebar_rows": (0..<controller.sidebar.outline.numberOfRows).compactMap { (controller.sidebar.outline.item(atRow: $0) as? SidebarNode)?.title },
+        if let data = try? JSONSerialization.data(withJSONObject: Self.more(controller).merging(["rows": rows, "trash": controller.tasks.trashView?.rootView.dumpText.components(separatedBy: "\n") ?? [], "pages": controller.pages.report, "filter_bar": controller.tasks.filterReport, "list_menu": controller.tasks.listMenuReport, "group_pill": controller.tasks.groupReport, "list_history_shown": controller.tasks.listHistoryShown, "row_lines": controller.tasks.rowLines, "selected_rows": controller.tasks.selectedRowLines, "detail_axis": axis, "detail_writing": controller.detail.writingAxis(), "row_menu": rowMenu, "sidebar": sidebar, "sidebar_rows": (0..<controller.sidebar.outline.numberOfRows).compactMap { (controller.sidebar.outline.item(atRow: $0) as? SidebarNode)?.title },
             // Each row's icon: a list's emoji, else its symbol's name.
             "sidebar_icons": Dictionary((0..<controller.sidebar.outline.numberOfRows).compactMap { controller.sidebar.outline.item(atRow: $0) as? SidebarNode }.map { ($0.title, $0.emoji ?? $0.symbol) }, uniquingKeysWith: { a, _ in a }),
                                                                    "sort_menu": sortItems,

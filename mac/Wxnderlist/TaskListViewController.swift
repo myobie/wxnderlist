@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WxCore
 
 extension AppModel {
@@ -82,6 +83,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     let addWell = FieldWell()
     /// In a search, where the add field is elsewhere.
     let queryField = QueryField()
+    /// The Trash, when it's open (TrashView.swift).
+    var trashView: NSHostingView<TrashView>?
     lazy var wellHeight = addWell.heightAnchor.constraint(equalToConstant: 44)
     /// A search's: keeps it in the sidebar, or keeps what's changed. And ×: empties it, or puts it back.
     let saveSearchButton = PillButton()
@@ -544,8 +547,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         filterToWell.isActive = false
         filterToGroup.isActive = !groupPill.isHidden
         filterToWell.isActive = groupPill.isHidden
-        addField.isHidden = model.query != nil || pendingInvitation != nil
+        addField.isHidden = model.query != nil || pendingInvitation != nil || model.selection == .trash
         drawSearch()
+        drawTrash()
+        table.enclosingScrollView?.isHidden = model.selection == .trash
         background.theme = model.palette.appearance.theme
         background.dark = model.palette.dark
         let palette = model.palette

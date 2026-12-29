@@ -1415,6 +1415,30 @@ def check_pencil_edits_a_smart_list_in_place():
     expect("is:starred" in kept, f"the server keeps {kept!r}")
 
 
+def check_trash():
+    # What's deleted is in the Trash, last in the sidebar, and gone from it once there's nothing in it.
+    made = lambda cli, then: "; ".join([cli("add", "Inbox", "Milk"), cli("add", "Inbox", "Eggs"), cli("subtask", "add", "Milk", "Oat"), "wait:2000", "select:Milk", "deleteTasks:", "wait:1500", "trash:", "wait:500", then])
+    r, _ = launch("trash-empty", "add:Milk; wait:1200")
+    expect("Trash" not in r["sidebar"], f"an empty Trash is in the sidebar: {r['sidebar']}")
+    r, email = launch("trash", lambda cli: made(cli, "trashOpen:Milk; wait:500"))
+    expect(r["sidebar"][-1] == "Trash" and r["selection"] == "Trash", f"the Trash isn't last in the sidebar, or isn't open: {r['selection']}, {r['sidebar']}")
+    expect(r["trash"][:2] == ["Empty Trash", "Milk | Inbox · Deleted by you · 30 days left | put back | delete"], f"the Trash shows {r['trash']}")
+    expect("Oat" in r["trash"][-1], f"open, Milk's subtask isn't there to read: {r['trash']}")
+    # Put back, it's in its list, and the Trash leaves the sidebar.
+    r, email = launch("trash-put-back", lambda cli: made(cli, "trashPutBack:Milk; wait:1500; show:Inbox; wait:500"))
+    expect(sorted(r["rows"]) == ["Eggs", "Milk"] and "Trash" not in r["sidebar"], f"after Put Back: {list(r['rows'])}, {r['sidebar']}")
+    expect(sql(f"select count(*) from tasks t join users u on u.id = t.created_by_id where u.email = '{email}' and t.title = 'Milk' and t.deleted_at is null") == "1", "the server still has Milk deleted")
+    # Deleted for good, the server has nothing of it left.
+    r, email = launch("trash-delete", lambda cli: made(cli, "answers:yes; trashDelete:Milk; wait:1500"))
+    expect(sql(f"select count(*) from tasks t join users u on u.id = t.created_by_id where u.email = '{email}' and t.title = 'Milk'") == "0", f"Milk is still on the server: {r['trash']}")
+    expect(r["trash"] == ["What you delete shows up here for 30 days, and you can put it back."], f"with nothing left the Trash shows {r['trash']}")
+
+
+def state_trash_from_another_device():
+    oracle("trash-remote", lambda cli: "; ".join([cli("list", "add", "Trip"), cli("add", "Trip", "Pack"), cli("add", "Inbox", "Milk"), "wait:1500", "trash:", "wait:300",
+           cli("rm", "Milk"), cli("list", "rm", "Trip"), "wait:2500"]), "trash:; wait:800")
+
+
 def state_saved_search_from_another_device():
     oracle("saved-remote", lambda cli: "; ".join(["search:milk; wait:300; saveSearch; wait:1200; show:today", cli("add", "Inbox", "Oat milk"), cli("add", "Inbox", "Eggs"), "wait:2500"]),
            "savedSearch:“milk”; wait:800")
@@ -3663,7 +3687,7 @@ SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu,
              state_presence_of_a_friend, state_invite_link_here,
              state_invite_link_from_another_device, state_people_you_work_with, state_link_preview,
              state_several_windows, check_offline_is_an_icon, check_edits_are_quick,
-             check_detail_icons_line_up, check_back_and_forward, check_full_screen_keeps_the_header_in_view, check_add_field_text_stays_put, check_list_header_level_with_the_detail_checkbox, check_search_is_a_place, check_pencil_edits_a_smart_list_in_place, state_saved_search_from_another_device,
+             check_detail_icons_line_up, check_back_and_forward, check_full_screen_keeps_the_header_in_view, check_add_field_text_stays_put, check_list_header_level_with_the_detail_checkbox, check_search_is_a_place, check_pencil_edits_a_smart_list_in_place, check_trash, state_trash_from_another_device, state_saved_search_from_another_device,
              check_new_page_and_row_menu, check_add_offers_dates, check_page_links, check_today_drag_reorders, check_link_preview_lets_the_detail_narrow, check_writing_starts_in_view, check_right_click_keeps_the_detail_closed, check_right_click_menus_offer_delete, check_task_links, check_folders_named_in_place, check_naming_a_new_list_names_only_it, check_tags_are_links, check_title_stays_put_while_editing, check_title_stays_put_after_return,
              check_settings_fit_each_pane, check_choosing_a_theme_keeps_the_font, check_theme_cards_follow_the_font, check_a_refused_theme_says_why, check_settings_clicks_land_where_aimed, check_windows_follow_the_appearance_setting, check_agents_sidebar, check_agent_offers, check_agents_settings_inline, check_empty_is_ruled_lines, check_command_bar, check_due_month_grid, check_links_on_a_todo, check_capture_email_and_page, check_inbox_has_one_manual_order,
              check_click_to_deselect, check_comment_box_grows, check_comment_links,

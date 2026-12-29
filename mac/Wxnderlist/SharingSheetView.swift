@@ -106,8 +106,8 @@ extension ShareTarget {
 
 /// The view dump (state oracles) reads the sheet's state, not SwiftUI's private views:
 /// what's drawn is a function of it.
-extension NSHostingView: DumpDescribed, DumpLeaf where Content == SharingSheetView {
-    var dumpDescription: String { rootView.state.dump }
+extension SharingSheetView: DumpedView {
+    var dumpText: String { state.dump }
 }
 
 // MARK: - State

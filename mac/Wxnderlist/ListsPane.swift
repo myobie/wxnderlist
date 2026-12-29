@@ -13,7 +13,7 @@ final class ListsPane: NSObject, NSTextFieldDelegate {
     private let addButton = NSButton()
     private(set) lazy var view: NSStackView = SettingsWindowController.pane([
         SettingsGroup.heading(String(localized: "Smart lists")), smartGroup,
-        SettingsGroup.note(String(localized: "Automatic shows a list only when it has to-dos.")),
+        SettingsGroup.note(String(localized: "Automatic shows a list only when there's something in it.")),
         SettingsGroup.heading(String(localized: "Saved searches")), savedGroup, Self.leading(addButton),
     ], spacing: 8)
     private var drawn = ""
@@ -45,10 +45,11 @@ final class ListsPane: NSObject, NSTextFieldDelegate {
         let saved = (try? model.store.savedSearches()) ?? []
         let queries = Store.SmartList.allCases.map { (try? model.store.query($0)) ?? .standard($0) }
         let shown = Store.SmartList.allCases.map { (try? model.store.setting("smart_list.\($0.rawValue)")) ?? "" }
-        let signature = "\(queries.map { words.describe($0) })|\(shown)|\(saved.map { $0.title + words.describe($0.query) + $0.id })|\(palette.signature)"
+        let trash = (try? model.store.setting(TrashWords.setting)) ?? ""
+        let signature = "\(trash)|\(queries.map { words.describe($0) })|\(shown)|\(saved.map { $0.title + words.describe($0.query) + $0.id })|\(palette.signature)"
         guard signature != drawn else { return }
         drawn = signature
-        smartGroup.show(zip(Store.SmartList.allCases, queries).map { smartRow($0, $1, words: words, palette: palette) })
+        smartGroup.show(zip(Store.SmartList.allCases, queries).map { smartRow($0, $1, words: words, palette: palette) } + [trashRow(palette)])
         let none = SettingsGroup.row([SettingsGroup.note(String(localized: "None yet. Save one from Search in the sidebar."))], [])
         savedGroup.show(saved.isEmpty ? [none] : saved.map { savedRow($0, words: words, palette: palette) })
         resized(view)
@@ -80,16 +81,31 @@ final class ListsPane: NSObject, NSTextFieldDelegate {
         return button
     }
 
-    private func smartRow(_ kind: Store.SmartList, _ query: ItemQuery, words: QueryWords, palette: Palette) -> NSView {
+    /// The Trash: shown or not, and no query to edit.
+    private func trashRow(_ palette: Palette) -> NSView {
+        // As wide as the pencil the others have, so the choices line up.
+        let room = button("pencil", "", "", #selector(editSmart(_:)))
+        room.isEnabled = false
+        room.alphaValue = 0
+        room.setAccessibilityElement(false)
+        return SettingsGroup.row([icon(NSImage.icon(TrashWords.symbol, pointSize: 15), palette), NSTextField(labelWithString: String(localized: "Trash"))],
+                                 [shownPopUp(TrashWords.setting, String(localized: "Trash")), room])
+    }
+
+    private func shownPopUp(_ key: String, _ title: String) -> NSPopUpButton {
         let show = SettingsWindowController.popup(SettingOptions.smartList.map { (String(localized: String.LocalizationValue($0.label)), $0.value) }, width: nil, as: SettingPopUp())
-        let key = "smart_list.\(kind.rawValue)"
         show.follow { [model] in (try? model.store.setting(key)) ?? "" }
         show.redraw()
         show.identifier = .init(key)
         show.target = self
         show.action = #selector(pickShown(_:))
         show.isBordered = false
-        show.setAccessibilityLabel(kind.title)
+        show.setAccessibilityLabel(title)
+        return show
+    }
+
+    private func smartRow(_ kind: Store.SmartList, _ query: ItemQuery, words: QueryWords, palette: Palette) -> NSView {
+        let show = shownPopUp("smart_list.\(kind.rawValue)", kind.title)
         let image = NSImage.icon(kind.symbol, pointSize: 15, weight: .regular, smartList: true)
         let edit = button("pencil", String(localized: "Edit what \(kind.title) shows"), kind.rawValue, #selector(editSmart(_:)))
         return SettingsGroup.row([icon(image, palette), name(NSTextField(labelWithString: kind.title), words.describe(query))], [show, edit])
