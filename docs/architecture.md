@@ -251,7 +251,7 @@ An agent mentioned in a message is waiting, working or done with it, or doesn't 
 
 Turning `LIST_CHAT` on changes no revision. So an app keeps what the server last said, and when that goes from off to on it walks every list once. While it's off, messages an app already has stay on the device and aren't shown.
 
-The rules every client shares (what's unread, when "@Name …" in the add field is a message, what shows of the latest message beside the list) are in `WxCore/ListChat.swift`, with their cases in `fixtures/list_chat.json`.
+The rules every client shares (what's unread, when "@Name …" in the add field is a message, what shows of the latest message beside the list) are in `WxCore/ListChat.swift`, with their cases in `fixtures/list_chat.json`. What an open chat shows is one value made from the store, `ChatPane` (`WxCore/ChatPane.swift`): the messages, a line per agent that's asked something, and what an empty chat offers to ask. Its rules have their cases there too (`status`, `questions`, `mentions`).
 
 ### file
 
