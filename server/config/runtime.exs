@@ -14,6 +14,8 @@ if config_env() != :test do
   if self_hosted, do: config(:wxnderlist, :apple_keys_fetch, false)
   # New after each restore from a backup (bin/self-host restore writes it): the apps ask people to sign in again.
   if self_hosted, do: config(:wxnderlist, :restored, System.get_env("WX_RESTORED"))
+  # deleted_at sweeping: permanently deleting what was deleted long enough ago (Wx.DeletedAtSweeper). Off: it only counts, in the log.
+  config :wxnderlist, :sweep_deleted_at, System.get_env("SWEEP_DELETED_AT") == "on"
 end
 
 # Sign in with Apple: the bundle IDs whose identity tokens this server accepts
@@ -121,9 +123,6 @@ if config_env() == :prod do
     true ->
       config :wxnderlist, Wx.Mailer, adapter: Swoosh.Adapters.Logger, level: :info
   end
-
-  # deleted_at sweeping: permanently deleting what was deleted long enough ago (Wx.DeletedAtSweeper). Off: it only counts, in the log.
-  config :wxnderlist, :sweep_deleted_at, System.get_env("SWEEP_DELETED_AT") == "on"
 
   # Trying it without an account (Wx.Guests), and the header a trusted proxy puts
   # the visitor's address in (on Fly: fly-client-ip). Without it, the connection's.
