@@ -950,12 +950,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         return out
     }
 
-    /// The open rows in order as words: "# Today" for a section's heading, a to-do's title.
+    /// The open rows (in Completed, its completed ones) in order as words: "# Today" for a section's heading, a to-do's title.
     var rowLines: [String] {
         rows.compactMap { row in
             switch row {
             case .header(let title, let owner, let fold): "# " + title + (owner.map { " " + $0 } ?? "") + (fold?.folded == true ? " (folded)" : "")
-            case .task(let t): t.task.completed ? nil : t.task.title
+            case .task(let t): t.task.completed && model.selection != .smart(.completed) ? nil : t.task.title
             default: nil
             }
         }
