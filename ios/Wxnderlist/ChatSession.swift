@@ -69,12 +69,16 @@ extension Session {
             _ = try await engine.addMessage(toList: listID, text: text)
             await MainActor.run { sent.done = true }
         }, then: { [weak self] in
-            guard let self, !sent.done else { return }
-            chat.sent = nil
-            chat.setDraft(LinkedText(markdown: ListChat.putBack(text, in: chat.draft(listID).markdown)), listID)
-            // Sent from the list: its words are in the chat's box now, so that opens.
-            if path == [.list(listID)] { openChat(listID) }
+            if !sent.done { self?.putBack(text, in: listID) }
         })
+    }
+
+    /// A message that couldn't be sent, or that the server refused: its words go back in the chat's box.
+    func putBack(_ text: String, in listID: String) {
+        chat.sent = nil
+        chat.setDraft(LinkedText(markdown: ListChat.putBack(text, in: chat.draft(listID).markdown)), listID)
+        // Sent from the list: its words are in the chat's box now, so that opens.
+        if path == [.list(listID)] { openChat(listID) }
     }
 
     /// Opens a to-do a message or a comment links to, with Back to where it was. True: it's here.
