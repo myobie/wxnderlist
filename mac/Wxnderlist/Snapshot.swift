@@ -147,7 +147,7 @@ enum Snapshot {
     nonisolated(unsafe) static var rowsSeen: [[String]] = []
     /// The page each `pageNow` step saw, with the step's name ("pages_seen").
     nonisolated(unsafe) static var pagesSeen: [[String: Any]] = []
-    /// The pointer each "pagePointer" step saw ("arrow", "iBeam" or "other").
+    /// The pointer each "pagePointer" step saw ("hand", "arrow", "iBeam" or "other").
     nonisolated(unsafe) static var pointers: [String] = []
     /// The last "show" step: how the list it left went (the fade's seconds, the rows moving by themselves).
     nonisolated(unsafe) static var listSwitch: [String: Any] = [:]
@@ -1204,7 +1204,7 @@ enum Snapshot {
                         window.makeKeyAndOrderFront(nil)
                         page.textView.mouseMoved(with: moved)
                         let cursor = NSCursor.current
-                        Snapshot.pointers.append(cursor == .arrow ? "arrow" : cursor == .iBeam ? "iBeam" : "other")
+                        Snapshot.pointers.append(cursor == .pointingHand ? "hand" : cursor == .arrow ? "arrow" : cursor == .iBeam ? "iBeam" : "other")
                     } else {
                         Snapshot.unhandled.append(step)
                     }

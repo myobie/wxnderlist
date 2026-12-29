@@ -467,6 +467,11 @@ final class ListPagesViewController: NSViewController {
 
     @objc private func openListsChanged() {
         let open = Set(model.beside.map(ObjectIdentifier.init))
+        // The keys were in a list that closes, or in its open to-do: they go to the one in use.
+        let keys = view.window?.firstResponder as? NSView
+        let lost = beside.contains { id, page in
+            !open.contains(id) && [page.tasks.view, page.detail?.view].contains { $0.map { keys?.isDescendant(of: $0) == true } ?? false }
+        }
         for (id, closed) in beside where !open.contains(id) {
             beside[id] = nil
             if let detail = closed.detail {
@@ -493,6 +498,7 @@ final class ListPagesViewController: NSViewController {
         }
         for page in pages { page.drawChrome() }
         move()
+        if lost { view.window?.makeFirstResponder(activeTasks.table) }
     }
 
     @objc private func taskSelectionChanged(_ note: Notification) {

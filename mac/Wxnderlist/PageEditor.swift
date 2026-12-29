@@ -2891,23 +2891,23 @@ final class PageTextView: NSTextView, DumpDescribed {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         editor?.hover(event, in: self)
-        // A subtask's box is clicked, not typed in: the arrow there. Off it again, the text
+        // A subtask's box is clicked, not typed in: the hand there. Off it again, the text
         // cursor the text view showed before (it doesn't pick it again as the pointer moves).
         // Not super.cursorUpdate: it reads the event's tracking area, which a move hasn't got.
         if editor?.isOnSubtaskBox(event, in: self) == true {
-            NSCursor.arrow.set()
-            showsArrow = true
-        } else if showsArrow {
-            showsArrow = false
+            NSCursor.pointingHand.set()
+            showsHand = true
+        } else if showsHand {
+            showsHand = false
             NSCursor.iBeam.set()
         }
     }
-    /// The arrow shows over a subtask's box (mouseMoved).
-    private var showsArrow = false
+    /// The hand shows over a subtask's box (mouseMoved).
+    private var showsHand = false
 
-    /// As the pointer comes in: the arrow over a subtask's box, elsewhere the text view's own cursor.
+    /// As the pointer comes in: the hand over a subtask's box, elsewhere the text view's own cursor.
     override func cursorUpdate(with event: NSEvent) {
-        if editor?.isOnSubtaskBox(event, in: self) == true { NSCursor.arrow.set() }
+        if editor?.isOnSubtaskBox(event, in: self) == true { NSCursor.pointingHand.set() }
         else if isLeftovers, editor?.isOnLeftoverTitle(event) == true { NSCursor.iBeam.set() }
         else { super.cursorUpdate(with: event) }
     }

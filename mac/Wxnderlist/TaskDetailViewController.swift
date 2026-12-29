@@ -13,7 +13,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     let titleField = DetailTitleField()
     /// The title's height: as many lines as it takes at the field's width (fitTitle).
     lazy var titleHeight = titleField.heightAnchor.constraint(equalToConstant: DetailLayout.titleLine)
-    let star = HoverImageButton()
+    let star = StarButton()
     /// When and Who as pills on one line under the title (and the title's #tags after them).
     let whenChip = ChipButton(symbol: "calendar")
     let whoChip = ChipButton(symbol: "person")
@@ -776,9 +776,9 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         titleLeft.constant = DetailLayout.cardPadding + DetailDesign.titleInset(for: task.kind)
         if titleField.currentEditor() == nil { drawTitle(task.title) }
         // The star: a ribbon hanging from the card's top edge, or a plain star level with the title.
-        star.set(task.starred
+        star.image = task.starred
             ? StarImage.detailRibbon(palette.ribbon, star: palette.onRibbon)
-            : StarImage.detailPlain(palette.fillBase), hover: nil)
+            : StarImage.detailPlain(palette.fillBase)
         star.toolTip = task.starred ? String(localized: "Unstar") : String(localized: "Star")
         star.animate(from: task.starred ? model.starStart(task.id) : nil) { frame in
             StarImage.detailRibbon(palette.ribbon, star: palette.onRibbon, motion: frame)

@@ -346,6 +346,27 @@ import WxCore
         #expect(f.open == ["Trip"])
     }
 
+    /// Esc as the keyboard sends it: the open item, then a list each time, from the right, until there's one.
+    @Test func escClosesTheItemThenAListEachTime() async throws {
+        let f = try await Fixture()
+        defer { f.close() }
+        f.model.openAll(["Trip", "Home", "Shop", "Work"].map(f.place))
+        try await f.select("Milk", in: "Shop")
+        f.window.makeFirstResponder(try f.page("Work").table)
+        func esc() throws {
+            let keys = try #require(f.window.firstResponder as? TaskTableView, "the keys are nobody's")
+            keys.keyDown(with: try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: f.window.windowNumber, context: nil,
+                                                             characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)))
+        }
+        try esc()
+        #expect(f.open == ["Trip", "Home", "Shop", "Work"] && f.model.pages.allSatisfy(\.selectedTaskIDs.isEmpty))
+        for left in [["Trip", "Home", "Shop"], ["Trip", "Home"], ["Trip"], ["Trip"]] {
+            try esc()
+            #expect(f.open == left)
+            #expect(f.window.firstResponder === f.pages.activeTasks.table)
+        }
+    }
+
     /// Option-Return in the command bar: a list, or an item with its list.
     @Test func theCommandBarOpensAColumn() async throws {
         let f = try await Fixture(width: 1400)

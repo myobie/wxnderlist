@@ -1962,7 +1962,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         case .comments: comments
         }
     }
-    let star = HoverImageButton()
+    let star = StarButton()
     /// The tile's place: 22, centred in the box's column; a web link's preview is 28, 8 in
     /// from the card's edges (the card is 44: 8 above and below), corners nested in the card's 12.
     private lazy var tileCentred = kindTile.centerXAnchor.constraint(equalTo: check.centerXAnchor)
@@ -2212,10 +2212,8 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
             date.stringValue = ""
             date.isHidden = true
         }
-        // Hovering previews the click: an empty star takes the primary colour, a ribbon lightens.
         if task.starred {
-            star.set(StarImage.ribbon(palette.ribbon, star: palette.onRibbon),
-                     hover: StarImage.ribbon(palette.ribbon.withAlphaComponent(0.75), star: palette.onRibbon))
+            star.image = StarImage.ribbon(palette.ribbon, star: palette.onRibbon)
         }
         drawEmptyControls()
         star.animate(from: task.starred ? model.starStart(task.id) : nil) { frame in
@@ -2233,8 +2231,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         let palette = model.palette, selected = (superview as? NSTableRowView)?.isSelected ?? false
         check.empty = selected ? palette.fillOnSelected : palette.fillBase
         guard !content.task.starred else { return }
-        star.set(StarImage.plain(selected ? palette.fillOnSelected : palette.fillBase),
-                 hover: StarImage.plain(selected ? palette.fillHoverOnSelected : palette.fillHover))
+        star.image = StarImage.plain(selected ? palette.fillOnSelected : palette.fillBase)
     }
 
     override func viewDidMoveToSuperview() {

@@ -914,6 +914,9 @@ def check_lists_side_by_side():
     # Esc closes the details, then the last list; the one left fills the window.
     r, _ = launch("beside-esc", SIDE_BY_SIDE + "; besideSelect:Trip|Pack; wait:900; esc; wait:900; esc; wait:900")
     expect(r["pages"]["lists"] == ["Home"] and r["pages"]["frames"][0].startswith("0+") and not r["pages"]["detail"], f"after Esc twice: {r['pages']}")
+    # Four lists opened from their folder, the keys never put in one: the item, then a list each time.
+    r, _ = launch("columns-esc", lambda cli: FOLDER(cli) + "; windowWidth:1400; openFolder:Family; wait:1200; besideSelect:Shop|Shop first; wait:900; esc; wait:900; esc; wait:900; esc; wait:900")
+    expect(r["pages"]["lists"] == ["Home", "Trip"] and not r["pages"]["detail"], f"after Esc three times: {r['pages']}")
     # Dropped in the other list, it's at its place there, on the server too.
     r, email = launch("beside-drop", SIDE_BY_SIDE + "; besideSelect:Trip|Pack; wait:900; besideDrop:Home|Laundry; wait:1500")
     expect(r["pages"]["rows"] == [["Dishes", "Pack", "Laundry"], []], f"after the drop: {r['pages']}")
@@ -2820,11 +2823,11 @@ def check_detail_page_subtasks_added_elsewhere():
 
 
 def check_detail_page_subtask_box_pointer():
-    # Over a subtask's box on the page the pointer is the arrow (a click
+    # Over a subtask's box on the page the pointer is the hand (a click
     # there ticks it); over its title, typed in, the text cursor.
     r, _ = launch("page-subtask-pointer", f"{PAGE}; add:Trip; wait:1200; select:Trip; wait:800; pageType:[]\\sTaxi\\nNotes; pageLeave; wait:1500; "
                   "pagePointer:Taxi|box; pagePointer:Taxi|title; pagePointer:Taxi|box")
-    expect(r["pointers"] == ["arrow", "iBeam", "arrow"], f"the pointer over the box, the title, the box: {r['pointers']}")
+    expect(r["pointers"] == ["hand", "iBeam", "hand"], f"the pointer over the box, the title, the box: {r['pointers']}")
 
 
 def check_detail_page_subtask_title_keeps_its_space():
