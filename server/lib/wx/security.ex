@@ -90,6 +90,7 @@ defmodule Wx.Security do
       "exported" -> "Exported all data"
       "invite_link_created" -> "Made an invite link for “#{d["title"]}”"
       "invite_link_turned_off" -> "Turned off the invite link for “#{d["title"]}”"
+      "invitation_emailed" -> "Emailed #{d["email"]} an invitation to “#{d["title"]}”"
       "joined_by_link" -> "Joined “#{d["title"]}” with an invite link"
       "someone_joined_by_link" -> "#{d["name"]} joined “#{d["title"]}” with your invite link"
       # A self-hosted server's people (Wx.People): what an admin did, then what was done to you.
