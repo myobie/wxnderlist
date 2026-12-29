@@ -508,9 +508,14 @@ final class HoverSymbolButton: NSButton {
 
 // MARK: - Comments
 
+/// What a right-click on a comment's or message's text offers.
+@MainActor protocol CommentMenuOwner: NSView {
+    func contextMenu() -> NSMenu
+}
+
 /// One comment: a 20 avatar, 8 from its text (13.5/19, wraps, keeps its new lines), then
 /// "who · when" (11/14) 2 below. No highlight under the pointer.
-final class CommentView: NSView {
+final class CommentView: NSView, CommentMenuOwner {
     let avatar: AvatarView
     let text = CommentTextField(wrappingLabelWithString: "")
     let meta = NSTextField(labelWithString: "")
@@ -520,17 +525,6 @@ final class CommentView: NSView {
     /// Your own comment's Edit Comment… and Delete Comment (nil on someone else's).
     var edit: (@MainActor () -> Void)?
     var delete: (@MainActor () -> Void)?
-    /// Told as the pointer comes and goes (a chat message shows its time meanwhile).
-    var onPoint: ((Bool) -> Void)? { didSet { updateTrackingAreas() } }
-    private(set) var isPointed = false { didSet { if isPointed != oldValue { onPoint?(isPointed) } } }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        if onPoint != nil { addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)) }
-    }
-    override func mouseEntered(with event: NSEvent) { isPointed = true }
-    override func mouseExited(with event: NSEvent) { isPointed = false }
 
     init(model: AppModel) {
         self.model = model
@@ -566,11 +560,7 @@ final class CommentView: NSView {
     /// colour), as the iPhone's long press and the web's menu; someone else's: Report Comment….
     func contextMenu() -> NSMenu {
         let menu = NSMenu()
-        let text = text.stringValue
-        menu.addItem(ClosureMenuItem(title: String(localized: "Copy Text")) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        })
+        menu.addItem(Self.copyItem(text.stringValue))
         if let edit { menu.addItem(ClosureMenuItem(title: String(localized: "Edit Comment…"), edit)) }
         if let delete { menu.addItem(ClosureMenuItem(title: String(localized: "Delete Comment"), delete).drawnAsDanger(model.palette)) }
         if let item = ReportDialog.item(report, model: model) {
@@ -582,7 +572,14 @@ final class CommentView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? { contextMenu() }
 
-    /// The line under a comment or message (11/14): who, an agent's owner after its name, dimmer still, and the rest.
+    static func copyItem(_ text: String) -> NSMenuItem {
+        ClosureMenuItem(title: String(localized: "Copy Text")) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+    }
+
+    /// The line under a comment (11/14): who, an agent's owner after its name, dimmer still, and the rest.
     static func meta(_ who: String, owner: String?, _ rest: [String], palette: Palette) -> NSAttributedString {
         let words = ([who + (owner.map { " " + $0 } ?? "")] + rest.filter { !$0.isEmpty }).joined(separator: " · ")
         let out = NSMutableAttributedString(string: words, attributes: DetailLayout.attributes(
@@ -680,12 +677,12 @@ final class CommentTextField: NSTextField {
     }
 
     /// Right-click: the comment's menu (Copy Text; Edit and Delete, or Report Comment…).
-    override func menu(for event: NSEvent) -> NSMenu? { (superview as? CommentView)?.contextMenu() ?? super.menu(for: event) }
+    override func menu(for event: NSEvent) -> NSMenu? { (superview as? CommentMenuOwner)?.contextMenu() ?? super.menu(for: event) }
 
     /// While the text is selected (the field editor has it): its own menu, then the comment's
     /// (Edit Comment… and Delete Comment, or Report Comment…).
     @objc(textView:menu:forEvent:atIndex:) func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
-        guard let comment = superview as? CommentView else { return menu }
+        guard let comment = superview as? CommentMenuOwner else { return menu }
         let own = comment.contextMenu().items.dropFirst().filter { !$0.isSeparatorItem }
         if !own.isEmpty { menu.addItem(.separator()) }
         for item in own { item.menu?.removeItem(item); menu.addItem(item) }

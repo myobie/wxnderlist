@@ -331,7 +331,8 @@
           "navFill": "#E4E4E4",
           "navText": "#E62E1E",
           "navCount": "#666666",
-          "unreadCount": "#DE2314"
+          "unreadCount": "#DE2314",
+          "myBubble": "#FBD9D7"
         }
       },
       "dark": {
@@ -431,7 +432,8 @@
           "navFill": "#1B1A19",
           "navText": "#EA3E35",
           "navCount": "#9F9E9E",
-          "unreadCount": "#FF6759"
+          "unreadCount": "#FF6759",
+          "myBubble": "#512F2D"
         }
       }
     },
@@ -539,7 +541,8 @@
           "navFill": "#FFDB9B",
           "navText": "#1C1B1D",
           "navCount": "#1C1B1D",
-          "unreadCount": "#1C1B1D"
+          "unreadCount": "#1C1B1D",
+          "myBubble": "#FEEDCB"
         }
       },
       "dark": {
@@ -639,7 +642,8 @@
           "navFill": "#1C1C1C",
           "navText": "#F6AE1A",
           "navCount": "#B2B0B0",
-          "unreadCount": "#F6AE1A"
+          "unreadCount": "#F6AE1A",
+          "myBubble": "#4F432C"
         }
       }
     },
@@ -766,7 +770,8 @@
           "navFill": "#D3D7DF",
           "navText": "#7287FD",
           "navCount": "#595C74",
-          "unreadCount": "#4A58C9"
+          "unreadCount": "#4A58C9",
+          "myBubble": "#EDCDD3"
         }
       },
       "dark": {
@@ -887,7 +892,8 @@
           "navFill": "#14141E",
           "navText": "#74C7EC",
           "navCount": "#9EA4BD",
-          "unreadCount": "#74C7EC"
+          "unreadCount": "#74C7EC",
+          "myBubble": "#4A374B"
         }
       }
     },
@@ -1011,7 +1017,8 @@
           "navFill": "#FFD792",
           "navText": "#575279",
           "navCount": "#575279",
-          "unreadCount": "#575279"
+          "unreadCount": "#575279",
+          "myBubble": "#F2D5D2"
         }
       },
       "dark": {
@@ -1131,7 +1138,8 @@
           "navFill": "#1B1926",
           "navText": "#F6C177",
           "navCount": "#AEAAC8",
-          "unreadCount": "#F6C177"
+          "unreadCount": "#F6C177",
+          "myBubble": "#553853"
         }
       }
     },
@@ -1256,7 +1264,8 @@
           "navFill": "#D1ECFF",
           "navText": "#006FA1",
           "navCount": "#006FA1",
-          "unreadCount": "#0079AE"
+          "unreadCount": "#0079AE",
+          "myBubble": "#FCE8CC"
         }
       },
       "dark": {
@@ -1376,7 +1385,8 @@
           "navFill": "#121216",
           "navText": "#59C2FF",
           "navCount": "#95A2B1",
-          "unreadCount": "#59C2FF"
+          "unreadCount": "#59C2FF",
+          "myBubble": "#3E3A32"
         }
       }
     },
@@ -1488,7 +1498,8 @@
           "navFill": "#FCD88E",
           "navText": "#322E22",
           "navCount": "#322E22",
-          "unreadCount": "#322E22"
+          "unreadCount": "#322E22",
+          "myBubble": "#F6E4B3"
         }
       },
       "dark": {
@@ -1606,7 +1617,8 @@
           "navFill": "#2B3337",
           "navText": "#AEBAB1",
           "navCount": "#AEBAB1",
-          "unreadCount": "#DBBC7F"
+          "unreadCount": "#DBBC7F",
+          "myBubble": "#595C55"
         }
       }
     },
@@ -1712,7 +1724,8 @@
           "navFill": "#D5EAE2",
           "navText": "#12785E",
           "navCount": "#3F7261",
-          "unreadCount": "#12785E"
+          "unreadCount": "#12785E",
+          "myBubble": "#D0F0FD"
         }
       },
       "dark": {
@@ -1812,7 +1825,8 @@
           "navFill": "#141A18",
           "navText": "#6DC29D",
           "navCount": "#87BBA3",
-          "unreadCount": "#6DC29D"
+          "unreadCount": "#6DC29D",
+          "myBubble": "#26434C"
         }
       }
     },
@@ -1918,7 +1932,8 @@
           "navFill": "#EBDCEF",
           "navText": "#954190",
           "navCount": "#844E80",
-          "unreadCount": "#954190"
+          "unreadCount": "#954190",
+          "myBubble": "#DFE5FF"
         }
       },
       "dark": {
@@ -2018,7 +2033,8 @@
           "navFill": "#201524",
           "navText": "#DD9AD6",
           "navCount": "#D0A4CB",
-          "unreadCount": "#DD9AD6"
+          "unreadCount": "#DD9AD6",
+          "myBubble": "#393E54"
         }
       }
     }

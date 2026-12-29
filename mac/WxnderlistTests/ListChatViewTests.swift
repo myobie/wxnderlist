@@ -88,12 +88,16 @@ import Testing
     func shown(_ chat: ListChatView) -> [String] {
         var out = [chat.titleLabel.stringValue]
         for v in chat.scroll.isHidden ? [] : chat.content.arrangedSubviews {
-            if let c = v as? CommentView {
-                out += [c.text.stringValue, c.meta.stringValue]
+            if let c = v as? ChatMessageView {
+                out += [c.text.stringValue, c.accessibilityLabel() ?? "", c.who?.stringValue ?? ""]
             } else if let s = v as? ChatStatusView {
-                out.append(s.line.stringValue)
+                out.append(s.isWorking ? "…" : s.line.stringValue)
                 if s.detail.superview != nil { out.append(s.detail.stringValue) }
                 if let start = s.start { out.append(start.title) }
+            }
+            if let b = v as? ChatBubbleView {
+                let c = b.corners
+                out.append("\(b.isMine ? "me" : b.avatar.isHidden ? "" : b.avatar.userID ?? "?") \(b.bubble.frame.width) \([c.nearTop, c.nearBottom, c.farTop, c.farBottom].map { Int($0) })")
             }
         }
         for v in chat.empty.isHidden ? [] : chat.empty.arrangedSubviews {
@@ -142,7 +146,7 @@ import Testing
         try says("claude", "I added [Pack the tent](wx://task/\(pack)).")
         model.chatOpen = true
         await turn()
-        let row = try #require(chat.content.arrangedSubviews.first as? CommentView)
+        let row = try #require(chat.bubbles.first as? ChatMessageView)
         #expect(row.text.stringValue == "I added Pack the tent.")
         #expect(row.text.onLink?(try #require(URL(string: "wx://task/\(pack)"))) == true)
         await turn()
@@ -188,6 +192,7 @@ import Testing
             fresh.isLookedAt = { false }
             fresh.frame = chat.frame
             fresh.draw(try #require(try model.store.chatPane(list: list)))
+            fresh.layoutSubtreeIfNeeded()
             #expect(shown(chat) == shown(fresh), "\(step)")
         }
         try await expectFresh("empty")
@@ -216,16 +221,107 @@ import Testing
         #expect(chat.field.currentEditor() == nil && !(controller.window?.firstResponder === chat.field))
     }
 
-    @Test func theTimeShowsOnlyUnderThePointer() async throws {
+    /// Who and when show only while a message is pointed at, below its run, and nothing moves.
+    @Test func whoAndWhenShowOnlyUnderThePointer() async throws {
         try says("ben", "The cabin is booked.", ago: 300)
+        try says("ben", "For two nights.", ago: 200)
+        try says("ann", "Great", ago: 100)
         model.chatOpen = true
         await turn()
-        let row = try #require(chat.content.arrangedSubviews.first as? CommentView)
-        #expect(row.meta.stringValue == "Ben Okafor")
-        row.onPoint?(true)
-        #expect(row.meta.stringValue.hasPrefix("Ben Okafor · "))
-        row.onPoint?(false)
-        #expect(row.meta.stringValue == "Ben Okafor")
+        let rows = chat.bubbles, frames = rows.map(\.frame)
+        #expect(rows.count == 3 && rows.allSatisfy { $0.who == nil })
+        rows[0].onPoint?(true)
+        await turn()
+        #expect(rows[0].who == nil && rows[1].who?.stringValue == "Ben Okafor · \(RelativeTime.text(Date().addingTimeInterval(-300), now: Date()))")
+        // The next is come to before this one is left.
+        rows[2].onPoint?(true)
+        rows[0].onPoint?(false)
+        #expect(rows[1].who == nil && rows[2].who?.stringValue.hasPrefix("You · ") == true)
+        rows[2].onPoint?(false)
+        await turn()
+        #expect(rows.allSatisfy { $0.who == nil } && chat.pointed == nil)
+        #expect(rows.map(\.frame) == frames)
+    }
+
+    /// The faces start where the box does and yours end where it does, and a long answer isn't the full width.
+    @Test func theBubblesLineUp() async throws {
+        try says("ben", "Sure", ago: 300)
+        try says("ben", "Both of you, 18:45 at the main exit, and bring the big blue bag with the tent in it please", ago: 290)
+        try says("ann", "Thanks!", ago: 200)
+        model.chatOpen = true
+        await turn()
+        for face in ChatBubbles.Face.allCases {
+            chat.face = face
+            chat.draw(try #require(try model.store.chatPane(list: list)))
+            await turn()
+            func rect(_ v: ChatBubbleView) -> NSRect { v.convert(v.bubble.frame, to: chat) }
+            let all = chat.bubbles, short = rect(all[0]), long = rect(all[1]), mine = rect(all[2])
+            let faced = all[face == .beside ? 1 : 0], hidden = all[face == .beside ? 0 : 1]
+            let picture = faced.avatar.convert(faced.avatar.bounds, to: chat)
+            #expect(mine.maxX == chat.well.frame.maxX)
+            #expect(picture.minX == chat.well.frame.minX && hidden.avatar.isHidden && all[2].avatar.isHidden)
+            #expect(short.minX == picture.minX + face.indent && long.minX == short.minX)
+            #expect(long.width <= ChatBubbles.maxWidth(chat: chat.bounds.width) && short.width < long.width)
+            #expect(all[1].frame.minY - all[0].frame.maxY == 3 && all[2].frame.minY - all[1].frame.maxY == 18)
+            #expect(short.height == 31 && long.height > 31)
+            if face == .beside { #expect(faced.avatar.frame.maxY == faced.bounds.maxY) } else { #expect(faced.avatar.frame.midY == 15.5) }
+        }
+    }
+
+    /// Where the Mac always shows scroll bars, they take no room here either: yours still end where the box does.
+    @Test func scrollBarsTakeNoRoom() async throws {
+        // The setting itself is the Mac's, so this answers for it.
+        let method = try #require(class_getClassMethod(NSScroller.self, #selector(getter: NSScroller.preferredScrollerStyle)))
+        let always: @convention(block) (AnyObject) -> Int = { _ in NSScroller.Style.legacy.rawValue }
+        let was = method_setImplementation(method, imp_implementationWithBlock(always))
+        defer { method_setImplementation(method, was) }
+        try #require(NSScroller.preferredScrollerStyle == .legacy)
+        for i in 0..<40 { try says("ann", "Message \(i)", ago: 300 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        let fresh = ListChatView(model: model)
+        fresh.isLookedAt = { false }
+        fresh.frame = chat.frame
+        fresh.draw(try #require(try model.store.chatPane(list: list)))
+        fresh.layoutSubtreeIfNeeded()
+        let mine = try #require(fresh.bubbles.last)
+        #expect(mine.convert(mine.bubble.frame, to: fresh).maxX == fresh.well.frame.maxX)
+        // Changed while it's open.
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+        fresh.layoutSubtreeIfNeeded()
+        #expect(mine.convert(mine.bubble.frame, to: fresh).maxX == fresh.well.frame.maxX)
+    }
+
+    /// The text is laid out in the bubble's width as it was measured: no line breaks again.
+    @Test func aBubbleIsAsWideAsItsLongestLine() async throws {
+        let texts = ["Hi", "I can. I have the rental car from five.", "One\nand a longer one", "**Bold** and `code` and *slanted* words that go on for a while",
+                     "https://example.com/a/very/long/address/without/any/spaces/in/it"]
+        for (i, text) in texts.enumerated() { try says("ben", text, ago: 300 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        let rows = chat.bubbles.compactMap { $0 as? ChatMessageView }
+        #expect(rows.count == texts.count)
+        for row in rows {
+            let words = row.text.stringValue, cell = try #require(row.text.cell)
+            func height(_ width: CGFloat) -> CGFloat { cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 9999)).height }
+            let most = ChatBubbles.maxWidth(chat: chat.bounds.width) - 2 * ChatBubbles.padX + 4
+            #expect(row.text.frame.height == height(most) && height(row.text.frame.width) == height(most), "\(words)")
+            #expect(row.bubble.frame.height == row.text.frame.height + 12 && row.bubble.frame.width <= ChatBubbles.maxWidth(chat: chat.bounds.width), "\(words)")
+            #expect(row.contextMenu().items.map(\.title) == ["Copy Text"] && row.text.menu(for: NSEvent())?.items.map(\.title) == ["Copy Text"])
+        }
+    }
+
+    /// At work: three dots in a bubble with its face.
+    @Test func anAgentAtWorkIsThreeDots() async throws {
+        let asked = try says("ann", "@Claude split what is left", ago: 20)
+        let at = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-1))
+        try await model.store.write { db in try db.execute(sql: "UPDATE messages SET picked_up = ? WHERE id = ?", arguments: ["{\"claude\":\"\(at)\"}", asked]) }
+        model.chatOpen = true
+        await turn()
+        let status = try #require(chat.bubbles.last as? ChatStatusView)
+        #expect(status.isWorking && status.bubble.frame.size == NSSize(width: 46, height: 31))
+        #expect(status.avatar.userID == "claude" && !status.avatar.isHidden && status.avatar.agentStatus == .working)
+        #expect(status.accessibilityLabel() == "Claude: Working on it…")
     }
 
     @Test func whoAMessageNamesIsInTheLinkColour() {
@@ -294,7 +390,7 @@ import Testing
         #expect(chat.field.stringValue.isEmpty && chat.send.isHidden)
         #expect(try await until { try self.model.store.messages(inList: self.list).map(\.text) == ["Who drives?"] })
         await turn()
-        #expect(shown(chat).prefix(3) == ["Weekend trip", "Who drives?", "You"])
+        #expect(shown(chat).prefix(2) == ["Weekend trip", "Who drives?"])
     }
 
     /// Typed as a person does: into the box's editor, so its delegate hears of it.
@@ -450,8 +546,9 @@ import Testing
         tasks.writeToDo(nil)
         #expect(!tasks.writesMessage && tasks.addField.stringValue == "@Ben buy firewood")
         tasks.addTask()
-        #expect(try await until { try self.model.store.tasks(inList: self.list).map(\.title) == ["buy firewood"] })
-        #expect(try model.store.tasks(inList: list).first?.assigneeID == "ben" && model.store.messages(inList: list).isEmpty)
+        // (Who it's for is written just after the to-do.)
+        #expect(try await until { try self.model.store.tasks(inList: self.list).map { [$0.title, $0.assigneeID] } == [["buy firewood", "ben"]] })
+        #expect(try model.store.messages(inList: list).isEmpty)
     }
 
     @Test func chatInTheMenuWritesAMessageAndEscGoesBack() async throws {
@@ -492,7 +589,7 @@ import Testing
         model.chatOpen = true
         await turn()
         #expect(try model.store.unreadMessages(inList: list).first?.id == first)
-        let row = try #require(chat.content.arrangedSubviews.first { ($0 as? CommentView)?.text.stringValue == "New one" })
+        let row = try #require(chat.content.arrangedSubviews.first { ($0 as? ChatMessageView)?.text.stringValue == "New one" })
         let top = row.convert(row.bounds, to: chat.scroll.contentView).minY - chat.scroll.contentView.bounds.minY
         #expect(abs(top - ListChatView.headerBelow) < 1, "\(top)")
         // One more while reading further up: nothing moves.

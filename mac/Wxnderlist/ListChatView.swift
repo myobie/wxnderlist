@@ -2,7 +2,7 @@ import AppKit
 import WxCore
 
 /// A list's chat, in the detail pane over a to-do's details: the list's name and people with a +
-/// (sharing), its messages drawn as comments are, what the agents are doing, and a box to write in.
+/// (sharing), its messages in bubbles, what the agents are doing, and a box to write in.
 /// What it shows is `ChatPane` (WxCore), read from the store each time. Of its own it keeps the
 /// scroll and the box's height; what's being written is the model's (`AppModel.chatDraft`).
 final class ListChatView: NSView, NSTextFieldDelegate {
@@ -33,11 +33,13 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     private var observers: [NSObjectProtocol] = []
 
     static let headerHeight: CGFloat = 32, headerBelow: CGFloat = 16
+    /// Beside the bubbles: the faces start where the box does, and yours end where it does.
+    static let side = DetailLayout.cardPadding
     static let maxHeight: CGFloat = 140
 
     private struct Row {
         var message: ChatPane.Message
-        let view: CommentView
+        let view: ChatMessageView
     }
 
     private lazy var wellHeight = well.heightAnchor.constraint(equalToConstant: DetailLayout.controls)
@@ -66,11 +68,13 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
         content.orientation = .vertical
         content.alignment = .leading
-        content.spacing = L.commentGap
-        content.edgeInsets = NSEdgeInsets(top: Self.headerBelow, left: pad, bottom: 8, right: pad)
+        content.spacing = ChatBubbles.gap
+        // (Below the last there's room for who and when.)
+        content.edgeInsets = NSEdgeInsets(top: Self.headerBelow, left: Self.side, bottom: 16, right: Self.side)
         scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = content
         scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
         empty.orientation = .vertical
         empty.alignment = .leading
@@ -211,52 +215,108 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     private func drawRows(_ pane: ChatPane, palette: Palette, themed: Bool, now: Date) {
         var kept: [String: Row] = [:]
         for message in pane.messages {
-            var row = rows[message.id] ?? Row(message: message, view: makeRow(message.id))
+            var row = rows[message.id] ?? Row(message: message, view: makeRow(message))
             if rows[message.id] == nil || row.message != message || themed {
                 row.message = message
                 row.view.avatar.userID = message.authorID
-                row.view.text.attributedStringValue = Self.text(message.text, names: pane.names, palette: palette)
-                drawMeta(row, pointing: row.view.isPointed, now: now)
+                row.view.fill = message.isMine ? palette.myBubble : palette.fillArea
+                row.view.ground = palette.bgRaised
+                row.view.draw(Self.text(message.text, names: pane.names, palette: palette))
+                row.view.spoken = { message.who(now: Date()) }
             }
             kept[message.id] = row
         }
         rows = kept
+        if let pointed, kept[pointed] == nil { self.pointed = nil }
         var lines: [String: ChatStatusView] = [:]
         for status in pane.statuses {
             let line = statusViews[status.id] ?? ChatStatusView(model: model)
             let isMine = status.agent.ownerID == model.me
-            line.draw(status, listID: pane.listID, mine: Agents.shared?.agents?.first { $0.id == status.id }, isMine: isMine, palette: palette, now: now)
+            line.avatar.userID = status.agent.id
+            line.fill = palette.fillArea
+            line.ground = palette.bgRaised
+            line.draw(status, mine: Agents.shared?.agents?.first { $0.id == status.id }, isMine: isMine, palette: palette, now: now)
             lines[status.id] = line
         }
         statusViews = lines
-        let views = pane.messages.compactMap { kept[$0.id]?.view as NSView? } + pane.statuses.compactMap { lines[$0.id] }
-        guard views != content.arrangedSubviews else { return }
-        let had = Set(content.arrangedSubviews.map(ObjectIdentifier.init))
-        content.setViews(views, in: .top)
-        for v in views where !had.contains(ObjectIdentifier(v)) {
-            v.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -2 * DetailLayout.cardPadding).isActive = true
+        let views = pane.messages.compactMap { kept[$0.id]?.view as ChatBubbleView? } + pane.statuses.compactMap { lines[$0.id] }
+        if views != bubbles {
+            let had = Set(bubbles.map(ObjectIdentifier.init))
+            content.setViews(views, in: .top)
+            for v in views where !had.contains(ObjectIdentifier(v)) {
+                v.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -2 * Self.side).isActive = true
+            }
+        }
+        places = ChatBubbles.places(pane.messages.map(\.authorID) + pane.statuses.map(\.id))
+        for (i, view) in views.enumerated() {
+            view.place(places[i], face: face)
+            content.setCustomSpacing(places[i].isLast ? ChatBubbles.gap : ChatBubbles.joinedGap, after: view)
+            // The run's face looks as its agent does: at work or not, wherever in the run it is.
+            let status = pane.statuses.first { $0.id == view.avatar.userID && lines[$0.id] === views[run(of: i).upperBound] }
+            view.avatar.agentTaskID = pane.listID
+            if case .working(let until)? = status?.doing {
+                view.avatar.agentStatus = .working
+                view.avatar.agentLiveUntil = until
+            } else {
+                view.avatar.agentStatus = nil
+                view.avatar.agentLiveUntil = nil
+            }
+        }
+        fitBubbles()
+        drawWho(now: now)
+    }
+
+    /// Where the faces are.
+    var face = ChatBubbles.face
+    /// The bubbles, from top to bottom, and where each is in its run.
+    var bubbles: [ChatBubbleView] { content.arrangedSubviews.compactMap { $0 as? ChatBubbleView } }
+    private var places: [ChatBubbles.Place] = []
+
+    /// The bubbles of one run, by where one of them is.
+    private func run(of index: Int) -> ClosedRange<Int> {
+        var from = index, to = index
+        while !places[from].isFirst { from -= 1 }
+        while !places[to].isLast { to += 1 }
+        return from...to
+    }
+
+    /// Each bubble is as wide as what's in it, and its corners go by how wide those it's joined to are.
+    private func fitBubbles() {
+        guard bounds.width > 0 else { return }
+        let views = bubbles, most = ChatBubbles.maxWidth(chat: bounds.width)
+        guard views.count == places.count else { return }
+        let widths = views.map { $0.fit(most) }
+        for (i, view) in views.enumerated() {
+            view.setWidth(widths[i])
+            view.corners = ChatBubbles.corners(width: widths[i], above: places[i].isFirst ? nil : widths[i - 1], below: places[i].isLast ? nil : widths[i + 1])
         }
     }
 
-    private func makeRow(_ id: String) -> CommentView {
-        let view = CommentView(model: model)
-        view.onPoint = { [weak self] pointing in
-            if let row = self?.rows[id] { self?.drawMeta(row, pointing: pointing, now: Date()) }
-        }
+    private func makeRow(_ message: ChatPane.Message) -> ChatMessageView {
+        let view = ChatMessageView(model: model, isMine: message.isMine), id = message.id
+        view.onPoint = { [weak self] pointing in self?.point(at: pointing ? id : nil, from: id) }
         view.text.onLink = { [weak self] in self?.open($0) ?? false }
         return view
     }
 
-    /// Who; under the pointer, when too.
-    private func drawMeta(_ row: Row, pointing: Bool, now: Date) {
-        let m = row.message
-        row.view.meta.attributedStringValue = CommentView.meta(m.author, owner: m.owner, [
-            pointing ? RelativeTime.text(m.written, now: now) : "", m.edited ? String(localized: "edited") : "",
-        ], palette: model.palette)
-        row.view.setAccessibilityHelp(RelativeTime.text(m.written, now: now))
+    /// The message under the pointer.
+    private(set) var pointed: String?
+
+    private func point(at id: String?, from: String) {
+        // (Leaving one can be told after coming to the next.)
+        guard id != nil || pointed == from else { return }
+        pointed = id
+        drawWho(now: Date())
     }
 
-    /// A message as a comment is drawn, and who it names in the link colour.
+    /// Who wrote the message pointed at, and when, under the last bubble of its run.
+    private func drawWho(now: Date) {
+        let views = bubbles, row = pointed.flatMap { rows[$0] }
+        let at = row.flatMap { row in views.firstIndex { $0 === row.view } }.map { run(of: $0).upperBound }
+        for (i, view) in views.enumerated() { view.showWho(i == at ? row?.message.who(now: now) : nil, palette: model.palette) }
+    }
+
+    /// A message's text as a comment's, and who it names in the link colour.
     static func text(_ text: String, names: [String], palette: Palette) -> NSAttributedString {
         let out = NSMutableAttributedString(attributedString: CommentView.text(text, palette: palette))
         for range in Mention.ranges(out.string, names: names) {
@@ -443,6 +503,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         fitBox()
+        fitBubbles()
     }
 
     /// The box grows with what's written, up to `maxHeight` (then the text scrolls).
@@ -571,86 +632,15 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     override func mouseDown(with event: NSEvent) {}
 }
 
-/// What an agent is doing with what it was asked, at the chat's end: its face (the eyes move only while
-/// it works) and a line; not picked up for a while, why that may be and how to start it.
-final class ChatStatusView: NSView {
-    let avatar: AvatarView
-    let line = NSTextField(wrappingLabelWithString: "")
-    let detail = NSTextField(wrappingLabelWithString: "")
-    private(set) var start: ChatPill?
-    private let model: AppModel
-    private let stack = NSStackView()
-
-    init(model: AppModel) {
-        self.model = model
-        avatar = AvatarView(model: model, size: DetailLayout.commentAvatar)
-        super.init(frame: .zero)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 0
-        for l in [line, detail] {
-            l.isSelectable = false
-            l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        }
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(avatar)
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            avatar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: DetailLayout.checkInset),
-            avatar.topAnchor.constraint(equalTo: topAnchor),
-            stack.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: DetailLayout.commentAvatarGap),
-            // Nudged up 1, as a comment's text is.
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: -1),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            bottomAnchor.constraint(greaterThanOrEqualTo: avatar.bottomAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    func draw(_ status: ChatStatus, listID: String, mine: Agent?, isMine: Bool, palette: Palette, now: Date) {
-        avatar.userID = status.agent.id
-        avatar.agentTaskID = listID
-        if case .working(let until) = status.doing {
-            avatar.agentStatus = .working
-            avatar.agentLiveUntil = until
-        } else {
-            avatar.agentStatus = nil
-            avatar.agentLiveUntil = nil
-        }
-        let late = status.doing == .notPickedUp
-        line.attributedStringValue = NSAttributedString(string: status.text, attributes: DetailLayout.attributes(
-            palette.font(DetailLayout.commentSize), line: 20, color: late ? palette.fgPrimary : palette.fgSecondary))
-        var views: [NSView] = [line]
-        if late {
-            detail.attributedStringValue = NSAttributedString(string: status.detail(mine: mine, isMine: isMine, now: now), attributes: DetailLayout.attributes(
-                palette.font(13), line: 18, color: palette.fgSecondary))
-            views.append(detail)
-            // Only its owner can start it.
-            if isMine {
-                let id = status.agent.id
-                start = ChatPill(String(localized: "How to start \(status.agent.name)"), palette: palette) { [model] _ in
-                    SettingsWindowController.show(model: model)
-                    SettingsWindowController.shared?.choose(agent: id)
-                }
-                views.append(start!)
-            }
-        }
-        if !isMine || !late { start = nil }
-        stack.setViews(views, in: .top)
-        if start != nil { stack.setCustomSpacing(10, after: detail) }
-        for v in [line, detail] where views.contains(v) { v.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor).isActive = true }
-    }
-}
-
-/// A capsule with words, 30 high: what to ask, who to add (with an icon or a face, 16 square, before the words).
+/// A capsule with words, 30 high (28 in a bubble): what to ask, who to add (with an icon or a face, 16 square, before the words).
 final class ChatPill: NSButton {
     private let fill: NSColor
+    private let height: CGFloat
     private let run: (NSView) -> Void
 
-    init(_ words: String, icon: NSImage? = nil, palette: Palette, _ run: @escaping (NSView) -> Void) {
-        fill = palette.fillArea
+    init(_ words: String, icon: NSImage? = nil, height: CGFloat = 30, fill: NSColor? = nil, palette: Palette, _ run: @escaping (NSView) -> Void) {
+        self.fill = fill ?? palette.fillArea
+        self.height = height
         self.run = run
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -666,7 +656,7 @@ final class ChatPill: NSButton {
         }
         cell?.lineBreakMode = .byTruncatingTail
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        heightAnchor.constraint(equalToConstant: 30).isActive = true
+        heightAnchor.constraint(equalToConstant: height).isActive = true
         target = self
         action = #selector(clicked)
     }
@@ -674,7 +664,7 @@ final class ChatPill: NSButton {
     required init?(coder: NSCoder) { fatalError() }
 
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
-    override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 24 + (image.map { $0.size.width } ?? 0), height: 30) }
+    override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 24 + (image.map { $0.size.width } ?? 0), height: height) }
     override func draw(_ dirtyRect: NSRect) {
         fill.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()

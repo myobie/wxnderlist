@@ -94,6 +94,38 @@ enum ColorTemplate {
         return M.color(row.lightness + (c.dark ? 0.05 : -0.05), min(ink.chroma, 0.2) * (c.dark ? 0.25 : 0.18), ink.hue)
     }
 
+    // MARK: A chat's bubbles
+
+    /// Your own bubble: `solid.base` mixed into the card, 6% at least, and a percent at a time until it's as
+    /// far from the others' (`area`) as that is from the card. It stops before the primary text on it would go under 4:1.
+    static func myBubble(_ c: Colors) -> String {
+        if areaIsAccented(c) { return coolBubble(c) }
+        let others = area(c)
+        func mixed(_ percent: Int) -> String { M.mix(c.bgRaised, c.solidBase, Double(percent) / 100) }
+        var percent = 6
+        while percent < 50, apart(mixed(percent), others) < 0.05, M.contrast(c.fgPrimary, mixed(percent + 1)) >= 4 { percent += 1 }
+        return mixed(percent)
+    }
+
+    /// Whether the neutral areas are a pale accent already (Mint, Purple). (A bright accent is far from any of them.)
+    static func areaIsAccented(_ c: Colors) -> Bool {
+        let fill = M.oklch(area(c))
+        return !isBright(c) && fill.chroma > 0.01 && abs(turn(from: M.oklch(c.solidBase).hue, to: fill.hue)) < 15
+    }
+
+    /// There a tint of the accent is only a darker shade of the others' bubbles, so it's a cooler hue: 55 degrees
+    /// nearer blue, 2.5 points further from the card.
+    static func coolBubble(_ c: Colors) -> String {
+        let hue = M.oklch(c.solidBase).hue, toBlue = turn(from: hue, to: 250)
+        return M.color(M.oklch(area(c)).lightness + (c.dark ? 0.025 : -0.025), 0.038, hue + max(-55, min(55, toBlue)))
+    }
+
+    /// The shorter way round between two hues, in degrees (-180 to 180).
+    static func turn(from: Double, to: Double) -> Double {
+        let d = to - from
+        return d > 180 ? d - 360 : d < -180 ? d + 360 : d
+    }
+
     // MARK: Arithmetic
 
     /// How different two colours look: their distance in OKLab.
