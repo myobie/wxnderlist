@@ -11,6 +11,8 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
         case nobody
         /// Any agent.
         case agents
+        /// An agent I made.
+        case myAgents
         case person(String)
 
         var token: String {
@@ -18,6 +20,7 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
             case .me: "me"
             case .nobody: "none"
             case .agents: "agents"
+            case .myAgents: "my-agents"
             case .person(let id): id
             }
         }
@@ -27,6 +30,7 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
             case "me": .me
             case "none": .nobody
             case "agents": .agents
+            case "my-agents": .myAgents
             default: .person(token)
             }
         }
@@ -86,7 +90,7 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
             switch token[..<colon].lowercased() {
             case "who" where value.lowercased() == "me": self = .me
             case "assigned": self = .assigned(Who(token: value))
-            case "by" where !["none", "agents"].contains(value): self = .by(Who(token: value))
+            case "by" where !["none", "agents", "my-agents"].contains(value): self = .by(Who(token: value))
             case "due":
                 guard let due = Due(rawValue: value.lowercased()) else { return nil }
                 self = .due(due)
@@ -162,6 +166,7 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
     public struct Facts: Equatable, Sendable, Codable {
         public var assignee: String?
         public var assigneeIsAgent = false
+        public var assigneeIsMyAgent = false
         public var by: String?
         public var due: String?
         public var starred = false
@@ -183,6 +188,7 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
             case .assigned(.me): return item.assignee == me
             case .assigned(.nobody): return item.assignee == nil
             case .assigned(.agents): return item.assigneeIsAgent
+            case .assigned(.myAgents): return item.assigneeIsMyAgent
             case .assigned(.person(let id)): return item.assignee == id
             case .by(.me): return item.by == me
             case .by(.person(let id)): return item.by == id
@@ -215,7 +221,7 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
         case .starred: ItemQuery(pills: [.starred])
         case .today: ItemQuery(pills: [.due(.today)])
         case .tomorrow: ItemQuery(pills: [.due(.tomorrow)])
-        case .agents: ItemQuery(pills: [.assigned(.agents)])
+        case .agents: ItemQuery(pills: [.assigned(.myAgents)])
         case .all: ItemQuery()
         case .completed: ItemQuery(pills: [.completed])
         }
@@ -223,8 +229,25 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
 
     /// Whether Me or Everyone is a choice there: Assigned to me is always you, and Agents has its own.
     public static func offersMe(_ kind: Store.SmartList) -> Bool { kind != .assigned && kind != .agents }
-    /// Whether what it looks for can be changed: Agents is grouped by what each agent is doing, and stays as it is.
-    public static func canEdit(_ kind: Store.SmartList) -> Bool { kind != .agents }
+
+    /// What a smart list always looks for, whatever else it's narrowed to: Completed what's completed, Agents what an
+    /// agent has (all of yours, everyone's, or one).
+    public func fixed(in kind: Store.SmartList) -> [Pill] {
+        switch kind {
+        case .completed: [.completed]
+        case .agents: pills.filter { $0.slot == "assigned" && $0 != .assigned(.me) && $0 != .assigned(.nobody) }
+        default: []
+        }
+    }
+
+    /// With what it always looks for.
+    public func kept(in kind: Store.SmartList) -> ItemQuery {
+        switch kind {
+        case .completed: adding(.completed)
+        case .agents: fixed(in: kind).isEmpty ? adding(.assigned(.myAgents)) : self
+        default: self
+        }
+    }
 }
 
 /// A search kept in the sidebar.
@@ -269,9 +292,7 @@ extension Store {
     public func query(_ kind: SmartList) throws -> ItemQuery {
         let kept = try setting(Self.queryKey(kind))
         guard Self.smartQueryChanged(kept) else { return .standard(kind) }
-        let query = ItemQuery(String(kept.dropFirst()))
-        // Completed is always what's completed, whatever else it's narrowed to.
-        return kind == .completed ? query.adding(.completed) : query
+        return ItemQuery(String(kept.dropFirst())).kept(in: kind)
     }
 
     /// "auto" (or never set) is its own; yours is "?" and the query, so an empty one ("?") is everything.
@@ -324,13 +345,15 @@ extension Store {
             let ids = Set(try tagged(tag).map(\.id))
             items = items.filter { ids.contains($0.id) }
         }
-        let agents = query.pills.contains(.assigned(.agents))
-            ? Set(try read { db in try UserRecord.filter(Column("kind") == "agent").fetchAll(db) }.map(\.id)) : []
+        let agents = query.pills.contains(.assigned(.agents)) || query.pills.contains(.assigned(.myAgents))
+            ? try read { db in try UserRecord.filter(Column("kind") == "agent").fetchAll(db) } : []
+        let anyAgent = Set(agents.map(\.id)), myAgents = Set(agents.filter { $0.ownerID == me }.map(\.id))
         let tags = query.pills.compactMap { if case .tag(let tag) = $0 { tag } else { nil } }
         return items.filter { t in
             var f = ItemQuery.Facts()
             (f.assignee, f.by, f.due, f.starred, f.completed) = (t.assigneeID, t.createdByID, t.dueDate, t.starred, t.completed)
-            f.assigneeIsAgent = t.assigneeID.map(agents.contains) ?? false
+            f.assigneeIsAgent = t.assigneeID.map(anyAgent.contains) ?? false
+            f.assigneeIsMyAgent = t.assigneeID.map(myAgents.contains) ?? false
             (f.kind, f.list, f.tags) = (t.kind.rawValue, t.listID, tags)
             return query.matches(f, me: me, today: today, completedToo: completedToo)
         }.sorted { (order[$0.listID] ?? 0, $0.position, $0.id) < (order[$1.listID] ?? 0, $1.position, $1.id) }
@@ -434,6 +457,7 @@ public struct QueryWords: Sendable {
         case .assigned(.me): "Assigned to me"
         case .assigned(.nobody): "Not assigned"
         case .assigned(.agents): "Assigned to an agent"
+        case .assigned(.myAgents): "Assigned to my agents"
         case .assigned(.person(let id)): "Assigned to " + person(id)
         case .by(.me): "Added by me"
         case .by(.person(let id)): "Added by " + person(id)
@@ -488,7 +512,7 @@ public struct QueryWords: Sendable {
     /// Every pill there could be, the ones that need nobody's name first.
     var all: [ItemQuery.Pill] {
         [.me, .due(.today), .due(.tomorrow), .due(.week), .due(.overdue), .due(.any), .due(.none), .starred, .assigned(.me), .assigned(.nobody),
-         .assigned(.agents), .by(.me), .kind(.todo), .kind(.page), .kind(.link), .kind(.file), .completed]
+         .assigned(.myAgents), .assigned(.agents), .by(.me), .kind(.todo), .kind(.page), .kind(.link), .kind(.file), .completed]
             + people.flatMap { [.assigned(.person($0.id)), .by(.person($0.id))] } + lists.map { .list($0.id) } + tags.map { .tag($0) }
     }
 
@@ -530,7 +554,8 @@ public struct QueryWords: Sendable {
             written = pill.token.prefix { $0 != ":" } + ":"
         default: written = pill.token
         }
-        if label.hasPrefix(typed) || written.hasPrefix(typed) { return label == typed || !named ? 0 : 1 }
+        // One letter says too little, and so does "in" or "assigned" without a name after it.
+        if label.hasPrefix(typed) || written.hasPrefix(typed) { return typed.count < 2 || (named && !typed.contains(" ")) ? 2 : named ? 1 : 0 }
         let words = label.split { !$0.isLetter && !$0.isNumber && $0 != "#" }.map(String.init)
         // "assigned:be", "list:ho": the name after what it's about.
         if named, typed.hasPrefix(written) {

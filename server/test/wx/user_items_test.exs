@@ -46,7 +46,8 @@ defmodule Wx.UserItemsTest do
     assert {:ok, %{value: row}} = create.("smart_query.today", "?due:today who:me")
     for value <- ["auto", "?", "?" <> String.duplicate("a", 500)], do: assert(Wx.Setting.changeset(row, %{"value" => value}).valid?)
     for value <- ["due:today", "", "?a\nb", "?" <> String.duplicate("a", 501)], do: assert({:error, {:invalid, _}} = create.("smart_query.all", value))
-    assert {:error, {:invalid, _}} = create.("smart_query.agents", "auto")
+    assert {:ok, _} = create.("smart_query.agents", "?assigned:my-agents is:starred")
+    assert {:error, {:invalid, _}} = create.("smart_query.elsewhere", "auto")
   end
 
   test "a saved search is a setting with its own key" do

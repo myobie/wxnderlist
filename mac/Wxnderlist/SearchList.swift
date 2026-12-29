@@ -1,7 +1,8 @@
 import AppKit
 import WxCore
 
-/// A search as a list: its field where other lists have the add field, Save and ×.
+/// A search as a list, or a smart list whose query is being changed: the search field where other lists have the
+/// add field, Save and ×.
 extension TaskListViewController {
     func setUpSearch() {
         saveSearchButton.target = self
@@ -13,7 +14,14 @@ extension TaskListViewController {
         queryField.onChange = { [weak self] query, _ in self?.model.look(for: query) }
         queryField.onHeight = { [weak self] _ in self?.fitSearch() }
         queryField.onFocus = { [weak self] on in if on { self?.model.activate() } }
-        queryField.onLeave = { [weak self] in self.map { _ = $0.view.window?.makeFirstResponder($0.table) } }
+        queryField.onLeave = { [weak self] in
+            guard let self else { return }
+            view.window?.makeFirstResponder(table)
+            // A smart list with nothing changed is itself again.
+            if model.editingSmart, model.changedQuery == nil { model.endEditingQuery() }
+        }
+        defaultSearchButton.target = self
+        defaultSearchButton.action = #selector(useDefaultQuery(_:))
         queryField.askWords = { [weak self] in self.map { QueryWords($0.model.store) } ?? QueryWords() }
     }
 
@@ -30,24 +38,32 @@ extension TaskListViewController {
         }
         let palette = model.palette
         queryField.isHidden = false
-        let saved = if case .saved? = model.selection { true } else { false }
+        let smart = smartKind, saved = smart != nil || model.selection != .search
         let changed = saved ? model.changedQuery != nil : !query.isEmpty
         saveSearchButton.fill = palette.buttons
-        saveSearchButton.say(saved ? String(localized: "Save") : String(localized: "Save Search"), font: palette.font(PillButton.fontSize, .semibold), ink: palette.onFilterOn)
+        saveSearchButton.say(smart != nil && !changed ? String(localized: "Done") : saved ? String(localized: "Save") : String(localized: "Save Search"), font: palette.font(PillButton.fontSize, .semibold), ink: palette.onFilterOn)
         saveSearchButton.toolTip = saved ? String(localized: "Save the changes to this search") : String(localized: "Keep this search in the sidebar")
-        saveSearchButton.isHidden = query.isEmpty
         clearSearchButton.fill = .clear
         clearSearchButton.show("xmark", side: 16, ink: palette.fgSecondary)
         let clear = saved ? String(localized: "Undo the changes") : String(localized: "Clear")
         clearSearchButton.toolTip = clear
         clearSearchButton.setAccessibilityLabel(clear)
-        queryField.ends = !changed ? [] : query.isEmpty ? [clearSearchButton] : [saveSearchButton, clearSearchButton]
+        // A smart list you changed can be its own again.
+        defaultSearchButton.fill = palette.bgBase
+        defaultSearchButton.say(String(localized: "Use Default"), font: palette.font(PillButton.fontSize, .semibold), ink: palette.fgSecondary)
+        var ends: [NSView] = smart.map { query == .standard($0) } ?? true ? [] : [defaultSearchButton]
+        if smart != nil || (changed && !query.isEmpty) { ends.append(saveSearchButton) }
+        if changed { ends.append(clearSearchButton) }
+        queryField.ends = ends
+        queryField.fixed = smart.map { query.fixed(in: $0) } ?? []
         queryField.show(query, words: QueryWords(model.store), palette: palette)
         fitSearch()
     }
 
     @objc func typeSearch() {
-        guard model.isSearch else { return }
+        guard model.query != nil else { return }
+        // From Settings: the list comes to the front.
+        if view.window?.isVisible == true, view.window?.isKeyWindow == false { view.window?.makeKeyAndOrderFront(nil) }
         view.window?.makeFirstResponder(queryField.field)
     }
 
@@ -58,8 +74,11 @@ extension TaskListViewController {
     }
 
     @objc func clearSearch(_ sender: Any?) {
-        let kept: ItemQuery? = if case .saved(let id)? = model.selection { ((try? model.store.savedSearch(id)) ?? nil)?.query } else { nil }
-        model.look(for: kept ?? ItemQuery())
+        model.look(for: model.keptQuery ?? ItemQuery())
         typeSearch()
+    }
+
+    @objc func useDefaultQuery(_ sender: Any?) {
+        if let smartKind { model.look(for: .standard(smartKind)) }
     }
 }

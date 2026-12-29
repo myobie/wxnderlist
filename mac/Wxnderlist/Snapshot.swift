@@ -684,15 +684,6 @@ enum Snapshot {
                         else if Store.SmartList(rawValue: arg) != nil { button.identifier = .init(arg); pane.editSmart(button) }
                         else if let saved = (try? model.store.savedSearches())?.first(where: { $0.name == arg }) { button.identifier = .init(saved.id); pane.editSaved(button) }
                     }
-                case "settingsTypeSearch":
-                    if let field = SettingsWindowController.shared?.lists.field, let window = field.window {
-                        window.makeFirstResponder(field.field)
-                        await settle.step()
-                        for letter in arg {
-                            if letter == "⏎" { field.field.currentEditor()?.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
-                            else { field.field.currentEditor()?.insertText(String(letter)) }
-                        }
-                    }
                 case "typeSearch":
                     // Typed into the search field, a letter at a time ("⏎" is Return).
                     let field = controller.tasks.queryField

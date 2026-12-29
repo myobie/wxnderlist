@@ -118,17 +118,24 @@ extension SidebarViewController: NSMenuDelegate {
             if let item = ReportDialog.item(TaskListViewController.invitationPrompt(i.membershipID, model: model), model: model, blocked: { model.leaveInvitation(i.membershipID) }) {
                 menu.addItem(item)
             }
+        case .smart:
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            add(String(localized: "Edit What It Shows…"), #selector(editQuery(_:)))
         case .saved:
             menu.addItem(.separator())
             add(String(localized: "Rename…"), #selector(renameItem(_:)))
             add(String(localized: "Delete Saved Search…"), #selector(deleteItem(_:)))
-        case .inbox, .smart, .header, .search:
+        case .inbox, .header, .search:
             break
         }
     }
 
     @objc func openOnly(_ sender: NSMenuItem) {
         if let selection = (sender.representedObject as? SidebarNode)?.selection { model.openOnly(selection) }
+    }
+
+    @objc func editQuery(_ sender: NSMenuItem) {
+        if let selection = (sender.representedObject as? SidebarNode)?.selection { model.editQuery(of: selection) }
     }
 
     @objc func openFolder(_ sender: NSMenuItem) {

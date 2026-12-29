@@ -58,6 +58,7 @@ struct ItemQueryTests {
         #expect(sure("home") == nil)
         #expect(sure("ben") == nil)
         #expect(sure("mi") == nil)
+        #expect(sure("b") == nil && sure("in") == nil && sure("assigned to b") == "Assigned to Ben Brooks")
         #expect(sure("") == nil)
     }
 

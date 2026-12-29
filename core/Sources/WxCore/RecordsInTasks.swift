@@ -287,7 +287,7 @@ extension Store {
         "group_by.all": "auto", "group_by.agents": "auto",
         // What each smart list looks for: its own (`ItemQuery.standard`) until it's changed.
         "smart_query.today": "auto", "smart_query.tomorrow": "auto", "smart_query.starred": "auto", "smart_query.assigned": "auto",
-        "smart_query.all": "auto", "smart_query.completed": "auto",
+        "smart_query.all": "auto", "smart_query.completed": "auto", "smart_query.agents": "auto",
     ]
 
     /// A setting there is: one with a default, or a saved search (one row each).
@@ -399,21 +399,22 @@ extension Store {
     }
 
     /// To-dos in a smart list, across every list I can open, in sidebar order.
-    public func smartList(_ kind: SmartList, today: String = Store.localDate()) throws -> [TaskRecord] {
-        try smartLists([kind], today: today)[kind] ?? []
+    /// `query`: as it would be with this one, before it's kept.
+    public func smartList(_ kind: SmartList, query: ItemQuery? = nil, today: String = Store.localDate()) throws -> [TaskRecord] {
+        try smartLists([kind], trying: query.map { [kind: $0] } ?? [:], today: today)[kind] ?? []
     }
 
     /// Several smart lists' to-dos, from one read of the to-dos.
-    public func smartLists(_ kinds: [SmartList], today: String = Store.localDate()) throws -> [SmartList: [TaskRecord]] {
+    public func smartLists(_ kinds: [SmartList], trying: [SmartList: ItemQuery] = [:], today: String = Store.localDate()) throws -> [SmartList: [TaskRecord]] {
         var result: [SmartList: [TaskRecord]] = [:]
-        if kinds.contains(.agents) { result[.agents] = try agentsList(.mine) }
+        if kinds.contains(.agents) { result[.agents] = try agentsList(.mine, query: trying[.agents]) }
         let others = kinds.filter { $0 != .agents }
         guard !others.isEmpty else { return result }
         let me = try currentUserID() ?? ""
         let readable = try lists()
         let order = Dictionary(readable.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         // The ones you changed. (The rest keep the plain rules below.)
-        let queries = try Dictionary(uniqueKeysWithValues: others.map { ($0, try query($0)) }).filter { $0.value != .standard($0.key) }
+        let queries = try Dictionary(uniqueKeysWithValues: others.map { ($0, try trying[$0] ?? query($0)) }).filter { $0.value != .standard($0.key) }
         let openOnly = !others.contains(.completed) && !queries.values.contains { $0.pills.contains(.completed) }
         let tasks = try read { db in
             let all = TaskRecord.filter(order.keys.contains(Column("list_id")))
@@ -444,7 +445,16 @@ extension Store {
 
     /// The Agents smart list: open to-dos assigned to agents, on lists I can open, in sidebar
     /// order. Mine: agents I made; everyone's: any agent's (the switcher, AgentsList.Scope).
-    public func agentsList(_ scope: AgentsList.Scope) throws -> [TaskRecord] {
+    /// `query`: as it would be with this one, before it's kept.
+    public func agentsList(_ scope: AgentsList.Scope, query: ItemQuery? = nil) throws -> [TaskRecord] {
+        var query = try query ?? self.query(.agents)
+        // Everyone's: any agent, with whatever else it's narrowed to.
+        if scope == .everyone, query.pills.contains(.assigned(.myAgents)) { query.add(.assigned(.agents)) }
+        if query != .standard(.agents), query != ItemQuery(pills: [.assigned(.agents)]) {
+            let agents = Set(try read { db in try UserRecord.filter(Column("kind") == "agent").fetchAll(db) }.map(\.id))
+            return try found(by: query, among: nil, today: Store.localDate()).filter { $0.assigneeID.map(agents.contains) ?? false }
+        }
+        let scope: AgentsList.Scope = query == .standard(.agents) ? .mine : .everyone
         let me = try currentUserID() ?? ""
         let readable = try lists()
         let order = Dictionary(readable.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })

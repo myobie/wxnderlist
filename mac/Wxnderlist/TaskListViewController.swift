@@ -86,6 +86,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// A search's: keeps it in the sidebar, or keeps what's changed. And ×: empties it, or puts it back.
     let saveSearchButton = PillButton()
     let clearSearchButton = RoundPillButton()
+    let defaultSearchButton = PillButton()
     /// The add field's +: in a mixed list, a menu (To-do, Page, Files…).
     let addIcon = NSButton()
     let shareButton = GlassButton()
@@ -542,7 +543,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         filterToWell.isActive = false
         filterToGroup.isActive = !groupPill.isHidden
         filterToWell.isActive = groupPill.isHidden
-        addField.isHidden = model.isSearch || pendingInvitation != nil
+        addField.isHidden = model.query != nil || pendingInvitation != nil
         drawSearch()
         background.theme = model.palette.appearance.theme
         background.dark = model.palette.dark
@@ -681,13 +682,14 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// with what narrows it once more beside it.
     func drawFilters() {
         if case .smart(.agents)? = model.selection {
-            drawAgentsScope()
+            // Narrowed to one agent, or everyone's already: there's nothing to switch.
+            if !model.editingSmart, model.keptQuery?.pills.contains(.assigned(.myAgents)) == true { drawAgentsScope() } else { filterBar.isHidden = true }
             return
         }
         let palette = model.palette
         let bar = model.filterItems().map { ItemFilter.bar(for: $0, chosen: model.itemFilter, store: model.store) } ?? .none
         // Me: a smart list with only what's yours in it. First in the row, whatever else there is.
-        let onlyMine = smartKind.flatMap { ItemQuery.offersMe($0) ? (try? model.store.query($0))?.onlyMine : nil }
+        let onlyMine = smartKind.flatMap { ItemQuery.offersMe($0) && !model.editingSmart ? (try? model.store.query($0))?.onlyMine : nil }
         guard !bar.pills.isEmpty || onlyMine != nil else {
             filterBar.isHidden = true
             return
@@ -1093,7 +1095,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if let invitation = pendingInvitation {
             new = [.invitation(invitation)]
         }
-        if new.isEmpty, let query = model.query {
+        if new.isEmpty, model.isSearch || model.changedQuery != nil, let query = model.query {
             new = [.empty(query.isEmpty ? String(localized: "Look for words, or for what's due, starred, tagged or someone's.") : String(localized: "Nothing found."))]
         }
         if new.isEmpty, let text = emptyText { new = [.empty(text)] }
@@ -1434,7 +1436,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         drawAddChips()
     }
 
-    @objc func newTask(_ sender: Any?) { if model.isSearch { typeSearch() } else { view.window?.makeFirstResponder(addField) } }
+    @objc func newTask(_ sender: Any?) { if model.query != nil { typeSearch() } else { view.window?.makeFirstResponder(addField) } }
 
     @objc func doubleClicked() {
         guard table.clickedRow >= 0, table.clickedRow < rows.count else { return }

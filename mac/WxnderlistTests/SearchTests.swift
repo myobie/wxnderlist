@@ -82,6 +82,19 @@ import WxCore
         #expect(s.titles == ["Laundry", "Dishes", "Plants"])
     }
 
+    /// Every name whole: none is cut short while there's room.
+    @Test func namesAreShownWhole() async throws {
+        let s = try await searching()
+        defer { s.fixture.close() }
+        func whole(_ label: NSTextField) -> Bool { label.cell!.cellSize.width <= label.frame.width + 0.01 }
+        s.model.look(for: ItemQuery("who:me due:week"))
+        try s.type("due")
+        s.fixture.window.contentView?.layoutSubtreeIfNeeded()
+        #expect(s.field.pills.count == 2 && s.field.offered.rows.count > 3)
+        for pill in s.field.pills { #expect(whole(pill.text), "\(pill.label)") }
+        for row in s.field.offered.rows { #expect(whole(row.label), "\(row.label.stringValue)") }
+    }
+
     @Test func aPillWrittenOutIsOneAfterASpace() async throws {
         let s = try await searching()
         defer { s.fixture.close() }
@@ -121,6 +134,21 @@ import WxCore
         s.model.look(for: ItemQuery())
         s.fixture.window.contentView?.layoutSubtreeIfNeeded()
         #expect(s.field.frame.height == 44)
+    }
+
+    @Test func aHiddenSmartListOpenLightsNoRow() async throws {
+        let s = try await searching()
+        defer { s.fixture.close() }
+        let sidebar = SidebarViewController(model: s.model)
+        sidebar.view.frame = NSRect(x: 0, y: 0, width: 240, height: 700)
+        sidebar.view.layoutSubtreeIfNeeded()
+        func lit() -> [Int] { (0..<sidebar.outline.numberOfRows).filter { (sidebar.outline.rowView(atRow: $0, makeIfNecessary: true) as? SidebarRowView)?.open == true } }
+        s.model.selection = .search
+        sidebar.selectCurrent()
+        #expect(lit().count == 1)
+        s.model.editQuery(of: .smart(.completed))
+        sidebar.selectCurrent()
+        #expect(lit().isEmpty && sidebar.outline.selectedRow == -1)
     }
 
     @Test func savingPutsItInTheSidebar() async throws {
@@ -183,44 +211,94 @@ import WxCore
         #expect(!s.list.filterBar.views.contains { ($0 as? PillButton)?.title == "Me" } || s.list.filterBar.isHidden)
     }
 
-    @Test func settingsShowsAndChangesWhatEachLooksFor() async throws {
+    @Test func aSmartListIsChangedWhereItsResultsShow() async throws {
+        let s = try await searching()
+        defer { s.fixture.close() }
+        try s.model.store.write { db in try db.execute(sql: "UPDATE tasks SET starred = 1, created_by_id = CASE title WHEN 'Milk' THEN 'me' ELSE 'ben' END WHERE title IN ('Milk', 'Eggs')") }
+        s.model.editQuery(of: .smart(.starred))
+        #expect(s.list.titleLabel.stringValue == "Starred" && s.list.addField.isHidden && !s.field.isHidden)
+        #expect(s.field.isTyping && s.field.pills.map(\.label) == ["Starred"])
+        #expect(s.titles == ["Milk", "Eggs"])
+        #expect(s.list.saveSearchButton.title == "Done")
+        // Its rows aren't covered until something is typed or asked for.
+        #expect(s.field.offered.isHidden)
+        s.press(#selector(NSResponder.moveDown(_:)))
+        #expect(!s.field.offered.isHidden)
+        s.press(#selector(NSResponder.cancelOperation(_:)))
+        #expect(s.field.offered.isHidden && s.model.editingSmart)
+
+        // What it finds follows, and nothing is kept until Save.
+        try s.type("me")
+        s.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(s.titles == ["Milk"])
+        #expect(try s.model.store.query(.starred) == .standard(.starred))
+        #expect(s.field.ends == [s.list.defaultSearchButton, s.list.saveSearchButton, s.list.clearSearchButton])
+        s.list.clearSearch(nil)
+        #expect(s.titles == ["Milk", "Eggs"])
+
+        s.model.look(for: ItemQuery("is:starred who:me"))
+        s.list.saveSearch(nil)
+        try await until { !s.model.editingSmart }
+        #expect(try s.model.store.query(.starred) == ItemQuery("is:starred who:me"))
+        #expect(!s.list.addField.isHidden && s.field.isHidden && s.titles == ["Milk"])
+
+        // Its own again.
+        s.model.editQuery(of: .smart(.starred))
+        s.list.useDefaultQuery(nil)
+        #expect(s.titles == ["Milk", "Eggs"])
+        // Going elsewhere lets go of what wasn't saved.
+        s.model.selection = .smart(.today)
+        s.model.selection = .smart(.starred)
+        #expect(s.model.query == nil && s.titles == ["Milk"])
+
+        // Esc with nothing changed is done.
+        s.model.editQuery(of: .smart(.starred))
+        s.press(#selector(NSResponder.cancelOperation(_:)))
+        #expect(!s.model.editingSmart)
+    }
+
+    @Test func settingsSaysWhatEachLooksForAndItsPencilsOpenThem() async throws {
         let s = try await searching()
         defer { s.fixture.close() }
         let pane = ListsPane(model: s.model) { _ in }
-        let window = Fixture.window(s.fixture.pages, width: 700)
-        window.contentViewController = nil
-        window.contentView = pane.view
         func texts(_ view: NSView) -> [String] { ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts) }
-        #expect(texts(pane.view).contains("Due today") && texts(pane.view).contains("Starred") && texts(pane.view).contains("Everything"))
+        func tips(_ view: NSView) -> [String] { ((view as? NSTextField)?.toolTip.map { [$0] } ?? []) + view.subviews.flatMap(tips) }
+        #expect(tips(pane.view).contains("Due today") && tips(pane.view).contains("Everything") && tips(pane.view).contains("Assigned to my agents"))
+        // Every smart list has its pencil, and the menus end on one line.
+        pane.view.frame = NSRect(x: 0, y: 0, width: 520, height: 600)
+        pane.view.layoutSubtreeIfNeeded()
+        func all<V: NSView>(_ type: V.Type, _ view: NSView) -> [V] { ((view as? V).map { [$0] } ?? []) + view.subviews.flatMap { all(type, $0) } }
+        let menus = all(NSPopUpButton.self, pane.view)
+        #expect(menus.count == Store.SmartList.allCases.count)
+        #expect(Set(menus.map { $0.convert($0.bounds, to: pane.view).maxX.rounded() }).count == 1)
+        try await s.model.engine.setQuery(.today, ItemQuery("due:today is:starred"))
+        let saved = try await s.model.engine.addSavedSearch("🥚 Breakfast", ItemQuery("eggs"))
+        pane.reload()
+        #expect(tips(pane.view).contains("Due today, Starred"))
+        #expect(texts(pane.view).contains("🥚") && texts(pane.view).contains("Breakfast") && tips(pane.view).contains("“eggs”"))
 
         let button = NSButton()
         button.identifier = .init("today")
         pane.editSmart(button)
-        #expect(pane.edited == .smart(.today) && pane.field.pills.map(\.label) == ["Due today"])
-        pane.field.onChange?(ItemQuery("due:today is:starred"), false)
-        pane.done()
-        try await until { try s.model.store.query(.today) == ItemQuery("due:today is:starred") }
-        #expect(pane.edited == nil)
-        pane.reload()
-        #expect(texts(pane.view).contains("Due today, Starred"))
-
-        // Its own again.
-        pane.editSmart(button)
-        pane.other()
-        #expect(pane.draft == .standard(.today))
-        pane.done()
-        try await until { try s.model.store.setting("smart_query.today") == "auto" }
-
-        // A new search needs a name and something to look for.
+        #expect(s.model.selection == .smart(.today) && s.field.pills.map(\.label) == ["Due today", "Starred"])
+        button.identifier = .init(saved.id)
+        pane.editSaved(button)
+        #expect(s.model.selection == .saved(saved.id) && s.titles == ["Eggs"] && s.field.isTyping)
         pane.addNew()
-        pane.done()
-        #expect(pane.edited == .new)
-        pane.nameField.stringValue = "🥚 Breakfast"
-        pane.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: pane.nameField))
-        pane.field.onChange?(ItemQuery("eggs"), false)
-        pane.done()
-        try await until { try s.model.store.savedSearches().map(\.name) == ["Breakfast"] }
-        pane.reload()
-        #expect(texts(pane.view).contains("🥚") && texts(pane.view).contains("Breakfast") && texts(pane.view).contains("“eggs”"))
+        #expect(s.model.selection == .search && s.model.query == ItemQuery())
+
+        // Renamed there: its icon stays unless another is typed.
+        func rename(_ text: String) throws {
+            func field(_ view: NSView) -> NSTextField? { (view as? NSTextField).flatMap { $0.identifier?.rawValue == saved.id ? $0 : nil } ?? view.subviews.lazy.compactMap(field).first }
+            let name = try #require(field(pane.view))
+            name.stringValue = text
+            pane.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: name))
+        }
+        try rename("Brunch")
+        try await until { try s.model.store.savedSearch(saved.id)?.title == "🥚 Brunch" }
+        try rename("🥐 Brunch")
+        try await until { try s.model.store.savedSearch(saved.id)?.title == "🥐 Brunch" }
+        try rename(" ")
+        #expect(try s.model.store.savedSearch(saved.id)?.title == "🥐 Brunch")
     }
 }

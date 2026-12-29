@@ -378,7 +378,12 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
     }
 
     @objc func selectCurrent() {
-        guard let selection = model.selection else { return outline.deselectAll(nil) }
+        // Nothing open, or a smart list the sidebar doesn't show (an empty one, opened from Settings): no row is lit.
+        func none() {
+            outline.deselectAll(nil)
+            redrawCells()
+        }
+        guard let selection = model.selection else { return none() }
         func find(_ nodes: [SidebarNode]) -> SidebarNode? {
             for n in nodes {
                 if n.selection == selection { return n }
@@ -386,7 +391,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
             }
             return nil
         }
-        guard let node = find(nodes) else { return outline.deselectAll(nil) }
+        guard let node = find(nodes) else { return none() }
         if revealed != selection, let parent = nodes.first(where: { $0.children.contains { $0 === node } }) { outline.expandItem(parent) }
         revealed = selection
         let row = outline.row(forItem: node)

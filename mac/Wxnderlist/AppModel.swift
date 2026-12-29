@@ -76,25 +76,57 @@ final class AppModel {
 
     /// What Search looks for (session state).
     private(set) var searchQuery = ItemQuery()
-    /// The open saved search, changed and not saved (session state, gone when you leave it).
+    /// The open saved search or smart list looks for this instead, and it isn't saved (session state, gone when you leave).
     private(set) var changedQuery: ItemQuery?
+    /// The open smart list shows what it looks for, to change it (session state, gone when you leave).
+    private(set) var editingSmart = false
 
     /// What the open search looks for; nil when it isn't one.
     var query: ItemQuery? {
         switch selection {
         case .search?: searchQuery
-        case .saved(let id)?: changedQuery ?? ((try? store.savedSearch(id)) ?? nil)?.query ?? ItemQuery()
+        case .saved?, .smart? where editingSmart: changedQuery ?? keptQuery ?? ItemQuery()
         default: nil
         }
     }
 
-    var isSearch: Bool { query != nil }
+    /// What the open saved search or smart list looks for, as it's kept.
+    var keptQuery: ItemQuery? {
+        switch selection {
+        case .saved(let id)?: ((try? store.savedSearch(id)) ?? nil)?.query
+        case .smart(let kind)?: try? store.query(kind)
+        default: nil
+        }
+    }
+
+    /// Search or a saved search is open.
+    var isSearch: Bool { selection == .search || { if case .saved? = selection { true } else { false } }() }
+
+    /// Opens a smart list or a saved search to change what it looks for, seeing what that finds (the pencils in
+    /// Settings ▸ Lists, a right-click in the sidebar). `.search` starts a new one.
+    func editQuery(of place: Selection) {
+        if place == .search { searchQuery = ItemQuery() }
+        openOnly(place)
+        if case .smart = place { editingSmart = true }
+        NotificationCenter.default.post(name: .storeDidChange, object: self)
+        NotificationCenter.default.post(name: .typeSearch, object: self)
+    }
+
+    /// A smart list's query goes away again, with what wasn't saved.
+    func endEditingQuery() {
+        changedQuery = nil
+        editingSmart = false
+        NotificationCenter.default.post(name: .storeDidChange, object: self)
+    }
 
     /// The open search looks for something else now.
     func look(for query: ItemQuery) {
         switch selection {
         case .search?: searchQuery = query
-        case .saved(let id)?: changedQuery = ((try? store.savedSearch(id)) ?? nil)?.query == query ? nil : query
+        case .saved?: changedQuery = keptQuery == query ? nil : query
+        case .smart(let kind)? where editingSmart:
+            let query = query.kept(in: kind)
+            changedQuery = keptQuery == query ? nil : query
         default: return
         }
         NotificationCenter.default.post(name: .storeDidChange, object: self)
@@ -112,7 +144,14 @@ final class AppModel {
 
     /// Saves the open search: a new one in the sidebar, open there and ready to be named, or the changes to a saved one.
     func saveSearch() {
-        guard let query, !query.isEmpty else { return }
+        guard let query else { return }
+        if case .smart(let kind)? = selection {
+            return perform({ try await $0.setQuery(kind, query) }) { [weak self] in
+                guard let self, selection == .smart(kind), self.query == query else { return }
+                endEditingQuery()
+            }
+        }
+        guard !query.isEmpty else { return }
         if case .saved(let id)? = selection {
             return perform({ try await $0.updateSavedSearch(id, query: query) }) { [weak self] in
                 guard let self, selection == .saved(id), changedQuery == query else { return }
@@ -333,6 +372,7 @@ final class AppModel {
                 agentsScope = next.agentsScope
                 searchQuery = next.searchQuery
                 changedQuery = next.changedQuery
+                editingSmart = next.editingSmart
                 pendingCompletions = next.pendingCompletions
                 next.selectedTaskIDs = []
                 selectedTaskIDs = ids
@@ -408,6 +448,7 @@ final class AppModel {
         didSet {
             guard selection != oldValue else { return }
             changedQuery = nil
+            editingSmart = false
             // A list open beside the window's: the window remembers where you've been.
             if host != nil {
                 if case .list(let id)? = selection { CommandBarPanel.opened(list: id) }
@@ -932,7 +973,7 @@ final class AppModel {
         guard hasFilterPills else { return nil }
         switch selection {
         case .list(let id)?: return (try? store.tasks(inList: id)) ?? []
-        case .smart(let kind)?: return (try? store.smartList(kind)) ?? []
+        case .smart(let kind)?: return (try? store.smartList(kind, query: changedQuery)) ?? []
         default: return nil
         }
     }
@@ -941,9 +982,9 @@ final class AppModel {
         let all: [TaskRecord]
         switch selection {
         case .list(let id): all = (try? store.sortedTasks(inList: id)) ?? []
-        case .smart(.completed): return ([], (try? store.smartList(.completed)) ?? [])
-        case .smart(.agents): all = (try? store.agentsList(agentsScope)) ?? []
-        case .smart(let kind): all = (try? store.smartList(kind)) ?? []
+        case .smart(.completed): return ([], (try? store.smartList(.completed, query: changedQuery)) ?? [])
+        case .smart(.agents): all = (try? store.agentsList(editingSmart ? .mine : agentsScope, query: changedQuery)) ?? []
+        case .smart(let kind): all = (try? store.smartList(kind, query: changedQuery)) ?? []
         case .search, .saved: all = query.flatMap { try? store.items($0) } ?? []
         case .folderInvitation, nil: all = []
         }

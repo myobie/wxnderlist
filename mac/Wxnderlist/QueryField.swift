@@ -188,8 +188,9 @@ final class QueryField: NSView, NSTextFieldDelegate {
         field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
     }
 
-    private func offer() {
-        guard let palette, isTyping else { return offered.hide() }
+    /// With pills and nothing typed it waits for a letter or ↓, so what the search finds isn't covered.
+    private func offer(asked: Bool = false) {
+        guard let palette, isTyping, asked || query.pills.isEmpty || !field.stringValue.isEmpty else { return offered.hide() }
         offered.show(words.suggestions(field.stringValue, in: query), palette: palette, under: self)
     }
 
@@ -208,6 +209,7 @@ final class QueryField: NSView, NSTextFieldDelegate {
         switch selector {
         case #selector(NSResponder.moveDown(_:)) where !offered.isHidden, #selector(NSResponder.moveUp(_:)) where !offered.isHidden:
             offered.move(selector == #selector(NSResponder.moveDown(_:)) ? 1 : -1)
+        case #selector(NSResponder.moveDown(_:)): offer(asked: true)
         case #selector(NSResponder.insertNewline(_:)):
             if let chosen = offered.chosenOffer { take(chosen); return true }
             // A pill written out needs no space after it.
@@ -247,12 +249,20 @@ final class QueryField: NSView, NSTextFieldDelegate {
     }
 }
 
+extension NSView {
+    /// Its frame, from where what it shows goes: a label's own frame is a little wider than its text.
+    var alignmentFrame: NSRect {
+        get { alignmentRect(forFrame: frame) }
+        set { frame = frame(forAlignmentRect: newValue) }
+    }
+}
+
 /// One pill in a search: what it says, and an × that takes it off.
 final class QueryPill: NSView {
     let pill: ItemQuery.Pill
     let drawn: String
     let label: String
-    private let text: NSTextField
+    let text: NSTextField
     private let cross = NSButton()
     private let remove: () -> Void
     private let stays: Bool
@@ -299,7 +309,7 @@ final class QueryPill: NSView {
     override func layout() {
         super.layout()
         let size = text.intrinsicContentSize
-        text.frame = NSRect(x: 10, y: (bounds.height - size.height) / 2, width: bounds.width - 10 - (stays ? 10 : 26), height: size.height)
+        text.alignmentFrame = NSRect(x: 10, y: (bounds.height - size.height) / 2, width: bounds.width - 10 - (stays ? 10 : 26), height: size.height)
         cross.frame = NSRect(x: bounds.width - 24, y: 3, width: 20, height: 20)
     }
 
@@ -316,7 +326,7 @@ final class QueryOffers: NSView {
     private(set) var chosen: Int?
     var chosenOffer: QueryWords.Suggestion? { chosen.map { offers[$0] } }
     var onPick: ((QueryWords.Suggestion) -> Void)?
-    private var rows: [Row] = []
+    private(set) var rows: [Row] = []
 
     init() {
         super.init(frame: .zero)
@@ -390,7 +400,8 @@ final class QueryOffers: NSView {
     final class Row: NSView {
         private let pick: () -> Void
         private let palette: Palette
-        private let icon = NSImageView(), label = NSTextField(labelWithString: ""), note = NSTextField(labelWithString: "")
+        private let icon = NSImageView()
+        let label = NSTextField(labelWithString: ""), note = NSTextField(labelWithString: "")
         var chosen = false {
             didSet {
                 layer?.backgroundColor = chosen ? palette.bgBase.cgColor : nil
@@ -426,10 +437,10 @@ final class QueryOffers: NSView {
             super.layout()
             icon.frame = NSRect(x: 8, y: (bounds.height - 16) / 2, width: 16, height: 16)
             let name = label.intrinsicContentSize, more = note.intrinsicContentSize
-            let width = min(ceil(name.width) + 2, bounds.width - 40)
-            label.frame = NSRect(x: 32, y: (bounds.height - name.height) / 2, width: width, height: name.height)
-            let x = label.frame.maxX + 6
-            note.frame = NSRect(x: x, y: (bounds.height - more.height) / 2, width: max(bounds.width - x - 8, 0), height: more.height)
+            let width = min(ceil(name.width), bounds.width - 40)
+            label.alignmentFrame = NSRect(x: 32, y: (bounds.height - name.height) / 2, width: width, height: name.height)
+            let x = 32 + width + 8
+            note.alignmentFrame = NSRect(x: x, y: (bounds.height - more.height) / 2, width: max(bounds.width - x - 8, 0), height: more.height)
         }
 
         override func mouseDown(with event: NSEvent) { pick() }

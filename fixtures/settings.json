@@ -106,6 +106,7 @@
     "smart_query.starred": { "pattern": "^(auto|\\?[^\\n]{0,500})$" },
     "smart_query.today": { "pattern": "^(auto|\\?[^\\n]{0,500})$" },
     "smart_query.tomorrow": { "pattern": "^(auto|\\?[^\\n]{0,500})$" },
+    "smart_query.agents": { "pattern": "^(auto|\\?[^\\n]{0,500})$" },
     "smart_query.all": { "pattern": "^(auto|\\?[^\\n]{0,500})$" },
     "smart_query.completed": { "pattern": "^(auto|\\?[^\\n]{0,500})$" },
     "new_todo_position": [
