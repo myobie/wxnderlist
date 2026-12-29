@@ -1174,7 +1174,9 @@ def state_presence_of_a_friend():
     shown = frames[settled[0]:settled[-1] + 1]
     expect(any(f[5] > 8.4 for f in shown), f"the eyes never glanced at the avatar: pupils at {sorted({round(f[5], 2) for f in shown})[:8]}")
     expect(any(f[4] < 3 for f in shown), f"the eyes never blinked: whites {sorted({round(f[4], 2) for f in shown})[:8]}")
-    expect(abs(shown[-1][5] - 6.925) < 0.01, f"the eyes didn't look back at the title: {shown[-1][5]}")
+    # The last of it with the eyes open: leaving starts by shutting them, with the capsule still in full.
+    rest = [f for f in shown if f[4] >= 10.49][-1]
+    expect(abs(rest[5] - 6.925) < 0.01, f"the eyes didn't look back at the title: {rest[5]}")
 
 
 def state_invite_link_here():
