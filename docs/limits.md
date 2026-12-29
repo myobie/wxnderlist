@@ -10,7 +10,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | Lists a person has | 1,000 |
 | Lists in a shared folder | 500 |
 | Folders a person has | 200 |
-| Lists open side by side in a window (Mac, web) | 12 |
+| Lists open side by side in a window (Mac, web), or at hand on an iPhone | 12 |
 | Members of a list or shared folder | 100 |
 | Invitations waiting for one person | 200 |
 | Invitations emailed to addresses with no account, from one person | 20 a day |

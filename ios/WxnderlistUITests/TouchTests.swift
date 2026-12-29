@@ -1201,6 +1201,52 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.searchFields.firstMatch.waitForExistence(timeout: 5), "Back didn't go to the home screen:\n\(app.debugDescription)")
     }
 
+    /// The overview's own buttons: New list asks its name and opens it, a card's x takes it out, New to-do types in the
+    /// list, and a list found in search opens beside the one it was found from.
+    @MainActor func testTheOverviewsButtons() {
+        let app = launch(then: "new-list:Kitchen refurb; new-list:Groceries; route:list:Groceries")
+        let dots = element(app, "deck-dots")
+        func pull() {
+            waitForStill(app.buttons["Back"].firstMatch)
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 180)), withVelocity: 400, thenHoldForDuration: 0.1)
+            XCTAssert(dots.waitForExistence(timeout: 5), "a pull didn't open the overview:\n\(app.debugDescription)")
+            waitForStill(app.buttons["deck-card"].firstMatch)
+        }
+        func opened(_ name: String) {
+            XCTAssert(dots.waitForNonExistence(timeout: 10), "the overview stayed")
+            let title = element(app, "listTitleField")
+            XCTAssert(title.waitForExistence(timeout: 5) && expectation(title, value: name), "\(name) didn't open, but \(title.value ?? "?")")
+        }
+        pull()
+        app.buttons["New list"].firstMatch.tap()
+        let ask = app.alerts["New List"].firstMatch
+        XCTAssert(ask.waitForExistence(timeout: 5))
+        ask.textFields.firstMatch.typeText("Packing")
+        ask.buttons["Create"].tap()
+        opened("Packing")
+
+        // It's after Errands, which its x takes out: Packing stays.
+        pull()
+        let close = app.buttons["Take Packing out"].firstMatch
+        XCTAssert(close.waitForExistence(timeout: 5), "no x:\n\(app.debugDescription)")
+        close.tap()
+        XCTAssert(close.waitForNonExistence(timeout: 5), "the x left the list")
+        XCTAssert(dots.exists, "the x closed the overview")
+
+        element(app, "command-field").tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a tap in the field didn't type")
+        app.typeText("kitchen\n")
+        opened("Kitchen refurb")
+
+        pull()
+        app.buttons["New to-do"].firstMatch.tap()
+        opened("Kitchen refurb")
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "New to-do didn't type in the list")
+        app.typeText("measure\n")
+        XCTAssert(app.buttons["measure"].firstMatch.waitForExistence(timeout: 5), "New to-do didn't add to the list:\n\(app.debugDescription)")
+    }
+
     /// Pulling a list down leaves its other drags alone: a row's swipe, and scrolling a long list. Scrolled, its small
     /// title is what's pulled.
     @MainActor func testPullingAListLeavesScrollingAndSwipingRowsAlone() {

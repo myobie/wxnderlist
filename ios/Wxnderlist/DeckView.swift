@@ -294,7 +294,7 @@ private struct DeckSearch: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                Rectangle().fill(swatch.borderSubtle).frame(height: 1)
+                Rectangle().fill(swatch.borderBase).frame(height: 1)
                 if deck.query == CommandQuery() { buttons(swatch) }
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -302,7 +302,7 @@ private struct DeckSearch: View {
                 if deck.query == CommandQuery(), deck.layout.searchHeight != height { deck.layout.searchHeight = height }
             }
             if deck.showsResults {
-                CommandResults(sections: deck.query.sections(session, recent: recent), run: run)
+                CommandResults(sections: deck.query.sections(session, recent: recent), ground: swatch.bgRaised, run: run)
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     // Its headings and icons under the magnifying glass.
@@ -368,12 +368,15 @@ private struct DeckSearch: View {
                     .frame(width: 44, height: 44)
                     .background(swatch.fillArea, in: Circle())
                 Text(title).font(.footnote).foregroundStyle(swatch.fgPrimary)
-                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+                    .lineLimit(1)
+                    // Four fit beside each other up to here; held, a button shows its words large, as in a tab bar.
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
+        .accessibilityShowsLargeContentViewer { Label { Text(title) } icon: { Image(icon: symbol) } }
     }
 }
 

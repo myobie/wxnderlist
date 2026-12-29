@@ -100,6 +100,8 @@ struct CommandField: View {
 struct CommandResults: View {
     @CurrentSession var session
     let sections: [CommandBarSections.Section]
+    /// Behind the rows (nil: the system's).
+    var ground: Color?
     let run: (CommandSearch.Result) -> Void
 
     var body: some View {
@@ -109,12 +111,13 @@ struct CommandResults: View {
                 Section {
                     ForEach(section.results, id: \.id) { result in
                         Button { run(result) } label: { row(result, swatch: swatch) }
+                            .listRowBackground(ground)
                     }
                 } header: {
                     if !section.title.isEmpty { Heading(section.title) }
                 }
             }
-            if sections.isEmpty { Text("No matching command").foregroundStyle(swatch.fgSecondary) }
+            if sections.isEmpty { Text("No matching command").foregroundStyle(swatch.fgSecondary).listRowBackground(ground) }
         }
     }
 
