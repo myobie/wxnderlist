@@ -86,8 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A Spotlight result opens its to-do.
     func application(_ application: NSApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
         guard let id = SpotlightIndex.taskID(from: userActivity), let model, let task = model.task(id) else { return false }
-        model.selection = .list(task.listID)
-        model.selectedTaskIDs = [task.id]
+        model.open(task.id, in: task.listID)
         mainWindow?.showWindow(nil)
         NSApp.activate()
         return true
@@ -137,8 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func show(list: String, task: String?, near model: AppModel) {
         let windows = [mainWindow].compactMap { $0 } + otherWindows.compactMap { $0 as? MainWindowController }
         guard let controller = windows.first(where: { $0.model === model }) ?? mainWindow else { return }
-        controller.model.selection = .list(list)
-        if let task { controller.model.selectedTaskIDs = [task] }
+        if let task { controller.model.open(task, in: list) } else { controller.model.selection = .list(list) }
         if controller.window?.isMiniaturized == true { controller.window?.deminiaturize(nil) }
         controller.showWindow(nil)
     }

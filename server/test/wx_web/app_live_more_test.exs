@@ -481,6 +481,9 @@ defmodule WxWeb.AppLiveMoreTest do
     render_click(view, "open_from_activity", %{"task" => b.id, "list" => list.id})
     refute has_element?(view, "#history")
     assert_patch(view, "/app/lists/#{list.id}?task=#{b.id}")
+    # Bob completed it: it opens though Completed is folded.
+    assert Repo.reload!(b).completed
+    assert has_element?(view, "#detail-title", "bravo")
   end
 
   test "the detail's ⋯ has Copy Page as Markdown when the page has something: what was written comes back", %{conn: conn, ann: ann, list: list, tasks: [a, b | _]} do

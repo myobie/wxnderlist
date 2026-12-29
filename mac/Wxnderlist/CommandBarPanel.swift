@@ -439,8 +439,7 @@ final class CommandBarPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource
         case .item(let id, _, _, _, _):
             guard let task = model.task(id) else { return }
             Self.recent = CommandBarSections.remember(result.id, in: Self.recent)
-            model.selection = .list(task.listID)
-            model.selectedTaskIDs = [id]
+            model.open(id, in: task.listID)
         case .showAll(let q): model.search(q)
         case .add(let text): model.activePage.quickAdd(text, toList: nil)
         }

@@ -72,8 +72,7 @@ enum TaskLinks {
         NSApp.activate()
         func show() -> Bool {
             guard let task = model.task(id) else { return false }
-            model.selection = .list(task.listID)
-            model.selectedTaskIDs = [task.id]
+            model.open(task.id, in: task.listID)
             return true
         }
         if show() { return }
