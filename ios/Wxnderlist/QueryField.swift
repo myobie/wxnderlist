@@ -36,10 +36,15 @@ extension Session {
 
     func open(search edit: QueryEdit, typing: Bool = false) {
         searchQuery = ""
-        searchingLists = false
         queryEdit = edit
-        if path != [.search] { path = [.search] }
-        focusQuery = typing
+        func show() {
+            if path != [.search] { path = [.search] }
+            focusQuery = typing
+        }
+        guard searchingLists else { return show() }
+        // The lists' own search closes first: opened over it, a screen keeps the bar it had at the top.
+        searchingLists = false
+        Task { show() }
     }
 
     /// Opens a smart list or a saved search with its field ready to type in.
@@ -201,7 +206,8 @@ struct QueryBar: View {
         VStack(alignment: .leading, spacing: 8) {
             if splitNavigation {
                 row(words, swatch)
-                if !offers.isEmpty { QueryOffers(offers: offers, take: take) }
+                // From the field's own left edge.
+                if !offers.isEmpty { QueryOffers(offers: offers, take: take).padding(.horizontal, -16) }
             } else {
                 if !offers.isEmpty { QueryOffers(offers: offers, take: take).padding(.horizontal, -D.navSide(writing: typing)) }
                 row(words, swatch)

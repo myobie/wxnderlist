@@ -219,4 +219,35 @@ final class PadTests: XCTestCase {
         app.alerts.buttons["Delete"].firstMatch.tap()
         XCTAssert(title("Inbox").waitForExistence(timeout: 10), "not on the Inbox once the list is gone:\n\(app.debugDescription)")
     }
+
+    /// A saved search is in the lists beside its rows; its field is under its name, with the offers below it, and Save keeps a change.
+    @MainActor func testChangingASavedSearch() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's panes")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "WX_SERVER_URL": TouchTests.server,
+            "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+            "WX_ACTIONS": "new-list:Garden; add-to:Garden=Water the roses #plants; add-to:Garden=Prune the hedge #plants; add-to:Garden=Fix the gate; star:Prune the hedge #plants; "
+                + "route:query:#plants; wait:300; query-save:Plants; wait:1000",
+        ]
+        app.launch()
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+        XCTAssert(any("automation-done").waitForExistence(timeout: 60), "the launch didn't finish:\n\(app.debugDescription)")
+        let roses = app.buttons["Water the roses #plants"].firstMatch, field = app.textFields["query"].firstMatch
+        XCTAssert(roses.waitForExistence(timeout: 10) && app.buttons["Remove #plants"].exists, "the search isn't open:\n\(app.debugDescription)")
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plants'")).firstMatch.exists, "it isn't in the lists")
+        XCTAssertLessThan(any("query-field").frame.maxY, roses.frame.minY, "the field isn't above the rows")
+        any("query-field").tap()
+        let starred = any("offer:is:starred")
+        XCTAssert(starred.waitForExistence(timeout: 5), "Starred isn't offered:\n\(app.debugDescription)")
+        picture("pad-search")
+        starred.tap()
+        XCTAssert(roses.waitForNonExistence(timeout: 5), "what it finds didn't change")
+        any("query-save").tap()
+        XCTAssert(any("query-save").waitForNonExistence(timeout: 10), "saved, it still offers Save")
+        XCTAssert(app.buttons["Remove Starred"].exists && field.exists)
+        picture("pad-search-saved")
+    }
 }

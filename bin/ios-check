@@ -1048,9 +1048,9 @@ def list_menu():
     r = launch("list-menu-group-added", route="list:Inbox", actions="group:Inbox=added; wait:500; route:list:Inbox; wait:300", email=email)
     expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
     expect(r["row_lines"] == ["# Today", "Call Sam", "Fence #home", "Milk #shop"], f"by date added: {r['row_lines']}")
-    # Starred groups by list until something else is picked; its ⋯ is Group By alone.
+    # Starred groups by list until something else is picked; its ⋯ is Group By and what it shows.
     r = launch("list-menu-starred", route="smart:starred", actions="star:Milk #shop; star:Call Sam; wait:1500; route:smart:starred; wait:300", email=email)
-    expect(r["list_menu"] == group_items(["None", "List", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"], "List")
+    expect(r["list_menu"] == group_items(["None", "List", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"], "List") + ["-", "Edit What It Shows…"]
            and r["row_lines"] == ["# Inbox", "Call Sam", "Milk #shop"], f"Starred: {r['list_menu']} {r['row_lines']}")
     # A list with only to-dos and no tags: no pill row. Mine: History and Share, and Delete List…, asked first.
     other_email = f"ioscheck-listmenu-trip-{TAG}@example.com"
