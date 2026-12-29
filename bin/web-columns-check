@@ -1,0 +1,94 @@
+#!/usr/bin/python3 -I
+"""Lists side by side on the web, in headless Chrome against a real server: an Option-click on a folder
+opens its lists, none is too narrow, a bit of the next one shows, the row always comes to rest with one at
+the left edge, and an open to-do is in view beside its list.
+
+  make build-core && bin/test-server start && bin/web-columns-check [server]
+"""
+import http.cookiejar, json, os, re, subprocess, sys, tempfile, urllib.parse, urllib.request, uuid
+
+repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+server = sys.argv[1] if len(sys.argv) > 1 else subprocess.check_output([repo + "/bin/test-server", "url"], text=True).strip()
+wx = repo + "/core/.build/debug/wx"
+home = tempfile.mkdtemp(prefix="wx-web-columns-")
+env = {**os.environ, "WX_HOME": home}
+for key in ("WX_PROFILE", "WX_SERVER_URL"): env.pop(key, None)
+out = os.environ.get("WX_CHECK_OUT", tempfile.mkdtemp(prefix="wx-web-columns-out-"))
+failed = []
+
+def check(what, ok, detail=""):
+    print(("ok    " if ok else "FAIL  ") + what + ("" if ok else f"\n      {detail}"), flush=True)
+    if not ok: failed.append(what)
+
+def run(*args):
+    done = subprocess.run([wx, *args], env=env, capture_output=True, text=True, timeout=60)
+    if done.returncode: sys.exit(f"wx {' '.join(args)}: {done.stdout}{done.stderr}")
+    return done.stdout.strip()
+
+jar = http.cookiejar.CookieJar()
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+def get(path):
+    with opener.open(server + path, timeout=20) as r: return r.read().decode()
+def post(path, page, **fields):
+    fields["_csrf_token"] = re.search(r'name="_csrf_token"[^>]*value="([^"]+)"', page)[1]
+    with opener.open(server + path, urllib.parse.urlencode(fields).encode(), timeout=20) as r: return r.read().decode()
+
+email = f"web-columns-{uuid.uuid4().hex[:8]}@example.com"
+run("login", "--dev", "--server", server, "--email", email, "--name", "Ann")
+run("folder", "add", "Family")
+for title in ("Home", "Trip", "Shop", "Work", "Books"):
+    run("list", "add", "--folder", "Family", title)
+    run("add", title, title + " first")
+page = post("/sign_in", get("/sign_in"), email=email)
+code = re.search(r"\b(\d{6})\b", re.sub(r"<[^>]+>", " ", page.split("<main")[1]))[1]
+post("/sign_in/verify", page, email=email, code=code)
+cookie = next(f"{c.name}={c.value}" for c in jar if c.name == "_wx_key")
+
+STEPS = """(async () => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms))
+  const until = async (ok, what) => { for (let i = 0; i < 100; i++) { if (ok()) return; await sleep(50) } throw new Error("never: " + what) }
+  const row = document.querySelector("#pages")
+  const still = async () => { for (let was = NaN, n = 0; n < 6; await sleep(50)) { n = row.scrollLeft === was ? n + 1 : 0; was = row.scrollLeft } }
+  const see = () => { const r = row.getBoundingClientRect(); return {room: Math.round(r.width), active: row.dataset.active, places: row.dataset.places.split(","),
+    pages: [...row.querySelectorAll(":scope > .wx-main, :scope > .wx-detail")].map(p => { const b = p.getBoundingClientRect(); return {name: p.matches(".wx-detail") ? "detail" : p.dataset.place, x: Math.round(b.left - r.left), w: Math.round(b.width)} }).sort((a, b) => a.x - b.x)} }
+  const folder = document.querySelector(".wx-folder"), out = {}
+  folder.dispatchEvent(new MouseEvent("click", {bubbles: true, altKey: true}))
+  await until(() => row.dataset.lists === "5", "five lists"); await sleep(700); await still()
+  out.opened = see()
+  row.scrollTo({left: out.opened.pages[1].x + 40, behavior: "smooth"}); await sleep(200); await still(); await sleep(500)
+  out.scrolled = see()
+  row.scrollTo({left: 99999, behavior: "smooth"}); await sleep(200); await still(); await sleep(500)
+  out.end = see()
+  row.querySelectorAll(":scope > .wx-main")[3].querySelector(".wx-task .wx-title, .wx-task").click()
+  await until(() => row.dataset.at === "3", "the to-do open"); await sleep(700); await still()
+  out.detail = see()
+  return out
+})()"""
+
+shot = os.path.join(out, "web-columns.png")
+done = subprocess.run(["node", repo + "/server/assets/scripts/shot.mjs", f"{server}/app", shot, "3000", STEPS],
+                      env={**os.environ, "WX_SHOT_COOKIE": cookie}, capture_output=True, text=True, timeout=90)
+try: r = json.loads(done.stdout.strip().splitlines()[-1])
+except Exception: sys.exit(f"no result from the page: {done.stdout}{done.stderr}")
+if "detail" not in r: sys.exit(f"the page failed: {r}")
+
+def whole(p, room): return p["x"] >= 15 and p["x"] + p["w"] <= room - 15
+o = r["opened"]
+at = {p["name"]: p for p in o["pages"]}
+check("the folder's five lists are open, the first in use", [p["name"] for p in o["pages"]] == o["places"] and o["active"] == o["places"][0], o)
+check("none is narrower than it may be, and they're all as wide", min(p["w"] for p in o["pages"]) >= 280 and len({p["w"] for p in o["pages"]}) == 1, o)
+check("the first is at the left edge", o["pages"][0]["x"] == 16, o)
+past = next(p for p in o["pages"] if not whole(p, o["room"]))
+check("a bit of the next one shows", 28 <= o["room"] - past["x"] <= 60, o)
+s = r["scrolled"]
+check("scrolled a bit past the second, it rests with the second at the left", s["pages"][1]["x"] == 16, s)
+check("the list in use is one you see", s["active"] == s["places"][1], s)
+e = r["end"]
+check("at the end the last one is whole", e["pages"][-1]["x"] + e["pages"][-1]["w"] == e["room"] - 16, e)
+d = r["detail"]
+names = [p["name"] for p in d["pages"]]
+check("the open to-do is right after its list", names[3:5] == [d["places"][3], "detail"], d)
+check("both are whole", whole(d["pages"][3], d["room"]) and whole(d["pages"][4], d["room"]), d)
+
+print(f"screenshots in {out}")
+sys.exit(1 if failed else 0)

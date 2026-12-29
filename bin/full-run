@@ -198,6 +198,7 @@ def run():
         r.step("converge-sabotage", ["sh", "-c", '"$@" | tee /dev/stderr | grep -q DIVERGED', "sh", *converge, "--runs", "1", "--steps", "10", "--sabotage"])
         r.step("extension-sign-in", ["bin/extension-sign-in-check", r.env["WX_SERVER_URL"]], failed_lines=lines_starting("FAIL"))
         r.step("sign-in-link", ["bin/sign-in-link-check", r.env["WX_SERVER_URL"]], failed_lines=lines_starting("FAIL"))
+        r.step("web-columns", ["bin/web-columns-check", r.env["WX_SERVER_URL"]], failed_lines=lines_starting("FAIL"))
         r.step("web-comment", ["bin/web-comment-check", r.env["WX_SERVER_URL"]], failed_lines=lines_starting("FAIL"))
         r.step("web-paste", ["bin/web-paste-check", r.env["WX_SERVER_URL"]], failed_lines=lines_starting("FAIL"))
         r.step("web-select", ["bin/web-select-check", r.env["WX_SERVER_URL"]], failed_lines=lines_starting("FAIL"))
