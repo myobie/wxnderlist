@@ -17,6 +17,32 @@ struct QueryEditTests {
         #expect(!e.changed && e.query.text == "tag:home")
     }
 
+    @Test func undoIsOfferedOnlyWhenItDoesSomething() {
+        // Its words are in the field, and are what's kept.
+        var e = edit(.saved("s"), "is:starred gate")
+        #expect(!e.undoes && e.typing.text == "gate")
+        e.change { $0.type("gate ") }
+        #expect(!e.undoes)
+        e.change { $0.type("gates") }
+        #expect(e.undoes)
+        e.undo()
+        #expect(!e.undoes && e.query.text == "is:starred gate")
+        e.change { $0.remove(.starred) }
+        #expect(e.undoes)
+        e.keep(e.query)
+        #expect(!e.undoes)
+        var new = edit(.search)
+        #expect(!new.undoes)
+        new.change { $0.type("milk") }
+        #expect(new.undoes)
+        // A pill half written looks for nothing yet, and goes too.
+        new.undo()
+        new.change { $0.type("due:to") }
+        #expect(new.undoes && !new.changed)
+        new.undo()
+        #expect(!new.undoes && new.typing.text.isEmpty)
+    }
+
     @Test func aNewSearchHasNothingToSaveOver() {
         var e = edit(.search)
         e.change { $0.type("due:today milk") }

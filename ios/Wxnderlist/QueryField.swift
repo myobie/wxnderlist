@@ -280,7 +280,7 @@ struct QueryBar: View {
                     // Room to type in while typing; else the pills have the line.
                     .frame(minWidth: typing || !edit.typing.text.isEmpty || edit.query.pills.isEmpty ? 72 : 1, minHeight: QueryPill.height)
             }
-            if edit.changed || !edit.typing.text.isEmpty {
+            if edit.undoes {
                 Button { session.changeQuery(selection) { $0.undo() } } label: {
                     WxImage("xmark", size: .iconSmall).foregroundStyle(swatch.fgSecondary)
                         .frame(width: QueryPill.height, height: QueryPill.height).contentShape(Rectangle())

@@ -193,8 +193,9 @@ struct QueryBar: View {
             HStack(alignment: .bottom, spacing: 8) {
                 HStack(alignment: .top, spacing: 8) {
                     WxImage("magnifyingglass", size: 24).foregroundStyle(Color(css: colors.fgSecondary)).frame(height: 32)
-                    field(edit, words)
-                    if edit.changed || !edit.typing.text.isEmpty {
+                    // The room that's left: without this the field takes the whole width, and pushes the × past the edge.
+                    field(edit, words).frame(maxWidth: .infinity)
+                    if edit.undoes {
                         Button { session.changeQuery(place) { $0.undo() } } label: {
                             WxImage("xmark", size: 16).foregroundStyle(Color(css: colors.fgSecondary)).frame(width: 32, height: 32)
                         }
@@ -207,6 +208,8 @@ struct QueryBar: View {
                 .background(RoundedRectangle(cornerRadius: 25).fill(Color(css: colors.bgRaised)))
                 .overlay(RoundedRectangle(cornerRadius: 25).stroke(Color(css: colors.borderSubtle), lineWidth: 0.5))
                 .shadow(color: Color.black.opacity(colors.dark ? 0.4 : 0.08), radius: 8, y: 2)
+                // As the field in it: Save has its room first.
+                .frame(maxWidth: .infinity)
                 if edit.saves {
                     Button { session.saveQuery(edit) } label: {
                         Text("Save").fontWeight(.semibold).foregroundStyle(Color(css: colors.onButtons))
@@ -281,7 +284,7 @@ struct QueryFieldComposer: ContentComposer {
     }
 
     @Composable func Compose(context: ComposeContext) {
-        WxQueryField(pills, "Search", palette, put, puts, focus, changed, enter, back, remove, focused, context.modifier.fillMaxWidth())
+        WxQueryField(pills, "Search", palette, put, puts, focus, changed, enter, back, remove, focused, context.modifier)
     }
 }
 #endif

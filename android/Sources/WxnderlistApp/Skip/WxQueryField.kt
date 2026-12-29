@@ -38,13 +38,16 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -90,7 +93,11 @@ fun WxQueryField(
                     .padding(horizontal = 11.dp)
             ) {
                 BasicText(
-                    if (stays) label else "$label  ×", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    buildAnnotatedString {
+                        append(label)
+                        if (!stays) withStyle(SpanStyle(color = color(1), fontSize = 17.sp, fontWeight = FontWeight.Normal)) { append("  ×") }
+                    },
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = TextStyle(color = color(0), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 )
             }

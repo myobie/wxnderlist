@@ -798,7 +798,7 @@ struct ListScreen: View {
         List {
             if place.isSearch, open.isEmpty, done.isEmpty {
                 Text(edit?.query.isEmpty == false ? EmptyState.nothingFound : EmptyState.search)
-                    .font(.subheadline).foregroundStyle(Color(css: colors.fgSecondary)).multilineTextAlignment(.center)
+                    .font(.subheadline).fontWeight(.regular).foregroundStyle(Color(css: colors.fgSecondary)).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, minHeight: 120)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)

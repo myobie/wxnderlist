@@ -49,8 +49,15 @@ public struct QueryEdit: Equatable, Sendable {
 
     /// Back to what's kept (a new search: nothing).
     public mutating func undo() {
-        typing.show(kept)
+        typing = QueryTyping(kept)
         fix()
+    }
+
+    /// Whether `undo` has something to take back. Words that are part of what's kept are not.
+    public var undoes: Bool {
+        var back = self
+        back.undo()
+        return changed || back.typing.text != typing.text.trimmingCharacters(in: .whitespaces)
     }
 
     /// It's kept as this now, saved here or on another device. A change you're making stays.
@@ -58,7 +65,10 @@ public struct QueryEdit: Equatable, Sendable {
         guard new != kept else { return }
         let follows = !changed
         kept = new
-        if follows { undo() }
+        guard follows else { return }
+        // What's typed stays when it says the same.
+        typing.show(kept)
+        fix()
     }
 
     /// A smart list keeps what makes it that list.

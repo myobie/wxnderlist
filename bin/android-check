@@ -755,9 +755,13 @@ def search_kept_here():
         tap("ellipsis")
         tap("Save Search…")
         settled("kept (named)", expect=("Save Search", "Starred"))
+        shot("search-named")
         tap("Done")
         settled("kept (saved)", expect=("Starred", "Book the tram"), absent=("Save Search",))
         tap("Remove Starred")
+        # The keyboard was put away: a tap in the field brings it back.
+        tap("Search")
+        time.sleep(1)
         adb("shell", "input", "text", "gate")
         settled("kept (changed)", expect=("Save", "Fix the gate"), absent=("Book the tram",))
         shot("search-changed")
@@ -771,7 +775,10 @@ def search_kept_here():
 def saved_search_deleted():
     """A long press on Home renames it; deleted from its ⋯, it's asked first, and the lists show again without it."""
     def touch():
+        shot("search-lists")
         hold("Garden")
+        time.sleep(1)
+        shot("search-held")
         tap("Rename…")
         settled("deleted (naming)", expect=("Rename",))
         adb("shell", "input", "text", "s")
