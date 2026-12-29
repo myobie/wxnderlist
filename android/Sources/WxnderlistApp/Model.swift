@@ -246,6 +246,8 @@ enum Place: Hashable {
         // A search's changes are gone when you leave it.
         didSet { if path.isEmpty, queryEdit != nil { stopQuery() } }
     }
+    /// The deleted lists and folders of the Trash that show what's in them.
+    var unfoldedInTrash: Set<String> = []
     /// The open search as it's being changed (QueryField.swift); nil: as it's kept.
     var queryEdit: QueryEdit?
     /// Its field shows other words than were typed in it: goes up each time.

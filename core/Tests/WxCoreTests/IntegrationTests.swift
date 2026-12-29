@@ -647,7 +647,7 @@ struct IntegrationTests {
         try await laptop.engine.sync()
         for device in [ann, laptop] {
             let item = try #require(try device.store.trash().first)
-            #expect(item.kind == .list && item.count == 1)
+            #expect(item.kind == .list && item.count == 1 && item.inside.map(\.title) == ["Pack"])
             #expect(try device.store.trash().count == 1)
         }
         try await laptop.engine.putBack(list.id)

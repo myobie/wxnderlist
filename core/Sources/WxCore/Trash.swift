@@ -14,9 +14,20 @@ public struct Trashed: Identifiable, Equatable, Sendable {
     public let task: TaskRecord?
     /// To-dos in a deleted list, lists in a deleted folder. Nil until the server has said.
     public let count: Int?
+    /// The first of them, to read. The rest of the list isn't here.
+    public let inside: [Inside]
     /// When, and who by (nil: deleted before the server kept it).
     public let deletedAt: Date
     public let deletedByID: String?
+
+    /// A to-do (page, link, file) of a deleted list, or a list of a deleted folder: its title, and no more.
+    public struct Inside: Identifiable, Equatable, Sendable, Codable {
+        public let id: String
+        public let title: String
+        /// todo, page, link, file or list.
+        public let kind: String
+        public let done: Bool
+    }
 
     /// Days until it's deleted for good, at least 1; nil when things stay (`days` is nil).
     public func daysLeft(_ days: Int?, now: Date = Date()) -> Int? {
@@ -39,6 +50,8 @@ extension Store {
                 t.column("list_id", .text).indexed()
                 t.column("title", .text).notNull()
                 t.column("count", .integer)
+                /// A deleted list's or folder's `Trashed.Inside`s.
+                t.column("inside", .text)
                 t.column("revision", .integer).notNull()
                 t.column("deleted_at", .text).notNull()
                 t.column("deleted_by_id", .text)
@@ -103,7 +116,7 @@ extension Store {
         let task = (row["object"] as String?).flatMap { try? JSONDecoder().decode(JSONValue.self, from: Data($0.utf8)) }.flatMap { try? TaskRecord.decode($0) }
         if kind == .task, task == nil { return nil }
         return Trashed(id: row["id"], kind: kind, title: row["title"], listID: kind == .task ? row["list_id"] : nil, task: task,
-                       count: row["count"], deletedAt: at, deletedByID: row["deleted_by_id"])
+                       count: row["count"], inside: (row["inside"] as String?).flatMap { try? JSONDecoder().decode([Trashed.Inside].self, from: Data($0.utf8)) } ?? [], deletedAt: at, deletedByID: row["deleted_by_id"])
     }
 
     // MARK: Writing (inside a transaction)
@@ -117,13 +130,13 @@ extension Store {
                        at: at, by: object["deleted_by_id"]?.stringValue, object: object.objectValue, prior: nil)
     }
 
-    static func putInTrash(_ db: Database, id: String, type: Trashed.Kind, listID: String?, title: String, count: Int?, revision: Int,
+    static func putInTrash(_ db: Database, id: String, type: Trashed.Kind, listID: String?, title: String, count: Int?, inside: [Trashed.Inside] = [], revision: Int,
                            at: String, by: String?, object: [String: JSONValue]?, prior: PendingKind?) throws {
         let text = try object.map { String(decoding: try JSONEncoder.wx.encode($0), as: UTF8.self) }
         try db.execute(sql: """
-            INSERT OR REPLACE INTO trash (id, type, list_id, title, count, revision, deleted_at, deleted_by_id, object, prior_pending)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, arguments: [id, type.rawValue, listID, title, count, revision, at, by, text, prior?.rawValue])
+            INSERT OR REPLACE INTO trash (id, type, list_id, title, count, inside, revision, deleted_at, deleted_by_id, object, prior_pending)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, arguments: [id, type.rawValue, listID, title, count, try inside.isEmpty ? nil : String(decoding: JSONEncoder.wx.encode(inside), as: UTF8.self), revision, at, by, text, prior?.rawValue])
     }
 
     /// Gone for good: the to-do and everything in it, but for what still waits to be sent.
@@ -304,9 +317,29 @@ extension SyncEngine {
         for object in reply["objects"]?.arrayValue ?? [] {
             guard let id = object["id"]?.stringValue, let kind = object["type"]?.stringValue.flatMap(Trashed.Kind.init(rawValue:)), kind != .task,
                   let at = object["deleted_at"]?.stringValue else { continue }
-            try Store.putInTrash(db, id: id, type: kind, listID: nil, title: object["title"]?.stringValue ?? "", count: object["count"]?.intValue, revision: 0,
+            try Store.putInTrash(db, id: id, type: kind, listID: nil, title: object["title"]?.stringValue ?? "", count: object["count"]?.intValue,
+                                 inside: (object["items"]?.arrayValue ?? []).compactMap(Trashed.Inside.init), revision: 0,
                                  at: at, by: object["deleted_by_id"]?.stringValue, object: nil, prior: nil)
         }
+    }
+}
+
+extension Trashed.Inside {
+    /// As GET /trash answers.
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.stringValue, let title = json["title"]?.stringValue else { return nil }
+        self.init(id: id, title: title, kind: json["kind"]?.stringValue ?? "todo", done: json["done"]?.boolValue ?? false)
+    }
+
+    /// What a list being deleted here holds, in its order, the completed ones last (the server's `Wx.Trash.lists`).
+    static func tasks(_ db: Database, list id: String, limit: Int) throws -> [Self] {
+        try TaskRecord.filter(Column("list_id") == id).order(Column("completed"), Column("position"), Column("id")).limit(limit).fetchAll(db)
+            .map { Self(id: $0.id, title: $0.title, kind: $0.kind.rawValue, done: $0.completed) }
+    }
+
+    static func lists(_ db: Database, folder id: String, limit: Int) throws -> [Self] {
+        try ListRecord.filter(Column("shared_folder_id") == id).order(Column("position"), Column("id")).limit(limit).fetchAll(db)
+            .map { Self(id: $0.id, title: $0.title, kind: "list", done: false) }
     }
 }
 

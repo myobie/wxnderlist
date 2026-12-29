@@ -345,11 +345,12 @@ enum Automation {
                 // In Today: filter:smart:today=tag:shop.
                 let key = target.hasPrefix("smart:") ? target : list(named: target, session)?.id
                 if let key { session.itemFilters[key] = ItemFilter(id: value); session.version += 1 }
-            case "trash-open", "trash-put-back", "trash-delete":
+            case "trash-open", "trash-fold", "trash-put-back", "trash-delete":
                 // The Trash's rows, as TrashView's buttons do them.
                 if let row = (try? TrashContent.make(session.store))?.rows.first(where: { $0.title == arg }) {
                     switch verb {
                     case "trash-open": session.toggleTrashed(row.id)
+                    case "trash-fold": session.foldTrashed(row.id)
                     case "trash-put-back": session.perform { try await $0.putBack(row.id) }
                     default: session.trashAsk = .init(id: row.id, question: row.deleting)
                     }
@@ -986,7 +987,7 @@ enum Automation {
     static func trash(_ session: Session) -> [String] {
         guard let content = try? TrashContent.make(session.store) else { return [] }
         let open = session.trashed
-        return content.lines(open: open) + (content.rows.first { $0.id == open }.map { $0.lines((try? TrashReading.lines($0.id, session.store)) ?? []) } ?? [])
+        return content.lines(open: open, unfolded: session.unfoldedInTrash) + (content.rows.first { $0.id == open }.map { $0.lines((try? TrashReading.lines($0, session.store)) ?? []) } ?? [])
     }
 
     /// The open view, as the list view has it.

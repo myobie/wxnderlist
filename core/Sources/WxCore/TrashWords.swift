@@ -21,6 +21,9 @@ public enum TrashWords {
         return [place, by.map { "Deleted by \($0.isEmpty ? "you" : $0)" }, left(days: daysLeft)].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// The last line under an unfolded list or folder that has more than is listed; nil when that's all.
+    public static func more(_ count: Int?, listed: Int) -> String? { (count ?? 0) > listed ? "and \((count ?? 0) - listed) more" : nil }
+
     public struct Question: Equatable, Sendable {
         public let ask: String
         public let message: String
@@ -61,11 +64,48 @@ public struct TrashContent: Equatable, Sendable {
         public let canPutBack: Bool
         public let canDelete: Bool
         public let deleting: TrashWords.Question
-        /// Whether what's in it can be read here: a list's or folder's to-dos can't.
+        /// What a deleted list or folder unfolds to: its to-dos or lists, to read. It's put back whole.
+        public let inside: [Inside]
+        /// "and 12 more", after them.
+        public let more: String?
+        /// Whether all that's in it is here: of a list or folder, only the titles are.
         public var reads: Bool { kind == .task }
 
         /// What the item shows when it's open, as lines: the checks of every app read it.
         public func lines(_ reading: [TrashReading.Line]) -> [String] { ["  \(about)"] + reading.map { "  \($0.kind) \($0.text)" } }
+    }
+
+    public struct Inside: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let title: String
+        public let kind: String
+        public let symbol: String
+        public let done: Bool
+    }
+
+    /// A line of the Trash as it's drawn.
+    public enum Line: Identifiable, Equatable, Sendable {
+        /// `unfolded`: nil when there's nothing in it to unfold.
+        case row(Row, unfolded: Bool?)
+        case inside(Inside, of: String)
+        case more(String, of: String)
+
+        public var id: String {
+            switch self {
+            case .row(let row, _): row.id
+            case .inside(let item, let of): "\(of)/\(item.id)"
+            case .more(_, let of): "\(of)/more"
+            }
+        }
+    }
+
+    /// The rows, with what's in the unfolded ones under them.
+    public func drawn(unfolded: Set<String>) -> [Line] {
+        rows.flatMap { row -> [Line] in
+            if row.inside.isEmpty { return [.row(row, unfolded: nil)] }
+            guard unfolded.contains(row.id) else { return [.row(row, unfolded: false)] }
+            return [.row(row, unfolded: true)] + row.inside.map { .inside($0, of: row.id) } + (row.more.map { [.more($0, of: row.id)] } ?? [])
+        }
     }
 
     public let rows: [Row]
@@ -77,9 +117,13 @@ public struct TrashContent: Equatable, Sendable {
     public static let none = TrashContent(rows: [], emptying: nil, nothing: TrashWords.nothing(days: nil))
 
     /// What the list shows, as lines (`open`: the item open beside it).
-    public func lines(open: String?) -> [String] {
-        (rows.isEmpty ? [nothing] : [emptying == nil ? "" : "Empty Trash"]) + rows.map { row in
-            "\(row.title)\(row.left.map { " | \($0)" } ?? "")\(row.canPutBack ? " | put back" : "")\(row.canDelete ? " | delete" : "")\(row.id == open ? " | open" : "")"
+    public func lines(open: String?, unfolded: Set<String> = []) -> [String] {
+        (rows.isEmpty ? [nothing] : [emptying == nil ? "" : "Empty Trash"]) + drawn(unfolded: unfolded).map { line in
+            switch line {
+            case .inside(let item, _): return "    \(item.title)\(item.done ? " | done" : "")"
+            case .more(let text, _): return "    \(text)"
+            case .row(let row, let unfolded): return "\(row.title)\(row.left.map { " | \($0)" } ?? "")\(row.canPutBack ? " | put back" : "")\(row.canDelete ? " | delete" : "")\(row.id == open ? " | open" : "")\(unfolded.map { $0 ? " | unfolded" : " | folded" } ?? "")"
+            }
         }
     }
 
@@ -99,7 +143,9 @@ public struct TrashContent: Equatable, Sendable {
                        about: TrashWords.about(item.kind, list: item.listID.flatMap { lists[$0] }, count: item.count, by: by, daysLeft: left), left: TrashWords.left(days: left),
                        symbol: item.kind == .folder ? "folder" : item.kind == .list ? "list.bullet" : CommandBar.symbol(item: item.task?.kind ?? .todo),
                        canPutBack: can.putBack, canDelete: can.delete,
-                       deleting: TrashWords.deleting(item.kind, title: item.title, count: item.count))
+                       deleting: TrashWords.deleting(item.kind, title: item.title, count: item.count),
+                       inside: item.inside.map { Inside(id: $0.id, title: $0.title, kind: $0.kind, symbol: $0.kind == "list" ? "list.bullet" : CommandBar.symbol(item: TaskRecord.Kind(rawValue: $0.kind) ?? .todo), done: $0.done) },
+                       more: TrashWords.more(item.count, listed: item.inside.count))
         }
         let mine = rows.count(where: \.canDelete)
         return TrashContent(rows: rows, emptying: mine > 0 ? TrashWords.emptying(mine: mine, others: rows.count - mine) : nil, nothing: TrashWords.nothing(days: days))
@@ -122,7 +168,23 @@ public enum TrashReading {
         public let text: String
     }
 
-    public static func lines(_ taskID: String, _ store: Store) throws -> [Line] {
+    /// What a row shows when it's open: an item's page and comments, or the titles of what's in a list or folder.
+    public static func lines(_ row: TrashContent.Row, _ store: Store) throws -> [Line] {
+        if row.kind == .task { return try lines(row.id, store) }
+        var out = row.inside.enumerated().map { n, item in
+            let kind: Line.Kind = switch item.kind {
+            case "todo": .subtask(done: item.done)
+            case "file": .file
+            case "link": .link
+            default: .item(mark: "•", level: 0)
+            }
+            return Line(id: n, kind: kind, text: item.title)
+        }
+        if let more = row.more { out.append(Line(id: out.count, kind: .text, text: more)) }
+        return out
+    }
+
+    static func lines(_ taskID: String, _ store: Store) throws -> [Line] {
         try lines(store.drawPage(taskID: taskID), comments: store.comments(forTask: taskID).map { (store.memberName($0.authorID)?.name ?? "Someone", $0.text) })
     }
 

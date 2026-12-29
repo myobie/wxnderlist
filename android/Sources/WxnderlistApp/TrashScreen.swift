@@ -17,8 +17,8 @@ struct TrashScreen: View {
         let content = session.trash()
         List {
             Section {
-                ForEach(content.rows) { item in
-                    title(item).themedRow(session)
+                ForEach(content.drawn(unfolded: session.unfoldedInTrash)) { line in
+                    drawn(line)
                 }
             } header: {
                 about(content).padding(.bottom, 8)
@@ -40,13 +40,42 @@ struct TrashScreen: View {
         }
     }
 
+    @ViewBuilder func drawn(_ line: TrashContent.Line) -> some View {
+        switch line {
+        case .row(let row, let unfolded): title(row, unfolded: unfolded).themedRow(session)
+        case .inside(let item, _): inside(item).themedRow(session)
+        case .more(let text, _):
+            Text(text).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary)).padding(.leading, 40).themedRow(session)
+        }
+    }
+
+    /// What's in an unfolded list or folder, to read: in from its row, under its title.
+    func inside(_ item: TrashContent.Inside) -> some View {
+        HStack(spacing: 10) {
+            WxImage(item.symbol, size: 16).foregroundStyle(Color(css: session.colors.fgSecondary))
+            Text(item.title).font(.subheadline).fontWeight(.regular).strikethrough(item.done)
+                .foregroundStyle(Color(css: item.done ? session.colors.fgSecondary : session.colors.fgPrimary)).lineLimit(1)
+            Spacer()
+        }
+        .padding(.leading, 40)
+    }
+
     /// One line: what it is, its title, and how long it stays.
-    func title(_ row: TrashContent.Row) -> some View {
+    func title(_ row: TrashContent.Row, unfolded: Bool?) -> some View {
         NavigationLink(value: TrashedRoute(id: row.id)) {
             HStack(spacing: 0) {
                 WxImage(row.symbol, size: 20).foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 28)
                 Text(row.title).foregroundStyle(Color(css: session.colors.fgPrimary)).lineLimit(1)
                     .padding(.leading, 12)
+                if let unfolded {
+                    Button { session.foldTrashed(row.id) } label: {
+                        WxImage("chevron.right.bold.16", size: 15).foregroundStyle(Color(css: session.colors.fgSecondary))
+                            .rotationEffect(.degrees(unfolded ? 90 : 0))
+                            .frame(width: 44, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(unfolded ? "Hide What's in It" : "Show What's in It"))
+                }
                 Spacer()
                 if let left = row.left {
                     Text(left).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary)).lineLimit(1).padding(.leading, 12)
@@ -57,6 +86,7 @@ struct TrashScreen: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button("Open") { session.path.append(TrashedRoute(id: row.id)) }
+            if let unfolded { Button(unfolded ? "Hide What's in It" : "Show What's in It") { session.foldTrashed(row.id) } }
             if row.canPutBack { Button("Put Back") { session.putBack(row) } }
             if row.canDelete { Button("Delete Now…", role: .destructive) { asking = Asking(id: row.id, question: row.deleting) } }
         }
@@ -113,7 +143,7 @@ struct TrashedScreen: View {
     }
 
     func opened(_ row: TrashContent.Row) -> some View {
-        let lines = (try? TrashReading.lines(row.id, session.store)) ?? []
+        let lines = (try? TrashReading.lines(row, session.store)) ?? []
         return VStack(alignment: .leading, spacing: 10) {
             Text(row.title).font(.title3).fontWeight(.bold).foregroundStyle(Color(css: session.colors.fgPrimary))
             HStack(spacing: 8) {
@@ -188,6 +218,10 @@ struct TrashPill: View {
 }
 
 extension Session {
+    func foldTrashed(_ id: String) {
+        if unfoldedInTrash.contains(id) { unfoldedInTrash.remove(id) } else { unfoldedInTrash.insert(id) }
+    }
+
     func putBack(_ row: TrashContent.Row) {
         let id = row.id
         perform { try await $0.putBack(id) }

@@ -180,13 +180,13 @@ public actor SyncEngine {
             guard let list = try ListRecord.fetchOne(db, key: id) else { throw EngineError.notFound(id) }
             let neverSent = try Store.neverSent(db, .list, id)
             if try Store.base(db, .list, id) == nil { try Store.setBase(db, .list, id, try list.json()) }
-            let open = try TaskRecord.filter(Column("list_id") == id).fetchCount(db)
+            let open = try TaskRecord.filter(Column("list_id") == id).fetchCount(db), inside = try Trashed.Inside.tasks(db, list: id, limit: limits.trashInside)
             try Self.removeListLocally(db, id)
             if neverSent {
                 try Store.clearPending(db, .list, id)
             } else {
                 // (Only an owner can: it's in my Trash.)
-                try Store.putInTrash(db, id: id, type: .list, listID: nil, title: list.title, count: open, revision: 0, at: Self.completedTime(), by: userID, object: nil, prior: nil)
+                try Store.putInTrash(db, id: id, type: .list, listID: nil, title: list.title, count: open, inside: inside, revision: 0, at: Self.completedTime(), by: userID, object: nil, prior: nil)
                 try Store.markPending(db, .list, id, .delete)
             }
         }
@@ -425,12 +425,12 @@ public actor SyncEngine {
             guard let folder = try SharedFolderRecord.fetchOne(db, key: id) else { throw EngineError.notFound(id) }
             let neverSent = try Store.neverSent(db, .sharedFolder, id)
             if try Store.base(db, .sharedFolder, id) == nil { try Store.setBase(db, .sharedFolder, id, try folder.json()) }
-            let held = try ListRecord.filter(Column("shared_folder_id") == id).fetchCount(db)
+            let held = try ListRecord.filter(Column("shared_folder_id") == id).fetchCount(db), inside = try Trashed.Inside.lists(db, folder: id, limit: limits.trashInside)
             try Self.removeFolderLocally(db, id)
             if neverSent {
                 try Store.clearPending(db, .sharedFolder, id)
             } else {
-                try Store.putInTrash(db, id: id, type: .folder, listID: nil, title: folder.title, count: held, revision: 0, at: Self.completedTime(), by: userID, object: nil, prior: nil)
+                try Store.putInTrash(db, id: id, type: .folder, listID: nil, title: folder.title, count: held, inside: inside, revision: 0, at: Self.completedTime(), by: userID, object: nil, prior: nil)
                 try Store.markPending(db, .sharedFolder, id, .delete)
             }
         }

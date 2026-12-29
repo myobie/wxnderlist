@@ -50,7 +50,7 @@ defmodule WxWeb.AppLive do
      |> assign(settings: nil, settings_nav: [], loads: 0)
      |> assign(epoch: 0, midnight: nil, view: nil, home: false, item_filter: "all", page_edit: nil, link_others: nil)
      # The Agents smart list's switcher: my agents' to-dos or everyone's ("mine", "everyone").
-     |> assign(agents_scope: "mine", trash_ask: nil, trash_menu: nil)
+     |> assign(agents_scope: "mine", trash_ask: nil, trash_menu: nil, unfolded_in_trash: MapSet.new())
      # The lists open beside the first (`beside`), which of them all the open to-do is in (`at`, 0 the
      # first) and which was used last (`active`, a view). `panes`: each one's process and what it has
      # selected and shown. In a pane itself: `pane`, and `dom`, what its elements' ids begin with.
@@ -559,7 +559,7 @@ defmodule WxWeb.AppLive do
 
   # The item open in the Trash and what's in it to read, while it's there.
   defp trashed(user, %{rows: rows}, id) when is_binary(id) do
-    if row = Enum.find(rows, &(&1.id == id)), do: %{row: row, reading: if(row.kind == "task", do: Wx.TrashContent.reading(user, id), else: [])}
+    if row = Enum.find(rows, &(&1.id == id)), do: %{row: row, reading: if(row.kind == "task", do: Wx.TrashContent.reading(user, id), else: Wx.TrashContent.reading(row))}
   end
 
   defp trashed(_user, _trash, _id), do: nil
@@ -1087,6 +1087,12 @@ defmodule WxWeb.AppLive do
   # A row's menu (right-click on it, from the TrashRows hook).
   def handle_event("trash_menu", %{"id" => id, "x" => x, "y" => y}, socket) when is_number(x) and is_number(y),
     do: {:noreply, assign(socket, trash_menu: %{id: id, x: round(x), y: round(y)})}
+
+  # A deleted list or folder shows what's in it, or hides it.
+  def handle_event("trash_fold", %{"id" => id}, socket) do
+    unfolded = socket.assigns.unfolded_in_trash
+    {:noreply, assign(socket, trash_menu: nil, unfolded_in_trash: if(id in unfolded, do: MapSet.delete(unfolded, id), else: MapSet.put(unfolded, id)))}
+  end
 
   def handle_event("trash_menu_close", _, socket), do: {:noreply, assign(socket, trash_menu: nil)}
 
@@ -4569,7 +4575,7 @@ defmodule WxWeb.AppLive do
           <button phx-click="clear_selection" class="wx-quiet"><.icon name="icon-hero-x-mark" /></button>
         </div>
 
-        <WxWeb.TrashPage.trash :if={@trash} trash={@trash} open={@trashed && @trashed.row.id} menu={@trash_menu} />
+        <WxWeb.TrashPage.trash :if={@trash} trash={@trash} open={@trashed && @trashed.row.id} unfolded={@unfolded_in_trash} menu={@trash_menu} />
         <div :if={is_nil(@trash)} id={@dom <> "rows"} phx-hook="Rows" data-takes={takes?(assigns) && if(match?({:list, _}, @view), do: "place", else: "whole")} data-reorder-in-group={to_string(reorders_in_group?(@view, @sort, @group_by))} data-reorder={to_string(@group_by in [nil, "none"] and ((match?({:list, _}, @view) and @sort in ~w(shared manual)) or @view in [{:smart, "today"}, {:smart, "tomorrow"}]))}>
           <%= if @groups do %>
             <section :for={{{heading, tasks, section}, n} <- Enum.with_index(@groups)} data-section={section} data-drops={to_string(Wx.GroupReorder.between?(smart_kind(@view)) and Wx.Grouping.takes_drops?(section))}>

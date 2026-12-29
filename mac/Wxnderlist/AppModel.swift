@@ -90,6 +90,11 @@ final class AppModel {
         }
     }
 
+    /// The deleted lists and folders that show what's in them (session state).
+    var unfoldedInTrash: Set<String> = [] {
+        didSet { if unfoldedInTrash != oldValue { NotificationCenter.default.post(name: .storeDidChange, object: self) } }
+    }
+
     /// An item is open: the detail pane shows it.
     var showsDetail: Bool { selectedTaskIDs.count == 1 || openInTrash != nil }
 

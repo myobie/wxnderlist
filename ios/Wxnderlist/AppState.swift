@@ -307,6 +307,8 @@ final class Session {
     var showListHistory: String?
     /// What Delete Now or Empty Trash is asking.
     var trashAsk: TrashAsk?
+    /// The deleted lists and folders that show what's in them.
+    var unfoldedInTrash: Set<String> = []
     /// A list's Delete or Leave being asked (its ⋯ ▸ Delete List… / Leave List… / Leave Folder…), by the list's id.
     var askingToLeave: String?
     /// The sharing sheet showing (a list's or a shared folder's), from anywhere.

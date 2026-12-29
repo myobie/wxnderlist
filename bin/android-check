@@ -946,16 +946,22 @@ def trash():
         picture("trash-ask")
         tap("Cancel")
         tap("Put Back")
+        # A deleted list unfolds to what's in it, and folds again.
+        tap("Show What's in It")
+        settled("trash (unfolded)", expect=("Trip", "Pack"))
+        picture("trash-unfolded")
+        tap("Hide What's in It")
     def setup(cli):
         cli("add", "Inbox", "Milk")
         cli("subtask", "add", "Milk", "Oat")
         cli("list", "add", "Trip")
+        cli("add", "Trip", "Pack")
         cli("list", "rm", "Trip")
         cli("rm", "Milk")
     def back(cli):
         titles = wx_titles(cli, "Inbox")
         if titles != ["Milk"]: failures.append(f"trash: after Put Back the Inbox has {titles}")
-    oracle("trash", "trash", setup=setup, touch=putback, expect=("Trip",), absent=("Milk",), check=back)
+    oracle("trash", "trash", setup=setup, touch=putback, expect=("Trip",), absent=("Milk", "Pack"), check=back)
 
 
 def trash_from_another_device():

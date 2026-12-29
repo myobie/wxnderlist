@@ -715,10 +715,10 @@ enum Snapshot {
                     }
                 case "search": model.search(arg)
                 case "trash": model.selection = .trash
-                case "trashOpen", "trashPutBack", "trashDelete":
+                case "trashOpen", "trashFold", "trashPutBack", "trashDelete":
                     // A row's own action, once it's there.
                     if let row = await settle.until({ controller.tasks.trashView?.rootView.content.rows.first { $0.title == arg } }), let shown = controller.tasks.trashView?.rootView {
-                        verb == "trashOpen" ? shown.toggle(row.id) : verb == "trashPutBack" ? shown.putBack(row) : shown.delete(row)
+                        verb == "trashOpen" ? shown.toggle(row.id) : verb == "trashFold" ? shown.fold(row.id) : verb == "trashPutBack" ? shown.putBack(row) : shown.delete(row)
                     }
                 case "trashEmpty": controller.tasks.trashView?.rootView.empty()
                 case "saveSearch": model.saveSearch()

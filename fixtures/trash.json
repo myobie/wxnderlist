@@ -18,6 +18,11 @@
     {"kind": "list", "title": "Trip", "count": 0, "ask": "Delete “Trip” for good?", "message": "You can't undo this."},
     {"kind": "shared_folder", "title": "Home", "count": 2, "ask": "Delete “Home” for good?", "message": "Its 2 lists go with it. You can't undo this."}
   ],
+  "more": [
+    {"count": 112, "listed": 100, "text": "and 12 more"},
+    {"count": 100, "listed": 100, "text": null},
+    {"count": null, "listed": 0, "text": null}
+  ],
   "empty_trash": [
     {"mine": 3, "others": 0, "ask": "Empty the Trash?", "message": "3 things are deleted for good. You can't undo this."},
     {"mine": 1, "others": 0, "ask": "Empty the Trash?", "message": "1 thing is deleted for good. You can't undo this."},

@@ -6,6 +6,7 @@ import GRDB
 /// because the server said no.
 public struct Limits: Sendable {
     public var tasksPerList = 10_000
+    public var trashInside = 100
     public var listsPerPerson = 1_000
     public var commentsPerTask = 2_000
     public var subtasksPerTask = 500

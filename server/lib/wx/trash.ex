@@ -48,9 +48,12 @@ defmodule Wx.Trash do
     end
   end
 
+  @doc "How many things in a deleted list or shared folder the Trash lists under it."
+  def inside_limit, do: Wx.Limits.get(:trash_inside)
+
   # ── Lists and shared folders ─────────────────────────────────────────────
 
-  @doc "The user's deleted lists and shared folders, newest first: only those they own, each with what it held."
+  @doc "The user's deleted lists and shared folders, newest first: only those they own, each with how much it held (`count`) and the first of it (`items`), to read."
   def lists(%User{} = user) do
     lists =
       for {l, n} <- Repo.all(from l in owned_lists(user), left_lateral_join: c in subquery(open_items()), on: true, select: {l, c.n}) do
@@ -62,7 +65,30 @@ defmodule Wx.Trash do
         %{type: "shared_folder", id: f.id, title: f.title, count: n, deleted_at: f.deleted_at, deleted_by_id: f.deleted_by_id}
       end
 
-    Enum.sort_by(lists ++ folders, & &1.deleted_at, {:desc, DateTime})
+    items = Map.merge(first_tasks(Enum.map(lists, & &1.id)), first_lists(Enum.map(folders, & &1.id)))
+    (lists ++ folders) |> Enum.map(&Map.put(&1, :items, items[&1.id] || [])) |> Enum.sort_by(& &1.deleted_at, {:desc, DateTime})
+  end
+
+  # The first to-dos of each list, as the list shows them: its order, the completed ones last.
+  defp first_tasks([]), do: %{}
+
+  defp first_tasks(ids) do
+    first = from t in Task, where: t.list_id == parent_as(:thing).id and is_nil(t.deleted_at), order_by: [t.completed, t.position, t.id], limit: ^inside_limit()
+
+    from(l in Wx.List, as: :thing, where: l.id in ^ids, inner_lateral_join: t in subquery(first), on: true, order_by: [l.id, t.completed, t.position, t.id], select: {l.id, %{id: t.id, title: t.title, kind: t.kind, done: t.completed}})
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  # The lists of each shared folder that went with it.
+  defp first_lists([]), do: %{}
+
+  defp first_lists(ids) do
+    first = from l in Wx.List, where: l.shared_folder_id == parent_as(:thing).id and l.deleted_at == parent_as(:thing).deleted_at, order_by: [l.position, l.id], limit: ^inside_limit()
+
+    from(f in SharedFolder, as: :thing, where: f.id in ^ids, inner_lateral_join: l in subquery(first), on: true, order_by: [f.id, l.position, l.id], select: {f.id, %{id: l.id, title: l.title, kind: "list", done: false}})
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
   defp open_items, do: from(t in Task, where: t.list_id == parent_as(:thing).id and is_nil(t.deleted_at), select: %{n: count()})

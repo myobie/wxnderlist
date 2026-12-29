@@ -22,13 +22,19 @@ struct TrashView: View {
                     title.padding(.horizontal, 4)
                     about(content).padding(.horizontal, 4).padding(.bottom, 10)
                 }
-                ForEach(content.rows) { row in TrashCard(row: row, open: row.id == session.trashed) }
+                ForEach(content.drawn(unfolded: session.unfoldedInTrash)) { line in
+                    switch line {
+                    case .row(let row, let unfolded): TrashCard(row: row, open: row.id == session.trashed, unfolded: unfolded)
+                    case .inside(let item, _): inside(item)
+                    case .more(let text, _): under { Text(verbatim: text).font(.footnote).foregroundStyle(swatch.fgSecondary) }
+                    }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
         .background(swatch.bgBase.ignoresSafeArea())
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: content.rows.map(\.id))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: content.drawn(unfolded: session.unfoldedInTrash).map(\.id))
         .navigationBarBackButtonHidden(true)
         .barTitleWhenScrolled(TrashWords.title)
         .safeAreaInset(edge: .top, spacing: 0) { if splitNavigation { header(content) } }
@@ -66,6 +72,23 @@ struct TrashView: View {
         }
     }
 
+    /// What's in an unfolded list or folder, to read: in from its row, as wide as its title.
+    private func under(@ViewBuilder _ what: () -> some View) -> some View {
+        HStack(spacing: 0) { what(); Spacer(minLength: 0) }
+            .padding(.leading, 44).padding(.trailing, 14)
+            .frame(minHeight: 32)
+    }
+
+    private func inside(_ item: TrashContent.Inside) -> some View {
+        let swatch = session.swatch
+        return under {
+            WxImage(item.symbol, size: 16).foregroundStyle(swatch.fgSecondary).frame(width: 20).padding(.trailing, 8).accessibilityHidden(true)
+            Text(verbatim: item.title).font(.subheadline).strikethrough(item.done)
+                .foregroundStyle(item.done ? swatch.fgSecondary : swatch.fgPrimary).lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func about(_ content: TrashContent) -> some View {
         HStack(spacing: 12) {
             Text(content.nothing).font(.footnote).foregroundStyle(session.swatch.fgSecondary)
@@ -100,6 +123,8 @@ private struct TrashCard: View {
     @Environment(\.opensBeside) private var opensBeside
     let row: TrashContent.Row
     let open: Bool
+    /// Whether what's in it shows under it; nil: there's nothing to show.
+    let unfolded: Bool?
     private var beside: Bool { splitNavigation || opensBeside }
 
     var body: some View {
@@ -107,6 +132,15 @@ private struct TrashCard: View {
         HStack(spacing: 0) {
             WxImage(row.symbol).foregroundStyle(swatch.fgSecondary).frame(width: 44).accessibilityHidden(true)
             Text(verbatim: row.title).font(.subheadline).foregroundStyle(swatch.fgPrimary).lineLimit(1)
+            if let unfolded {
+                Button { session.foldTrashed(row.id) } label: {
+                    HeadingArrow(open: unfolded).foregroundStyle(swatch.fgSecondary)
+                        .frame(width: 44, height: PhoneRow.card).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(unfolded ? "Hide What's in It" : "Show What's in It")
+                .accessibilityIdentifier("trash-fold")
+            }
             Spacer(minLength: 12)
             if let left = row.left {
                 Text(verbatim: left).font(.caption).foregroundStyle(swatch.fgSecondary).lineLimit(1).fixedSize()
@@ -122,6 +156,7 @@ private struct TrashCard: View {
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: D.rowRadius, style: .continuous))
         .contextMenu {
             Button(open ? "Close" : "Open", icon: "doc.text") { session.toggleTrashed(row.id) }
+            if let unfolded { Button(unfolded ? "Hide What's in It" : "Show What's in It", icon: "list.bullet") { session.foldTrashed(row.id) } }
             if row.canPutBack { Button("Put Back", icon: "arrow.uturn.backward") { session.putBack(row) } }
             if row.canDelete {
                 Divider()
@@ -172,7 +207,7 @@ struct TrashedView: View {
     private func goBack() { if let closeDetail { closeDetail.run() } else { dismiss() } }
 
     private func reading(_ row: TrashContent.Row) -> some View {
-        let lines = (try? TrashReading.lines(row.id, session.store)) ?? []
+        let lines = (try? TrashReading.lines(row, session.store)) ?? []
         return VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: row.title).font(DetailFont.font(D.titleSize, .bold, .title3)).foregroundStyle(session.swatch.fgPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -278,6 +313,8 @@ extension Session {
         let list = SideBySide.split(path, isTodo: \.isTodo).left
         path = trashed == id ? list : list + [.trashed(id)]
     }
+
+    func foldTrashed(_ id: String) { unfoldedInTrash.formSymmetricDifference([id]) }
 
     func putBack(_ row: TrashContent.Row) { perform { try await $0.putBack(row.id) } }
     func askToDelete(_ row: TrashContent.Row) { trashAsk = .init(id: row.id, question: row.deleting) }

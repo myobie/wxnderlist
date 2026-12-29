@@ -8,7 +8,8 @@ defmodule Wx.TrashContent do
   alias Wx.Sync.Reads
 
   @doc """
-  `%{rows, emptying, nothing}`. A row is `%{id, kind, item, title, about, left, put_back, delete, deleting}`;
+  `%{rows, emptying, nothing}`. A row is `%{id, kind, item, title, about, left, put_back, delete, deleting, inside, more}`
+  (`inside`: what a deleted list or folder unfolds to, `%{id, title, kind, done}`; `more`: how much isn't listed);
   `emptying` is what Empty Trash asks, nil when there's nothing they may delete for good.
   """
   def make(%User{} = user, now \\ DateTime.utc_now()) do
@@ -19,7 +20,7 @@ defmodule Wx.TrashContent do
 
     items =
       for {t, list_id} <- tasks(Map.keys(lists)) do
-        %{kind: "task", item: t.kind, id: t.id, title: t.title, list_id: list_id, count: nil, deleted_at: t.deleted_at, deleted_by_id: t.deleted_by_id}
+        %{kind: "task", item: t.kind, id: t.id, title: t.title, list_id: list_id, count: nil, deleted_at: t.deleted_at, deleted_by_id: t.deleted_by_id, items: []}
       end
 
     things = for l <- Trash.lists(user), do: Map.merge(l, %{kind: l.type, item: l.type, list_id: nil})
@@ -35,7 +36,8 @@ defmodule Wx.TrashContent do
         {put_back, delete} = if list, do: may[list.id], else: {true, true}
         left = days_left(i.deleted_at, days, now)
         about = TrashWords.about(i.kind, %{list: list && if(list.is_inbox, do: "Inbox", else: list.title), count: i.count, by: by, days_left: left})
-        %{id: i.id, kind: i.kind, item: i.item, title: i.title, about: about, left: TrashWords.left(left), put_back: put_back, delete: delete, deleting: TrashWords.deleting(i.kind, i.title, i.count)}
+        %{id: i.id, kind: i.kind, item: i.item, title: i.title, about: about, left: TrashWords.left(left), put_back: put_back, delete: delete, deleting: TrashWords.deleting(i.kind, i.title, i.count),
+          inside: i.items, more: TrashWords.more(i.count, length(i.items))}
       end
 
     mine = Enum.count(rows, & &1.delete)
@@ -77,6 +79,20 @@ defmodule Wx.TrashContent do
       m = if l.shared_folder_id, do: folders[l.shared_folder_id], else: direct[id]
       {id, {Permissions.can?(m, :write_tasks), Permissions.can?(m, :delete)}}
     end)
+  end
+
+  @doc "What's in a deleted list or folder, to read when it's open: its titles."
+  def reading(%{inside: inside, more: more}) do
+    lines =
+      for i <- inside do
+        case i.kind do
+          "todo" -> %{kind: "subtask", text: i.title, done: i.done}
+          kind when kind in ~w(file link) -> %{kind: kind, text: i.title}
+          _ -> %{kind: "item", text: i.title, mark: "•", level: 0}
+        end
+      end
+
+    if more, do: lines ++ [%{kind: "text", text: more}], else: lines
   end
 
   @doc """

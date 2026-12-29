@@ -16,13 +16,18 @@ struct TrashView: DumpedView {
     let content: TrashContent
     /// The item open beside it.
     let open: String?
+    /// The deleted lists and folders showing what's in them.
+    let unfolded: Set<String>
     let palette: Palette
     let toggle: (String) -> Void
+    let fold: (String) -> Void
     let putBack: (TrashContent.Row) -> Void
     let delete: (TrashContent.Row) -> Void
     let empty: () -> Void
 
-    var dumpText: String { content.lines(open: open).joined(separator: "\n") }
+    var dumpText: String { content.lines(open: open, unfolded: unfolded).joined(separator: "\n") }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func color(_ color: NSColor) -> Color { Color(nsColor: color) }
     private func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> Font { Font(palette.font(size, weight)) }
@@ -37,9 +42,16 @@ struct TrashView: DumpedView {
             .frame(minHeight: 28)
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    ForEach(content.rows) { row in card(row) }
+                    ForEach(content.drawn(unfolded: unfolded)) { line in
+                        switch line {
+                        case .row(let row, let unfolded): card(row, unfolded: unfolded)
+                        case .inside(let item, _): inside(item)
+                        case .more(let text, _): under { Text(text).font(font(13)).foregroundStyle(color(palette.fgSecondary)) }
+                        }
+                    }
                 }
                 .padding(.bottom, 24)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: unfolded)
             }
             .scrollIndicators(.automatic)
         }
@@ -47,11 +59,39 @@ struct TrashView: DumpedView {
         .padding(.trailing, 24)
     }
 
-    private func card(_ row: TrashContent.Row) -> some View {
+    /// What's in an unfolded list or folder, to read: in from its row, as wide as its title.
+    private func under(@ViewBuilder _ what: () -> some View) -> some View {
+        HStack(spacing: 0) { what(); Spacer(minLength: 0) }
+            .padding(.leading, 44).padding(.trailing, 14)
+            .frame(minHeight: 30)
+    }
+
+    private func inside(_ item: TrashContent.Inside) -> some View {
+        under {
+            Image(nsImage: NSImage.icon(item.symbol, pointSize: 13) ?? NSImage())
+                .renderingMode(.template).foregroundStyle(color(palette.fgSecondary)).frame(width: 18).padding(.trailing, 8)
+            Text(item.title).font(font(14)).strikethrough(item.done)
+                .foregroundStyle(color(item.done ? palette.fgSecondary : palette.fgPrimary)).lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func card(_ row: TrashContent.Row, unfolded: Bool?) -> some View {
         HStack(spacing: 0) {
             Image(nsImage: NSImage.icon(row.symbol, pointSize: 16) ?? NSImage())
                 .renderingMode(.template).foregroundStyle(color(palette.fgSecondary)).frame(width: 44)
             Text(row.title).font(font(15)).foregroundStyle(color(palette.fgPrimary)).lineLimit(1)
+            if let unfolded {
+                Button { fold(row.id) } label: {
+                    Image(nsImage: NSImage.icon("chevron.right.bold.16", side: 16) ?? NSImage())
+                        .renderingMode(.template).foregroundStyle(color(palette.fgSecondary))
+                        .rotationEffect(.degrees(unfolded ? 90 : 0))
+                        .frame(width: 30, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(unfolded ? "Hide What's in It" : "Show What's in It")
+                .accessibilityIdentifier("trash-fold")
+            }
             Spacer(minLength: 12)
             if let left = row.left { Text(left).font(font(12)).foregroundStyle(color(palette.fgSecondary)).lineLimit(1).fixedSize() }
         }
@@ -64,6 +104,7 @@ struct TrashView: DumpedView {
         .accessibilityAddTraits(row.id == open ? [.isButton, .isSelected] : .isButton)
         .contextMenu {
             Button(row.id == open ? "Close" : "Open") { toggle(row.id) }
+            if let unfolded { Button(unfolded ? "Hide What's in It" : "Show What's in It") { fold(row.id) } }
             if row.canPutBack { Button("Put Back") { putBack(row) } }
             if row.canDelete {
                 Divider()
@@ -170,7 +211,8 @@ private struct TrashButton: View {
     }
 }
 
-/// The Trash takes the keys once one of its items is clicked: ↑ and ↓ open the one above or below, Esc closes it.
+/// The Trash takes the keys once one of its items is clicked: ↑ and ↓ open the one above or below,
+/// → and ← show and hide what's in a list or folder, Esc closes the item.
 final class TrashHost: NSHostingView<TrashView> {
     override var acceptsFirstResponder: Bool { true }
 
@@ -180,6 +222,8 @@ final class TrashHost: NSHostingView<TrashView> {
         switch event.keyCode {
         case 53: rootView.toggle(ids[at])
         case 125: if at + 1 < ids.count { rootView.toggle(ids[at + 1]) }
+        case 124: if !rootView.content.rows[at].inside.isEmpty, !rootView.unfolded.contains(ids[at]) { rootView.fold(ids[at]) }
+        case 123: if rootView.unfolded.contains(ids[at]) { rootView.fold(ids[at]) }
         case 126: if at > 0 { rootView.toggle(ids[at - 1]) }
         default: super.keyDown(with: event)
         }
@@ -197,12 +241,13 @@ extension TaskListViewController {
         // Put back or deleted for good, here or elsewhere: it isn't open any more.
         if let open = model.openInTrash, !content.rows.contains(where: { $0.id == open }) { model.openInTrash = nil }
         let shown = TrashView(
-            content: content, open: model.openInTrash, palette: model.palette,
+            content: content, open: model.openInTrash, unfolded: model.unfoldedInTrash, palette: model.palette,
             toggle: { [weak self] id in
                 guard let self else { return }
                 model.openInTrash = model.openInTrash == id ? nil : id
                 view.window?.makeFirstResponder(trashView)
             },
+            fold: { [weak self] id in self?.model.unfoldedInTrash.formSymmetricDifference([id]) },
             putBack: { [weak self] row in self?.model.perform { try await $0.putBack(row.id) } },
             delete: { [weak self] row in self?.deleteForGood(row) },
             empty: { [weak self] in self?.emptyTrash(nil) })
@@ -248,7 +293,7 @@ extension TaskDetailViewController {
             return
         }
         drawTheme(model.palette)
-        let shown = TrashedView(row: row, reading: (try? TrashReading.lines(row.id, model.store)) ?? [], palette: model.palette, radius: card.radius,
+        let shown = TrashedView(row: row, reading: (try? TrashReading.lines(row, model.store)) ?? [], palette: model.palette, radius: card.radius,
                                 putBack: { [weak self] in self?.model.perform { try await $0.putBack(row.id) } },
                                 delete: { [weak self] in self?.model.deleteForGood(row) })
         card.isHidden = true

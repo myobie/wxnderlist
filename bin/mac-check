@@ -1497,6 +1497,14 @@ def check_trash():
     r, _ = launch("trash-closed", lambda cli: made(cli, "trashOpen:Milk; wait:500; trashOpen:Milk; wait:500"))
     expect(not r["detail_open"] and r["trash"][1:] == ["Milk | 30 days left | put back | delete"], f"clicked again it's still open: {r['trash']}")
     # A to-do opened after it has its own detail, not the Trash's.
+    # A deleted list unfolds to what's in it, and its own Put Back brings all of it.
+    trip = lambda cli, then: "; ".join([cli("list", "add", "Trip"), cli("add", "Trip", "Pack"), cli("add", "Trip", "Socks"), cli("list", "rm", "Trip"), "wait:1500", "trash:", "wait:500", then])
+    r, _ = launch("trash-list-unfolded", lambda cli: trip(cli, "trashFold:Trip; wait:800"))
+    expect(r["trash"][1:] == ["Trip | 30 days left | put back | delete | unfolded", "    Pack", "    Socks"], f"unfolded, Trip shows {r['trash']}")
+    expect(not r["detail_open"], "unfolding a list opened it")
+    r, _ = launch("trash-list-open", lambda cli: trip(cli, "trashFold:Trip; wait:300; trashFold:Trip; wait:300; trashOpen:Trip; wait:800"))
+    expect(r["trash"][1:] == ["Trip | 30 days left | put back | delete | open | folded"], f"folded again, Trip shows {r['trash']}")
+    expect([l.split()[-1] for l in r["trashed"][1:]] == ["Pack", "Socks"], f"open, Trip reads {r['trashed']}")
     r, _ = launch("trash-then-item", lambda cli: made(cli, "trashOpen:Milk; wait:500; show:Inbox; wait:300; select:Eggs; wait:500"))
     expect(r["detail_open"] and r["trashed"] == [], f"Eggs's pane still shows the Trash's Milk: {r['trashed']}")
     # Put back while it's open, its pane closes; it's in its list, and the Trash leaves the sidebar.

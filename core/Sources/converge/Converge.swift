@@ -915,7 +915,7 @@ struct Harness {
             for object in objects?.arrayValue ?? [] {
                 out["trash/\(object["id"]!.stringValue!)"] = [
                     "type": object["type"] ?? .null, "title": object["title"] ?? .null, "list_id": object["type"] == "task" ? object["list_id"] ?? .null : .null,
-                    "deleted_by_id": object["deleted_by_id"] ?? .null,
+                    "deleted_by_id": object["deleted_by_id"] ?? .null, "inside": object["items"] ?? [],
                 ]
             }
         }

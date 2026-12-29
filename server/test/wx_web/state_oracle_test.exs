@@ -1252,10 +1252,19 @@ defmodule WxWeb.StateOracleTest do
 
     api!(ann, "DELETE", "lists/#{list.id}", %{"revision" => Repo.reload!(list).revision})
     assert assert_fresh(view, conn, trash) =~ "trash-#{list.id}"
+    # It unfolds to what's in it, whether it's open or not.
+    refute has_element?(view, "#trash-list", "Milk")
+    view |> element("#trash-fold-#{list.id}") |> render_click()
+    assert has_element?(view, "#trash-in-#{milk.id}", "Milk")
+    assert has_element?(view, ~s(#trash-fold-#{list.id}[aria-expanded="true"]))
+    refute has_element?(view, "aside.wx-detail")
+    view |> element("#trash-fold-#{list.id}") |> render_click()
+    refute has_element?(view, "#trash-in-#{milk.id}")
     render_click(view, "trash_open", %{"id" => list.id})
     html = assert_fresh(view, conn, trash <> "?task=#{list.id}")
     assert html =~ "List with 1 to-do · Deleted by you"
     refute html =~ "Nothing else in it."
+    assert has_element?(view, "aside.wx-detail", "Milk")
   end
 
   test "the Trash: Put Back, Delete Now and Empty Trash, which ask first", %{conn: conn, ann: ann, list: list, milk: milk} do

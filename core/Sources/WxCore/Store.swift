@@ -531,10 +531,11 @@ public final class Store: Sendable {
             try add(SubtaskRecord.self)
             try add(ItemLinkRecord.self)
             // The Trash: what's in it and who put it there. (Not what never reached the server.)
-            for row in try Row.fetchAll(db, sql: "SELECT id, type, title, list_id, deleted_by_id FROM trash WHERE COALESCE(prior_pending, '') != 'create'") {
+            for row in try Row.fetchAll(db, sql: "SELECT id, type, title, list_id, deleted_by_id, inside FROM trash WHERE COALESCE(prior_pending, '') != 'create'") {
                 out["trash/\(row["id"] as String)"] = [
                     "type": .string(row["type"]), "title": .string(row["title"]), "list_id": (row["list_id"] as String?).map(JSONValue.string) ?? .null,
                     "deleted_by_id": (row["deleted_by_id"] as String?).map(JSONValue.string) ?? .null,
+                    "inside": try (row["inside"] as String?).map { try JSONDecoder().decode(JSONValue.self, from: Data($0.utf8)) } ?? [],
                 ]
             }
             try add(LinkRecord.self)

@@ -1323,6 +1323,10 @@ def trash():
     expect(r["trash"][:3] == ["Empty Trash", "Bread | 30 days left | put back | delete", "Eggs | 30 days left | put back | delete"], f"the Trash shows {r['trash']}")
     expect("  Inbox · Deleted by you · 30 days left" in r["trash"], f"open, Milk doesn't say where it was: {r['trash']}")
     expect("Oat" in r["trash"][-1], f"open, Milk's subtask isn't there to read: {r['trash']}")
+    # A deleted list unfolds to what's in it.
+    cli("list", "add", "Trip"); cli("add", "Trip", "Pack"); cli("list", "rm", "Trip")
+    r = launch("trash-list", route="", actions="route:trash; wait:2000; trash-fold:Trip; wait:800", email=email)
+    expect(r["trash"][1:4] == ["Trip | 30 days left | put back | delete | unfolded", "    Pack", "Bread | 30 days left | put back | delete"], f"unfolded, Trip shows {r['trash']}")
     r = launch("trash-ask", route="trash", actions="wait:1500; trash-put-back:Milk; wait:800; trash-delete:Eggs; wait:1000", email=email)
     expect(r["trash_ask"].startswith("Delete “Eggs” for good?"), f"it asks {r['trash_ask']!r}")
     r = launch("trash-emptied", route="trash", actions="wait:1500; trash-delete:Eggs; trash-yes; wait:1000; trash-empty; trash-yes; wait:1500; route:list:Inbox; wait:500", email=email)

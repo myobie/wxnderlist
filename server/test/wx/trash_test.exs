@@ -139,7 +139,7 @@ defmodule Wx.TrashTest do
       before = Reads.personal(ann)
       delete_list!(ann, list)
 
-      assert [%{type: "list", title: "Trip", count: 1, deleted_by_id: by}] = Trash.lists(ann)
+      assert [%{type: "list", title: "Trip", count: 1, items: [%{title: "Pack", kind: "todo", done: false}], deleted_by_id: by}] = Trash.lists(ann)
       assert by == ann.id
       assert Trash.lists(bob) == []
       # That's how the owner's apps know to ask again.
@@ -227,7 +227,8 @@ defmodule Wx.TrashTest do
     end
 
     test "comes back with the lists it had, not one deleted before", c do
-      assert [%{type: "shared_folder", title: "Home", count: 1}] = Trash.lists(c.ann)
+      # (Shed was deleted before: it isn't the folder's to list.)
+      assert [%{type: "shared_folder", title: "Home", count: 1, items: [%{title: "Garden", kind: "list"}]}] = Trash.lists(c.ann)
       {:ok, _} = Trash.restore_folder(c.ann, c.folder.id)
       assert ids(Reads.lists_in_folder(c.ann, c.folder.id)) == [c.garden.id]
       # That one is in the Trash by itself again.

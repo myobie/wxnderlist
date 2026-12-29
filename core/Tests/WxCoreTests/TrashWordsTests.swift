@@ -8,13 +8,14 @@ import Testing
         struct About: Decodable { let kind: String, list: String?, count: Int?, by: String?, days: Int?, text: String }
         struct Delete: Decodable { let kind: String, title: String, count: Int?, ask: String, message: String }
         struct Empty: Decodable { let mine: Int, others: Int, ask: String, message: String }
+        struct More: Decodable { let count: Int?, listed: Int, text: String? }
         struct Nothing: Decodable { let days: Int?, text: String }
         struct Reading: Decodable {
             struct Line: Decodable, Equatable { let kind: String, text: String, mark: String?, level: Int? }
             let blocks: [PageBlock], lines: [Line]
         }
         let reading: Reading
-        let about: [About], delete: [Delete], empty_trash: [Empty], nothing: [Nothing]
+        let about: [About], delete: [Delete], empty_trash: [Empty], nothing: [Nothing], more: [More]
     }
 
     @Test func words() throws {
@@ -30,6 +31,8 @@ import Testing
             let q = TrashWords.emptying(mine: c.mine, others: c.others)
             #expect(q.ask == c.ask && q.message == c.message)
         }
+        #expect(!f.more.isEmpty)
+        for c in f.more { #expect(TrashWords.more(c.count, listed: c.listed) == c.text) }
         for c in f.nothing { #expect(TrashWords.nothing(days: c.days) == c.text) }
     }
 
@@ -76,6 +79,30 @@ import Testing
     @Test("An item reads as it was: its page, subtasks and comments")
     func reading() throws {
         #expect(try TrashReading.lines("t", store(role: "viewer")).map { [String(describing: $0.kind), $0.text] } == [["subtask(done: true)", "Socks"], [#"comment(by: "Ben Brooks")"#, "Two pairs"]])
+    }
+
+    @Test("A deleted list unfolds to the titles in it, the completed last, and reads as them")
+    func unfolded() async throws {
+        let store = try store(role: "owner")
+        try store.write { db in
+            try db.execute(sql: "DELETE FROM trash")
+            for (id, title, position, done) in [("t1", "Book", "a0", true), ("t2", "Socks", "a2", false), ("t3", "Pack", "a1", false)] {
+                var task = TaskRecord(id: id, revision: 1, listID: "l", title: title, position: position)
+                task.completed = done
+                try task.insert(db)
+            }
+        }
+        let engine = try SyncEngine(store: store, transport: NoServer(), userID: "me")
+        var limits = Limits()
+        limits.trashInside = 2
+        await engine.setLimits(limits)
+        try await engine.deleteList("l")
+        let content = try TrashContent.make(store), row = try #require(content.rows.first)
+        #expect(content.lines(open: nil).last == "Trip | put back | delete | folded")
+        #expect(content.lines(open: nil, unfolded: ["l"]).suffix(4) == ["Trip | put back | delete | unfolded", "    Pack", "    Socks", "    and 1 more"])
+        #expect(try TrashReading.lines(row, store).map(\.text) == ["Pack", "Socks", "and 1 more"])
+        let ids = content.drawn(unfolded: ["l"]).map(\.id)
+        #expect(Set(ids).count == ids.count)
     }
 
     @Test("Automatic shows it when there's something in it")

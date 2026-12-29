@@ -8,6 +8,7 @@ defmodule WxWeb.TrashPage do
 
   attr :trash, :map, required: true
   attr :open, :string, default: nil
+  attr :unfolded, :any, required: true, doc: "ids of the deleted lists and folders that show what's in them"
   attr :menu, :map, default: nil, doc: "the row right-clicked, and where: `%{id, x, y}`"
 
   def trash(assigns) do
@@ -18,13 +19,23 @@ defmodule WxWeb.TrashPage do
         <button :if={@trash.emptying} type="button" id="empty-trash" phx-click="trash_ask" phx-value-id="">Empty Trash</button>
       </div>
       <ul :if={@trash.rows != []} id="trash-list" phx-hook="TrashRows">
-        <li :for={row <- @trash.rows} id={"trash-#{row.id}"} data-trashed={row.id} class={@open == row.id && "wx-trash-open"}>
-          <button type="button" class="wx-trash-row" phx-click="trash_open" phx-value-id={row.id} aria-expanded={to_string(@open == row.id)}>
-            <.icon name={row_icon(row.item)} class="wx-trash-icon" /><span class="wx-trash-title">{row.title}</span><span :if={row.left} class="wx-trash-left">{row.left}</span>
-          </button>
-        </li>
+        <%= for row <- @trash.rows do %>
+          <li id={"trash-#{row.id}"} data-trashed={row.id} class={@open == row.id && "wx-trash-open"}>
+            <div class="wx-trash-row" phx-click="trash_open" phx-value-id={row.id}>
+              <.icon name={row_icon(row.item)} class="wx-trash-icon" />
+              <button type="button" class="wx-trash-title" phx-click="trash_open" phx-value-id={row.id} aria-expanded={to_string(@open == row.id)}>{row.title}</button>
+              <button :if={row.inside != []} type="button" class="wx-trash-fold" id={"trash-fold-#{row.id}"} phx-click="trash_fold" phx-value-id={row.id}
+                      aria-expanded={to_string(MapSet.member?(@unfolded, row.id))} aria-label={fold_label(MapSet.member?(@unfolded, row.id))}><.icon name="icon-chevron-right-bold-16" /></button>
+              <span :if={row.left} class="wx-trash-left">{row.left}</span>
+            </div>
+          </li>
+          <%= if MapSet.member?(@unfolded, row.id) do %>
+            <li :for={i <- row.inside} id={"trash-in-#{i.id}"} class={["wx-trash-in", i.done && "wx-trash-done"]}><.icon name={row_icon(i.kind)} class="wx-trash-icon" /><span>{i.title}</span></li>
+            <li :if={row.inside != [] and row.more} id={"trash-more-#{row.id}"} class="wx-trash-in wx-trash-dim">{row.more}</li>
+          <% end %>
+        <% end %>
       </ul>
-      <.menu :for={row <- @trash.rows} :if={@menu && @menu.id == row.id} row={row} at={@menu} open={@open == row.id} />
+      <.menu :for={row <- @trash.rows} :if={@menu && @menu.id == row.id} row={row} at={@menu} open={@open == row.id} unfolded={MapSet.member?(@unfolded, row.id)} />
     </div>
     """
   end
@@ -62,6 +73,7 @@ defmodule WxWeb.TrashPage do
     <div id={"trash-menu-#{@row.id}"} class="wx-menu wx-row-menu" role="menu" phx-hook="RowMenu" style={"left: #{@at.x}px; top: #{@at.y}px"}
          phx-click-away="trash_menu_close" phx-window-keydown="trash_menu_close" phx-key="Escape">
       <button type="button" role="menuitem" phx-click="trash_open" phx-value-id={@row.id}>{if @open, do: "Close", else: "Open"}</button>
+      <button :if={@row.inside != []} type="button" role="menuitem" phx-click="trash_fold" phx-value-id={@row.id}>{fold_label(@unfolded)}</button>
       <button :if={@row.put_back} type="button" role="menuitem" phx-click="trash_put_back" phx-value-id={@row.id} phx-value-kind={@row.kind}>Put Back</button>
       <hr :if={@row.delete} />
       <button :if={@row.delete} type="button" role="menuitem" class="wx-menu-danger" phx-click="trash_ask" phx-value-id={@row.id}>Delete Now…</button>
@@ -97,6 +109,8 @@ defmodule WxWeb.TrashPage do
     """
 
   defp line(assigns), do: ~H"<p>{@line.text}</p>"
+
+  defp fold_label(unfolded), do: if(unfolded, do: "Hide What's in It", else: "Show What's in It")
 
   defp row_icon("page"), do: "icon-doc-plaintext"
   defp row_icon("link"), do: "icon-link"

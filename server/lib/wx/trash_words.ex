@@ -28,6 +28,9 @@ defmodule Wx.TrashWords do
   @doc "At the end of a row's one line: how long it stays."
   def left(days), do: days && "#{things(days, "day")} left"
 
+  @doc "The last line under an unfolded list or folder that has more than is listed; nil when that's all."
+  def more(count, listed), do: if((count || 0) > listed, do: "and #{count - listed} more")
+
   @doc "What Delete Now asks: `%{ask, message, button}`."
   def deleting(kind, title, count) do
     inside = if kind == "task", do: 0, else: count || 0

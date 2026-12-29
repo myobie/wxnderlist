@@ -620,8 +620,15 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-trash li { border-radius: var(--row-radius); background: var(--bg-raised); color: var(--fg-primary); }
 .wx-trash-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 7px 14px 7px 13px; text-align: left; cursor: pointer; }
 .wx-trash-icon { flex: none; width: 18px; height: 18px; color: var(--fg-secondary); }
-.wx-trash-title { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wx-trash li.wx-trash-open { background: var(--bg-selected); }
-.wx-trash-left { flex: none; font-size: 12px; color: var(--fg-secondary); }
+.wx-trash-title { flex: 0 1 auto; min-width: 0; text-align: left; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wx-trash li.wx-trash-open { background: var(--bg-selected); }
+/* What's in an unfolded list or folder: in from its row, under its title, and not a card. */
+.wx-trash-fold { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin: 0 0 0 -10px; color: var(--fg-secondary); } .wx-trash-fold [class*=icon-] { width: 14px; height: 14px; }
+.wx-trash-fold[aria-expanded=true] [class*=icon-] { transform: rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) { .wx-trash-fold [class*=icon-] { transition: transform .2s ease-in-out; } }
+.wx-trash li.wx-trash-in { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 14px 0 43px; font-size: 14px; background: transparent; }
+.wx-trash-in .wx-trash-icon { width: 16px; height: 16px; } .wx-trash-in > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wx-trash li.wx-trash-dim { color: var(--fg-secondary); font-size: 13px; }
+.wx-trash-left { flex: none; margin-left: auto; font-size: 12px; color: var(--fg-secondary); }
 /* An open one: a to-do's card, its title and buttons where a to-do's title and When/Who are. */
 .wx-app .wx-trashed .wx-card-body { padding-top: 16px; } .wx-trashed h1 { margin: 0; padding: 0 6px; font-size: 18px; line-height: 24px; font-weight: 700; overflow-wrap: anywhere; user-select: text; }
 .wx-trashed .wx-trash-buttons { padding: 0 6px; margin-top: 8px; } .wx-trash-about { margin: 12px 0 16px; padding: 0 6px; font-size: 12px; color: var(--fg-secondary); }

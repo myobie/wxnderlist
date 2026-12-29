@@ -8,6 +8,11 @@ defmodule Wx.TrashContentTest do
 
   @fixture "../fixtures/trash.json" |> File.read!() |> Jason.decode!()
 
+  defp put_limits(limits) do
+    Application.put_env(:wxnderlist, :limits, Map.new(limits))
+    on_exit(fn -> Application.delete_env(:wxnderlist, :limits) end)
+  end
+
   defp api!(user, method, path, params) do
     {:ok, reply} = Router.call(method, path, params, user)
     reply
@@ -17,6 +22,7 @@ defmodule Wx.TrashContentTest do
     for c <- @fixture["about"], do: assert(TrashWords.about(c["kind"], %{list: c["list"], count: c["count"], by: c["by"], days_left: c["days"]}) == c["text"])
     for c <- @fixture["delete"], do: assert(%{ask: c["ask"], message: c["message"], button: "Delete Now"} == TrashWords.deleting(c["kind"], c["title"], c["count"]))
     for c <- @fixture["empty_trash"], do: assert(%{ask: c["ask"], message: c["message"], button: "Empty Trash"} == TrashWords.emptying(c["mine"], c["others"]))
+    for c <- @fixture["more"], do: assert(TrashWords.more(c["count"], c["listed"]) == c["text"])
     for c <- @fixture["nothing"], do: assert(TrashWords.nothing(c["days"]) == c["text"])
   end
 
@@ -55,6 +61,26 @@ defmodule Wx.TrashContentTest do
     assert TrashContent.make(dan).rows == []
     assert TrashContent.reading(dan, milk.id) == []
     refute TrashContent.shown?(dan, "auto")
+  end
+
+  test "a deleted list or folder unfolds to the titles in it, and reads as them" do
+    ann = user!("ann")
+    list = list!(ann, "Trip")
+    put_limits(trash_inside: 2)
+    done = task!(ann, list, "Book", %{"position" => "a0"})
+    task!(ann, list, "Socks", %{"position" => "a2"})
+    task!(ann, list, "Pack", %{"position" => "a1"})
+    api!(ann, "PUT", "tasks/#{done.id}", %{"revision" => Repo.reload!(done).revision, "completed" => true})
+    api!(ann, "DELETE", "lists/#{list.id}", %{"revision" => Repo.reload!(list).revision})
+
+    assert %{rows: [row]} = TrashContent.make(ann)
+    assert Enum.map(row.inside, &{&1.title, &1.done}) == [{"Pack", false}, {"Socks", false}]
+    assert row.more == "and 1 more"
+    assert [%{kind: "subtask", text: "Pack", done: false}, %{text: "Socks"}, %{kind: "text", text: "and 1 more"}] = TrashContent.reading(row)
+
+    put_limits(trash_inside: 100)
+    assert %{rows: [%{more: nil, inside: inside}]} = TrashContent.make(ann)
+    assert Enum.map(inside, &{&1.title, &1.done}) == [{"Pack", false}, {"Socks", false}, {"Book", true}]
   end
 
   test "a deleted list is one row, its owner's" do

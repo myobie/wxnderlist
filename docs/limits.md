@@ -8,6 +8,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 |---|---|
 | To-dos in a list (done ones count) | 10,000. Completing a repeating to-do needs room for its next one. |
 | Things from one list the Trash shows (`trash_per_list`) | 500, the newest |
+| To-dos of a deleted list, or lists of a deleted folder, that unfold under it in the Trash (`trash_inside`) | 100, the first; then "and 12 more" |
 | Lists a person has | 1,000 |
 | Lists in a shared folder | 500 |
 | Folders a person has | 200 |
