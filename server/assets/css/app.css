@@ -1717,7 +1717,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-dialog .wx-dialog-close::after { content: ""; position: absolute; inset: -5px; }
   .wx-share-sheet .wx-dialog-close { position: absolute; }
   .wx-dialog button:not(.wx-dialog-close, .wx-act-link), .wx-share-sheet .wx-invite-link button, .wx-share-sheet .wx-share-foot button { min-height: 44px; }
-  .wx-app .wx-share-more summary { width: 44px; height: 44px; margin-right: -8px; }
+  .wx-app .wx-share-more:not(.wx-share-agents) summary { width: 44px; height: 44px; margin-right: -8px; }
+  .wx-app .wx-share-agents summary.wx-share-add { min-height: 44px; }
   .wx-share-more .wx-menu { top: 42px; }
   .wx-share-more .wx-menu button { font-size: 16px; }
   .wx-share-group > .wx-share-row { min-height: 52px; }

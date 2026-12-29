@@ -1940,6 +1940,46 @@ final class TouchTests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "the app quit")
     }
 
+    /// Share ▸ Add an Agent ▸ New Agent…: a name, then its page asks to add it to that list; Add, and it's on it.
+    @MainActor func testANewAgentFromAListsShareSheet() {
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "WX_SERVER_URL": Self.server,
+            "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+            "WX_ACTIONS": "new-list:Harbour; route:list:Harbour",
+            "WX_NO_ANIMATIONS": "1",
+        ]
+        app.launch()
+        waitForAutomation(app)
+        func shot(_ name: String) {
+            if let dir = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {
+                try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+            }
+        }
+        let share = app.buttons["Share"].firstMatch
+        if !share.waitForExistence(timeout: 5) { app.buttons["List options"].firstMatch.tap(); app.buttons["Share…"].firstMatch.tap() } else { share.tap() }
+        let add = app.descendants(matching: .any)["addAgent"].firstMatch
+        XCTAssert(add.waitForExistence(timeout: 15), "no Add an Agent in the Share sheet:\n\(app.debugDescription)")
+        shot("share")
+        add.tap()
+        app.buttons["New Agent…"].firstMatch.tap()
+        let name = app.textFields["new-agent-name"].firstMatch
+        XCTAssert(name.waitForExistence(timeout: 15), "New Agent… didn't open Add Agent:\n\(app.debugDescription)")
+        name.tap()
+        name.typeText("Robin")
+        app.buttons["Add Agent"].firstMatch.tap()
+        let copy = app.buttons["agent-copy-watch-prompt"].firstMatch
+        XCTAssert(copy.waitForExistence(timeout: 20), "no setup prompt on the new agent's page:\n\(app.debugDescription)")
+        shot("new-agent")
+        let asked = app.staticTexts["agent-confirm-place"].firstMatch, yes = app.buttons["Add"].firstMatch
+        for _ in 0..<4 { guard !(asked.exists && yes.isHittable) else { break }; app.swipeUp() }
+        XCTAssert(asked.label.contains("Harbour"), "it doesn't ask to add it to Harbour:\n\(app.debugDescription)")
+        shot("new-agent-asks")
+        yes.tap()
+        XCTAssert(app.buttons["Remove Robin from Harbour"].waitForExistence(timeout: 20), "it isn't on Harbour:\n\(app.debugDescription)")
+        shot("new-agent-on")
+    }
+
     // MARK: - The page's blocks
 
     /// Opens "stamps", whose page is "Before", a subtask "Buy milk", then "After".
