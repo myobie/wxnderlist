@@ -73,6 +73,22 @@ import XCTest
         XCTAssertNil(session.chat.pointed)
     }
 
+    /// No banner for what's in front of you: the chat with nothing over it.
+    func testWhetherAChatIsLookedAt() {
+        XCTAssertFalse(session.looksAtChat(list))
+        session.openChat(list)
+        XCTAssertTrue(session.looksAtChat(list))
+        XCTAssertFalse(session.looksAtChat(other))
+        session.sharing = .list(list)
+        XCTAssertFalse(session.looksAtChat(list))
+        session.sharing = nil
+        session.showActivity = true
+        XCTAssertFalse(session.looksAtChat(list))
+        session.showActivity = false
+        session.path.append(.task("t"))
+        XCTAssertFalse(session.looksAtChat(list))
+    }
+
     // MARK: Writing
 
     func testWhatIsHalfWrittenStaysWithItsList() async throws {

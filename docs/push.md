@@ -41,7 +41,10 @@ In the apps, WxCore's `SocketTransport` holds the device (`registerPush`,
 A build signed without the push entitlement (`SIGN=local`) gets no token, and Settings
 says "Not available in this build". When Apple refuses a token for another reason it
 says "Couldn't turn on", with a button to try again (`PushSetting`).
-A tap on a push opens the to-do (or its list, if the to-do hasn't synced yet).
+A tap on a push opens the to-do (or its list, if the to-do hasn't synced yet). One about a
+list's chat has a `list_id` and no `task_id`, and opens the chat (`TappedNotification` in WxCore).
+While that chat is in front of you no banner shows, and reading it takes its pushes out of
+Notification Center.
 
 **Environment** comes from how the app was signed, not `#if DEBUG`: a
 development-signed build (Xcode, or `make ios-device` onto a phone, even a Release

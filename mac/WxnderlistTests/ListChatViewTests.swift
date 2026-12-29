@@ -531,6 +531,19 @@ import Testing
         #expect(!model.chatOpen)
     }
 
+    /// As a tapped notification does: from another list, and over an open to-do.
+    @Test func openingItFromElsewhere() async throws {
+        let tent = try await model.engine.createTask(listID: list, title: "Pack the tent").id
+        model.selection = .list(home)
+        model.open(chat: list)
+        await turn()
+        #expect(model.selection == .list(list) && model.openChat == list && detail.showsChat)
+        model.selectedTaskIDs = [tent]
+        model.open(chat: list)
+        await turn()
+        #expect(model.openChat == list && model.selectedTaskIDs.isEmpty && detail.showsChat)
+    }
+
     // MARK: Beside the people, and from the add field
 
     @Test func whatsNewShowsBesideThePeopleUntilItsRead() async throws {

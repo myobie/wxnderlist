@@ -465,6 +465,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         guard markedThrough != pane.messages.last?.id else { return }
         markedThrough = pane.messages.last?.id
         model.perform { try await $0.markChatRead(list: id) }
+        Notifications.shared.chatRead(id)
     }
 
     lazy var isLookedAt: () -> Bool = { [weak self] in self?.window != nil && (NSApp.isActive || Checks.running) }

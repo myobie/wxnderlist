@@ -42,6 +42,11 @@ import WxCore
 extension Session {
     func hasChat(_ listID: String) -> Bool { (try? store.hasChat(list: listID)) == true }
 
+    /// This list's chat is what shows, with no to-do and no sheet over it.
+    func looksAtChat(_ listID: String) -> Bool {
+        path.last == .chat(listID) && sharing == nil && !showSettings && !showActivity && !showCommandBar && reporting == nil
+    }
+
     /// The list with its chat open: over it, or beside it where there's room.
     func openChat(_ listID: String) {
         guard hasChat(listID) else { return }

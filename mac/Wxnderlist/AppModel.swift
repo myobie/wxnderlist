@@ -529,6 +529,12 @@ final class AppModel {
         }
     }
 
+    /// Opens a list with its chat, from a notification.
+    func open(chat listID: String) {
+        if selection != .list(listID) { selection = .list(listID) }
+        chatOpen = true
+    }
+
     /// The list whose chat could open here; nil for one without (the Inbox, a server without chats).
     var chatList: String? {
         guard case .list(let id)? = selection, (try? store.hasChat(list: id)) == true else { return nil }

@@ -6,7 +6,7 @@ import WxCore
 /// live under the user) are the source of truth; after every change this
 /// reconciles what's scheduled with them, so a reminder set on the phone rings
 /// on the Mac too, even with the socket closed. Clicking one, or a push about a
-/// to-do (docs/push.md), opens the to-do.
+/// to-do or a list's chat (docs/push.md), opens that.
 final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Notifications()
     weak var model: AppModel?
@@ -131,34 +131,51 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        // The chat it's about is in front of you: it's there already.
+        let list = NotificationSubject(notification.request.content.userInfo).flatMap { $0.isChat ? $0.listID : nil }
+        if let list, await MainActor.run(body: { Self.showsChat(list) }) { return [] }
+        return [.banner, .sound]
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        guard let taskID = info["task_id"] as? String else { return }
-        let listID = info["list_id"] as? String
+        guard let subject = NotificationSubject(response.notification.request.content.userInfo) else { return }
         await MainActor.run {
-            pending = (taskID, listID, Date())
+            pending = TappedNotification(subject)
             openPending()
             NSApp.activate()
         }
     }
 
-    /// A tapped notification not opened yet: it launched the app before an
-    /// account was open, or it's a push (docs/push.md) about a to-do that
-    /// hasn't synced (its list opens meanwhile). Tried again after each change,
-    /// for a minute.
-    private var pending: (taskID: String, listID: String?, at: Date)?
+    /// This list's chat is what you're looking at: open in the window in front, with nothing over it.
+    @MainActor static func showsChat(_ listID: String) -> Bool {
+        guard NSApp.isActive, let window = NSApp.keyWindow, window.attachedSheet == nil, let main = window.windowController as? MainWindowController else { return false }
+        return main.model.pages.contains { $0.openChat == listID }
+    }
+
+    /// The list's chat was read: what's still in Notification Center about it goes.
+    @MainActor func chatRead(_ listID: String) {
+        // (Only once the app itself runs, not in a test.)
+        guard model != nil else { return }
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let read = delivered.filter { NotificationSubject($0.request.content.userInfo)?.isAbout(chat: listID) == true }.map(\.request.identifier)
+            if !read.isEmpty { center.removeDeliveredNotifications(withIdentifiers: read) }
+        }
+    }
+
+    /// Not opened yet: tried again after each change.
+    private var pending: TappedNotification?
 
     func openPending() {
-        guard let p = pending, let model else { return }
-        if let task = model.task(p.taskID) {
-            model.open(p.taskID, in: task.listID)
-            pending = nil
-        } else {
-            if let listID = p.listID, model.list(listID) != nil, model.selection != .list(listID) { model.selection = .list(listID) }
-            if Date().timeIntervalSince(p.at) > 60 { pending = nil }
+        guard var tapped = pending, let model else { return }
+        let (place, done) = tapped.next(in: model.store)
+        // (Before going there: that can ask again.)
+        pending = done ? nil : tapped
+        switch place {
+        case .task(let id, let list): model.open(id, in: list)
+        case .chat(let list): model.open(chat: list)
+        case .list(let list): if model.selection != .list(list) { model.selection = .list(list) }
+        case nil: break
         }
     }
 }

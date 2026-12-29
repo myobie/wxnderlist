@@ -87,7 +87,7 @@ struct ListChatView: View {
         #endif
         // Everything here is seen while it's in front of you.
         .onChange(of: Seen(last: pane.messages.last?.id, unread: pane.firstUnread != nil && inFront), initial: true) { _, seen in
-            if seen.unread { let id = listID; session.perform { try await $0.markChatRead(list: id) } }
+            if seen.unread { let id = listID; session.perform { try await $0.markChatRead(list: id) }; Notifications.shared.chatRead(id) }
         }
         // VoiceOver says a message that comes in while the chat is open, once.
         .onChange(of: pane.messages.last?.id) { before, now in
@@ -106,7 +106,7 @@ struct ListChatView: View {
 
     /// The chat is what's looked at: no to-do over it, no sheet, and the app is active.
     private var inFront: Bool {
-        session.path.last == .chat(listID) && scenePhase == .active && session.sharing == nil && !session.showSettings
+        scenePhase == .active && session.looksAtChat(listID)
     }
 
     private func late(_ pane: ChatPane) -> Bool {
