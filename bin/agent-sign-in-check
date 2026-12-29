@@ -71,6 +71,11 @@ try:
     agents = run("agent", "list", "-p", "me")[1]
     check("the agent is theirs", "Claude for Wx" in agents, agents)
     check("and works with it", run("agent", "queue", "-p", "claude")[0] == 0, run("agent", "queue", "-p", "claude")[1])
+    # The setup prompt's proof that it works: on no list yet, it makes one (the person's), with a to-do in it.
+    made = run("list", "add", "-p", "claude", "My agent"), run("add", "-p", "claude", "My agent", "👋 I'm connected")
+    check("it can make a list and a to-do in it", all(m[0] == 0 for m in made), str(made))
+    seen = run("tasks", "-p", "me", "My agent")[1]
+    check("which the person sees in their own lists", "I'm connected" in seen, seen)
 
     again = Login("claude", "claude for wx")
     _, page = person.get("/connect/" + again.code)
