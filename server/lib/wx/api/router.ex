@@ -53,6 +53,7 @@ defmodule Wx.Api.Router do
   # What a request counts against (docs/limits.md, "Rate limits").
   defp rate("POST", ["tasks"], _params), do: {:task, 1}
   defp rate("POST", ["comments"], _params), do: {:comment, 1}
+  defp rate("POST", ["messages"], _params), do: {:message, 1}
   defp rate("POST", ["reports"], _params), do: {:report, 1}
   defp rate("POST", ["diagnostics"], _params), do: {:diagnostic, 1}
   # Adding your own agent invites nobody (it joins at once, and only your agents can be added).
@@ -450,6 +451,11 @@ defmodule Wx.Api.Router do
     defp route("DELETE", [unquote(path), id], params, user), do: write(Wx.ListItems.delete(user, unquote(type), id, params))
   end
 
+  # A list's chat (Wx.Messages). Off, there are no such routes.
+  defp route(method, ["messages" | rest] = segments, params, user) do
+    if Wx.Messages.on?(), do: messages(method, rest, params, user), else: no_route(method, segments)
+  end
+
   # Several settings at once, all or none (choosing a theme writes the theme and the font kept).
   defp route("PUT", ["settings"], %{"settings" => items}, user), do: write(Wx.UserItems.write_settings(user, items))
 
@@ -579,7 +585,16 @@ defmodule Wx.Api.Router do
   defp route("PUT", ["list_memberships", id], params, user), do: write(Memberships.update(user, id, params))
   defp route("DELETE", ["list_memberships", id], params, user), do: write(Memberships.delete(user, id, params))
 
-  defp route(method, segments, _params, _user) do
+  defp route(method, segments, _params, _user), do: no_route(method, segments)
+
+  defp messages("GET", ["revisions"], %{"list_id" => list_id}, user), do: {:ok, %{revisions: Wx.Messages.revisions(user, list_id)}}
+  defp messages("GET", [], params, user), do: many(Wx.Messages.by_ids(user, ids(params)))
+  defp messages("POST", [], params, user), do: write(Wx.Messages.create(user, params))
+  defp messages("PUT", [id], params, user), do: write(Wx.Messages.update(user, id, params))
+  defp messages("DELETE", [id], params, user), do: write(Wx.Messages.delete(user, id, params))
+  defp messages(method, rest, _params, _user), do: no_route(method, ["messages" | rest])
+
+  defp no_route(method, segments) do
     {:error, 404, %{error: "no_route", message: "#{method} /#{Enum.join(segments, "/")}"}}
   end
 

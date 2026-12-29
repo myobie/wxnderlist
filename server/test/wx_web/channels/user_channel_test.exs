@@ -140,6 +140,13 @@ defmodule WxWeb.UserChannelTest do
       assert joined.() == %{push: false}
     end
 
+    test "the join says when lists have a chat", %{ann: ann} do
+      on_exit(fn -> Application.delete_env(:wxnderlist, :list_chat) end)
+      Application.put_env(:wxnderlist, :list_chat, true)
+      {:ok, socket} = connect(WxWeb.UserSocket, %{"token" => Wx.Accounts.issue_token(ann)})
+      assert {:ok, %{push: false, list_chat: true}, _} = subscribe_and_join(socket, "user:#{ann.id}", %{})
+    end
+
     test "registering this sign-in's device, and the join saying whether the server pushes", %{ann: ann} do
       token = Wx.Accounts.issue_token(ann)
       {:ok, socket} = connect(WxWeb.UserSocket, %{"token" => token})

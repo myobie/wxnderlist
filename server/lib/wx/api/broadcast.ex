@@ -18,7 +18,7 @@ defmodule Wx.Api.Broadcast do
   alias Wx.Sync.Result
 
   @event "change"
-  @list_children [Task, Wx.Note, Wx.Comment, Wx.Attachment, Wx.Subtask, Wx.ItemLink, Wx.Link, Wx.Page]
+  @list_children [Task, Wx.Note, Wx.Comment, Wx.Attachment, Wx.Subtask, Wx.ItemLink, Wx.Link, Wx.Page, Wx.Message]
 
   def topic(user_id), do: "user:#{user_id}"
 
@@ -94,7 +94,7 @@ defmodule Wx.Api.Broadcast do
 
   def event, do: @event
 
-  # To-dos and their notes, comments and files: only for people who can read the list.
+  # To-dos and their notes, comments and files, and chat messages: only for people who can read the list.
   defp visible_form(%{__struct__: s, list_id: list_id} = row, user_id, readable) when s in @list_children do
     if MapSet.member?(readable, {user_id, list_id}), do: Json.encode(row), else: Json.gone(row)
   end

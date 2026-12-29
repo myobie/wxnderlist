@@ -17,7 +17,8 @@ defmodule WxWeb.UserChannel do
   `%{token, platform: "ios" | "macos", environment: "sandbox" | "production",
   bundle_id}` registers this sign-in's device (reply `%{push: true}`, or
   `%{push: false}` when the server doesn't send pushes);
-  `"push_device_remove"` forgets it. The join reply says `%{push: bool}`.
+  `"push_device_remove"` forgets it. The join reply says `%{push: bool}`, and
+  `list_chat: true` when lists have a chat (`Wx.Messages`).
   `"in_use"`, which older apps send, is answered and ignored.
   """
 
@@ -34,7 +35,7 @@ defmodule WxWeb.UserChannel do
     if user_id == socket.assigns.user.id do
       # A process group, so every machine in the cluster sees it (it leaves when the channel ends).
       :pg.join(Wx.Online, user_id, self())
-      {:ok, Map.merge(%{push: Wx.Push.enabled?()}, Wx.SelfHosted.restored()), assign(socket, in_flight: 0, queue: :queue.new())}
+      {:ok, %{push: Wx.Push.enabled?()} |> Map.merge(Wx.SelfHosted.restored()) |> Map.merge(Wx.Messages.joined()), assign(socket, in_flight: 0, queue: :queue.new())}
     else
       {:error, %{reason: "unauthorized"}}
     end

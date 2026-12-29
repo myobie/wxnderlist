@@ -10,12 +10,14 @@ defmodule Wx.ListPreference do
     field :manual_order, {:array, :binary_id}, default: []
     # What the list is grouped by (Wx.Grouping.choices(nil)); nil is its default.
     field :group_by, :string
+    # The last message this person has seen in the list's chat (Wx.Messages).
+    field :chat_read_through_id, :binary_id
     synced_fields()
   end
 
   def changeset(pref, attrs) do
     pref
-    |> cast(attrs, [:sort, :manual_order, :group_by])
+    |> cast(attrs, [:sort, :manual_order, :group_by, :chat_read_through_id])
     |> validate_required([:sort])
     |> validate_inclusion(:sort, Wx.ListSort.values())
     |> validate_inclusion(:group_by, Wx.Grouping.choices(nil))
@@ -67,7 +69,7 @@ defmodule Wx.Preferences do
       Result.transact(fn ->
         with {:ok, pref} <- locked_own(user, id),
              :ok <- Params.check_revision(pref, base),
-             {:ok, _} <- pref |> ListPreference.changeset(Map.take(params, ["sort", "manual_order", "group_by"])) |> update_row() do
+             {:ok, _} <- pref |> ListPreference.changeset(Map.take(params, ["sort", "manual_order", "group_by", "chat_read_through_id"])) |> update_row() do
           users = Tree.bump(%{list_preferences: [id], users: [user.id]})
           pref = Repo.get!(ListPreference, id)
           %Result{value: pref, changes: [pref], users: users}
