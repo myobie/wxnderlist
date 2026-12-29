@@ -1759,6 +1759,16 @@ final class TaskTableView: NSTableView {
         let wasOnlySelection = plain && event.clickCount == 1 && clicked >= 0 && selectedRowIndexes == IndexSet(integer: clicked)
         if clicked < 0, plain { return click(row: -1) }
         pendingDeselect?.cancel()
+        // A #tag in the title is a link. The table gets the clicks on its rows' text, not the row. Held and moved, it's a drag.
+        if plain, event.clickCount == 1, clicked >= 0, let cell = view(atColumn: 0, row: clicked, makeIfNecessary: false) as? TaskCell,
+           let tag = cell.tag(at: cell.convert(event.locationInWindow, from: nil)) {
+            while let next = window?.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+                if next.type == .leftMouseUp { return cell.search(tag) }
+                guard hypot(next.locationInWindow.x - event.locationInWindow.x, next.locationInWindow.y - event.locationInWindow.y) >= 4 else { continue }
+                NSApp.postEvent(next, atStart: true)
+                break
+            }
+        }
         super.mouseDown(with: event)
         // After a click (not a drag) on the only selected row.
         guard wasOnlySelection, let up = window?.currentEvent, up.type == .leftMouseUp,
@@ -2089,7 +2099,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    // MARK: #tags: the pointing hand over them, and a click searches the tag.
+    // MARK: #tags: the pointing hand over them, and a click searches the tag (TaskTableView.mouseDown).
 
     var tagRects: [(tag: String, rect: NSRect)] {
         guard let content, !content.state.struck else { return [] }
@@ -2101,14 +2111,9 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         for t in tagRects { addCursorRect(t.rect, cursor: .pointingHand) }
     }
 
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        if let hit = tagRects.first(where: { $0.rect.contains(point) }) {
-            NotificationCenter.default.post(name: .searchFor, object: model.windowModel, userInfo: ["query": hit.tag])
-            return
-        }
-        super.mouseDown(with: event)
-    }
+    func tag(at point: NSPoint) -> String? { tagRects.first { $0.rect.contains(point) }?.tag }
+
+    func search(_ tag: String) { NotificationCenter.default.post(name: .searchFor, object: model.windowModel, userInfo: ["query": tag]) }
 
     override func layout() {
         super.layout()
