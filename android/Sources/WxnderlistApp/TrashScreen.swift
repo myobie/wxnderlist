@@ -65,7 +65,7 @@ struct TrashScreen: View {
     func opened(_ row: TrashContent.Row) -> some View {
         let lines = (try? TrashReading.lines(row.id, session.store)) ?? []
         return VStack(alignment: .leading, spacing: 10) {
-            Text(row.aboutWhole).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
+            Text(row.from).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
             ForEach(lines) { line in reading(line) }
             if lines.isEmpty && row.reads { Text("Nothing else in it.").font(.subheadline).fontWeight(.regular).foregroundStyle(Color(css: session.colors.fgSecondary)) }
             HStack(spacing: 8) {

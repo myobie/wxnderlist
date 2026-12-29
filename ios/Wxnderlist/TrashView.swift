@@ -140,7 +140,7 @@ private struct TrashCard: View {
     private var reading: some View {
         let lines = (try? TrashReading.lines(row.id, session.store)) ?? []
         return VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: row.aboutWhole).font(.caption).foregroundStyle(session.swatch.fgSecondary)
+            Text(verbatim: row.from).font(.caption).foregroundStyle(session.swatch.fgSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if lines.isEmpty, row.reads { Text("Nothing else in it.").font(.subheadline).foregroundStyle(session.swatch.fgSecondary) }
             ForEach(lines) { line($0) }

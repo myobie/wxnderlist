@@ -1,5 +1,5 @@
 {
-  "_doc": "The words of the Trash, the same on every client: WxCore's TrashWords (core/Tests/WxCoreTests/TrashWordsTests.swift) and the web's Wx.TrashWords. `about` is an open row's first line: where it was, who deleted it, how long it stays. `count` is a list's to-dos or a folder's lists (null: not known). `days` is null where things are never deleted for good. `reading` is what an open item shows of its page's blocks. `by` is a name, \"\" for you, null when it isn't known.",
+  "_doc": "The words of the Trash, the same on every client: WxCore's TrashWords (core/Tests/WxCoreTests/TrashWordsTests.swift) and the web's Wx.TrashWords. `about` is what `wx` and assistants say of a row (an open row leaves out the days): where it was, who deleted it, how long it stays. `count` is a list's to-dos or a folder's lists (null: not known). `days` is null where things are never deleted for good. `reading` is what an open item shows of its page's blocks. `by` is a name, \"\" for you, null when it isn't known.",
   "about": [
     {"kind": "task", "list": "Trip", "by": "Ben Brooks", "days": 12, "text": "Trip · Deleted by Ben Brooks · 12 days left"},
     {"kind": "task", "list": "Trip", "by": "", "days": 1, "text": "Trip · Deleted by you · 1 day left"},

@@ -90,6 +90,18 @@ final class TouchTests: XCTestCase {
         let item = app.staticTexts["stamps"].firstMatch
         XCTAssert(item.waitForExistence(timeout: 5), "the Trash doesn't show it:\n\(app.debugDescription)")
         waitForStill(item)
+        // Held, its menu has what an open one has as buttons.
+        XCTAssertFalse(app.buttons["Put Back"].exists, "a closed row has buttons")
+        item.press(forDuration: 1.2)
+        XCTAssert(app.buttons["Put Back"].waitForExistence(timeout: 5) && app.buttons["Delete Now…"].exists, "no menu:\n\(app.debugDescription)")
+        if let folder = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {
+            waitForStill(app.buttons["Put Back"].firstMatch)
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("trash-menu.png"))
+        }
+        app.buttons["Open"].firstMatch.tap()
+        XCTAssert(app.staticTexts["Nothing else in it."].waitForExistence(timeout: 5), "Open in the menu didn't open it:\n\(app.debugDescription)")
+        item.tap()
+        XCTAssert(app.staticTexts["Nothing else in it."].waitForNonExistence(timeout: 5), "a second tap didn't close it")
         item.tap()
         let delete = app.buttons["Delete Now…"].firstMatch
         XCTAssert(delete.waitForExistence(timeout: 5), "a tap didn't open it:\n\(app.debugDescription)")

@@ -18,13 +18,13 @@ defmodule WxWeb.TrashPage do
         <p>{@trash.nothing}</p>
         <button :if={@trash.emptying} type="button" id="empty-trash" phx-click="trash_ask" phx-value-id="">Empty Trash</button>
       </div>
-      <ul :if={@trash.rows != []} id="trash-rows" phx-hook="TrashRows">
+      <ul :if={@trash.rows != []} id="trash-list" phx-hook="TrashRows">
         <li :for={row <- @trash.rows} id={"trash-#{row.id}"} data-trashed={row.id}>
           <button type="button" class="wx-trash-row" phx-click="trash_open" phx-value-id={row.id} aria-expanded={to_string(@open == row.id)}>
             <.icon name={row_icon(row.item)} class="wx-trash-icon" /><span class="wx-trash-title">{row.title}</span><span :if={row.left} class="wx-trash-left">{row.left}</span>
           </button>
           <div :if={@open == row.id} class="wx-trash-read" id={"trash-read-#{row.id}"}>
-            <p class="wx-trash-about">{String.replace(row.about, ~r/(\d+) (days?) (left)$/, "\\1\u00A0\\2\u00A0\\3")}</p>
+            <p class="wx-trash-about">{from(row)}</p>
             <p :if={@reading == [] and row.kind == "task"} class="wx-trash-dim">Nothing else in it.</p>
             <.line :for={line <- @reading} line={line} />
             <div :if={row.put_back or row.delete} class="wx-trash-buttons">
@@ -38,6 +38,10 @@ defmodule WxWeb.TrashPage do
     </div>
     """
   end
+
+  # Where it was and who deleted it: `about` without the days, which its title's line has.
+  defp from(%{left: nil, about: about}), do: about
+  defp from(%{left: left, about: about}), do: about |> String.replace_suffix(left, "") |> String.replace_suffix(" · ", "")
 
   # A row's menu (right-click), where it was clicked.
   defp menu(assigns) do

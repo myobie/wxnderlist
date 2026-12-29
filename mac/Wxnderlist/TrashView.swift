@@ -68,7 +68,7 @@ struct TrashView: DumpedView {
             .accessibilityAddTraits(.isButton)
             if row.id == open {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(row.aboutWhole).font(font(12)).foregroundStyle(color(palette.fgSecondary))
+                    Text(row.from).font(font(12)).foregroundStyle(color(palette.fgSecondary))
                     if reading.isEmpty, row.reads { Text("Nothing else in it.").font(font(13)).foregroundStyle(color(palette.fgSecondary)) }
                     ForEach(reading) { line($0) }
                     HStack(spacing: 8) {

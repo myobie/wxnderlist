@@ -7,7 +7,7 @@ defmodule Wx.TrashWords do
   def setting, do: "smart_list.trash"
 
   @doc """
-  The first line of an open row: where it was, who deleted it, how long it stays.
+  What an open row says (without the days, which its title's line has): where it was, who deleted it, how long it stays.
   `by`: a name, "" for you, nil when it isn't known.
   """
   def about(kind, %{list: list, count: count, by: by, days_left: days}) do
