@@ -119,6 +119,7 @@ final class AppState {
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         UserDefaults.standard.removeObject(forKey: "expandedFolders")
         UserDefaults.standard.removeObject(forKey: Session.lastPlaceKey)
+        Session.forgetKept()
         SpotlightIndex.shared.clear()
         ExtensionFiles.clear()
         WidgetCenter.shared.reloadAllTimelines()
@@ -169,11 +170,18 @@ final class Session {
             guard path != oldValue else { return }
             tellPresence()
             savePlace()
+            followPath()
             // Asking to leave a list is about that list on screen: going elsewhere drops the question.
             if let id = askingToLeave, !path.contains(.list(id)) { askingToLeave = nil }
         }
     }
     static let lastPlaceKey = "lastSelection"
+
+    /// The lists at hand on an iPhone, in the overview behind the open one (DeckModel.swift).
+    var kept: KeptLists<LastPlace>? = Session.readKept()
+    let deck = DeckModel()
+    /// The path is changing to follow the overview, which stays.
+    @ObservationIgnored var movingInDeck = false
 
     /// The list that's open, for the next launch.
     private func savePlace() {
@@ -257,7 +265,7 @@ final class Session {
             switch d {
             case .list(let id): listID = id
             case .task(let id): taskID = id; if listID == nil { listID = task(id)?.listID }
-            case .smart, .folderInvitation: break
+            case .smart, .folderInvitation, .deck: break
             }
         }
         presenceListID = listID

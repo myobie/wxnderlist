@@ -139,30 +139,4 @@ struct ListDeckTests {
         #expect(go(.search, 50, depth: 2) == .search)
         #expect(ListDeck.Stage.search.back == .overview && ListDeck.Stage.list.back == .list)
     }
-
-    @Test func swipingSideways() {
-        let card = deck.cardWidth + 12
-        #expect(deck.shift(from: 0, drag: -card / 2, before: true, after: true) == 0.5)
-        #expect(deck.shift(from: 0, drag: -card / 2, before: true, after: false) < 0.2)
-        #expect(deck.shift(from: 0, drag: 3 * card, before: true, after: true) == -1, "one at a time")
-        #expect(ListDeck.swiped(shift: 0.29, speed: 0, before: true, after: true) == 0)
-        #expect(ListDeck.swiped(shift: 0.3, speed: 0, before: true, after: true) == 1)
-        #expect(ListDeck.swiped(shift: 0.05, speed: -900, before: true, after: true) == 1)
-        #expect(ListDeck.swiped(shift: 0.6, speed: 900, before: true, after: true) == 0, "a flick back")
-        #expect(ListDeck.swiped(shift: -0.4, speed: 0, before: true, after: true) == -1)
-        #expect(ListDeck.swiped(shift: -0.4, speed: 0, before: false, after: true) == 0)
-    }
-
-    @Test func theSpringRestsWhereItsGoingHoweverItsStepped() {
-        var fine = DeckSpring(0, speed: 4, target: 1), coarse = fine
-        for _ in 0..<60 { fine.step(1 / 240.0) }
-        for _ in 0..<15 { coarse.step(1 / 60.0) }
-        #expect(abs(fine.value - coarse.value) < 0.0001)
-        // Carries on at the speed it was let go with.
-        var start = DeckSpring(0, speed: 4, target: 1)
-        start.step(0.001)
-        #expect(abs(start.value - 0.004) < 0.001)
-        for _ in 0..<60 { coarse.step(1 / 60.0) }
-        #expect(coarse.rests && coarse.value == 1)
-    }
 }

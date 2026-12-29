@@ -418,6 +418,8 @@ enum Destination: Hashable {
     case task(String)
     /// A shared folder you're invited to (its folder membership): Accept or Decline.
     case folderInvitation(String)
+    /// The open list on an iPhone, whichever it is (DeckView): the stack doesn't see one make way for another.
+    case deck
 
     var isTodo: Bool { if case .task = self { true } else { false } }
 }
@@ -577,11 +579,13 @@ struct HomeView: View {
                 .environment(\.horizontalSizeClass, .compact)
             }
         } else {
-            NavigationStack(path: $session.path) {
+            NavigationStack(path: Session.hasDeck && sizeClass != .regular ? deckPath : $session.path) {
                 sidebar(selection: nil)
                     .navigationDestination(for: Destination.self) { screen($0).modifier(BelowWindowButtons(todo: $0.isTodo)) }
             }
             .modifier(WindowButtons())
+            // Turned sideways or folded open, there's no overview: it's closed when that's over.
+            .onChange(of: sizeClass) { session.deck.reset() }
         }
     }
 
@@ -603,6 +607,15 @@ struct HomeView: View {
         }
     }
 
+    /// The path with the list as the deck it's in.
+    private var deckPath: Binding<[Destination]> {
+        Binding(get: { session.path.enumerated().map { $0.offset == 0 && $0.element.place != nil ? .deck : $0.element } },
+                set: { new in
+                    let path = new.map { $0 == .deck ? session.path.first ?? $0 : $0 }
+                    if path != session.path, !path.contains(.deck) { session.path = path }
+                })
+    }
+
     private var leftPath: Binding<[Destination]> {
         Binding(get: { SideBySide.split(session.path, isTodo: \.isTodo).left },
                 set: { session.path = SideBySide.leftWent(to: $0, from: session.path, isTodo: \.isTodo) })
@@ -615,6 +628,7 @@ struct HomeView: View {
         // Keyed by the to-do: replacing one detail with another starts fresh.
         case .task(let id): TaskDetailView(taskID: id).id(id)
         case .folderInvitation(let id): FolderInvitationView(membershipID: id).id(id)
+        case .deck: DeckView()
         }
     }
 
@@ -795,7 +809,8 @@ struct HomeView: View {
     }
 
     /// The lists and folders under "Lists" (the Inbox has its own row above).
-    var topLevelItems: [Store.SidebarItem] {
+    var topLevelItems: [Store.SidebarItem] { Self.topLevelItems(session) }
+    static func topLevelItems(_ session: Session) -> [Store.SidebarItem] {
         ((try? session.store.sidebar()) ?? []).filter { if case .list(let l, _) = $0 { !l.isInbox } else { true } }
     }
 
@@ -818,8 +833,8 @@ struct HomeView: View {
         withAnimation(.snappy) { session.openFolders = open }
     }
 
-    func sidebarRows(_ items: [Store.SidebarItem]) -> [SidebarRow] {
-        let open = openFolders
+    func sidebarRows(_ items: [Store.SidebarItem]) -> [SidebarRow] { Self.sidebarRows(items, open: openFolders) }
+    static func sidebarRows(_ items: [Store.SidebarItem], open: Set<String>) -> [SidebarRow] {
         var rows: [SidebarRow] = []
         for item in items {
             rows.append(.item(item))
@@ -1219,6 +1234,7 @@ struct TasksView: View {
     @Environment(\.showLists) private var showLists
     @Environment(\.opensBeside) private var opensBeside
     private var pushed: Bool { !splitNavigation }
+    @Environment(\.inDeck) private var inDeck
     @Environment(\.dismiss) private var dismiss
     /// The list's name as typed in its big title, while editing it (nil: not editing).
     @State private var titleDraft: String?
@@ -1302,7 +1318,7 @@ struct TasksView: View {
     }
 
     func takeFocusAdd() {
-        guard session.focusAdd else { return }
+        guard session.focusAdd, !inDeck || session.deck.place?.selection == selection else { return }
         session.focusAdd = false
         adding = true
     }
@@ -1417,6 +1433,7 @@ struct TasksView: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: open.map(\.id) + [String(done.count), String(showCompleted)])
         .background(ListBackground(ground: session.swatch.colors.bgBase))
         .barTitleWhenScrolled(title)
+        .modifier(DeckBarTitle(title: title))
         #if os(iOS)
         .toolbarColorScheme(swatch.dark ? .dark : .light, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
@@ -1429,6 +1446,7 @@ struct TasksView: View {
             if invitation == nil {
             if !splitNavigation {
                 addBar
+                    .modifier(HiddenInOverview())
                     #if DEBUG
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { AddBarPlace.shared.moved(to: $0) }
                     #endif
@@ -1441,7 +1459,7 @@ struct TasksView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if splitNavigation { header }
         }
-        .refreshable { await session.syncNow() }
+        .modifier(RefreshedByPulling())
         .fileImporter(isPresented: $importingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result, let list = mixedList else { return }
             for url in urls { addFileItem(url, to: list.id) }
@@ -1543,6 +1561,7 @@ struct TasksView: View {
                     Text(title).accessibilityIdentifier("list-title")
                 }
             }
+            .modifier(DeckAction(on: inDeck))
             .font(.largeTitle.bold())
                 .foregroundStyle(ink)
                 .offset(y: splitNavigation ? -PadPanes.titleLift : 0)
@@ -1554,6 +1573,7 @@ struct TasksView: View {
                     ListPeopleRow(people: people, swatch: swatch, most: 4).fixedSize()
                 }
                 .buttonStyle(.plain)
+                .modifier(HiddenInOverview())
                 .accessibilityHint("Shows who it's shared with")
             }
             if splitNavigation, hasListMenu { ListOptionsMenu(selection: selection, swatch: swatch) }

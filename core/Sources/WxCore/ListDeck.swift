@@ -32,9 +32,11 @@ public struct ListDeck: Equatable, Sendable {
     /// How much of the card still shows under full search.
     public static let strip = 84.0
     /// Over a list's name in its card, in the list's own points.
-    static let overTitle = 10.0
+    static let overTitle = 20.0
 
     public var cardWidth: Double { max(1, width - 2 * Self.side) }
+    /// From one card to the next.
+    public var pitch: Double { cardWidth + Self.gap }
     /// How much smaller a list is as a card.
     public var cardScale: Double { cardWidth / max(1, width) }
     public var searchTop: Double { safeTop + 8 }
@@ -136,50 +138,8 @@ public struct ListDeck: Equatable, Sendable {
         }
     }
 
-    /// The cards after a finger has moved `drag` sideways, from `start`: with none at that side, they give only a little.
-    public func shift(from start: Double, drag: Double, before: Bool, after: Bool) -> Double {
-        let card = cardWidth + Self.gap
-        let moved = start * card - drag
-        if moved > 0, !after { return Self.give(moved) / card }
-        if moved < 0, !before { return -Self.give(-moved) / card }
-        return min(1, max(-1, moved / card))
-    }
-
-    /// One card on (1), back (-1) or neither: past 30 % of a card, or with a flick.
-    public static func swiped(shift: Double, speed: Double, before: Bool, after: Bool) -> Int {
-        let on = after && shift > 0 && speed < flick && (shift >= 0.3 || speed <= -flick)
-        let back = before && shift < 0 && speed > -flick && (shift <= -0.3 || speed >= flick)
-        return on ? 1 : back ? -1 : 0
-    }
-
     /// How fast the depth changes under a finger moving at `speed` points a second.
     public func depthSpeed(_ speed: Double, depth: Double, at y: Double) -> Double {
         speed / (depth <= 1 ? pull(at: y) : searchedTop - overviewTop)
-    }
-}
-
-/// A value on its way to rest, at the speed the finger left it with: SwiftUI's `.snappy(duration: 0.3)`, kept as
-/// numbers so a finger can take hold of it anywhere on the way.
-public struct DeckSpring: Equatable, Sendable {
-    public var value: Double
-    public var speed: Double
-    public var target: Double
-    static let frequency = 2 * Double.pi / 0.3
-    static let damping = 0.85
-
-    public init(_ value: Double, speed: Double = 0, target: Double? = nil) {
-        (self.value, self.speed, self.target) = (value, speed, target ?? value)
-    }
-
-    public var rests: Bool { abs(value - target) < 0.0005 && abs(speed) < 0.01 }
-
-    /// On by `time` seconds.
-    public mutating func step(_ time: Double) {
-        let w = Self.frequency, decay = Self.damping * w, turn = w * (1 - Self.damping * Self.damping).squareRoot()
-        let away = value - target, b = (speed + decay * away) / turn
-        let fade = exp(-decay * time), c = cos(turn * time), s = sin(turn * time)
-        value = target + fade * (away * c + b * s)
-        speed = fade * ((b * turn - decay * away) * c - (away * turn + decay * b) * s)
-        if rests { (value, speed) = (target, 0) }
     }
 }

@@ -6,71 +6,116 @@ import WxCore
 /// CommandBarSections), acting on the open to-do. Nothing typed: its commands,
 /// Add to, Go to; typed: commands, lists, items, and last adding what's typed.
 /// Move to…, Due… and Theme… drill in. Return runs the top match, tap runs one.
+/// On an iPhone, a list pulled down twice shows the same (DeckSearch), from the same parts.
 struct CommandBarView: View {
     @CurrentSession var session
     @Environment(\.dismiss) var dismiss
-    @State private var query = ""
-    /// The drill-in open ("move", "due", "theme"; nil: none).
-    @State private var drill: String?
+    @State private var command = CommandQuery()
     @FocusState private var focused: Bool
-
-    var sections: [CommandBarSections.Section] {
-        if let drill {
-            return session.drillSections(drill, query)
-        }
-        return CommandBarSections.sections(query: query, results: session.commandResults(query), recent: [], context: session.commandContext)
-    }
 
     var body: some View {
         let _ = session.version
-        let swatch = session.swatch
-        let sections = self.sections
+        let sections = command.sections(session)
         NavigationStack {
-            List {
-                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                    Section {
-                        ForEach(section.results, id: \.id) { result in
-                            Button { run(result) } label: { row(result, swatch: swatch) }
-                        }
-                    } header: {
-                        if !section.title.isEmpty { Heading(section.title) }
-                    }
-                }
-                if sections.isEmpty { Text("No matching command").foregroundStyle(swatch.fgSecondary) }
-            }
+            CommandResults(sections: sections, run: run)
             // A field of its own, not .searchable: with that one focused, Done's first tap was often lost.
-            .safeAreaInset(edge: .top, spacing: 0) { field(first: sections.lazy.flatMap(\.results).first, swatch: swatch) }
-            .navigationTitle(drill.map(CommandBar.drillTitle) ?? "Commands")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                CommandField(command: $command, focused: $focused, run: run)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(session.swatch.fillArea, in: Capsule())
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
+            .navigationTitle(command.drill.map(CommandBar.drillTitle) ?? "Commands")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if drill != nil { Button("Back") { open(drill: nil) } } else { Button("Done") { dismiss() } }
+                    if command.drill != nil { Button("Back") { command.open(drill: nil) } } else { Button("Done") { dismiss() } }
                 }
             }
             .onKeyPress(.escape) {
-                guard drill != nil else { return .ignored }
-                open(drill: nil)
+                guard command.drill != nil else { return .ignored }
+                command.open(drill: nil)
                 return .handled
             }
             .onAppear { focused = true }
         }
     }
 
-    func field(first: CommandSearch.Result?, swatch: Swatch) -> some View {
+    func run(_ result: CommandSearch.Result) {
+        if command.drills(result) { return }
+        dismiss()
+        session.open(result)
+    }
+}
+
+/// What's typed in the command bar, and the drill-in open.
+struct CommandQuery: Equatable {
+    var text = ""
+    /// The drill-in open ("move", "due", "theme"; nil: none).
+    private(set) var drill: String?
+
+    /// `recent`: shown first when nothing is typed.
+    func sections(_ session: Session, recent: [CommandSearch.Result] = []) -> [CommandBarSections.Section] {
+        if let drill { return session.drillSections(drill, text) }
+        return CommandBarSections.sections(query: text, results: session.commandResults(text), recent: recent, context: session.commandContext)
+    }
+
+    mutating func open(drill id: String?) {
+        drill = id
+        text = ""
+    }
+
+    /// A command that drills in does so; any other is to be run.
+    mutating func drills(_ result: CommandSearch.Result) -> Bool {
+        guard case .command(let c) = result, c.id.hasPrefix("drill:") else { return false }
+        open(drill: String(c.id.dropFirst(6)))
+        return true
+    }
+}
+
+/// The command bar's line: a magnifying glass and the field. Return runs the top match.
+struct CommandField: View {
+    @CurrentSession var session
+    @Binding var command: CommandQuery
+    var focused: FocusState<Bool>.Binding
+    var recent: [CommandSearch.Result] = []
+    let run: (CommandSearch.Result) -> Void
+
+    var body: some View {
         HStack(spacing: 8) {
-            WxImage("magnifyingglass").foregroundStyle(swatch.fgSecondary)
-            TextField(drill.map { CommandBar.drillTitle($0) + "…" } ?? "Search or type a command", text: $query)
-                .focused($focused)
+            WxImage("magnifyingglass").foregroundStyle(session.swatch.fgSecondary)
+            TextField(command.drill.map { CommandBar.drillTitle($0) + "…" } ?? "Search or type a command", text: $command.text)
+                .focused(focused)
                 .submitLabel(.go)
                 .autocorrectionDisabled()
-                .onSubmit { if let first { run(first) } }
+                .onSubmit { if let first = command.sections(session, recent: recent).lazy.flatMap(\.results).first { run(first) } }
                 .accessibilityIdentifier("command-field")
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 44)
-        .background(swatch.fillArea, in: Capsule())
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+    }
+}
+
+/// The command bar's results, in their sections.
+struct CommandResults: View {
+    @CurrentSession var session
+    let sections: [CommandBarSections.Section]
+    let run: (CommandSearch.Result) -> Void
+
+    var body: some View {
+        let swatch = session.swatch
+        List {
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                Section {
+                    ForEach(section.results, id: \.id) { result in
+                        Button { run(result) } label: { row(result, swatch: swatch) }
+                    }
+                } header: {
+                    if !section.title.isEmpty { Heading(section.title) }
+                }
+            }
+            if sections.isEmpty { Text("No matching command").foregroundStyle(swatch.fgSecondary) }
+        }
     }
 
     @ViewBuilder func row(_ result: CommandSearch.Result, swatch: Swatch) -> some View {
@@ -94,19 +139,7 @@ struct CommandBarView: View {
     func isPlace(_ result: CommandSearch.Result) -> Bool {
         if case .command(let c) = result { c.id.hasPrefix("go:") } else { false }
     }
-
-    func open(drill id: String?) {
-        drill = id
-        query = ""
-    }
-
-    func run(_ result: CommandSearch.Result) {
-        if case .command(let c) = result, c.id.hasPrefix("drill:") { return open(drill: String(c.id.dropFirst(6))) }
-        dismiss()
-        session.open(result)
-    }
 }
-
 
 /// A shortcut's or a mark's characters (⌘↩, ›), as our own drawings where there is one.
 struct KeyWords: View {
