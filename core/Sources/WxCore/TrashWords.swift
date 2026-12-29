@@ -144,7 +144,7 @@ public struct TrashContent: Equatable, Sendable {
                        symbol: item.kind == .folder ? "folder" : item.kind == .list ? "list.bullet" : CommandBar.symbol(item: item.task?.kind ?? .todo),
                        canPutBack: can.putBack, canDelete: can.delete,
                        deleting: TrashWords.deleting(item.kind, title: item.title, count: item.count),
-                       inside: item.inside.map { Inside(id: $0.id, title: $0.title, kind: $0.kind, symbol: $0.kind == "list" ? "list.bullet" : CommandBar.symbol(item: TaskRecord.Kind(rawValue: $0.kind) ?? .todo), done: $0.done) },
+                       inside: item.inside.map { Inside(id: $0.id, title: $0.title, kind: $0.kind, symbol: $0.done ? "checkmark.square" : $0.kind == "list" ? "list.bullet" : CommandBar.symbol(item: TaskRecord.Kind(rawValue: $0.kind) ?? .todo), done: $0.done) },
                        more: TrashWords.more(item.count, listed: item.inside.count))
         }
         let mine = rows.count(where: \.canDelete)

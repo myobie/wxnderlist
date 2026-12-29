@@ -30,7 +30,7 @@ defmodule WxWeb.TrashPage do
             </div>
           </li>
           <%= if MapSet.member?(@unfolded, row.id) do %>
-            <li :for={i <- row.inside} id={"trash-in-#{i.id}"} class={["wx-trash-in", i.done && "wx-trash-done"]}><.icon name={row_icon(i.kind)} class="wx-trash-icon" /><span>{i.title}</span></li>
+            <li :for={i <- row.inside} id={"trash-in-#{i.id}"} class={["wx-trash-in", i.done && "wx-trash-done"]}><.icon name={if i.done, do: "icon-xmark-square", else: row_icon(i.kind)} class="wx-trash-icon" /><span>{i.title}</span></li>
             <li :if={row.inside != [] and row.more} id={"trash-more-#{row.id}"} class="wx-trash-in wx-trash-dim">{row.more}</li>
           <% end %>
         <% end %>
