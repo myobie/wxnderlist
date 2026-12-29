@@ -368,9 +368,9 @@ final class ListPagesViewController: NSViewController {
     }
 
     /// To-dos dragged to the edge of the row: the next list there comes in, one at a time.
-    func dragged(over point: NSPoint) {
+    func dragged(over point: NSPoint, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard several else { return }
-        let x = canvas.convert(point, from: nil).x, now = ProcessInfo.processInfo.systemUptime
+        let x = canvas.convert(point, from: nil).x
         let side = x > canvas.bounds.width - OpenListsLayout.edge ? 1 : x < OpenListsLayout.edge ? -1 : 0
         // (Asked again and again while a drag is over the lists: a pause means it's another drag.)
         if side != edgeSide || now - edgeLast > 0.3 { (edgeSide, edgeSince) = (side, now) }

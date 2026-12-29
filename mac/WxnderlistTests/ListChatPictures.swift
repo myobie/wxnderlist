@@ -22,7 +22,7 @@ extension ListChatViewTests {
     @Test func pictures() async throws {
         for (i, title) in ["Book the cabin", "Pick up the rental car", "Buy firewood", "Shop for breakfast", "Pack the tent", "Charge the lanterns"].enumerated() {
             let id = try await model.engine.createTask(listID: list, title: title).id
-            try await model.engine.updateTask(id) { $0.assigneeID = i % 2 == 0 ? "ann" : "ben" }
+            try await model.engine.updateTask(id) { $0.assigneeID = i == 1 || i == 2 ? "ben" : "ann" }
         }
         let tasks = try model.store.read { db in try TaskRecord.fetchAll(db) }
         let car = try #require(tasks.first { $0.title == "Pick up the rental car" }?.id), wood = try #require(tasks.first { $0.title == "Buy firewood" }?.id)
@@ -39,7 +39,8 @@ extension ListChatViewTests {
             let asked = try says("ann", "@Claude we’re four for breakfast on both days. Can you plan it?", ago: 40)
             try await model.store.write { db in try db.execute(sql: "UPDATE messages SET picked_up = ? WHERE id = ?", arguments: ["{\"claude\":\"\(ISO8601DateFormatter().string(from: Date()))\"}", asked]) }
             try await picture("working-\(mode)")
-            try await model.store.write { db in try db.execute(sql: "UPDATE messages SET picked_up = NULL, created_at = '2026-12-29T08:00:00.000Z' WHERE id = ?", arguments: [asked]) }
+            // Ten minutes ago: after what Claude last said, or that would have answered it.
+            try await model.store.write { db in try db.execute(sql: "UPDATE messages SET picked_up = NULL, created_at = ? WHERE id = ?", arguments: [ISO8601DateFormatter().string(from: Date().addingTimeInterval(-600)), asked]) }
             try await picture("waiting-\(mode)")
         }
         try await model.store.write { [list] db in

@@ -106,6 +106,11 @@ public enum Mention {
     public struct Typing: Equatable, Sendable {
         public let start: Int
         public let query: String
+
+        public init(start: Int, query: String) {
+            self.start = start
+            self.query = query
+        }
     }
 
     /// The mention being typed at `caret` (in characters), if any: an "@" at a word's
