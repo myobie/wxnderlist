@@ -1154,7 +1154,8 @@ final class TouchTests: XCTestCase {
         waitForStill(row)
         let there = row.frame
 
-        drag(200, 400, by: 0, 60)
+        // Well under a flick, which opens it however short.
+        drag(200, 400, by: 0, 60, 150)
         waitForStill(row)
         XCTAssertFalse(dots.exists, "a short pull opened the overview")
         XCTAssertEqual(row.frame.minY, there.minY, accuracy: 1, "the list didn't spring back to where it was")
@@ -1166,11 +1167,11 @@ final class TouchTests: XCTestCase {
         keep(app, "overview")
 
         // The other list, back, and on to All lists.
-        drag(100, 550, by: 200, 0)
+        drag(80, 550, by: 260, 0)
         middle("Groceries")
-        drag(300, 550, by: -200, 0)
+        drag(340, 550, by: -260, 0)
         middle("Errands")
-        drag(300, 550, by: -200, 0)
+        drag(340, 550, by: -260, 0)
         let kitchen = app.switches["Kitchen refurb"].firstMatch
         XCTAssert(kitchen.waitForExistence(timeout: 5), "no All lists:\n\(app.debugDescription)")
         waitForStill(kitchen)
@@ -1190,7 +1191,7 @@ final class TouchTests: XCTestCase {
         element(app, "deck-cancel").tap()
         XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Cancel kept the keyboard")
         XCTAssert(dots.waitForExistence(timeout: 5))
-        drag(100, 550, by: 200, 0)
+        drag(80, 550, by: 260, 0)
         middle("Kitchen refurb")
         drag(200, 600, by: 0, -200)
         XCTAssert(dots.waitForNonExistence(timeout: 5), "a drag up didn't close the overview")
@@ -1205,7 +1206,7 @@ final class TouchTests: XCTestCase {
     /// list, and a list found in search opens beside the one it was found from.
     @MainActor func testTheOverviewsButtons() {
         let app = launch(then: "new-list:Kitchen refurb; new-list:Groceries; route:list:Groceries")
-        let dots = element(app, "deck-dots")
+        let dots = element(app, "deck-dots"), long = "Everything to sort out before we leave"
         func pull() {
             waitForStill(app.buttons["Back"].firstMatch)
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
@@ -1222,17 +1223,30 @@ final class TouchTests: XCTestCase {
         app.buttons["New list"].firstMatch.tap()
         let ask = app.alerts["New List"].firstMatch
         XCTAssert(ask.waitForExistence(timeout: 5))
-        ask.textFields.firstMatch.typeText("Packing")
+        ask.textFields.firstMatch.typeText(long)
         ask.buttons["Create"].tap()
-        opened("Packing")
+        opened(long)
+        // The card is the same list, smaller: there its x starts 46 from the side, and the name ends 12 before it.
+        XCTAssertLessThanOrEqual(element(app, "listTitleField").frame.maxX, app.frame.maxX - 46 - 12 + 0.5, "the name takes the x's room")
 
-        // It's after Errands, which its x takes out: Packing stays.
+        // It's after Errands, which its x takes out.
         pull()
-        let close = app.buttons["Take Packing out"].firstMatch
+        let close = app.buttons["Take \(long) out"].firstMatch
         XCTAssert(close.waitForExistence(timeout: 5), "no x:\n\(app.debugDescription)")
         close.tap()
         XCTAssert(close.waitForNonExistence(timeout: 5), "the x left the list")
         XCTAssert(dots.exists, "the x closed the overview")
+
+        // The + goes to All lists, and a tap on a dot to its list: at the glass's edge too, which is lower than the room to tap.
+        let plus = element(app, "deck-all"), groceries = app.buttons.matching(NSPredicate(format: "identifier == 'deck-card' AND label == 'Groceries'")).firstMatch
+        XCTAssert(plus.frame.height >= 44 && plus.frame.width >= 44, "too small to tap: \(plus.frame)")
+        plus.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)).tap()
+        XCTAssert(app.switches["Groceries"].firstMatch.waitForExistence(timeout: 5), "the + didn't go to All lists")
+        XCTAssert(plus.isSelected, "the + isn't marked")
+        waitForStill(app.switches["Groceries"].firstMatch)
+        dots.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.1)).tap()
+        waitForStill(groceries)
+        XCTAssertEqual(groceries.frame.midX, app.frame.midX, accuracy: 2, "the first dot didn't go to the first list")
 
         element(app, "command-field").tap()
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a tap in the field didn't type")

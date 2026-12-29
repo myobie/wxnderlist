@@ -152,7 +152,8 @@ struct DeckCard: View {
             // lists is, its Back took no taps later.)
             .transaction { if deck.built { $0.animation = nil } }
             .allowsHitTesting(!isCard)
-            .accessibilityHidden(isCard)
+            // Those beside the open one are off the screen until they go.
+            .accessibilityHidden(isCard || place != deck.place)
             .overlay {
                 if deck.built {
                     Color.clear.contentShape(Rectangle())
@@ -507,7 +508,7 @@ private struct CheckedRow: ToggleStyle {
     }
 }
 
-/// The system's page control, with a + for All lists, on the app's glass at the bottom.
+/// The system's page control for the lists at hand, and a + for All lists, on the app's glass at the bottom.
 private struct DeckDots: View {
     @CurrentSession var session
 
@@ -515,60 +516,96 @@ private struct DeckDots: View {
         let _ = session.version
         let deck = session.deck, swatch = session.swatch
         let lists = session.atHand?.open ?? []
-        let here = deck.onAll ? lists.count : deck.place.flatMap(lists.firstIndex) ?? 0
-        PageDots(names: lists.map(session.name(of:)) + [String(localized: "All lists")], page: here,
-                 current: UIColor(swatch.fgPrimary), others: UIColor(swatch.fgTertiary)) { session.moveDeck(to: $0) }
-            .fixedSize()
-            .frame(height: 48)
-            .padding(.horizontal, 12)
-            .navGlass(Capsule(), swatch: swatch)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .padding(.bottom, D.navBottom(homeIndicator: HomeIndicator.height))
-            .modifier(DotsShown())
-            .allowsHitTesting(deck.stage == .overview)
-            .accessibilityHidden(deck.stage != .overview)
+        let here = deck.place.flatMap(lists.firstIndex) ?? 0
+        HStack(spacing: 0) {
+            PageDots(names: lists.map(session.name(of:)), page: here, current: UIColor(deck.onAll ? swatch.fgTertiary : swatch.fgPrimary),
+                     others: UIColor(swatch.fgTertiary)) { session.moveDeck(to: $0) }
+                .fixedSize()
+            // Its own button: past ten pages the control shows only some, and a + among them would go.
+            Button { session.moveDeck(to: lists.count) } label: {
+                PlusMark().stroke(deck.onAll ? swatch.fgPrimary : swatch.fgTertiary, style: StrokeStyle(lineWidth: 2.25, lineCap: .round))
+                    .frame(width: 11 - 2.25, height: 11 - 2.25)
+                    .frame(width: 11, height: 48)
+                    .padding(.leading, 8)
+                    .padding(.trailing, 25)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, -25)
+            .accessibilityLabel("All lists")
+            .accessibilityAddTraits(deck.onAll ? .isSelected : [])
+            .accessibilityIdentifier("deck-all")
+        }
+        // 48 to tap and slide on, where the glass is 30. 12 from its ends to the first dot (the control has some room itself) and the +.
+        .padding(.leading, PageDots.end)
+        .padding(.trailing, 12)
+        .background { Color.clear.frame(height: 30).navGlass(Capsule(), swatch: swatch) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .padding(.bottom, D.navBottom(homeIndicator: HomeIndicator.height))
+        .modifier(DotsShown())
+        .allowsHitTesting(deck.stage == .overview)
+        .accessibilityHidden(deck.stage != .overview)
     }
 }
 
-/// UIPageControl: a dot for each name and a + for the last. Holding and sliding goes through them; a tap goes to the
-/// one tapped, where the control's own goes only one on.
+/// A + as heavy as the dots beside it.
+private nonisolated struct PlusMark: Shape {
+    func path(in r: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: r.minX, y: r.midY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+            p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
+        }
+    }
+}
+
+/// UIPageControl: a dot for each name. Holding and sliding goes through them; a tap goes to the one tapped, where the
+/// control's own goes only one on. Past ten it shows ten, the ends smaller, and a tap is its own.
 private struct PageDots: UIViewRepresentable {
     let names: [String]
     let page: Int
     let current: UIColor, others: UIColor
     let go: (Int) -> Void
 
+    static let end: CGFloat = 10
+    static let most = 10
+
     func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView dots: UIPageControl, context: Context) -> CGSize? {
+        CGSize(width: dots.size(forNumberOfPages: min(Self.most, names.count)).width, height: 48)
+    }
 
     func makeUIView(context: Context) -> UIPageControl {
         let dots = UIPageControl()
         dots.backgroundStyle = .minimal
         dots.accessibilityIdentifier = "deck-dots"
         dots.addTarget(context.coordinator, action: #selector(Coordinator.changed), for: .valueChanged)
-        dots.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped)))
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        tap.delegate = context.coordinator
+        dots.addGestureRecognizer(tap)
         return dots
     }
 
     func updateUIView(_ dots: UIPageControl, context: Context) {
         context.coordinator.go = go
-        if dots.numberOfPages != names.count {
-            for i in 0..<dots.numberOfPages { dots.setIndicatorImage(nil, forPage: i) }
-            dots.numberOfPages = names.count
-            dots.setIndicatorImage(UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)), forPage: names.count - 1)
-        }
+        if dots.numberOfPages != names.count { dots.numberOfPages = names.count }
         if dots.currentPage != page { dots.currentPage = page }
         dots.currentPageIndicatorTintColor = current
         dots.pageIndicatorTintColor = others
         dots.accessibilityValue = names.indices.contains(page) ? names[page] : nil
     }
 
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var go: (Int) -> Void = { _ in }
         @objc func changed(_ dots: UIPageControl) { go(dots.currentPage) }
+        func gestureRecognizerShouldBegin(_ tap: UIGestureRecognizer) -> Bool { (tap.view as? UIPageControl)?.numberOfPages ?? 0 <= PageDots.most }
         @objc func tapped(_ tap: UITapGestureRecognizer) {
             guard let dots = tap.view as? UIPageControl else { return }
-            let wide = dots.size(forNumberOfPages: dots.numberOfPages).width, each = wide / CGFloat(max(1, dots.numberOfPages))
-            go(Int(((tap.location(in: dots).x - (dots.bounds.width - wide) / 2) / each).rounded(.down)))
+            // They're evenly apart, the first and the last half a dot's room from the ends.
+            let count = dots.numberOfPages, one = dots.size(forNumberOfPages: 1).width, wide = dots.size(forNumberOfPages: count).width
+            guard count > 1 else { return go(0) }
+            let x = tap.location(in: dots).x - (dots.bounds.width - wide) / 2 - one / 2
+            go(min(count - 1, max(0, Int((x / ((wide - one) / CGFloat(count - 1))).rounded()))))
         }
     }
 }
