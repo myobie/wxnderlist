@@ -34,7 +34,7 @@ public enum LivePlan: Equatable, Sendable {
 ///   the one way to hide a missed change.
 ///
 /// Only plain changes inside a list take this path (to-dos, their notes,
-/// comments, files, subtasks, links, pages, the list itself); anything about
+/// comments, files, subtasks, links, pages, chat messages, the list itself); anything about
 /// memberships, folders, people or my own settings, anything gone or deleted,
 /// and anything with local changes waiting walks as before.
 /// docs/architecture.md, "Live updates".
@@ -45,7 +45,7 @@ public enum LiveRevisions {
         payload["objects"]?.arrayValue?.isEmpty == true && payload["revisions"] == nil
     }
 
-    static let plainTypes: Set<String> = ["task", "note", "comment", "file", "subtask", "item_link", "link", "page", "list"]
+    static let plainTypes: Set<String> = ["task", "note", "comment", "file", "subtask", "item_link", "link", "page", "message", "list"]
 
     /// - Parameters:
     ///   - rootID: my root's id, nil before the first walk.

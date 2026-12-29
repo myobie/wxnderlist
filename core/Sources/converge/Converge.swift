@@ -53,7 +53,7 @@ struct Converge: AsyncParsableCommand {
             do {
                 let problems = try await harness.run(steps: steps)
                 if problems.isEmpty {
-                    print("run \(run + 1)/\(runs) seed \(runSeed): converged (\(harness.opCount) ops, \(harness.lost) answers lost)")
+                    print("run \(run + 1)/\(runs) seed \(runSeed): converged (\(harness.opCount) ops, \(harness.chatCount) in chats, \(harness.lost) answers lost)")
                 } else {
                     failures.append(runSeed)
                     print("run \(run + 1)/\(runs) seed \(runSeed): DIVERGED")
@@ -104,6 +104,8 @@ actor LossyTransport: ApiTransport {
 
     func lose(_ percent: Int) { self.percent = percent }
 
+    func listChat() async throws -> Bool? { try await inner.listChat() }
+
     func request(_ method: String, _ path: String, _ params: JSONValue) async throws -> JSONValue {
         let reply = try await inner.request(method, path, params)
         if method != "GET", Int.random(in: 0..<100, using: &rng) < percent {
@@ -144,6 +146,8 @@ struct Harness {
     var sharedListID = ""
     var sharedFolderID = ""
     var opCount = 0
+    /// Of those, in a list\'s chat (0 from a server without LIST_CHAT=on).
+    var chatCount = 0
     var sabotage = false
     var losing = 0
     var lost = 0
@@ -292,7 +296,7 @@ struct Harness {
         let index = Int.random(in: 0..<devices.count, using: &rng)
         let device = devices[index]
         let engine = device.engine
-        let roll = Int.random(in: 0..<200, using: &rng)
+        let roll = Int.random(in: 0..<220, using: &rng)
         opCount += 1
 
         let lists = (try? device.store.lists()) ?? []
@@ -488,6 +492,10 @@ struct Harness {
                 if let task = pick(tasks) {
                     log("\(device.name) reads \(task.title)'s comments")
                     try await engine.markRead(task: task.id)
+                }
+            case 139..<140, 200..<220:
+                if try device.store.listChatOn(), let list = pick(lists) {
+                    try await chatStep(device: device, list: list, word: word)
                 }
             case 140..<142:
                 if let task = pick(tasks) {
@@ -786,6 +794,30 @@ struct Harness {
         for device in devices { try await device.engine.sync() }
     }
 
+    /// Writes, edits, deletes or reads messages in a list's chat.
+    mutating func chatStep(device: Device, list: ListRecord, word: String) async throws {
+        chatCount += 1
+        let messages = try device.store.messages(inList: list.id)
+        switch Int.random(in: 0..<8, using: &rng) {
+        case 0..<4:
+            log("\(device.name) writes in \(list.title)'s chat")
+            try await device.engine.addMessage(toList: list.id, text: "\(word)?")
+        case 4:
+            if let mine = pick(messages.filter { $0.authorID == accounts[device.userIndex].session.userID }) {
+                log("\(device.name) edits a message in \(list.title)")
+                try await device.engine.editMessage(mine.id, text: "\(word) (edited)")
+            }
+        case 5:
+            if let message = pick(messages) {
+                log("\(device.name) deletes a message in \(list.title)")
+                try await device.engine.deleteMessage(message.id)
+            }
+        default:
+            log("\(device.name) reads \(list.title)'s chat")
+            try await device.engine.markChatRead(list: list.id)
+        }
+    }
+
     /// Compares each device to the server's view of its user.
     func verify() async throws -> [String] {
         var problems: [String] = []
@@ -895,6 +927,14 @@ struct Harness {
                 case "/pages": try add(PageRecord.self, objects)
                 default: try add(FileRecord.self, objects)
                 }
+            }
+        }
+        // Chats: every list, with or without to-dos.
+        for listID in Set(out.keys.filter { $0.hasPrefix("list/") }.map { String($0.dropFirst("list/".count)) }) {
+            let children = try await http.request("GET", "/lists/\(listID)/children", [:])
+            let ids = (children["revisions"]?["messages"]?.arrayValue ?? []).compactMap { $0["id"] }
+            for start in stride(from: 0, to: ids.count, by: 100) {
+                try add(MessageRecord.self, try await http.request("GET", "/messages", ["ids": .array(Array(ids[start..<min(start + 100, ids.count)]))])["objects"])
             }
         }
         // Folder lists without to-dos still count.

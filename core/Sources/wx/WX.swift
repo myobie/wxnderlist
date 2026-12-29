@@ -71,7 +71,7 @@ struct WX: AsyncParsableCommand {
             Lists.self, ListCommand.self, Folders.self, FolderCommand.self, Tasks.self,
             Add.self, Edit.self, Complete.self, Move.self, Remove.self, Reorder.self, Sort.self, Order.self,
             Share.self, Invites.self, Accept.self, Leave.self, Members.self, Role.self, RemoveMember.self, Me.self,
-            ShowTask.self, SubtaskCommand.self, ItemCommand.self, PresenceCommand.self, InviteLinkCommand.self, JoinCommand.self, PageCommand.self, CommentCommand.self, Activity.self, Conversations.self,
+            ShowTask.self, SubtaskCommand.self, ItemCommand.self, PresenceCommand.self, InviteLinkCommand.self, JoinCommand.self, PageCommand.self, CommentCommand.self, ChatCommand.self, Activity.self, Conversations.self,
             Attach.self, Files.self, Download.self, Remind.self, Reminders.self, Search.self, Tag.self, Undo.self, Copy.self, Export.self, BackupCommand.self, UrlCommand.self, AccountCommand.self, MCP.self, DevicesCommand.self, SecurityCommand.self, HistoryCommand.self, RestoreCommand.self, Picture.self, AgentCommand.self, CalendarCommand.self, MailURLCommand.self, ImportWunderlist.self, ImportCommand.self,
             Settings.self, SetSetting.self, Badge.self,
             SmartListCommand<TodayKind>.self, SmartListCommand<TomorrowKind>.self, SmartListCommand<StarredKind>.self,
@@ -1158,7 +1158,7 @@ struct Walk: AsyncParsableCommand {
 }
 
 struct Show: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Show everything the client knows about one entity (to-do, list, subtask, note, comment, file, folder, membership or user) by id prefix/suffix.")
+    static let configuration = CommandConfiguration(abstract: "Show everything the client knows about one entity (to-do, list, subtask, note, comment, chat message, file, folder, membership or user) by id prefix/suffix.")
     @OptionGroup var common: Common
     @Argument var id: String
 
@@ -1180,7 +1180,7 @@ struct Show: AsyncParsableCommand {
                 return true
             }
             if try describe(TaskRecord.self) || describe(ListRecord.self) || describe(MembershipRecord.self) || describe(UserRecord.self)
-                || describe(NoteRecord.self) || describe(CommentRecord.self) || describe(FileRecord.self) || describe(SubtaskRecord.self) || describe(PageRecord.self)
+                || describe(NoteRecord.self) || describe(CommentRecord.self) || describe(MessageRecord.self) || describe(FileRecord.self) || describe(SubtaskRecord.self) || describe(PageRecord.self)
                 || describe(PrivateFolderRecord.self) || describe(SharedFolderRecord.self) || describe(FolderMembershipRecord.self)
             {
                 return

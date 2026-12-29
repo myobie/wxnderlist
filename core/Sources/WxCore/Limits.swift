@@ -13,7 +13,9 @@ public struct Limits: Sendable {
     public var linksPerTask = 200
     public var filesPerTask = 200
     public var itemLinksPerTask = 200
+    public var messagesPerList = 5_000
     public var commentLength = 10_000
+    public var messageLength = 10_000
     public var titleLength = 255
     public var documentBytes = 2_000_000
     public var fileBytes = 1_000_000_000
@@ -45,6 +47,9 @@ extension SyncEngine {
         switch record {
         case let r as TaskRecord: try checkRoom(db, list: r.listID, limits)
         case let r as CommentRecord: try room(r.taskID, limits.commentsPerTask)
+        case let r as MessageRecord:
+            let count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM messages WHERE list_id = ?", arguments: [r.listID]) ?? 0
+            try check(count, limits.messagesPerList - 1, "This chat is full")
         case let r as SubtaskRecord: try room(r.taskID, limits.subtasksPerTask)
         case let r as NoteRecord: try room(r.taskID, limits.notesPerTask)
         case let r as LinkRecord: try room(r.taskID, limits.linksPerTask)
@@ -60,6 +65,7 @@ extension SyncEngine {
     static func checkSize<R: SyncRecord>(_ record: R, _ limits: Limits) throws {
         switch record {
         case let r as CommentRecord: try check(r.text.count, limits.commentLength, "That comment is too long")
+        case let r as MessageRecord: try check(r.text.count, limits.messageLength, "That message is too long")
         case let r as NoteRecord: try check(r.body.count, limits.documentBytes, "That note is too long")
         case let r as PageRecord: try check(r.body.count, limits.documentBytes, "That page is too long")
         case let r as ListRecord: try check(r.title.count, limits.titleLength, "That name is too long")

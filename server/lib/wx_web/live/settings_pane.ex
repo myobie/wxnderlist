@@ -174,7 +174,7 @@ defmodule WxWeb.SettingsPane do
 
     message =
       case result do
-        {:ok, %{restored: r}} -> "Restored #{r[:lists] || 0} lists, #{r[:tasks] || 0} to-dos, #{r[:notes] || 0} notes, #{r[:comments] || 0} comments and #{r[:files] || 0} files.#{r[:note] && " " <> r[:note]}"
+        {:ok, %{restored: r}} -> "Restored #{r[:lists] || 0} lists, #{r[:tasks] || 0} to-dos, #{r[:notes] || 0} notes, #{r[:comments] || 0} comments#{if (r[:messages] || 0) > 0, do: ", #{r[:messages]} chat messages"} and #{r[:files] || 0} files.#{r[:note] && " " <> r[:note]}"
         {:ok, %{lists: l, tasks: t} = r} ->
           "Imported #{l} list#{if l == 1, do: "", else: "s"} and #{t} to-do#{if t == 1, do: "", else: "s"}." <>
             if((r[:skipped] || 0) > 0, do: " #{r.skipped} couldn't be added (there may be too many).", else: "")
