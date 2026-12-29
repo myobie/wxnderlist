@@ -14,8 +14,11 @@ defmodule Wx.Toast do
   def sentence(verb, [title]), do: "#{verb} “#{title}”"
   def sentence(verb, titles), do: "#{verb} #{length(titles)} to-dos"
 
+  @doc "What's drawn after a move: where the to-dos went (the list's name)."
+  def moved(name), do: "Moved to #{name}"
+
   @doc "How many seconds it stays. What's done is said briefly when it's short."
-  def seconds(:undo, _words), do: 6
+  def seconds(kind, _words) when kind in [:undo, :moved], do: 6
   def seconds(:problem, _words), do: 8
   def seconds(:done, words), do: if(String.length(words) <= @short, do: 2, else: 6)
 end

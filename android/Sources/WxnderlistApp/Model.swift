@@ -931,7 +931,10 @@ enum Place: Hashable {
         perform { try await $0.setRepeat(task: id, r.type, r.interval, days: r.days) }
     }
 
+    /// Moves a to-do to another list and says where it went.
     func move(_ id: String, to listID: String) {
+        guard let task = task(id), task.listID != listID, let list = list(listID) else { return }
+        showToast(.moved([Toast.Item(id: id, title: task.title)], to: listID, named: list.displayName))
         perform { try await $0.moveTask(id, toList: listID) }
     }
 
@@ -1358,13 +1361,19 @@ enum Place: Hashable {
         }
     }
 
-    /// The message tapped: Undo opens the completed to-dos again, or brings the deleted ones back.
-    func undoToast() {
-        guard let undone = toast else { return }
+    /// The message tapped: Undo opens the completed to-dos again, or brings the deleted ones back;
+    /// one that moved shows in the list it went to (Back goes to that list, then to the lists).
+    func tapToast() {
+        guard let tapped = toast else { return }
         toast = nil
-        guard undone.undoes else { return }
-        let ids = undone.items.map(\.id)
-        if undone.kind == .completed {
+        if tapped.kind == .moved, let id = tapped.items.first?.id, let task = task(id) {
+            path = NavigationPath()
+            path.append(Place.list(task.listID))
+            return openTodo(id)
+        }
+        guard tapped.undoes else { return }
+        let ids = tapped.items.map(\.id)
+        if tapped.kind == .completed {
             perform { for id in ids { try await $0.completeTask(id, false) } }
         } else {
             perform { for _ in ids { try await $0.undoDelete() } }

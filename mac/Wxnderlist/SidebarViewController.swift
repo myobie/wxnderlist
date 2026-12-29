@@ -359,6 +359,7 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         for saved in (try? store.savedSearches()) ?? [] {
             result.append(SidebarNode(.saved(saved), title: saved.name, count: ((try? store.items(saved.query, completedToo: false)) ?? []).count { !$0.completed }))
         }
+        if (try? store.showsTrash()) == true { result.append(SidebarNode(.trash, title: String(localized: "Trash"))) }
         if !invitations.isEmpty || items.contains(where: { if case .list(let l, _) = $0 { !l.isInbox } else { true } }) {
             result.append(SidebarNode(.header, title: String(localized: "Lists")))
         }
@@ -378,7 +379,6 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
             default: break
             }
         }
-        if (try? store.showsTrash()) == true { result.append(SidebarNode(.trash, title: String(localized: "Trash"))) }
         return result
     }
 
@@ -652,12 +652,15 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
     /// To-dos dropped on a list move there, undoable as one step.
     func drop(tasks ids: [String], onList listID: String) {
         let before = ids.compactMap(model.task).map { ($0.id, $0.listID) }.filter { $0.1 != listID }
+        guard !before.isEmpty else { return }
         let model = model
         view.window?.undoManager?.registerUndo(withTarget: self) { _ in
+            model.say(nil)
             model.perform { engine in for (id, old) in before { try await engine.moveTask(id, toList: old) } }
         }
         view.window?.undoManager?.setActionName(String(localized: "Move"))
         model.perform { engine in for (id, _) in before { try await engine.moveTask(id, toList: listID) } }
+        model.sayMoved(before.map(\.0), to: listID)
     }
 
     static func applies(_ kind: Store.SmartList) -> Bool { [.starred, .today, .tomorrow, .assigned].contains(kind) }

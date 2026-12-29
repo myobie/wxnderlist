@@ -23,7 +23,6 @@ struct TrashView: DumpedView {
     let fold: (String) -> Void
     let putBack: (TrashContent.Row) -> Void
     let delete: (TrashContent.Row) -> Void
-    let empty: () -> Void
 
     var dumpText: String { content.lines(open: open, unfolded: unfolded).joined(separator: "\n") }
 
@@ -34,12 +33,7 @@ struct TrashView: DumpedView {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Text(content.nothing).font(font(13)).foregroundStyle(color(palette.fgSecondary))
-                Spacer(minLength: 0)
-                if content.emptying != nil { TrashButton(title: "Empty Trash", id: "empty-trash", fill: palette.bgRaised, palette: palette, action: empty) }
-            }
-            .frame(minHeight: 28)
+            if content.rows.isEmpty { Text(content.nothing).font(font(13)).foregroundStyle(color(palette.fgSecondary)).padding(.leading, 2) }
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(content.drawn(unfolded: unfolded)) { line in
@@ -237,7 +231,9 @@ final class TrashHost: NSHostingView<TrashView> {
 extension TaskListViewController {
     /// The Trash in place of the to-dos, or nothing.
     func drawTrash() {
-        guard model.selection == .trash, let content = try? TrashContent.make(model.store) else {
+        let content = model.selection == .trash ? try? TrashContent.make(model.store) : nil
+        emptyButton.isHidden = content?.emptying == nil
+        guard let content else {
             trashView?.removeFromSuperview()
             trashView = nil
             return
@@ -253,8 +249,7 @@ extension TaskListViewController {
             },
             fold: { [weak self] id in self?.model.unfoldedInTrash.formSymmetricDifference([id]) },
             putBack: { [weak self] row in self?.model.perform { try await $0.putBack(row.id) } },
-            delete: { [weak self] row in self?.deleteForGood(row) },
-            empty: { [weak self] in self?.emptyTrash(nil) })
+            delete: { [weak self] row in self?.deleteForGood(row) })
         if let trashView { return trashView.rootView = shown }
         let new = TrashHost(rootView: shown)
         new.sizingOptions = []
@@ -289,7 +284,7 @@ extension TaskDetailViewController {
     /// The item open in the Trash in place of the card. Closed, it stays while the pane slides away.
     func drawTrashed() {
         guard let row = model.openInTrash.flatMap({ id in (try? TrashContent.make(model.store))?.rows.first { $0.id == id } }) else {
-            if model.selectedTaskIDs.count == 1, let trashed {
+            if model.selectedTaskIDs.count == 1 || model.openChat != nil, let trashed {
                 trashed.removeFromSuperview()
                 self.trashed = nil
                 card.isHidden = false

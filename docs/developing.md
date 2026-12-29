@@ -78,7 +78,7 @@ AppKit, in `mac/`. Releases and their updates: [docs/mac-updates.md](mac-updates
 make mac-run
 ```
 
-It signs in against `make server` (development sign-in: an email and a name). Development builds have a menu on the sign-in screen with This Mac and staging. On a Mac without the project's Apple team it's signed ad hoc (see "Signing and devices"). Its data lives in `~/Library/Application Support/Wxnderlist`; set `WX_APP_HOME` to use another folder. `make mac-snapshot OUT=/tmp/wx.png SELECT=today` renders the window to a PNG and quits, for checking the UI from a script (see `Snapshot` in `mac/Wxnderlist/Snapshot.swift` for `WX_SNAPSHOT_ACTIONS`).
+It signs in against `make server` (development sign-in: an email and a name). Development builds have a menu on the sign-in screen with This Mac and staging. On a Mac without the project's Apple team it's signed ad hoc (see "Signing and devices"). Its data lives in `~/Library/Application Support/Wxnderlist`; set `WX_APP_HOME` to use another folder. Unit tests (`make mac-test`) never use it: without a `WX_APP_HOME` they get a temporary folder. `make mac-snapshot OUT=/tmp/wx.png SELECT=today` renders the window to a PNG and quits, for checking the UI from a script (see `Snapshot` in `mac/Wxnderlist/Snapshot.swift` for `WX_SNAPSHOT_ACTIONS`).
 
 ## The iPhone app
 

@@ -322,6 +322,13 @@ struct ListsScreen: View {
                         }
                         .themedRow(session)
                     }
+                    // Last of these, as on the iPhone.
+                    if session.showsTrash() {
+                        NavigationLink(value: TrashRoute()) {
+                            HomeRow(symbol: TrashWords.symbol, title: TrashWords.title, count: 0, tint: Color(css: session.colors.navIcon))
+                        }
+                        .themedRow(session)
+                    }
                 }
                 Section {
                     let marks = session.shareMarks()
@@ -344,15 +351,6 @@ struct ListsScreen: View {
                 } header: {
                     Text("Lists").font(.subheadline).fontWeight(.semibold).textCase(nil)
                         .foregroundStyle(Color(css: session.colors.fgSecondary))
-                }
-                // Last, as on the iPhone.
-                if session.showsTrash() {
-                    Section {
-                        NavigationLink(value: TrashRoute()) {
-                            HomeRow(symbol: TrashWords.symbol, title: TrashWords.title, count: 0, tint: Color(css: session.colors.navIcon))
-                        }
-                        .themedRow(session)
-                    }
                 }
                 if let words = session.syncWords {
                     Section { Text(words).font(.footnote).foregroundStyle(.secondary).themedRow(session) }

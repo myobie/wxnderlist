@@ -108,6 +108,11 @@ extension SyncEngine {
 
 /// The rules of a list's chat that every client shares (fixtures/list_chat.json).
 public enum ListChat {
+    /// What the message field holds once a message couldn't be sent: its words, then what was typed since.
+    public static func putBack(_ unsent: String, in draft: String) -> String {
+        draft.allSatisfy(\.isWhitespace) ? unsent : unsent + "\n" + draft
+    }
+
     /// Messages from others with an id after both the last one I've seen and my own membership
     /// (`joined`, its id): what was said before I was invited isn't new to me. Ids are UUIDv7, so
     /// they sort by time.

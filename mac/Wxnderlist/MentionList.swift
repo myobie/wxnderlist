@@ -16,7 +16,9 @@ final class MentionList: NSView {
         var spoken: String? = nil
         /// An agent that could be added, instead of a name ("Add Robin…").
         var offer: AgentOffer? = nil
-        var words: String { offer?.title ?? "@" + name }
+        /// A to-do's id: `name` is its title, and it's written as a link.
+        var task: String? = nil
+        var words: String { offer?.title ?? (task == nil ? "@" + name : name) }
     }
 
     static let width: CGFloat = 240
@@ -62,7 +64,7 @@ final class MentionList: NSView {
         isHidden = true
         setAccessibilityElement(true)
         setAccessibilityRole(.list)
-        setAccessibilityLabel(String(localized: "People to mention"))
+        setAccessibilityLabel(String(localized: "People and to-dos to mention"))
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -106,9 +108,10 @@ final class MentionList: NSView {
         }
     }
 
-    /// One name: "@Name", and for an agent whose it is, dimmer.
+    /// One name: "@Name", and for an agent whose it is, dimmer; or a to-do, with a small checkbox before it.
     final class Row: NSView {
         let label: NSTextField
+        private let box = NSView()
         var index = 0
         private let pick: () -> Void
         private let palette: Palette
@@ -137,15 +140,29 @@ final class MentionList: NSView {
             label.setContentCompressionResistancePriority(.init(200), for: .horizontal)
             label.translatesAutoresizingMaskIntoConstraints = false
             addSubview(label)
+            var left: CGFloat = 8
+            if name.task != nil {
+                // The to-do row's checkbox, small.
+                box.wantsLayer = true
+                box.layer?.cornerRadius = 3.5
+                box.layer?.backgroundColor = palette.fillBase.cgColor
+                box.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(box)
+                NSLayoutConstraint.activate([
+                    box.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), box.centerYAnchor.constraint(equalTo: centerYAnchor),
+                    box.widthAnchor.constraint(equalToConstant: 12), box.heightAnchor.constraint(equalToConstant: 12),
+                ])
+                left = 26
+            }
             NSLayoutConstraint.activate([
                 heightAnchor.constraint(equalToConstant: MentionList.rowHeight),
-                label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+                label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: left),
                 label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
                 label.centerYAnchor.constraint(equalTo: centerYAnchor),
             ])
             setAccessibilityElement(true)
             setAccessibilityRole(.button)
-            setAccessibilityLabel(name.offer?.title ?? String(localized: "Mention \(name.spoken ?? name.name)"))
+            setAccessibilityLabel(name.offer?.title ?? (name.task == nil ? String(localized: "Mention \(name.spoken ?? name.name)") : String(localized: "Link to \(name.name)")))
         }
 
         required init?(coder: NSCoder) { fatalError() }

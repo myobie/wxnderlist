@@ -61,7 +61,7 @@ final class ListPagesViewController: NSViewController {
         return new
     }
 
-    /// The page whose to-do's details are open, when they're a page here.
+    /// The page whose to-do's details (or chat, or item of the Trash) are open, when they're a page here.
     private var detailAfter: Int? { several ? model.pages.firstIndex(where: \.showsDetail) : nil }
 
     override func loadView() {
@@ -368,9 +368,9 @@ final class ListPagesViewController: NSViewController {
     }
 
     /// To-dos dragged to the edge of the row: the next list there comes in, one at a time.
-    func dragged(over point: NSPoint) {
+    func dragged(over point: NSPoint, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard several else { return }
-        let x = canvas.convert(point, from: nil).x, now = ProcessInfo.processInfo.systemUptime
+        let x = canvas.convert(point, from: nil).x
         let side = x > canvas.bounds.width - OpenListsLayout.edge ? 1 : x < OpenListsLayout.edge ? -1 : 0
         // (Asked again and again while a drag is over the lists: a pause means it's another drag.)
         if side != edgeSide || now - edgeLast > 0.3 { (edgeSide, edgeSince) = (side, now) }
@@ -701,7 +701,7 @@ final class ListPagesViewController: NSViewController {
                 return
             }
             // The ground between the cards: nothing stays selected.
-            for page in controller.model.pages { page.selectedTaskIDs = []; page.openInTrash = nil }
+            for page in controller.model.pages { page.selectedTaskIDs = []; page.openInTrash = nil; page.chatOpen = false }
         }
     }
 }

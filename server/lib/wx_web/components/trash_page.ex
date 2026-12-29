@@ -14,10 +14,7 @@ defmodule WxWeb.TrashPage do
   def trash(assigns) do
     ~H"""
     <div id="trash" class="wx-trash">
-      <div class="wx-trash-top">
-        <p>{@trash.nothing}</p>
-        <button :if={@trash.emptying} type="button" id="empty-trash" phx-click="trash_ask" phx-value-id="">Empty Trash</button>
-      </div>
+      <p :if={@trash.rows == []} class="wx-trash-nothing">{@trash.nothing}</p>
       <ul :if={@trash.rows != []} id="trash-list" phx-hook="TrashRows">
         <%= for row <- @trash.rows do %>
           <li id={"trash-#{row.id}"} data-trashed={row.id} class={@open == row.id && "wx-trash-open"}>

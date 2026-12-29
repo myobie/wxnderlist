@@ -42,7 +42,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// The card's top: up in the window's top row, or under the toolbar's own strip in full screen.
     var cardTop: NSLayoutConstraint!
     let commentsStack = NSStackView()
-    let commentField = NSTextField()
+    let commentField = MessageField()
     let sendComment = NSButton(title: String(localized: "Send"), target: nil, action: nil)
     /// The bottom bar: +, the comment box, ⋯ (laid out by hand so + can shrink away
     /// smoothly while a comment is written, and ⋯ becomes ×; see `drawCommentFocus`).
@@ -153,6 +153,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         commentField.focusRingType = .none
         commentField.font = .systemFont(ofSize: 14)
         commentField.delegate = self
+        commentField.linkTitle = { [model] in model.store.linkTitle($0) }
         // It wraps and grows with what's typed (up to about six lines).
         commentField.cell?.wraps = true
         commentField.cell?.isScrollable = false
@@ -294,7 +295,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         let root = DropView()
         // Dropped anywhere on the detail: onto the page, at the cursor or the end.
         root.onDrop = { [weak self] pasteboard in
-            guard let page = self?.pageEditor else { return false }
+            guard let self, !showsChat, let page = pageEditor else { return false }
             return PageDrop.perform(pasteboard, on: page, at: nil)
         }
         // The title's height comes from the pane's width, so it's set before the pane lays out at it.
@@ -312,7 +313,17 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         card.addSubview(star)
         mentionList.onPick = { [weak self] name in self?.pickMention(name) }
         card.addSubview(mentionList)
+        // Over all of it while the list's chat is open instead.
+        chat.translatesAutoresizingMaskIntoConstraints = false
+        chat.isHidden = true
+        chat.onClose = { [weak self] in
+            self?.model.chatOpen = false
+            self?.leaveToList()
+        }
+        card.addSubview(chat)
         NSLayoutConstraint.activate([
+            chat.topAnchor.constraint(equalTo: card.topAnchor), chat.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            chat.leadingAnchor.constraint(equalTo: card.leadingAnchor), chat.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             mentionList.leadingAnchor.constraint(equalTo: commentWell.leadingAnchor),
             mentionList.trailingAnchor.constraint(lessThanOrEqualTo: commentRow.trailingAnchor),
             mentionList.bottomAnchor.constraint(equalTo: commentRow.topAnchor, constant: -6),
@@ -392,6 +403,31 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         pageLeft.isActive = true
     }
 
+    /// The list's chat (ListChatView.swift).
+    lazy var chat = ListChatView(model: model)
+    var showsChat: Bool { !chat.isHidden }
+
+    /// The chat while it's open. Closed with nothing opened instead, it stays as the pane slides away.
+    func drawChat() {
+        if let id = model.openChat, let pane = (try? model.store.chatPane(list: id)) ?? nil {
+            placeChat(true)
+            drawTheme(model.palette)
+            chat.layer?.cornerRadius = card.radius
+            chat.draw(pane)
+        } else if !model.selectedTaskIDs.isEmpty || model.openInTrash != nil {
+            placeChat(false)
+        }
+    }
+
+    /// What it covers is hidden, so that Tab and VoiceOver don't go there.
+    private func placeChat(_ shown: Bool) {
+        guard showsChat != shown else { return }
+        chat.isHidden = !shown
+        for v in [scroll, header, commentRow, star] as [NSView] { v.isHidden = shown }
+        if shown { mentionList.hide() }
+        drawLatestComment()
+    }
+
     /// The scroll's room for the header (the title and pills sit over it).
     let headerRoom = NSView()
     /// The title and pills, pinned at the scroll's top (the design's sticky title). Flipped: what's in
@@ -461,8 +497,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         placeholder[.foregroundColor] = palette.fgTertiary
         titleField.placeholderAttributedString = NSAttributedString(string: String(localized: "Title"), attributes: placeholder)
         commentWell.fill = palette.fillArea
-        commentField.textColor = palette.fgPrimary
-        commentField.font = palette.font(14)
+        commentField.draw(palette)
         commentField.placeholderAttributedString = NSAttributedString(string: String(localized: "Add a comment…"), attributes: [.foregroundColor: palette.detailActions, .font: palette.font(14)])
         micButton.contentTintColor = palette.detailActions
         drawSend()
@@ -766,6 +801,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     @objc func reload() {
         drawTrashed()
+        drawChat()
         guard model.selectedTaskIDs.count == 1, let task = model.task(model.selectedTaskIDs[0]) else { return }
         self.task = task
         let palette = model.palette
@@ -847,7 +883,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// A click on the card below where the page starts, on nothing that takes
     /// it (past the writing, beside it): writing starts at the page's end.
     override func mouseDown(with event: NSEvent) {
-        guard let page = pageEditor, page.window != nil else { return super.mouseDown(with: event) }
+        guard !showsChat, let page = pageEditor, page.window != nil else { return super.mouseDown(with: event) }
         let top = page.convert(page.bounds, to: nil).maxY
         let inScroll = scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil))
         guard inScroll, event.locationInWindow.y <= top + 4 else { return super.mouseDown(with: event) }
@@ -873,7 +909,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     func commentContents(_ task: TaskRecord, now: Date = Date()) -> [CommentContent] {
         ((try? model.store.comments(forTask: task.id)) ?? []).map { c in
             CommentContent(comment: c, author: model.member(c.authorID).name, authorOwner: model.member(c.authorID).owner, isMine: c.authorID == model.me,
-                           time: UUIDv7.date(of: c.id).map { RelativeTime.text($0, now: now) } ?? "")
+                           time: UUIDv7.date(of: c.id).map { RelativeTime.text($0, now: now) } ?? "", text: model.store.titled(c.text))
         }
     }
 
@@ -892,16 +928,11 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             // The comment, then "who · when" ("You" for your own).
             let row = CommentView(model: model)
             row.avatar.userID = c.authorID
-            row.text.attributedStringValue = CommentView.text(c.text, palette: palette)
+            row.text.attributedStringValue = CommentView.text(content.text, palette: palette)
             row.report = ReportPrompt.comment(c, store: model.store, me: model.me)
             let who = (content.isMine ? String(localized: "You") : content.author)
-            // An agent's: whose it is after its name, dimmer still.
             let owner = content.isMine ? nil : content.authorOwner
-            let meta = [who + (owner.map { " " + $0 } ?? ""), content.time, c.editedAt != nil ? String(localized: "edited") : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            let metaText = NSMutableAttributedString(string: meta, attributes: DetailLayout.attributes(
-                palette.font(DetailLayout.commentMetaSize), line: DetailLayout.commentMetaLine, color: palette.fgTertiary, wraps: false))
-            if let owner { metaText.addAttribute(.foregroundColor, value: palette.fgTertiary.withAlphaComponent(0.7), range: NSRange(location: (who as NSString).length + 1, length: (owner as NSString).length)) }
-            row.meta.attributedStringValue = metaText
+            row.meta.attributedStringValue = CommentView.meta(who, owner: owner, [content.time, c.editedAt != nil ? String(localized: "edited") : ""], palette: palette)
             // Right-click (CommentView.contextMenu): Copy Text; your own: Edit and Delete.
             if c.authorID == model.me {
                 let id = c.id
@@ -944,7 +975,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     /// The newest comment's bubble over the controls, while the comments are out of view.
     func drawLatestComment() {
-        guard let latest = shownComments.last, commentsOutOfView else {
+        guard !showsChat, let latest = shownComments.last, commentsOutOfView else {
             latestBubble.isHidden = true
             latestBubble.fade.isHidden = true
             return
@@ -1000,6 +1031,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         if (obj.object as? NSTextField) === commentField {
+            commentField.typed()
             sendComment.isEnabled = !commentField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
             drawSend()
             fitCommentBox()
@@ -1122,19 +1154,17 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     /// The people the comment's "@…" at the caret could be, as a list above the box.
     func drawMentions() {
-        let text = commentField.stringValue
-        let caret = (commentField.currentEditor()?.selectedRange.location).map { location in
-            (text as NSString).substring(to: min(location, (text as NSString).length)).count
-        } ?? text.count
-        let typing = task.flatMap { _ in Mention.typing(text, caret: caret) }
+        let typing = task.flatMap { _ in Mention.typing(commentField.stringValue, caret: commentField.caret) }
         let all = (task.flatMap { try? model.store.mentionNames(inList: $0.listID, me: model.me) }) ?? []
         let names = typing.map { t in Mention.offers(t.query, names: all).prefix(6).map { all[$0] } } ?? []
         // In a list with no agents: one of mine, or making one.
         let offers = typing.flatMap { t in task.flatMap { Agents.offers(inList: $0.listID, model: model) }?.typed(t.query) } ?? []
-        mentionTyping = names.isEmpty && offers.isEmpty ? nil : typing
+        let tasks = typing.flatMap { t in task.flatMap { try? model.store.taskOffers(t.query, inList: $0.listID, names: all, except: $0.id) } } ?? []
+        mentionTyping = names.isEmpty && offers.isEmpty && tasks.isEmpty ? nil : typing
         let members = (task.flatMap { try? model.store.mentionMembers(inList: $0.listID, me: model.me) }) ?? [:]
         mentionList.show(names.map { MentionList.Name(name: $0, owner: members[$0]?.owner, spoken: members[$0]?.spoken) }
-            + offers.map { MentionList.Name(name: $0.title, offer: $0) }, palette: model.palette)
+            + offers.map { MentionList.Name(name: $0.title, offer: $0) }
+            + tasks.map { MentionList.Name(name: $0.title, task: $0.id) }, palette: model.palette)
     }
 
     func pickMention(_ name: MentionList.Name) {
@@ -1147,17 +1177,21 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             }
             return
         }
+        if let id = name.task {
+            commentField.put(id, title: name.name, at: typing)
+            wroteMention()
+            return
+        }
         writeMention(name.name, at: typing)
     }
 
     func writeMention(_ name: String, at typing: Mention.Typing) {
-        let done = Mention.write(name, in: commentField.stringValue, at: typing)
-        commentField.stringValue = done.text
-        if let editor = commentField.currentEditor() {
-            editor.selectedRange = NSRange(location: (String(done.text.prefix(done.caret)) as NSString).length, length: 0)
-        } else {
-            view.window?.makeFirstResponder(commentField)
-        }
+        commentField.write(name, at: typing)
+        wroteMention()
+    }
+
+    private func wroteMention() {
+        if commentField.currentEditor() == nil { view.window?.makeFirstResponder(commentField) }
         mentionTyping = nil
         mentionList.hide()
         sendComment.isEnabled = true
@@ -1168,9 +1202,9 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     @objc func addComment() {
         mentionTyping = nil
         mentionList.hide()
-        let text = commentField.stringValue.trimmingCharacters(in: .whitespaces)
+        let text = commentField.markdown.trimmingCharacters(in: .whitespaces)
         guard let id = task?.id, !text.isEmpty else { return }
-        commentField.stringValue = ""
+        commentField.markdown = ""
         sendComment.isEnabled = false
         drawSend()
         // When it's drawn (the store tells the detail), the whole new comment scrolls into view.

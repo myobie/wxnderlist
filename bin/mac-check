@@ -1484,12 +1484,12 @@ def check_pencil_edits_a_smart_list_in_place():
 
 
 def check_trash():
-    # What's deleted is in the Trash, last in the sidebar, and gone from it once there's nothing in it.
-    made = lambda cli, then: "; ".join([cli("add", "Inbox", "Milk"), cli("add", "Inbox", "Eggs"), cli("subtask", "add", "Milk", "Oat"), "wait:2000", "select:Milk", "deleteTasks:", "wait:1500", "trash:", "wait:500", then])
+    # What's deleted is in the Trash, the last row above the lists, and gone from it once there's nothing in it.
+    made = lambda cli, then: "; ".join([cli("list", "add", "Home"), cli("add", "Inbox", "Milk"), cli("add", "Inbox", "Eggs"), cli("subtask", "add", "Milk", "Oat"), "wait:2000", "select:Milk", "deleteTasks:", "wait:1500", "trash:", "wait:500", then])
     r, _ = launch("trash-empty", "add:Milk; wait:1200")
     expect("Trash" not in r["sidebar"], f"an empty Trash is in the sidebar: {r['sidebar']}")
     r, email = launch("trash", lambda cli: made(cli, "trashOpen:Milk; wait:500"))
-    expect(r["sidebar"][-1] == "Trash" and r["selection"] == "Trash", f"the Trash isn't last in the sidebar, or isn't open: {r['selection']}, {r['sidebar']}")
+    expect(r["sidebar"].index("Trash") > r["sidebar"].index("Search") and r["sidebar"][r["sidebar"].index("Trash") + 1:] == ["Lists", "Home"] and r["selection"] == "Trash", f"the Trash isn't the last row above the lists, or isn't open: {r['selection']}, {r['sidebar']}")
     expect(r["trash"] == ["Empty Trash", "Milk | 30 days left | put back | delete | open"], f"the Trash shows {r['trash']}")
     # Its detail is in the pane, to read.
     expect(r["detail_open"] and r["trashed"][:1] == ["  Inbox · Deleted by you · 30 days left"], f"open, Milk's detail has {r['trashed']}")
@@ -1862,6 +1862,24 @@ def check_right_click_menus_offer_delete():
     expect("divider" not in blocks and not any("Oat" in b for b in blocks), f"the divider or the subtask is still on the page: {blocks}")
     expect(gone("select count(*) from lists l join users u on u.id = l.created_by_id where u.email = '$EMAIL' and l.title = 'Trip' and l.deleted_at is null") == "0", "Trip is still there")
     expect(gone("select count(*) from private_folders f join users u on u.id = f.user_id where u.email = '$EMAIL' and f.deleted_at is null") == "0", "the folder is still there")
+
+
+def check_a_move_says_where():
+    # A to-do that moves leaves the list: the message says where to, and a click on it shows the to-do
+    # there, open. Several: their list, with them selected (design feedback, Dec 29).
+    moves = lambda cli: f"{cli('list', 'add', 'Groceries')}; add:Eggs; add:Milk; add:Bread; wait:2500; "
+    r, _ = launch("moved-one", lambda cli: moves(cli) + "dropOnList:Milk|Groceries; wait:600")
+    expect(r["toast"] == "Moved “Milk” to Groceries" and r["selection"] == "Inbox", f"after the move: {r['toast']!r}, showing {r['selection']!r}")
+    r, _ = launch("moved-one-followed", lambda cli: moves(cli) + "dropOnList:Milk|Groceries; wait:600; clickToast; wait:900")
+    expect((r["selection"], r["selected"], r["detail_open"], r["toast"]) == ("Groceries", ["Milk"], True, ""),
+           f"followed: showing {r['selection']!r}, selected {r['selected']}, open {r['detail_open']}, toast {r['toast']!r}")
+    r, _ = launch("moved-two-followed", lambda cli: moves(cli) + "dropOnList:Milk,Eggs|Groceries; wait:600; clickToast; wait:900")
+    expect(r["selection"] == "Groceries" and sorted(r["selected"]) == ["Eggs", "Milk"], f"two followed: showing {r['selection']!r}, selected {r['selected']}")
+    # Undone, the message goes with the move; a list that's on the screen shows the to-do itself.
+    r, _ = launch("moved-undone", lambda cli: moves(cli) + "dropOnList:Milk|Groceries; wait:600; undo; wait:900")
+    expect(r["toast"] == "" and "Milk" in r["ids"], f"undone: toast {r['toast']!r}, rows {list(r['ids'])}")
+    r, _ = launch("moved-beside", lambda cli: moves(cli) + "beside:Groceries; wait:800; dropOnList:Milk|Groceries; wait:600")
+    expect(r["toast"] == "", f"the list is open beside it, and the message says {r['toast']!r}")
 
 
 def check_task_links():
@@ -3257,6 +3275,18 @@ def detail_shots(prefix):
     return reports
 
 
+def check_comment_bubble_takes_its_click():
+    # The newest comment's bubble, over a page of pictures: a click on it goes to the comments. The picture
+    # scrolled under it doesn't open, and the page doesn't start writing (design feedback, Dec 29).
+    png = a_png(os.path.join(tempfile.mkdtemp(prefix="wx-bubble-"), "Swatch.png"), 320, 400)
+    r, _ = launch("bubble-click", lambda cli: "; ".join(["add:Paint", "wait:1500"] + [cli("attach", "Paint", png)] * 10 +
+                  [cli("comment", "add", "Paint", "The green one"), "wait:2500", "select:Paint", "wait:2500", "clickLatestComment", "wait:1200"]))
+    page = page_of(r)
+    expect(page["quick_look"] is None, f"a click on the bubble opened what's under it: {page['quick_look']}")
+    expect(r["detail_latest"]["bubble"] == [], "a click on the bubble didn't go to the comments")
+    expect(not page["page_writing"], "a click on the bubble started writing on the page")
+
+
 def check_detail_matches_latest():
     # The detail is where the design puts each piece (the card's coordinates, y down from its top;
     # the measures are DetailLayout's, the design's spec): the card 12 from the pane's top, right
@@ -3785,7 +3815,7 @@ def check_use_another_server():
     expect("Try it without an account" in d, f"the typed server's answer isn't shown:\n{d}")
 
 
-SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu, check_drag_within_a_group, check_use_another_server, check_restored_server, check_add_a_device, check_sign_in_window, check_sign_in_window_follows_the_server, check_sign_in_link, check_invitation_is_a_list, check_a_closed_folder_stays_closed, check_scroller_at_the_window_edge, check_folder_invitation_in_the_window, check_leave_a_list_in_a_shared_folder, check_sort_lists_a_to_z, state_folder_closed_while_scrolled, state_todo_moved_away_from_a_short_list, state_todo_moved_away_while_scrolled, check_switch_to_an_empty_list, check_switching_lists_fades, check_new_list_starts_empty, complete_then_reopen, undo_a_checkbox_complete, undo_a_star_click, starring_moves_the_row_at_once, critical_flows, invite_an_address_with_no_account, quitting_keeps_the_last_words, complete_shows_done, cancelled_tick_writes_nothing, keyboard_complete_then_reopen,
+SCENARIOS = [check_a_move_says_where, check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu, check_drag_within_a_group, check_use_another_server, check_restored_server, check_add_a_device, check_sign_in_window, check_sign_in_window_follows_the_server, check_sign_in_link, check_invitation_is_a_list, check_a_closed_folder_stays_closed, check_scroller_at_the_window_edge, check_folder_invitation_in_the_window, check_leave_a_list_in_a_shared_folder, check_sort_lists_a_to_z, state_folder_closed_while_scrolled, state_todo_moved_away_from_a_short_list, state_todo_moved_away_while_scrolled, check_switch_to_an_empty_list, check_switching_lists_fades, check_new_list_starts_empty, complete_then_reopen, undo_a_checkbox_complete, undo_a_star_click, starring_moves_the_row_at_once, critical_flows, invite_an_address_with_no_account, quitting_keeps_the_last_words, complete_shows_done, cancelled_tick_writes_nothing, keyboard_complete_then_reopen,
              state_comment_here, state_comment_from_another_device, state_page_from_another_device, state_link_from_another_device,
              state_edits_from_another_device, state_complete_from_another_device, state_complete_from_another_device_while_typing, state_delete_open_todo_from_another_device,
              state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_completed_pills_and_groups, state_completed_from_another_device, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_lists_side_by_side, check_a_folders_lists_as_columns, check_a_column_from_the_command_bar, state_lists_side_by_side, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device,
@@ -3803,7 +3833,7 @@ SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu,
              check_click_to_deselect, check_comment_box_grows, check_comment_links,
              check_detail_page_empty, check_file_item_page, check_drag_picture_shows, check_drag_look_follows_the_place, check_list_holds_still_while_dragging, state_group_titles_stay_after_a_drag, check_list_drag_only_reorders, check_detail_page_format_bar, state_format_bar_here, check_detail_page_file_quick_look, check_detail_page_drops_fit, check_tiles_two_to_a_row, check_detail_page_writes_in_order, check_detail_page_saves_once_while_typing, check_detail_page_delete_and_undo,
              check_detail_page_backspace_selects_then_deletes, check_detail_page_paste_markdown, check_detail_page_edit_address, check_detail_page_right_click_delete, check_detail_page_typing_makes_blocks, check_detail_page_hint_on_the_caret_line, check_detail_page_empty_line_marks, check_detail_page_return_spacing, check_detail_page_subtask_at_once, check_detail_page_untitled_subtask_draws_at_once, check_detail_page_subtask_rows_drawn_whole, check_detail_page_subtasks_added_elsewhere, check_detail_page_subtask_box_pointer, check_detail_page_subtask_title_keeps_its_space, check_detail_page_slash_on_an_empty_page, check_detail_page_blank_line_before_a_list, check_detail_page_move_a_block, check_detail_page_end_places_what_is_above,
-             check_detail_page_leftovers, check_detail_page_write_around_an_attachment, check_file_download, check_undo_after_the_save, check_page_editing_rules, state_detail_page_from_another_device, check_detail_matches_latest,
+             check_detail_page_leftovers, check_detail_page_write_around_an_attachment, check_file_download, check_undo_after_the_save, check_page_editing_rules, state_detail_page_from_another_device, check_comment_bubble_takes_its_click, check_detail_matches_latest,
              check_try_without_an_account, check_new_account_is_asked_its_name,
              check_report_an_invitation, check_block_from_the_sidebar_and_activity, check_report_a_comment_and_a_person, check_report_needs_a_connection, check_diagnostic_report, check_activity_tears_off, check_completed_item_opens_from_elsewhere, check_quick_capture_previews_the_link, check_sent_comment_scrolls_into_view]
 

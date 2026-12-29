@@ -496,9 +496,13 @@ defmodule WxWeb.StateOracleTest do
     render_submit(view, "cmd_run", %{})
     assert Repo.get!(Wx.Task, milk.id).list_id == errands.id
 
+    # "Moved to Errands" is only here, for a few seconds: followed, it's gone.
+    view |> element("#moved") |> render_click()
+    assert_patch(view, "/app/lists/#{errands.id}?task=#{milk.id}")
+
     render_hook(view, "key", %{"key" => "command_bar"})
     render_click(view, "cmd_run", %{"id" => "command:theme:Everforest"})
-    html = assert_fresh(view, conn, path <> "?task=#{milk.id}")
+    html = assert_fresh(view, conn, "/app/lists/#{errands.id}?task=#{milk.id}")
     assert html =~ "--bg-base: #{Wx.ColorSystem.resolve(Wx.Theme.get("Everforest").light)["bg.base"]}"
     # Classic's font (rounded) stays: choosing a theme doesn't change it (Everforest's is serif).
     assert html =~ "--font: #{Wx.Theme.fonts()["rounded"]};"
@@ -511,7 +515,7 @@ defmodule WxWeb.StateOracleTest do
     render_hook(view, "key", %{"key" => "command_bar"})
     render_change(view, "cmd_query", %{"q" => "font mono"})
     render_submit(view, "cmd_run", %{})
-    html = assert_fresh(view, conn, path <> "?task=#{milk.id}")
+    html = assert_fresh(view, conn, "/app/lists/#{errands.id}?task=#{milk.id}")
     assert html =~ "--font: #{Wx.Theme.fonts()["mono"]};"
     assert Wx.Web.setting(ann, "appearance", nil) == "dark"
   end
@@ -1223,7 +1227,10 @@ defmodule WxWeb.StateOracleTest do
     refute html =~ ~s(id="smart-trash")
     api!(ann, "POST", "subtasks", %{"id" => Wx.UUIDv7.generate(), "task_id" => milk.id, "title" => "Oat", "position" => "a0"})
     api!(ann, "DELETE", "tasks/#{milk.id}", %{"revision" => Repo.reload!(milk).revision})
-    assert assert_fresh(on_list, conn, path) =~ ~s(id="smart-trash")
+    html = assert_fresh(on_list, conn, path)
+    # After the smart lists and searches, above your lists.
+    order = for id <- ~w(nav-search smart-trash lists-heading), do: elem(:binary.match(html, ~s(id="#{id}")), 0)
+    assert order == Enum.sort(order)
 
     {:ok, view, _} = live(conn, trash)
     render_click(view, "trash_open", %{"id" => milk.id})
@@ -1279,6 +1286,9 @@ defmodule WxWeb.StateOracleTest do
     refute has_element?(view, "#confirm-delete")
     render_click(view, "key", %{"key" => "Escape"})
     refute has_element?(view, "aside.wx-trashed")
+    # The line about what the Trash is shows only when it's empty.
+    refute render(view) =~ "What you delete shows up here"
+    assert has_element?(view, "header #empty-trash")
     # A row is one line; right-clicked, its menu has what an open one has as buttons.
     refute has_element?(view, "#trash-#{milk.id}", "Put Back")
     menu = "#trash-menu-#{milk.id} button"
@@ -1305,6 +1315,7 @@ defmodule WxWeb.StateOracleTest do
     view |> element("#trash-confirm") |> render_click()
     refute Repo.reload(eggs)
     assert assert_fresh(view, conn, trash) =~ "and you can put it back."
+    refute has_element?(view, "#empty-trash")
     assert Repo.reload!(milk).deleted_at == nil
   end
 

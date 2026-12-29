@@ -334,9 +334,12 @@ public struct CommentContent: Equatable, Sendable, Identifiable {
     public let isMine: Bool
     /// "just now", "5 minutes ago": changes only when a minute passes.
     public let time: String
+    /// What it says, a bare link to a to-do as its title (`Store.titled`).
+    public let text: String
     public var id: String { comment.id }
 
-    public init(comment: CommentRecord, author: String, authorOwner: String? = nil, isMine: Bool, time: String) {
+    public init(comment: CommentRecord, author: String, authorOwner: String? = nil, isMine: Bool, time: String, text: String? = nil) {
+        self.text = text ?? comment.text
         self.comment = comment
         self.author = author
         self.authorOwner = authorOwner

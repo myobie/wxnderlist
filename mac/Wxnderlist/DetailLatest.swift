@@ -508,9 +508,14 @@ final class HoverSymbolButton: NSButton {
 
 // MARK: - Comments
 
+/// What a right-click on a comment's or message's text offers.
+@MainActor protocol CommentMenuOwner: NSView {
+    func contextMenu() -> NSMenu
+}
+
 /// One comment: a 20 avatar, 8 from its text (13.5/19, wraps, keeps its new lines), then
 /// "who · when" (11/14) 2 below. No highlight under the pointer.
-final class CommentView: NSView {
+final class CommentView: NSView, CommentMenuOwner {
     let avatar: AvatarView
     let text = CommentTextField(wrappingLabelWithString: "")
     let meta = NSTextField(labelWithString: "")
@@ -555,11 +560,7 @@ final class CommentView: NSView {
     /// colour), as the iPhone's long press and the web's menu; someone else's: Report Comment….
     func contextMenu() -> NSMenu {
         let menu = NSMenu()
-        let text = text.stringValue
-        menu.addItem(ClosureMenuItem(title: String(localized: "Copy Text")) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        })
+        menu.addItem(Self.copyItem(text.stringValue))
         if let edit { menu.addItem(ClosureMenuItem(title: String(localized: "Edit Comment…"), edit)) }
         if let delete { menu.addItem(ClosureMenuItem(title: String(localized: "Delete Comment"), delete).drawnAsDanger(model.palette)) }
         if let item = ReportDialog.item(report, model: model) {
@@ -570,6 +571,22 @@ final class CommentView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { contextMenu() }
+
+    static func copyItem(_ text: String) -> NSMenuItem {
+        ClosureMenuItem(title: String(localized: "Copy Text")) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+    }
+
+    /// The line under a comment (11/14): who, an agent's owner after its name, dimmer still, and the rest.
+    static func meta(_ who: String, owner: String?, _ rest: [String], palette: Palette) -> NSAttributedString {
+        let words = ([who + (owner.map { " " + $0 } ?? "")] + rest.filter { !$0.isEmpty }).joined(separator: " · ")
+        let out = NSMutableAttributedString(string: words, attributes: DetailLayout.attributes(
+            palette.font(DetailLayout.commentMetaSize), line: DetailLayout.commentMetaLine, color: palette.fgTertiary, wraps: false))
+        if let owner { out.addAttribute(.foregroundColor, value: palette.fgTertiary.withAlphaComponent(0.7), range: NSRange(location: (who as NSString).length + 1, length: (owner as NSString).length)) }
+        return out
+    }
 
     /// A comment's text as drawn (13.5/19): links and inline Markdown from WxCore's CommentText,
     /// the same on every client. Links in the theme's link colour; bold and italic as the
@@ -612,10 +629,34 @@ final class CommentView: NSView {
     }
 }
 
+/// Draws links in the colour the text gives them: a text field's own drawing makes them the system's blue.
+final class CommentTextCell: NSTextFieldCell {
+    /// The text as drawn: the links' colours, without the links.
+    var drawn: NSAttributedString {
+        let text = NSMutableAttributedString(attributedString: attributedStringValue)
+        text.removeAttribute(.link, range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        let drawn = drawn
+        guard !drawn.isEqual(to: attributedStringValue), let cell = copy() as? CommentTextCell else { return super.drawInterior(withFrame: cellFrame, in: controlView) }
+        // On a copy that no view follows (changing this one's text would ask for another drawing).
+        cell.controlView = nil
+        cell.attributedStringValue = drawn
+        cell.drawInterior(withFrame: cellFrame, in: controlView)
+    }
+}
+
 /// A comment's text field. Selectable, so a click on a link goes to the field editor, which opens it
 /// in the browser; the field editor draws links with its own attributes (system blue, underlined)
 /// unless told otherwise, so it takes the colour the text was drawn with.
 final class CommentTextField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { CommentTextCell.self }
+        set {}
+    }
+
     /// The link attributes the field editor draws with while this field has it (the link's own colour).
     var linkAttributes: [NSAttributedString.Key: Any] {
         var colour: NSColor?
@@ -636,12 +677,12 @@ final class CommentTextField: NSTextField {
     }
 
     /// Right-click: the comment's menu (Copy Text; Edit and Delete, or Report Comment…).
-    override func menu(for event: NSEvent) -> NSMenu? { (superview as? CommentView)?.contextMenu() ?? super.menu(for: event) }
+    override func menu(for event: NSEvent) -> NSMenu? { (superview as? CommentMenuOwner)?.contextMenu() ?? super.menu(for: event) }
 
     /// While the text is selected (the field editor has it): its own menu, then the comment's
     /// (Edit Comment… and Delete Comment, or Report Comment…).
     @objc(textView:menu:forEvent:atIndex:) func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
-        guard let comment = superview as? CommentView else { return menu }
+        guard let comment = superview as? CommentMenuOwner else { return menu }
         let own = comment.contextMenu().items.dropFirst().filter { !$0.isSeparatorItem }
         if !own.isEmpty { menu.addItem(.separator()) }
         for item in own { item.menu?.removeItem(item); menu.addItem(item) }
@@ -651,12 +692,16 @@ final class CommentTextField: NSTextField {
     /// A link opens on the first click, even in a window in the background.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Told of a click on a link first: true when that was all (a chat's to-do links open here).
+    var onLink: ((URL) -> Bool)?
+
     /// Links clicked under bin/mac-check (which records them instead of opening a browser).
     nonisolated(unsafe) static var clicked: [String] = []
 
     /// A click on a link: the browser opens it (the field editor's own handling), or under
     /// mac-check it's recorded instead.
     @objc(textView:clickedOnLink:atIndex:) func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        if let url = link as? URL, onLink?(url) == true { return true }
         guard Checks.running else { return false }
         Self.clicked.append((link as? URL)?.absoluteString ?? "\(link)")
         return true
@@ -725,7 +770,7 @@ final class LatestCommentBubble: NSView {
     func draw(_ comment: CommentContent, more: Int, palette: Palette) {
         avatar.userID = comment.comment.authorID
         // One line, without its marks ("**hi**" shows "hi").
-        let plain = CommentText.plain(comment.comment.text)
+        let plain = CommentText.plain(comment.text)
         text.attributedStringValue = NSAttributedString(string: plain.replacingOccurrences(of: "\n", with: " "),
                                                         attributes: DetailLayout.attributes(palette.font(13), line: 16, color: palette.fgPrimary, wraps: false))
         let author = comment.isMine ? String(localized: "You") : comment.author
@@ -746,6 +791,9 @@ final class LatestCommentBubble: NSView {
         let local = superview.map { convert(point, from: $0) } ?? point
         return !isHiddenOrHasHiddenAncestor && bounds.contains(local) ? self : nil
     }
+    /// The whole click is the bubble's: passed on, the press would start writing on the page, which
+    /// scrolls it and leaves a picture under the pointer.
+    override func mouseDown(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) { onClick?() }
     override func accessibilityPerformPress() -> Bool { onClick?(); return true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }

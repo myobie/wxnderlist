@@ -1239,6 +1239,14 @@ def delete_and_undo():
     expect(alive == "t", f"undo didn't bring it back: {alive!r}")
 
 
+def moved_says_where():
+    # A to-do moved to another list: the message says where to; tapped, the to-do is open in that list.
+    r = launch("moved", actions="new-list:Groceries; route:list:Inbox; add:buy oat milk; wait:1200; move:buy oat milk=Groceries; wait:600")
+    expect(r["toast"] == "Moved “buy oat milk” to Groceries", f"after a move the message says {r['toast']!r}")
+    r = launch("moved-followed", actions="route:list:Inbox; add:buy rye bread; wait:1200; move:buy rye bread=Groceries; wait:600; undo; wait:1200")
+    expect((r["open_list"], r["open_task"], r["toast"]) == ("Groceries", "buy rye bread", ""), f"followed: list {r['open_list']!r}, to-do {r['open_task']!r}, toast {r['toast']!r}")
+
+
 def complete_and_undo():
     # A tick shows "Completed …" with Undo: after the write the to-do opens again, on the server too;
     # in the pause before the write it's never completed there.
@@ -1820,7 +1828,7 @@ def background_refresh():
         expect(ok, f"{message}{why()}")
 
 
-SCENARIOS = ORACLES + [trash, state_trash_from_another_device, today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
+SCENARIOS = ORACLES + [moved_says_where, trash, state_trash_from_another_device, today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
                                try_without_an_account, restored_server, diagnostic_report, delete_account, background_refresh]
 
 if __name__ == "__main__":

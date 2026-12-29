@@ -19,8 +19,8 @@ struct TrashView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: PhoneRow.gap) {
                 if !splitNavigation {
-                    title.padding(.horizontal, 4)
-                    about(content).padding(.horizontal, 4).padding(.bottom, 10)
+                    title(content).padding(.horizontal, 4).padding(.bottom, 8)
+                    nothing(content).padding(.horizontal, 4)
                 }
                 ForEach(content.drawn(unfolded: session.unfoldedInTrash)) { line in
                     switch line {
@@ -57,12 +57,18 @@ struct TrashView: View {
         .accessibilityIdentifier("trash")
     }
 
-    @ViewBuilder private var title: some View {
+    @ViewBuilder private func title(_ content: TrashContent) -> some View {
         TitleRowLayout(titleWidth: TitleRowLayout.width(of: TrashWords.title), rowHeight: splitNavigation ? PadPanes.titleRow : 0, windowButtons: windowButtons) {
             Text(LocalizedStringKey(TrashWords.title)).font(.largeTitle.bold()).foregroundStyle(session.swatch.title)
                 .offset(y: splitNavigation ? -PadPanes.titleLift : 0)
                 .accessibilityAddTraits(.isHeader)
-            HStack {}
+            // Where a shared list has its people.
+            HStack {
+                if let ask = content.emptying {
+                    TrashButton(title: "Empty Trash", fill: session.swatch.bgRaised) { session.trashAsk = .init(id: nil, question: ask) }
+                        .accessibilityIdentifier("empty-trash")
+                }
+            }
             if let showLists {
                 Button { showLists.run() } label: { Image(icon: "sidebar.left").modifier(PaneButton()) }
                     .buttonStyle(.plain)
@@ -89,25 +95,21 @@ struct TrashView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func about(_ content: TrashContent) -> some View {
-        HStack(spacing: 12) {
+    /// Said only when there's nothing in it.
+    @ViewBuilder private func nothing(_ content: TrashContent) -> some View {
+        if content.rows.isEmpty {
             Text(content.nothing).font(.footnote).foregroundStyle(session.swatch.fgSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let ask = content.emptying {
-                TrashButton(title: "Empty Trash", fill: session.swatch.bgRaised) { session.trashAsk = .init(id: nil, question: ask) }
-                    .accessibilityIdentifier("empty-trash")
-            }
         }
     }
 
     /// The iPad's, as a list's: the title and the line under it stay put over the rows.
     private func header(_ content: TrashContent) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            title
+            title(content)
                 .onGeometryChange(for: PadPanes.WindowButtons.self) { .init(corner: $0.containerCornerInsets.topLeading) } action: { windowButtons = $0 }
                 .padding(.top, PadPanes.titleTop)
-            about(content)
+            nothing(content)
         }
         .padding(.leading, 20)
         .padding(.trailing, 16)

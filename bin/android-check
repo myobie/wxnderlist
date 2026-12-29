@@ -503,7 +503,7 @@ def download_all():
 def mention():
     """Picking a name for an "@…" in a comment keeps the keyboard up, and typing goes on after the name."""
     def touch():
-        tap("Add a comment…")
+        tap("Add a comment")
         time.sleep(1)
         adb("shell", "input", "text", "Ask%s@Be")
         settled("mention (offered)", expect=("@Ben Brooks",))
@@ -561,6 +561,28 @@ def row_menu():
             failures.append(f"rowmenu: Garden has {wx_titles(cli, 'Garden')}, Trip has {wx_titles(cli, 'Trip')}")
 
     oracle("rowmenu", "list:Trip", setup=setup, touch=touch, check=check, expect=("Tent", "Ben Brooks"), absent=("Stove", "Move to List"))
+
+
+def moved_followed():
+    """Moving a to-do to another list says where it went; tapped, it's open in that list, and Back goes there."""
+    def setup(cli):
+        cli("list", "add", "Garden")
+        cli("add", "Inbox", "Plumber")
+
+    def touch():
+        settled("moved (opened)", expect=("Plumber",), timeout=60)
+        swipe_hold("Plumber")
+        tap("Move to List…")
+        tap("Garden")
+        time.sleep(0.8)
+        with open(os.path.join(OUT, "moved-message.png"), "wb") as f:
+            f.write(subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+        tap("Moved “Plumber” to Garden")
+        settled("moved (followed)", expect=("Plumber", "Add a comment"))
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        settled("moved (back)", expect=("Garden", "Plumber"), absent=("Add a comment",))
+
+    oracle("moved", "list:Inbox", setup=setup, touch=touch, fresh_route="list:Garden", expect=("Garden", "Plumber"))
 
 
 def undone():
@@ -854,7 +876,7 @@ def agent_offered():
         cli("agent", "create", "Robin")
 
     def touch():
-        tap("Add a comment…")
+        tap("Add a comment")
         time.sleep(1)
         adb("shell", "input", "text", "Hi%s@ro")
         settled("offer (@)", expect=("Add Robin…",))
@@ -1033,7 +1055,7 @@ def widgets_open():
     widgets = "today 379x130; list 379x130 Camping; add 180x80"
     show_widgets(widgets)
     tap("Print the map")
-    settled("widget links (a to-do)", expect=("Print the map", "Add a comment…"))
+    settled("widget links (a to-do)", expect=("Print the map", "Add a comment"))
     show_widgets(widgets)
     tap("Camping")
     settled("widget links (a list)", expect=("Camping", "Print the map", "Add a to-do, page, link, or file"))
@@ -1060,7 +1082,7 @@ def widgets_open():
 
 CASES = [trash, trash_from_another_device, comment_from_another_device, page_from_another_device, rename_from_another_device,
          complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
-         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, account_pages, guest_deleted]
+         row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, account_pages, guest_deleted]
 
 
 def main():

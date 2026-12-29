@@ -79,6 +79,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// The chips drawn, in order (a click finds its chip by the button's tag).
     private(set) var drawnChips: [AddChoices.Chip] = []
     lazy var fieldToMic = addField.trailingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -8)
+    /// Only while Send shows: it would push the mic aside.
+    lazy var fieldToSend = addField.trailingAnchor.constraint(lessThanOrEqualTo: sendButton.leadingAnchor, constant: -8)
     lazy var fieldToChip = addField.trailingAnchor.constraint(equalTo: chipBar.leadingAnchor, constant: -6)
     let addWell = FieldWell()
     /// In a search, where the add field is elsewhere.
@@ -95,7 +97,27 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     let shareButton = GlassButton()
     /// The list's ⋯: its menu (Group By, Sort By, History, Share, the list as text, Delete or Leave).
     let menuButton = GlassButton()
-    let people = NSStackView()
+    /// The Trash's: Empty Trash, where a shared list has its people.
+    let emptyButton = GlassButton()
+    /// The list's people: a click opens its chat (Share on a server without chats).
+    let people = PeopleStack(TaskListViewController.headerStack)
+    /// Round them while the chat is open.
+    let peopleRim = NSView()
+    /// What's new in the list's chat, beside them (ChatGlancePill.swift). Session state: when its words
+    /// came, whether the pointer is on it, and what was just sent from the add field.
+    lazy var glancePill = ChatGlancePill(model: model)
+    var chatArrivals = ChatArrivals()
+    var glanceList: String?
+    var glancePointed = false
+    var sentLine: ChatGlance.Line?
+    var glanceTimer: Timer?
+    var glanceRoom: CGFloat = 0
+    lazy var titleBeforeGlance = titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: glancePill.leadingAnchor, constant: -12)
+    /// The add field writes to the list's chat ("@Claude …", or + ▸ Chat): who could be meant, and Send in the mic's place.
+    var addMode = ListChat.AddMode.auto
+    let nameList = MentionList()
+    var nameTyping: Mention.Typing?
+    let sendButton = NSButton(title: "", target: nil, action: nil)
     let filterBar = PillRow()
     /// The pills scroll sideways when there are more than fit.
     let filterScroll = SidewaysScrollView()
@@ -227,9 +249,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     /// What the add field says when it's empty: everything it takes, where there's room to say it.
-    private func drawPlaceholder() {
+    func drawPlaceholder() {
         let all = model.currentMixedList != nil && (card == 0 || view.bounds.width >= 360)
-        let words = all ? String(localized: "Add a to-do, page, link, or file") : String(localized: "Add a to-do…")
+        let words = writesMessage ? String(localized: "Message \(model.title)…") : all ? String(localized: "Add a to-do, page, link, or file") : String(localized: "Add a to-do…")
         // Always in the theme's colour: a plain placeholder would drop it.
         let palette = model.palette
         let styled = NSAttributedString(string: words, attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(15)])
@@ -242,7 +264,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let window = view.window, responder = window?.firstResponder
         let typing = page.addField.currentEditor() != nil, selected = page.addField.currentEditor()?.selectedRange
         addChoices = page.addChoices
-        addField.stringValue = page.addField.stringValue
+        addMode = page.addMode
+        addField.markdown = page.addField.markdown
         drawChrome()
         view.layoutSubtreeIfNeeded()
         if let from = page.table.enclosingScrollView?.contentView, let scroll = table.enclosingScrollView {
@@ -366,6 +389,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         shareButton.target = self
         shareButton.action = #selector(shareCurrentList)
         shareButton.toolTip = String(localized: "Share this list")
+        emptyButton.exactFrame = true
+        emptyButton.isHidden = true
+        emptyButton.title = String(localized: "Empty Trash")
+        emptyButton.target = self
+        emptyButton.action = #selector(emptyTrash(_:))
+        emptyButton.setAccessibilityIdentifier("empty-trash")
         menuButton.image = NSImage.icon("ellipsis", String(localized: "List options"), pointSize: 14)
         menuButton.imagePosition = .imageOnly
         menuButton.target = self
@@ -373,11 +402,17 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         menuButton.toolTip = String(localized: "List options")
         menuButton.setAccessibilityLabel(String(localized: "List options"))
         menuButton.setAccessibilityIdentifier("list-menu")
-        people.orientation = .horizontal
-        people.spacing = -CGFloat(Self.headerStack.overlap)
-        let peopleClick = NSClickGestureRecognizer(target: self, action: #selector(shareCurrentList))
-        people.addGestureRecognizer(peopleClick)
-        people.toolTip = String(localized: "Members")
+        people.onClick = { [weak self] in self?.peopleClicked() }
+        glancePill.onClick = { [weak self] in self?.model.chatOpen = true }
+        glancePill.onPoint = { [weak self] in self?.pointAtGlance($0) }
+        addField.linkTitle = { [model] in model.store.linkTitle($0) }
+        nameList.onPick = { [weak self] in self?.pickName($0) }
+        sendButton.isBordered = false
+        sendButton.isHidden = true
+        sendButton.target = self
+        sendButton.action = #selector(addTask)
+        peopleRim.wantsLayer = true
+        peopleRim.layer?.cornerRadius = Self.headerAvatar / 2 + 2
 
         filterBar.spacing = PillButton.gap
         filterBar.isHidden = true
@@ -399,19 +434,23 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         groupPill.target = self
         groupPill.action = #selector(showGroupMenu(_:))
         groupPill.setAccessibilityIdentifier("group-by")
-        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, people, filterBar, filterScroll, groupPill, queryField] {
+        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, emptyButton, peopleRim, people, glancePill, sendButton, filterBar, filterScroll, groupPill, queryField] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
         let root = NSView()
         root.addSubview(background)
         root.addSubview(titleLabel)
+        root.addSubview(peopleRim)
         root.addSubview(people)
+        root.addSubview(glancePill)
         root.addSubview(shareButton)
         root.addSubview(menuButton)
+        root.addSubview(emptyButton)
         root.addSubview(addWell)
         root.addSubview(addIcon)
         root.addSubview(addField)
         root.addSubview(micButton)
+        root.addSubview(sendButton)
         root.addSubview(chipBar)
         root.addSubview(queryField)
         setUpSearch()
@@ -422,6 +461,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         linkCard.translatesAutoresizingMaskIntoConstraints = false
         linkCard.isHidden = true
         root.addSubview(linkCard)
+        root.addSubview(nameList)
         // A click on the pane's own empty space (beside or below the to-dos) leaves nothing selected.
         let marginClick = NSClickGestureRecognizer(target: self, action: #selector(clickedMargin(_:)))
         marginClick.delaysPrimaryMouseButtonEvents = false
@@ -443,8 +483,20 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             shareButton.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -8),
             shareButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             shareButton.heightAnchor.constraint(equalToConstant: 32),
+            emptyButton.trailingAnchor.constraint(equalTo: menuButton.trailingAnchor),
+            emptyButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            emptyButton.heightAnchor.constraint(equalToConstant: 32),
             people.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -10),
             people.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            glancePill.trailingAnchor.constraint(equalTo: people.leadingAnchor, constant: -10),
+            glancePill.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            sendButton.trailingAnchor.constraint(equalTo: addWell.trailingAnchor, constant: -14),
+            sendButton.centerYAnchor.constraint(equalTo: addWell.centerYAnchor),
+            nameList.leadingAnchor.constraint(equalTo: addField.leadingAnchor, constant: -4),
+            nameList.trailingAnchor.constraint(lessThanOrEqualTo: addWell.trailingAnchor),
+            nameList.topAnchor.constraint(equalTo: addWell.bottomAnchor, constant: 4),
+            peopleRim.topAnchor.constraint(equalTo: people.topAnchor, constant: -2), peopleRim.bottomAnchor.constraint(equalTo: people.bottomAnchor, constant: 2),
+            peopleRim.leadingAnchor.constraint(equalTo: people.leadingAnchor, constant: -2), peopleRim.trailingAnchor.constraint(equalTo: people.trailingAnchor, constant: 2),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: people.leadingAnchor, constant: -12),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: menuButton.leadingAnchor, constant: -12),
             addWell.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: Self.addBelowTitle),
@@ -492,7 +544,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let focused = addField.currentEditor() != nil
         addWell.fill = focused ? palette.bgRaised : palette.bgSunken
         addWell.ring = focused ? palette.borderSelected : nil
-        addIcon.contentTintColor = focused ? palette.buttons : palette.fgSecondary
+        addIcon.contentTintColor = writesMessage ? palette.link : focused ? palette.buttons : palette.fgSecondary
     }
 
     override func viewDidLoad() {
@@ -523,6 +575,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         shownSelection = model.selection
         if switched, view.window != nil { Motion.crossfade(view, duration: Motion.listSwitch) }
         drawn = nil
+        if switched {
+            addMode = .auto
+            hideNames()
+        }
         switchingLists = switched
         reload()
         switchingLists = false
@@ -560,20 +616,19 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         titleLabel.textColor = palette.title
         titleLabel.shadow = nil
         table.ruleColor = palette.emptyRule
-        addField.font = palette.font(15)
-        addField.textColor = palette.fgPrimary
+        addField.draw(palette, size: 15)
         micButton.contentTintColor = palette.fgSecondary
         drawAddFieldFocus()
         addWell.isHidden = addField.isHidden
         addIcon.isHidden = addField.isHidden
-        micButton.isHidden = addField.isHidden
-        drawAddChips()
-        for b in [shareButton, menuButton] {
+        drawMessageMode()
+        for b in [shareButton, menuButton, emptyButton] {
             b.glass = palette.glass
             b.border = palette.borderBase
             b.ink = palette.fgPrimary
         }
         shareButton.attributedTitle = NSAttributedString(string: " " + String(localized: "Share"), attributes: [.foregroundColor: palette.fgPrimary, .font: palette.font(14)])
+        emptyButton.attributedTitle = NSAttributedString(string: String(localized: "Empty Trash"), attributes: [.foregroundColor: palette.fgPrimary, .font: palette.font(14)])
         // A list of your own (not the Inbox): Share, or who it's shared with; ⋯ for its history.
         let list: ListRecord? = { if case .list(let id) = model.selection, let l = model.list(id), !l.isInbox { l } else { nil } }()
         // Its people: a shared folder's members for a list in one (as on the iPhone), else its own.
@@ -589,51 +644,27 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let here = Dictionary(model.present.map { ($0.userID, $0.idle) }, uniquingKeysWith: { a, b in a && b })
         func rank(_ id: String) -> Int { here[id].map { $0 ? 1 : 0 } ?? 2 }
         let shown = Array(others.sorted { (rank($0), $0) < (rank($1), $1) }.prefix(3))
-        let key = shown.map { "\($0):\(here[$0].map { $0 ? "idle" : "here" } ?? "away")" }
-        if people.identifier?.rawValue != key.joined(separator: ",") {
-            people.identifier = .init(key.joined(separator: ","))
-            people.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            for id in shown {
-                let avatar = AvatarView(model: model, size: Self.headerAvatar)
-                avatar.initialsSize = CGFloat(Self.headerStack.initialsSize)
-                avatar.userID = id
-                avatar.toolTip = switch here[id] {
-                case false?: String(localized: "\(model.member(id).plain) is here")
-                case true?: String(localized: "\(model.member(id).plain) is here (idle)")
-                case nil: model.member(id).plain
-                }
-                let box = NSView()
-                avatar.translatesAutoresizingMaskIntoConstraints = false
-                box.addSubview(avatar)
-                NSLayoutConstraint.activate([
-                    avatar.topAnchor.constraint(equalTo: box.topAnchor), avatar.bottomAnchor.constraint(equalTo: box.bottomAnchor),
-                    avatar.leadingAnchor.constraint(equalTo: box.leadingAnchor), avatar.trailingAnchor.constraint(equalTo: box.trailingAnchor),
-                ])
-                if let idle = here[id] {
-                    // A ring just outside the picture, with a gap of the background between.
-                    let ring = PresenceRing()
-                    ring.color = idle ? PresenceRing.idle : PresenceRing.active
-                    ring.setAccessibilityElement(true)
-                    ring.setAccessibilityLabel(idle ? "\(model.member(id).plain) is here (idle)" : "\(model.member(id).plain) is here")
-                    ring.translatesAutoresizingMaskIntoConstraints = false
-                    box.addSubview(ring)
-                    NSLayoutConstraint.activate([
-                        ring.centerXAnchor.constraint(equalTo: avatar.centerXAnchor), ring.centerYAnchor.constraint(equalTo: avatar.centerYAnchor),
-                        ring.widthAnchor.constraint(equalTo: avatar.widthAnchor, constant: 7), ring.heightAnchor.constraint(equalTo: avatar.heightAnchor, constant: 7),
-                    ])
-                }
-                people.addArrangedSubview(box)
-            }
-            // Each picture cut out of the one before it by a gap: a cut, not a ring of a
-            // colour, so it reads on any theme; little enough overlap
-            // that the initials of one partly under the next stay whole.
-            // The cut follows the next picture's shape: a hexagon in front of an agent.
-            for (box, nextID) in zip(people.arrangedSubviews, shown.dropFirst()) {
-                box.wantsLayer = true
-                let agent = (try? model.store.fetch(UserRecord.self, id: nextID))??.isAgent == true
-                box.layer?.mask = Self.cutout(Self.headerStack, next: agent ? .hexagon : .circle)
-            }
-        }
+        people.show(shown, here: here, model: model)
+        people.label = model.chatList == nil ? String(localized: "Members")
+            : String(localized: "Chat with \(others.map { model.member($0).plain }.formatted(.list(type: .and)))")
+        drawPeopleRim()
+        drawGlance()
+    }
+
+    /// The people are drawn pressed while the list's chat is open.
+    func drawPeopleRim() {
+        let palette = model.palette
+        peopleRim.isHidden = people.isHidden || model.openChat == nil
+        peopleRim.layer?.backgroundColor = (palette.dark ? palette.fillHoverOnSelected : palette.fillPressed).cgColor
+        people.setAccessibilityValue(peopleRim.isHidden ? nil : String(localized: "Open"))
+        if peopleRim.isHidden == glancePill.isHidden { drawGlance() }
+    }
+
+    /// Opens the list's chat, or closes it; Share where there's none.
+    func peopleClicked() {
+        guard model.chatList != nil else { return shareCurrentList() }
+        model.chatOpen.toggle()
+        if !model.chatOpen { view.window?.makeFirstResponder(table) }
     }
 
     /// A mask for a stacked picture's box: everything (its presence ring too, a few points
@@ -1243,6 +1274,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     @objc func applyModelTaskSelection() {
+        drawPeopleRim()
         guard visibleSelectionIDs != model.selectedTaskIDs else { return }
         // Gone to under a folded heading: drawn first.
         if let id = model.revealed, model.selectedTaskIDs == [id], !rows.contains(where: { if case .task(let t) = $0 { t.id == id } else { false } }) { return reload() }
@@ -1252,8 +1284,11 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     @objc func addTask() {
+        if writesMessage { return sendFromAddField() }
         let text = addField.stringValue.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
+        hideNames()
+        addMode = .auto
         let choices = addChoices
         addChoices = AddChoices()
         addField.stringValue = ""
@@ -1269,6 +1304,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
 
     /// The chips for what's typed (only those that apply): none for a page or link, none with nothing typed.
     var addChips: [AddChoices.Chip] {
+        if writesMessage { return [] }
         let text = addField.stringValue
         if MixedAdd.parse(text, dates: .tapped(nil)).kind != .todo { return [] }
         return addChoices.chips(for: text, smartDates: (try? model.store.setting("smart_dates")) != "false", canAssign: assignListID != nil, languages: model.store.dateLanguages())
@@ -1276,6 +1312,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
 
     /// The … menu's choices: all of them (dates, star, who it's for).
     var addMenu: [AddChoices.Chip] {
+        if writesMessage { return [] }
         let text = addField.stringValue
         if MixedAdd.parse(text, dates: .tapped(nil)).kind != .todo { return [] }
         return addChoices.menu(for: text, smartDates: (try? model.store.setting("smart_dates")) != "false", canAssign: assignListID != nil, languages: model.store.dateLanguages())
@@ -1359,8 +1396,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let chips = addField.isHidden ? [] : addChips
         let more = !addField.isHidden && !addMenu.isEmpty
         chipBar.isHidden = chips.isEmpty && !more
-        fieldToChip.isActive = !chipBar.isHidden
-        fieldToMic.isActive = chipBar.isHidden
+        // (Off before on: both at once contradict each other.)
+        (chipBar.isHidden ? fieldToChip : fieldToMic).isActive = false
+        (chipBar.isHidden ? fieldToMic : fieldToChip).isActive = true
         drawnChips = chips
         chipBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let palette = model.palette
@@ -2558,18 +2596,29 @@ extension TaskListViewController {
 extension TaskListViewController {
     /// The add field's +: what to add. In a to-do list, a to-do or files.
     @objc func showAddMenu(_ sender: NSButton) {
-        let menu = NSMenu()
-        menu.addItem(withTitle: String(localized: "To-Do"), action: #selector(focusAddField), keyEquivalent: "").target = self
-        if model.currentMixedList != nil {
-            menu.addItem(withTitle: String(localized: "Page"), action: #selector(typePage(_:)), keyEquivalent: "").target = self
+        plusMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
+    }
+
+    /// What + offers: a message for the list's chat first, where there is one. Its entries have icons then.
+    func plusMenu() -> NSMenu {
+        let menu = NSMenu(), chats = messageList != nil
+        func add(_ title: String, _ symbol: String, _ action: Selector?) -> NSMenuItem {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            if action != nil { item.target = self }
+            if chats { item.image = NSImage.icon(symbol, side: 16) }
+            return item
         }
-        menu.addItem(withTitle: String(localized: "Choose File…"), action: #selector(pickFilesToAdd(_:)), keyEquivalent: "").target = self
+        if chats {
+            _ = add(String(localized: "Chat"), "bubble.left", #selector(writeToChat(_:)))
+            menu.addItem(.separator())
+        }
+        _ = add(String(localized: "To-Do"), "square", #selector(focusAddField))
+        if model.currentMixedList != nil { _ = add(String(localized: "Page"), "doc.plaintext", #selector(typePage(_:))) }
+        _ = add(String(localized: "Choose File…"), "folder", #selector(pickFilesToAdd(_:)))
         // Continuity Camera: AppKit fills this with "Take Photo" and "Scan Documents"
         // from a nearby iPhone; what comes back arrives in readSelection(from:).
-        let fromPhone = NSMenuItem(title: String(localized: "Import from iPhone"), action: nil, keyEquivalent: "")
-        fromPhone.identifier = NSMenuItem.importFromDeviceIdentifier
-        menu.addItem(fromPhone)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
+        add(String(localized: "Import from iPhone"), "iphone", nil).identifier = NSMenuItem.importFromDeviceIdentifier
+        return menu
     }
 
     /// The list whose name edits in place: a list, not the Inbox, not locked, not an unanswered invitation.
@@ -2608,7 +2657,11 @@ extension TaskListViewController {
         if (obj.object as? NSTextField) === titleLabel { titleLabel.invalidateIntrinsicContentSize(); return }
         guard (obj.object as? NSTextField) === addField else { return }
         if addField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty { addChoices = AddChoices() }
-        drawAddChips()
+        addMode = ListChat.mode(addMode, typed: addField.stringValue)
+        // (A pasted to-do link is its title in a message; in a to-do it stays what was pasted.)
+        if writesMessage { addField.typed() }
+        drawMessageMode()
+        drawNames()
         guard addField.stringValue == "/" else { return }
         addField.stringValue = ""
         showAddMenu(addIcon)
@@ -2680,7 +2733,13 @@ extension TaskListViewController {
             view.window?.makeFirstResponder(table)
             return true
         }
+        if control === addField, nameKey(selector) { return true }
         guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        if control === addField, addMode == .message {
+            // Chat was picked in the + menu: back to a to-do, what's typed stays.
+            writeToDo(nil)
+            return true
+        }
         if control === titleLabel {
             // Esc in the list's name: put the name back and stop editing (nothing is written).
             titleEdit = nil
@@ -2843,7 +2902,7 @@ final class SidewaysScrollView: NSScrollView {
 extension TaskListViewController {
     /// The card under the add field for the link being typed (none: no link, or the field's hidden).
     func drawLinkCard() {
-        let address = addField.isHidden ? nil : MixedAdd.previewAddress(addField.stringValue)
+        let address = addField.isHidden || writesMessage ? nil : MixedAdd.previewAddress(addField.stringValue)
         linkCard.palette = model.palette
         linkCard.show(address)
         linkCard.isHidden = address == nil

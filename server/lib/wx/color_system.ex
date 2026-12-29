@@ -152,7 +152,8 @@ defmodule Wx.ColorSystem do
       "navFill" => nav_fill,
       "navText" => nav_ink || v["navActive"],
       "navCount" => nav_ink || v["fg.secondary"],
-      "unreadCount" => if(bright, do: v["fg.primary"], else: v["link"])
+      "unreadCount" => if(bright, do: v["fg.primary"], else: v["link"]),
+      "myBubble" => my_bubble(v, dark, bright)
     }
   end
 
@@ -162,6 +163,33 @@ defmodule Wx.ColorSystem do
     chroma = if fill_chroma > card_chroma, do: card_chroma + (fill_chroma - card_chroma) * 5 / 8, else: fill_chroma
     step = 0.05 - max(0.0, chroma - card_chroma) / 2
     if abs(fill - card) > step, do: color(card + if(fill < card, do: -step, else: step), chroma, hue), else: v["fill.base"]
+  end
+
+  defp my_bubble(v, dark, bright) do
+    others = area(v)
+    {l, chroma, fill_hue} = oklch(others)
+    {_, _, hue} = oklch(v["solid.base"])
+
+    if not bright and chroma > 0.01 and abs(turn(hue, fill_hue)) < 15,
+      do: color(l + if(dark, do: 0.025, else: -0.025), 0.038, hue + max(-55, min(55, turn(hue, 250)))),
+      else: accent_bubble(v, others, 6)
+  end
+
+  defp accent_bubble(v, others, percent) do
+    mixed = &mix(v["bg.raised"], v["solid.base"], &1 / 100)
+
+    if percent < 50 and apart(mixed.(percent), others) < 0.05 and contrast(v["fg.primary"], mixed.(percent + 1)) >= 4,
+      do: accent_bubble(v, others, percent + 1),
+      else: mixed.(percent)
+  end
+
+  # The shorter way round between two hues, in degrees (-180 to 180).
+  defp turn(from, to) do
+    case to - from do
+      d when d > 180 -> d - 360
+      d when d < -180 -> d + 360
+      d -> d
+    end
   end
 
   defp empty_rule(v, dark) do

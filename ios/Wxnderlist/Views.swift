@@ -755,22 +755,28 @@ struct HomeView: View {
         } else {
             Section {
                 let smart = (try? session.store.visibleSmartLists()) ?? [], saved = (try? session.store.countedSearches()) ?? []
+                let trash = (try? session.store.showsTrash()) == true
                 if let inbox = session.inbox {
                     NavigationLink(value: Destination.list(inbox.id)) { Row(symbol: "tray", title: "Inbox", count: session.openCount(inbox.id)) }
-                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .list(inbox.id), lifts: false, first: true, last: smart.isEmpty && saved.isEmpty))
+                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .list(inbox.id), lifts: false, first: true, last: smart.isEmpty && saved.isEmpty && !trash))
                 }
                 ForEach(Array(smart.enumerated()), id: \.element.0) { i, entry in
                     let (kind, count) = entry
                     NavigationLink(value: Destination.smart(kind)) { Row(symbol: kind.symbol, title: kind.title, count: kind == .completed ? 0 : count) }
-                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .smart(kind), lifts: false, first: i == 0 && session.inbox == nil, last: i == smart.count - 1 && saved.isEmpty))
+                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .smart(kind), lifts: false, first: i == 0 && session.inbox == nil, last: i == smart.count - 1 && saved.isEmpty && !trash))
                         .contextMenu { Button("Edit What It Shows…", icon: "magnifyingglass") { session.editQuery(.smart(kind)) } }
                 }
                 // The searches you kept, as on the Mac: an emoji first in the name is its icon.
                 ForEach(Array(saved.enumerated()), id: \.element.search.id) { i, entry in
                     let search = entry.search
                     NavigationLink(value: Destination.saved(search.id)) { Row(symbol: "magnifyingglass", title: search.name, count: entry.count, emoji: search.emoji) }
-                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .saved(search.id), lifts: false, first: i == 0 && smart.isEmpty && session.inbox == nil, last: i == saved.count - 1))
+                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .saved(search.id), lifts: false, first: i == 0 && smart.isEmpty && session.inbox == nil, last: i == saved.count - 1 && !trash))
                         .contextMenu { SavedSearchMenu(search: search) }
+                }
+                // Last of these, as on the Mac.
+                if trash {
+                    NavigationLink(value: Destination.trash) { Row(symbol: TrashWords.symbol, title: TrashWords.title, count: 0) }
+                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .trash, lifts: false, first: smart.isEmpty && saved.isEmpty && session.inbox == nil, last: true))
                 }
             } header: {
                 // Your name, as this group's header: a header isn't clipped to a row's rounded
@@ -840,13 +846,6 @@ struct HomeView: View {
                 Heading("Lists").padding(.bottom, pane ? 0 : 2.5).padding(.top, pane ? 0 : -9.5)
                     .listRowInsets(.leading, pane ? nil : Heading.leading - 16)
                     .modifier(PaneHeading(pane: pane))
-            }
-            // Last, as on the Mac.
-            if (try? session.store.showsTrash()) == true {
-                Section {
-                    NavigationLink(value: Destination.trash) { Row(symbol: TrashWords.symbol, title: TrashWords.title, count: 0) }
-                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .trash, lifts: false, first: true, last: true))
-                }
             }
         }
     }

@@ -902,12 +902,20 @@ final class Session {
         showToast(.deleted([Toast.Item(id: id, title: task.title)]))
     }
 
-    /// The message's Undo (the automation's "undo" step too).
-    func undoToast() {
-        guard let undone = toast, undone.undoes else { return }
+    /// Moves a to-do to another list and says where it went.
+    func move(_ id: String, toList listID: String) {
+        guard let task = task(id), task.listID != listID, let list = list(listID) else { return }
+        perform { try await $0.moveTask(id, toList: listID) }
+        showToast(.moved([Toast.Item(id: id, title: task.title)], to: listID, named: list.displayName))
+    }
+
+    /// The message tapped: its Undo, or the to-do in the list it moved to (the automation's "undo" step too).
+    func tapToast() {
+        guard let tapped = toast, tapped.isButton else { return }
         toast = nil
-        let ids = undone.items.map(\.id)
-        if undone.kind == .completed {
+        if tapped.kind == .moved, let id = tapped.items.first?.id { return open(taskID: id) }
+        let ids = tapped.items.map(\.id)
+        if tapped.kind == .completed {
             // The ticks end (a write not started never starts); a write already on its way is followed by the reopen.
             for id in ids { pendingCompletions.end(id) }
             perform { for id in ids { try await $0.completeTask(id, false) } }

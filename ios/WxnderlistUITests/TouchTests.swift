@@ -632,6 +632,31 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '2 '")).firstMatch.waitForExistence(timeout: 5), "not both files:\n\(app.debugDescription)")
     }
 
+    /// The newest comment's bubble over the page's files: a tap anywhere on it goes to the comments,
+    /// and never to the file scrolled under it (design feedback, Dec 29).
+    @MainActor func testTheCommentBubbleTakesItsTaps() {
+        let files = (1...16).map { "attach:stamps=file\($0).png" }.joined(separator: "; ")
+        let app = launch(animations: false, then: files + "; comment:stamps=Two rolls; wait:1000")
+        app.buttons["stamps"].firstMatch.tap()
+        let bubble = app.buttons["1 comments. Newest: Two rolls"].firstMatch
+        // (The to-do's own place on an iPad: beside its list.)
+        XCTAssert(bubble.waitForExistence(timeout: 10), "no bubble:\n\(app.debugDescription)")
+        let above = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: bubble.frame.midX, dy: bubble.frame.midY - 380))
+        if let dir = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir + "/bubble-over-pictures.png"))
+        }
+        for across in [0.08, 0.5, 0.95] {
+            for down in [0.1, 0.5, 0.9] {
+                XCTAssert(bubble.waitForExistence(timeout: 5), "no bubble:\n\(app.debugDescription)")
+                waitForStill(bubble)
+                bubble.coordinate(withNormalizedOffset: CGVector(dx: across, dy: down)).tap()
+                XCTAssert(bubble.waitForNonExistence(timeout: 5), "a tap at \(across), \(down) didn't go to the comments:\n\(app.debugDescription)")
+                XCTAssert(app.descendants(matching: .any).matching(identifier: "comment-text").firstMatch.isHittable, "a tap at \(across), \(down) opened the file under the bubble:\n\(app.debugDescription)")
+                for _ in 0..<2 { above.press(forDuration: 0.02, thenDragTo: above.withOffset(CGVector(dx: 0, dy: 350)), withVelocity: .fast, thenHoldForDuration: 0) }
+            }
+        }
+    }
+
     /// Long-press ▸ Turn Into Page makes the to-do a page without opening it; its menu then offers
     /// Turn Into To-Do instead.
     @MainActor func testLongPressTurnsIntoAPage() {

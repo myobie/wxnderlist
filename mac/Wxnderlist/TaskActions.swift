@@ -156,10 +156,12 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
         let before = ids.compactMap(model.task).map { ($0.id, $0.listID) }.filter { $0.1 != listID }
         guard !before.isEmpty else { return }
         undoManager?.registerUndo(withTarget: self) { target in
+            target.model.say(nil)
             target.model.perform { engine in for (id, old) in before { try await engine.moveTask(id, toList: old) } }
         }
         undoManager?.setActionName(String(localized: "Move"))
         model.perform { engine in for (id, _) in before { try await engine.moveTask(id, toList: listID) } }
+        model.sayMoved(before.map(\.0), to: listID)
     }
 
     /// ⌘C with to-dos selected copies them as a Markdown task list (`- [ ] title`, `- [x]`
@@ -1278,9 +1280,9 @@ extension TaskTableView {
             if model?.selectedTaskIDs.count == 1 { NotificationCenter.default.post(name: .editTaskTitle, object: model) }
         case 49:  // space: Quick Look
             controller.quickLookSelected()
-        case 53:  // esc: deselect, then close the last of several lists
+        case 53:  // esc: deselect (or close the chat), then close the last of several lists
             let pages = model?.pages ?? []
-            if pages.allSatisfy({ $0.selectedTaskIDs.isEmpty && !$0.showsDetail }) { _ = model?.closeLastPage() } else { for page in pages { page.selectedTaskIDs = []; page.openInTrash = nil } }
+            if pages.allSatisfy({ $0.selectedTaskIDs.isEmpty && !$0.showsDetail }) { _ = model?.closeLastPage() } else { for page in pages { page.selectedTaskIDs = []; page.openInTrash = nil; page.chatOpen = false } }
         case _ where event.charactersIgnoringModifiers == "s" && event.modifierFlags.intersection([.command, .option, .control]).isEmpty:
             controller.toggleStarredSelected()
         case _ where event.characters == "?":

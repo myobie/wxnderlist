@@ -16,28 +16,30 @@ struct TrashScreen: View {
         let _ = session.version
         let content = session.trash()
         List {
-            Section {
-                ForEach(content.drawn(unfolded: session.unfoldedInTrash)) { line in
-                    drawn(line)
+            if content.rows.isEmpty {
+                Section {} header: {
+                    Text(content.nothing).font(.footnote).textCase(nil).foregroundStyle(Color(css: session.colors.fgSecondary))
                 }
-            } header: {
-                about(content).padding(.bottom, 8)
+            } else {
+                Section {
+                    ForEach(content.drawn(unfolded: session.unfoldedInTrash)) { line in
+                        drawn(line)
+                    }
+                }
             }
         }
         .themed(session)
         .navigationTitle(TrashWords.title)
-        .safeAreaInset(edge: .bottom) { ToastBar(session: session) }
-        .modifier(TrashAlert(session: session, asking: $asking))
-    }
-
-    func about(_ content: TrashContent) -> some View {
-        HStack(spacing: 12) {
-            Text(content.nothing).font(.footnote).foregroundStyle(Color(css: session.colors.fgSecondary))
-            Spacer()
-            if let ask = content.emptying {
-                TrashPill(session: session, title: "Empty Trash", fill: session.colors.bgRaised) { asking = Asking(id: nil, question: ask) }
+        .toolbar {
+            // Where a shared list has its people.
+            ToolbarItem(placement: .primaryAction) {
+                if let ask = content.emptying {
+                    TrashPill(session: session, title: "Empty Trash", fill: session.colors.bgRaised) { asking = Asking(id: nil, question: ask) }
+                }
             }
         }
+        .safeAreaInset(edge: .bottom) { ToastBar(session: session) }
+        .modifier(TrashAlert(session: session, asking: $asking))
     }
 
     @ViewBuilder func drawn(_ line: TrashContent.Line) -> some View {
