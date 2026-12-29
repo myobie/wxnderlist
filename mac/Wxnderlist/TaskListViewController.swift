@@ -80,6 +80,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     lazy var fieldToMic = addField.trailingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -8)
     lazy var fieldToChip = addField.trailingAnchor.constraint(equalTo: chipBar.leadingAnchor, constant: -6)
     let addWell = FieldWell()
+    /// In a search, where the add field is elsewhere.
+    let queryField = QueryField()
+    lazy var wellHeight = addWell.heightAnchor.constraint(equalToConstant: 44)
+    /// A search's: keeps it in the sidebar, or keeps what's changed. And ×: empties it, or puts it back.
+    let saveSearchButton = PillButton()
+    let clearSearchButton = RoundPillButton()
     /// The add field's +: in a mixed list, a menu (To-do, Page, Files…).
     let addIcon = NSButton()
     let shareButton = GlassButton()
@@ -386,7 +392,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         groupPill.target = self
         groupPill.action = #selector(showGroupMenu(_:))
         groupPill.setAccessibilityIdentifier("group-by")
-        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, people, filterBar, filterScroll, groupPill] {
+        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, people, filterBar, filterScroll, groupPill, queryField] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
         let root = NSView()
@@ -400,6 +406,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         root.addSubview(addField)
         root.addSubview(micButton)
         root.addSubview(chipBar)
+        root.addSubview(queryField)
+        setUpSearch()
         root.addSubview(scroll)
         filterScroll.documentView = filterBar
         root.addSubview(filterScroll)
@@ -435,7 +443,11 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             addWell.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: Self.addBelowTitle),
             wellLeading,
             wellTrailing,
-            addWell.heightAnchor.constraint(equalToConstant: 44),
+            wellHeight,
+            queryField.topAnchor.constraint(equalTo: addWell.topAnchor),
+            queryField.leadingAnchor.constraint(equalTo: addWell.leadingAnchor),
+            queryField.trailingAnchor.constraint(equalTo: addWell.trailingAnchor),
+            queryField.heightAnchor.constraint(equalTo: addWell.heightAnchor),
             // The + centres on the rows' checkbox column and the text starts where their titles do
             // (the well and the rows share a left edge; TaskCell: a 44 column, then 4).
             addIcon.centerXAnchor.constraint(equalTo: addWell.leadingAnchor, constant: 22),
@@ -481,6 +493,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .storeDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(pendingCompletionsChanged), name: .pendingCompletionsDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .selectionDidChange, object: model)
+        NotificationCenter.default.addObserver(self, selector: #selector(typeSearch), name: .typeSearch, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(applyModelTaskSelection), name: .taskSelectionDidChange, object: model)
         selectionChanged()
     }
@@ -529,7 +542,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         filterToWell.isActive = false
         filterToGroup.isActive = !groupPill.isHidden
         filterToWell.isActive = groupPill.isHidden
-        if case .search = model.selection { addField.isHidden = true } else { addField.isHidden = pendingInvitation != nil }
+        addField.isHidden = model.isSearch || pendingInvitation != nil
+        drawSearch()
         background.theme = model.palette.appearance.theme
         background.dark = model.palette.dark
         let palette = model.palette
@@ -670,29 +684,36 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             drawAgentsScope()
             return
         }
-        guard let items = model.filterItems() else {
-            filterBar.isHidden = true
-            return
-        }
         let palette = model.palette
-        let bar = ItemFilter.bar(for: items, chosen: model.itemFilter, store: model.store)
-        guard !bar.pills.isEmpty else {
+        let bar = model.filterItems().map { ItemFilter.bar(for: $0, chosen: model.itemFilter, store: model.store) } ?? .none
+        // Me: a smart list with only what's yours in it. First in the row, whatever else there is.
+        let onlyMine = smartKind.flatMap { ItemQuery.offersMe($0) ? (try? model.store.query($0))?.onlyMine : nil }
+        guard !bar.pills.isEmpty || onlyMine != nil else {
             filterBar.isHidden = true
             return
         }
-        let signature = bar.pills.map { "\($0.filter.id)=\($0.count)" }.joined(separator: ",") + "|" + bar.selected.id + "|" + palette.signature
+        let signature = "\(onlyMine as Any)|" + bar.pills.map { "\($0.filter.id)=\($0.count)" }.joined(separator: ",") + "|" + bar.selected.id + "|" + palette.signature
         if filterBar.identifier?.rawValue != signature {
             filterBar.identifier = .init(signature)
             let picked = pillsMove
             pillsMove = false
             let pills = Dictionary(uniqueKeysWithValues: bar.pills.enumerated().map { ($1.filter.id, (place: $0, pill: $1)) })
-            filterBar.show((bar.clears ? ["clear"] : []) + bar.pills.map(\.filter.id), moves: picked && Motion.animates(in: view.window), inPlace: Motion.reduced) { id in
+            filterBar.show((onlyMine == nil ? [] : ["me"]) + (bar.clears ? ["clear"] : []) + bar.pills.map(\.filter.id), moves: picked && Motion.animates(in: view.window), inPlace: Motion.reduced) { id in
                 let button = id == "clear" ? RoundPillButton() : PillButton()
                 button.setButtonType(id == "clear" ? .momentaryChange : .toggle)
                 button.target = self
-                button.action = #selector(pickFilter(_:))
+                button.action = id == "me" ? #selector(toggleOnlyMine(_:)) : #selector(pickFilter(_:))
                 return button
             } update: { button, id in
+                if id == "me" {
+                    let on = onlyMine == true
+                    button.fill = on ? palette.filterOn : palette.bgSunken
+                    button.say(String(localized: "Me"), font: palette.font(PillButton.fontSize, .semibold), ink: on ? palette.onFilterOn : palette.fgSecondary)
+                    button.state = on ? .on : .off
+                    button.toolTip = on ? String(localized: "Show everyone's") : String(localized: "Show only what you added or what's assigned to you")
+                    button.setAccessibilityLabel(String(localized: "Only mine"))
+                    return
+                }
                 guard let (place, pill) = pills[id] else {
                     button.fill = palette.bgSunken
                     (button as? RoundPillButton)?.show("xmark", side: 17, ink: palette.fgSecondary)
@@ -716,6 +737,13 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             }
         }
         filterBar.isHidden = false
+    }
+
+    @objc func toggleOnlyMine(_ sender: NSButton) {
+        guard let kind = smartKind else { return }
+        // Drawn from the store once it's kept (the click toggled the button itself).
+        filterBar.identifier = nil
+        model.setOnlyMine(kind, (try? model.store.query(kind))?.onlyMine != true)
     }
 
     /// The Agents smart list's switcher, where the filter pills are: My agents, Everyone's.
@@ -1051,7 +1079,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if draggingFromList || heldForDrag { return }
         let (open, completed) = model.visibleTasks()
         var new: [Row] = groupedRows(open)
-        if case .smart(.completed) = model.selection {
+        // A search for what's completed shows it, as Completed does.
+        if model.selection == .smart(.completed) || model.query?.pills.contains(.completed) == true {
             new = completed.map(row)
         } else if !completed.isEmpty {
             new.append(.completedToggle(count: completed.count, shown: showCompleted))
@@ -1064,8 +1093,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if let invitation = pendingInvitation {
             new = [.invitation(invitation)]
         }
-        if new.isEmpty, case .search? = model.selection {
-            new = [.empty(String(localized: "Nothing found."))]
+        if new.isEmpty, let query = model.query {
+            new = [.empty(query.isEmpty ? String(localized: "Look for words, or for what's due, starred, tagged or someone's.") : String(localized: "Nothing found."))]
         }
         if new.isEmpty, let text = emptyText { new = [.empty(text)] }
         holdStarredRow(&new)
@@ -1197,7 +1226,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// Search results group by list; everywhere else, as Group by says (Grouping: Starred,
     /// All and Assigned by list until something else is picked).
     func groupedRows(_ open: [TaskRecord]) -> [Row] {
-        if case .search? = model.selection {
+        if model.isSearch {
             let groups = (try? model.store.groupedByList(open)) ?? []
             return groups.flatMap { group in
                 [Row.header(group.list.isInbox ? "Inbox" : group.list.title)] + group.tasks.map(row)
@@ -1405,7 +1434,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         drawAddChips()
     }
 
-    @objc func newTask(_ sender: Any?) { view.window?.makeFirstResponder(addField) }
+    @objc func newTask(_ sender: Any?) { if model.isSearch { typeSearch() } else { view.window?.makeFirstResponder(addField) } }
 
     @objc func doubleClicked() {
         guard table.clickedRow >= 0, table.clickedRow < rows.count else { return }

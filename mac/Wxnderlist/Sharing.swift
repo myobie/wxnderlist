@@ -118,6 +118,10 @@ extension SidebarViewController: NSMenuDelegate {
             if let item = ReportDialog.item(TaskListViewController.invitationPrompt(i.membershipID, model: model), model: model, blocked: { model.leaveInvitation(i.membershipID) }) {
                 menu.addItem(item)
             }
+        case .saved:
+            menu.addItem(.separator())
+            add(String(localized: "Rename…"), #selector(renameItem(_:)))
+            add(String(localized: "Delete Saved Search…"), #selector(deleteItem(_:)))
         case .inbox, .smart, .header, .search:
             break
         }
@@ -295,6 +299,9 @@ extension SidebarViewController: NSMenuDelegate {
         switch node.kind {
         case .list(let l):
             deleteOrLeave(l)
+        case .saved(let s):
+            guard Prompt.confirm("Delete the search “\(s.title)”?", message: String(localized: "What it finds stays where it is."), button: String(localized: "Delete")) else { return }
+            model.perform { try await $0.deleteSavedSearch(s.id) }
         case .privateFolder(let f):
             guard Prompt.confirm("Delete the folder “\(f.title)”?", message: String(localized: "Its lists stay; they move back to the top of your sidebar."), button: String(localized: "Delete")) else { return }
             model.perform { try await $0.deletePrivateFolder(f.id) }

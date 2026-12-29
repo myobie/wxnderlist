@@ -436,7 +436,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     /// Search for something (a tapped #tag): its results.
     @objc func searchFor(_ note: Notification) {
         guard let q = note.userInfo?["query"] as? String else { return }
-        model.selection = .search(q)
+        model.search(q)
     }
 
     // MARK: Toolbar

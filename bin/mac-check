@@ -1385,11 +1385,15 @@ def check_back_and_forward():
 
 
 def check_search_is_a_place():
-    # While searching, the sidebar has a row for the search; leaving it, the row goes.
-    r, _ = launch("search-row", "add:Milk; wait:1200; search:milk; wait:600")
-    expect("“milk”" in r["sidebar"], f"no search row in the sidebar: {r['sidebar']}")
-    r, _ = launch("search-left", "add:Milk; wait:1200; search:milk; wait:400; back; wait:600")
-    expect(not any(t.startswith("“") for t in r["sidebar"]), f"the search row stayed: {r['sidebar']}")
+    # Search is in the sidebar; what's typed in its field finds, "me" and Return makes a pill, and Save keeps it there.
+    r, email = launch("search-row", "add:Milk; add:Eggs; wait:1200; search:; wait:400; typeSearch:mi; wait:400")
+    expect("Search" in r["sidebar"], f"no Search in the sidebar: {r['sidebar']}")
+    expect(r["selection"] == "Search" and list(r["rows"]) == ["Milk"], f"typing “mi” in {r['selection']} found {list(r['rows'])}")
+    r, email = launch("search-saved", "add:Milk; add:Eggs; wait:1200; search:; wait:400; typeSearch:milk me⏎; wait:400; saveSearch; wait:1500")
+    expect("Me, “milk”" in r["sidebar"] and r["selection"] == "Me, “milk”", f"the saved search isn't open in the sidebar: {r['selection']}, {r['sidebar']}")
+    expect(list(r["rows"]) == ["Milk"], f"the saved search found {list(r['rows'])}")
+    kept = sql(f"select s.value from settings s join users u on u.id = s.user_id where u.email = '{email}' and s.key like 'saved_search.%'")
+    expect(json.loads(kept)["query"] == "who:me milk", f"the server keeps {kept!r}")
 
 
 def a_png(path, width=64, height=32):
