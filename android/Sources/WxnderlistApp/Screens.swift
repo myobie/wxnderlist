@@ -174,7 +174,7 @@ struct SignInScreen: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
         }
-        .background(Color(css: colors.bgBase))
+        .background(Color(css: colors.bgBase).ignoresSafeArea())
         .onAppear {
             guard model.anotherServer else { return }
             model.anotherServer = false
@@ -517,7 +517,9 @@ struct NameSheet: View {
                 TextField(placeholder, text: $name)
                     .focused($focused)
                     .submits { finish() }
+                    .themedRowIfSignedIn()
             }
+            .themedIfSignedIn()
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -1215,7 +1217,7 @@ struct TaskLine: View {
             CountChip(symbol: unread ? "bubble.left.fill" : "bubble.left", text: "\(row.comments)",
                       color: Color(css: unread ? colors.link : colors.fgSecondary),
                       textColor: unread ? Color(css: colors.unreadCount) : nil, bold: unread)
-                .accessibilityLabel(Text(unread ? "\(row.comments) comments, \(row.unreadComments) new" : "\(row.comments) comments"))
+                .accessibilityLabel(Text("\(row.comments) comment" + (row.comments == 1 ? "" : "s") + (unread ? ", \(row.unreadComments) new" : "")))
         }
     }
 
@@ -2776,6 +2778,14 @@ extension Color {
 }
 
 extension View {
+    /// `themed` and `themedRow` for a small sheet that isn't given the session (it's also asked for a name while signing in).
+    @ViewBuilder func themedIfSignedIn() -> some View {
+        if let session = AppModel.shared.session { themed(session) } else { self }
+    }
+    @ViewBuilder func themedRowIfSignedIn() -> some View {
+        if let session = AppModel.shared.session { themedRow(session) } else { self }
+    }
+
     /// A row on the theme's raised surface.
     func themedRow(_ session: Session) -> some View {
         listRowBackground(Color(css: session.colors.bgRaised))

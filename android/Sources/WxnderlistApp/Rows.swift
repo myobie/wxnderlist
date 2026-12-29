@@ -188,7 +188,7 @@ struct RowStar: View {
             case .comments:
                 let unread = row.unreadComments > 0
                 count(unread ? "bubble.left.fill" : "bubble.left", "\(row.comments)", unread ? colors.link : colors.fgSecondary,
-                      unread ? "\(row.comments) comments, \(row.unreadComments) new" : "\(row.comments) comments",
+                      "\(row.comments) comment" + (row.comments == 1 ? "" : "s") + (unread ? ", \(row.unreadComments) new" : ""),
                       textColor: unread ? colors.unreadCount : nil, bold: unread)
             }
         }
