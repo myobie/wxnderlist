@@ -79,6 +79,33 @@ final class TouchTests: XCTestCase {
         return app
     }
 
+    /// The Trash by touch: open it from the home screen, tap an item to read it, Put Back; the last
+    /// one put back, it's empty, and Back finds no Trash among the lists.
+    @MainActor func testTheTrashPutsBack() {
+        let app = launch(then: "delete:stamps; add-to:Errands=stamps; wait:500")
+        app.buttons["Back"].firstMatch.tap()
+        let trash = app.buttons.matching(NSPredicate(format: "label == 'Trash'")).firstMatch
+        XCTAssert(trash.waitForExistence(timeout: 10), "no Trash on the home screen:\n\(app.debugDescription)")
+        trash.tap()
+        let item = app.staticTexts["stamps"].firstMatch
+        XCTAssert(item.waitForExistence(timeout: 5), "the Trash doesn't show it:\n\(app.debugDescription)")
+        waitForStill(item)
+        item.tap()
+        let delete = app.buttons["Delete Now…"].firstMatch
+        XCTAssert(delete.waitForExistence(timeout: 5), "a tap didn't open it:\n\(app.debugDescription)")
+        waitForStill(delete)
+        delete.tap()
+        XCTAssert(app.alerts.staticTexts["Delete “stamps” for good?"].waitForExistence(timeout: 5), "it didn't ask:\n\(app.debugDescription)")
+        app.alerts.buttons["Cancel"].tap()
+        app.buttons["Put Back"].firstMatch.tap()
+        XCTAssert(item.waitForNonExistence(timeout: 5), "still in the Trash after Put Back:\n\(app.debugDescription)")
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssert(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 5) && !trash.exists, "an empty Trash is among the lists:\n\(app.debugDescription)")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Errands'")).firstMatch.tap()
+        XCTAssert(app.buttons["batteries"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "stamps").count, 2, "it isn't back in its list")
+    }
+
     /// A phone turned sideways keeps the list it shows, and Back still goes to the lists. On a large
     /// iPhone (Air, Pro Max) landscape is a regular width, which drew the iPad's columns: only
     /// "No to-do selected". Run it on one of those (WX_SIMULATOR) to mean something.
