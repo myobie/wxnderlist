@@ -256,12 +256,12 @@ import WxCore
         func texts(_ view: NSView) -> [String] { ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts) }
         func tips(_ view: NSView) -> [String] { ((view as? NSTextField)?.toolTip.map { [$0] } ?? []) + view.subviews.flatMap(tips) }
         #expect(tips(pane.view).contains("Due today") && tips(pane.view).contains("Everything") && tips(pane.view).contains("Assigned to my agents"))
-        // Every smart list has its pencil, and the menus end on one line.
+        // Every smart list and the Trash has a menu, and the menus end on one line.
         pane.view.frame = NSRect(x: 0, y: 0, width: 520, height: 600)
         pane.view.layoutSubtreeIfNeeded()
         func all<V: NSView>(_ type: V.Type, _ view: NSView) -> [V] { ((view as? V).map { [$0] } ?? []) + view.subviews.flatMap { all(type, $0) } }
         let menus = all(NSPopUpButton.self, pane.view)
-        #expect(menus.count == Store.SmartList.allCases.count)
+        #expect(menus.count == Store.SmartList.allCases.count + 1)
         #expect(Set(menus.map { $0.convert($0.bounds, to: pane.view).maxX.rounded() }).count == 1)
         try await s.model.engine.setQuery(.today, ItemQuery("due:today is:starred"))
         let saved = try await s.model.engine.addSavedSearch("🥚 Breakfast", ItemQuery("eggs"))
