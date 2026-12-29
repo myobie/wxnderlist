@@ -121,6 +121,36 @@ import Testing
         #expect(!model.showsDetail && tasks.peopleRim.isHidden)
     }
 
+    /// Open: 2, the faces, 6, the bubble (16), 9, ending where the faces ended. Closed: only the faces.
+    @Test func thePeopleOfAnOpenChatAreInACapsule() async throws {
+        let stack = AvatarStack.header
+        func faces(_ n: Int) -> CGFloat { CGFloat(Double(n) * stack.size - Double(n - 1) * stack.overlap) }
+        for (others, shown) in [(["ben"], 1), (["ben", "claude"], 2), (["ben", "claude", "mia", "cleo"], 3)] {
+            try await model.store.write { [list] db in
+                try db.execute(sql: "DELETE FROM list_memberships WHERE list_id = ? AND user_id != 'ann'", arguments: [list])
+                for id in others {
+                    if try UserRecord.fetchOne(db, key: id) == nil { try UserRecord(id: id, revision: 1, name: id.capitalized, email: "\(id)@example.com").insert(db) }
+                    try MembershipRecord(id: UUIDv7.generate(), revision: 1, userID: id, listID: list, role: "editor", canInvite: false,
+                                         status: "accepted", invitedByID: "ann", sidebarPosition: "a0", privateFolderID: nil).insert(db)
+                }
+            }
+            model.storeChanged()
+            await turn()
+            #expect(tasks.people.frame.width == faces(shown) && tasks.peopleRim.isHidden)
+            // (The list itself gets narrower beside the chat.)
+            #expect(tasks.people.frame.maxX == tasks.menuButton.frame.minX - 10)
+            tasks.peopleClicked()
+            await turn()
+            let capsule = tasks.peopleRim.frame
+            #expect(!tasks.peopleRim.isHidden && capsule.width == 2 + faces(shown) + 6 + 16 + 9 && capsule.height == 32)
+            #expect(capsule.maxX == tasks.menuButton.frame.minX - 10 && tasks.people.frame.minX == capsule.minX + 2 && tasks.people.frame.midY == capsule.midY)
+            #expect(tasks.people.accessibilityValue() as? String == "Open" && tasks.people.label.hasPrefix("Chat with"))
+            tasks.peopleClicked()
+            await turn()
+            #expect(tasks.people.frame.maxX == tasks.menuButton.frame.minX - 10 && tasks.peopleRim.isHidden && tasks.people.accessibilityValue() == nil)
+        }
+    }
+
     @Test func aToDoTakesItsPlaceAndAnotherListClosesIt() async throws {
         let pack = try await model.engine.createTask(listID: list, title: "Pack the tent").id
         await turn()
