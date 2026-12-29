@@ -228,7 +228,7 @@ final class PadTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment = [
             "WX_SERVER_URL": TouchTests.server,
-            "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+            "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com", "WX_SIGN_IN_NAME": "Ann Avery",
             "WX_ACTIONS": "new-list:Garden; add-to:Garden=Water the roses #plants; add-to:Garden=Prune the hedge #plants; add-to:Garden=Fix the gate; star:Prune the hedge #plants; "
                 + "route:query:#plants; wait:300; query-save:Plants; wait:1000",
         ]

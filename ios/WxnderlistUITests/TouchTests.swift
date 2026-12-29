@@ -1928,7 +1928,7 @@ final class TouchTests: XCTestCase {
     /// in the field, where Backspace and × take it out. Save Search… keeps it, and Save keeps a change to it.
     @MainActor func testASearchWithPillsIsKeptAndChanged() {
         let app = XCUIApplication()
-        app.launchEnvironment = ["WX_SERVER_URL": Self.server, "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com", "WX_ROUTE": "home",
+        app.launchEnvironment = ["WX_SERVER_URL": Self.server, "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com", "WX_SIGN_IN_NAME": "Ann Avery", "WX_ROUTE": "home",
                                  "WX_ACTIONS": "new-list:Garden; add-to:Garden=Water the roses #plants; add-to:Garden=Fix the gate; star:Water the roses #plants"]
         app.launch()
         XCTAssert(element(app, "automation-done").waitForExistence(timeout: 60))
@@ -2008,7 +2008,7 @@ final class TouchTests: XCTestCase {
     /// A smart list's ⋯ ▸ Edit What It Shows… puts its pills in the field; Save keeps them, and Use Default takes them back.
     @MainActor func testChangingWhatASmartListShows() {
         let app = XCUIApplication()
-        app.launchEnvironment = ["WX_SERVER_URL": Self.server, "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com", "WX_ROUTE": "smart:today",
+        app.launchEnvironment = ["WX_SERVER_URL": Self.server, "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com", "WX_SIGN_IN_NAME": "Ann Avery", "WX_ROUTE": "smart:today",
                                  "WX_ACTIONS": "route:smart:today; add:Pay rent; add:Call mom; star:Call mom"]
         app.launch()
         waitForAutomation(app)
