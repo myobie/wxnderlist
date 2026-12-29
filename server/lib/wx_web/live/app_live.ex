@@ -63,7 +63,7 @@ defmodule WxWeb.AppLive do
      # `chat_people`: who's on the list with you, nil where there's no chat; `add_mode`, `add_message`: the add field
      # writes to it (Wx.ListChat.message?/3); `from_chat`: the to-do that was opened from it.
      |> assign(chat_open: false, row_chat: false, chat: nil, chat_shown: Wx.ChatPane.page(), glance: nil, chat_known: nil, chat_sent: nil, chat_timer: nil)
-     |> assign(chat_people: nil, chat_writes: false, add_mode: :auto, add_message: false, from_chat: nil)
+     |> assign(chat_editing: nil, chat_people: nil, chat_writes: false, add_mode: :auto, add_message: false, from_chat: nil)
      # A search (WxWeb.QueryField): `query_text` is what's in its field; `query_offers` the pills offered (nil: none
      # now), `query_at` the chosen one. `query_edit`: what a saved search or smart list looks for instead, not saved.
      # `editing`: the smart list whose search is shown, to change it (a view).
@@ -171,7 +171,7 @@ defmodule WxWeb.AppLive do
     # The filter pill belongs to the list it was chosen in.
     filter = if stays, do: socket.assigns.item_filter, else: "all"
     socket = if params["task"] != socket.assigns[:task_id], do: assign(socket, when_month: nil, when_problem: nil, when_custom: false), else: socket
-    socket = if {task, chat} != {socket.assigns[:task_id], socket.assigns.chat_open}, do: assign(socket, agent_ask: nil, chat_shown: Wx.ChatPane.page()), else: socket
+    socket = if {task, chat} != {socket.assigns[:task_id], socket.assigns.chat_open}, do: assign(socket, agent_ask: nil, chat_editing: nil, chat_shown: Wx.ChatPane.page()), else: socket
     socket = if task != socket.assigns.from_chat, do: assign(socket, from_chat: nil), else: socket
     # What's known of a list's chat, and a message being written to it in the add field, belong to the list.
     socket = if view != socket.assigns.view, do: assign(socket, chat_known: nil, chat_sent: nil, add_mode: :auto, add_message: false), else: socket
@@ -505,10 +505,16 @@ defmodule WxWeb.AppLive do
     offers = if(chat, do: if(chat.can_write, do: Wx.AgentOffers.for_list(user, lists[chat.list_id], Enum.map(chat.others, &users[&1]))), else: socket.assigns.agent_offers)
 
     socket
-    |> assign(chat: chat && Map.put(chat, :offered, offered(user, offers)), glance: glance, chat_known: known, agent_offers: offers)
+    |> assign(chat: chat && Map.put(chat, :offered, offered(user, offers)), chat_editing: still_mine(chat, socket.assigns.chat_editing), glance: glance, chat_known: known, agent_offers: offers)
     |> assign(chat_people: people && for(p <- people, p.id != user.id, do: p.id), chat_writes: people != nil and Wx.ChatPane.can_write?(user, list.id))
     |> chat_due(Enum.reject([glance && glance.changes_at, chat && chat.changes_at], &is_nil/1))
   end
+
+  # The message being edited, while it's there to edit.
+  defp still_mine(%{can_write: true, runs: runs}, id) when id != nil,
+    do: if(Enum.any?(runs, fn run -> run.mine and Enum.any?(run.messages, &(&1.id == id)) end), do: id)
+
+  defp still_mine(_chat, _id), do: nil
 
   # The one agent an empty chat offers, to draw its face.
   defp offered(user, %{offers: [%{id: "" <> id}]}), do: Enum.find(Wx.Agents.list(user), &(&1.id == id))
@@ -829,6 +835,10 @@ defmodule WxWeb.AppLive do
   # What was written with to-dos in it: the words with their links (assets/js/linked_text.js), else as it came.
   defp linked(params, text), do: if(blank(String.trim(params["linked"] || "")), do: params["linked"], else: text)
 
+  # Saved, the box is for new messages again; not saved, it keeps your words.
+  defp edited(socket, {:ok, _} = done), do: socket |> assign(chat_editing: nil) |> write(done)
+  defp edited(socket, failed), do: write(socket, failed)
+
   # From the add field. You stay in the list: what's beside its people says what happens with it.
   defp send_message(socket, list_id, text) do
     user = socket.assigns.current_user
@@ -958,12 +968,20 @@ defmodule WxWeb.AppLive do
   def handle_event("close_chat", _, socket), do: {:noreply, push_patch(socket, to: app_path(socket, task: nil))}
 
   def handle_event("message", %{"text" => text} = params, %{assigns: %{chat: %{list_id: list_id}}} = socket) do
+    %{current_user: user, chat_editing: editing} = socket.assigns
     text = String.trim(linked(params, text))
 
-    if text == "",
-      do: {:noreply, socket},
-      else: write(socket, Web.api(socket.assigns.current_user, "POST", "messages", %{"id" => Web.new_id(), "list_id" => list_id, "text" => text}))
+    cond do
+      text == "" -> {:noreply, socket}
+      editing -> edited(socket, Web.update(user, Wx.Message, "messages", editing, %{"text" => text}))
+      true -> write(socket, Web.api(user, "POST", "messages", %{"id" => Web.new_id(), "list_id" => list_id, "text" => text}))
+    end
   end
+
+  # Editing one of your messages: the box has its words until they're saved, or you stop.
+  def handle_event("edit_message", %{"id" => id}, socket), do: {:noreply, assign(socket, chat_editing: still_mine(socket.assigns.chat, id))}
+  def handle_event("stop_editing", _, socket), do: {:noreply, assign(socket, chat_editing: nil)}
+  def handle_event("delete_message", %{"id" => id}, socket), do: write(socket, Web.delete(socket.assigns.current_user, Wx.Message, "messages", id))
 
   # Its messages were in front of you, up to this one.
   def handle_event("chat_seen", %{"through" => id}, %{assigns: %{chat: %{list_id: list_id}}} = socket) do
@@ -4443,7 +4461,7 @@ defmodule WxWeb.AppLive do
       <%!-- Or the list's chat, in the same place. --%>
       <aside :if={@chat} class="wx-detail" id={"chat-#{@chat.list_id}"}>
         <.back to={address([@view | @beside], nil, 0)} id="back-from-chat">{@chat.title}</.back>
-        <WxWeb.ChatView.chat chat={@chat} users={@users} today={@today} tz_offset={@tz_offset} offers={@agent_offers} ask={@agent_ask}
+        <WxWeb.ChatView.chat chat={@chat} users={@users} today={@today} tz_offset={@tz_offset} editing={@chat_editing} offers={@agent_offers} ask={@agent_ask}
           mentions={mention_names(@chat, @users, @current_user)} owners={mention_owners(@chat, @users, @current_user)} />
       </aside>
       </div>

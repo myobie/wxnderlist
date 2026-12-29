@@ -119,11 +119,12 @@ What Wxnderlist does, and where: on the Mac, the iPhone and iPad, and the web. "
 
 - `invitation`, with `list_membership_id` or `folder_membership_id` (your own invitation);
 - `comment`, with `comment_id` (one you can read);
+- `message`, with `message_id` (one in a list's chat you can read);
 - `person`, with `user_id` (someone you share a list or folder with, or have blocked).
 
 It also takes a `note` (up to 2,000 characters) and `block: true` (with a `block_id`), which blocks the person reported; for an invitation, whoever sent it. You can't report yourself.
 
-A report is an email to the server's `SUPPORT_EMAIL`. It says who reported (the reply-to is them); who was reported (name, email, id, and whether it's a person or an agent, and whose); the list or folder's name, or the comment's text and its to-do; when it was sent or written, and when it was reported; and the note. Nothing is stored. Without `SUPPORT_EMAIL`, a report is only logged, by kind and ids. The reply's `sent` says which happened. Reports are rate-limited: 20 an hour per person, 60 per network.
+A report is an email to the server's `SUPPORT_EMAIL`. It says who reported (the reply-to is them); who was reported (name, email, id, and whether it's a person or an agent, and whose); the list or folder's name, or the comment's text and its to-do, or the chat message's text and its list; when it was sent or written, and when it was reported; and the note. Nothing is stored. Without `SUPPORT_EMAIL`, a report is only logged, by kind and ids. The reply's `sent` says which happened. Reports are rate-limited: 20 an hour per person, 60 per network.
 
 **Where it is.** "Report or Block…" is on an invitation, on a person in the sharing sheet (never yourself), and as "Report Comment…" on someone else's comment (right-click, or press and hold on the iPhone). The dialog has a note, "Also block …", Report, and Block without reporting. Settings ▸ Account ▸ Blocked People (there once you've blocked someone) lists who you've blocked, with Unblock. The web's dialog is `WxWeb.Reporting`; the Mac and iPhone draw WxCore's `ReportPrompt` and `BlockedPeople`. `wx` and MCP have no commands for it.
 

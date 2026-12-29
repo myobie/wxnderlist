@@ -40,7 +40,7 @@ defmodule WxWeb.ListChatLiveTest do
 
   defp messages(list), do: Repo.all(Wx.Message) |> Enum.filter(&(&1.list_id == list.id)) |> Enum.sort_by(& &1.id) |> Enum.map(& &1.text)
   defp find(view, selector), do: view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(selector)
-  defp bubbles(view), do: for(b <- find(view, "#chat-card .wx-bubble"), do: b |> LazyHTML.text() |> String.trim())
+  defp bubbles(view), do: for(b <- find(view, "#chat-card .wx-bubble"), do: b |> LazyHTML.query("p") |> LazyHTML.text() |> String.trim())
   defp titles(list), do: Repo.all(Wx.Task) |> Enum.filter(&(&1.list_id == list.id)) |> Enum.map(& &1.title)
 
   test "the people open it and close it; what's written shows in a run per person", c do
@@ -262,5 +262,53 @@ defmodule WxWeb.ListChatLiveTest do
     view |> element("button", "Show earlier messages") |> render_click()
     assert length(bubbles(view)) == 105
     refute has_element?(view, "button", "Show earlier messages")
+  end
+
+  test "your own message is edited in the box, or deleted; what's saved shows for everyone", c do
+    m = say!(c.ann, c.list, "Keys on Thursday")
+    say!(c.ann, c.list, "Thanks")
+    say!(c.ben, c.list, "Works for me.")
+    {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
+    assert Enum.count(find(view, "#chat-card .wx-page-menu [phx-value-kind=message]")) == 1
+
+    view |> element("#message-#{m.id}-menu button", "Edit") |> render_click()
+    assert has_element?(view, "#message-#{m.id}.wx-editing-this")
+    assert has_element?(view, "#chat-text[data-edit='#{m.id}'][data-edit-text='Keys on Thursday']")
+    view |> element("[aria-label='Stop editing']") |> render_click()
+    refute has_element?(view, ".wx-editing-line")
+
+    render_hook(view, "edit_message", %{"id" => m.id})
+    view |> form("#chat-form") |> render_submit(%{"text" => "Keys on Friday"})
+    refute has_element?(view, ".wx-editing-line")
+    assert messages(c.list) == ["Keys on Friday", "Thanks", "Works for me."]
+    assert render(view) =~ "edited"
+    assert_fresh(view, c.conn, c.path <> "?chat=1")
+
+    view |> element("#message-#{m.id}-menu button", "Delete Message") |> render_click()
+    assert bubbles(view) == ["Thanks", "Works for me."]
+    assert Repo.get(Wx.Message, m.id).deleted_at
+  end
+
+  test "only your own message can be edited; one deleted meanwhile isn't edited any more", c do
+    theirs = say!(c.ben, c.list, "Works for me.")
+    mine = say!(c.ann, c.list, "Keys on Thursday")
+    {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
+    render_hook(view, "edit_message", %{"id" => theirs.id})
+    refute has_element?(view, ".wx-editing-line")
+
+    render_hook(view, "edit_message", %{"id" => mine.id})
+    {:ok, _} = Router.call("DELETE", "messages/#{mine.id}", %{"revision" => mine.revision}, c.ann)
+    settle(view)
+    refute has_element?(view, ".wx-editing-line")
+  end
+
+  test "someone else's message can be reported", c do
+    m = say!(c.ben, c.list, "something nasty")
+    {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
+    view |> element("#message-#{m.id}-menu button", "Report Message…") |> render_click()
+    assert view |> element("#report-form") |> render() =~ "Report this message by Ben"
+    view |> form("#report-form") |> render_submit(%{"note" => "Rude"})
+    assert has_element?(view, "#report-sent")
+    Swoosh.TestAssertions.assert_email_sent(subject: "Report: a message by Ben")
   end
 end

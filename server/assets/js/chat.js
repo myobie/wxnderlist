@@ -2,6 +2,7 @@
 // box to write in, and what shows beside the list's people while it's closed.
 import {corners, maxWidth} from "./chat_bubbles"
 import {sending} from "./notes"
+import {PageBlock} from "./page"
 
 // ── Bubbles ──
 
@@ -15,7 +16,7 @@ function fit(scroll) {
   for (const b of all) b.style.width = ""
   const range = document.createRange()
   const widths = new Map(all.map(b => {
-    const text = b.querySelector(":scope > p:only-child")
+    const text = b.querySelector(":scope > p.wx-comment-text")
     if (!text) return [b, b.getBoundingClientRect().width]
     range.selectNodeContents(text)
     const lines = [...range.getClientRects()].filter(r => r.width > 0)
@@ -30,7 +31,7 @@ function fit(scroll) {
       const w = widths.get(b), c = corners(w, widths.get(bubbles[i - 1]), widths.get(bubbles[i + 1]))
       const [near, far] = [[c.nearTop, c.nearBottom], [c.farTop, c.farBottom]]
       const [left, right] = run.classList.contains("wx-mine") ? [far, near] : [near, far]
-      if (b.querySelector(":scope > p:only-child")) b.style.width = `${w}px`
+      if (b.querySelector(":scope > p.wx-comment-text")) b.style.width = `${w}px`
       b.style.borderRadius = [left[0], right[0], right[1], left[1]].map(r => `${r * big}px`).join(" ")
     })
   }
@@ -102,6 +103,31 @@ export const Chat = {
   },
 }
 
+// A message: its actions on a right-click (page.js), or held on a touch screen, where Safari has no right-click.
+export const ChatMessage = {
+  mounted() {
+    PageBlock.mounted.call(this)
+    let timer, from, held = false
+    const stop = () => clearTimeout(timer)
+    this.el.addEventListener("touchstart", e => {
+      stop()
+      held = false
+      if (e.touches.length !== 1 || e.target.closest(".wx-page-menu")) return
+      from = e.touches[0]
+      timer = setTimeout(() => { held = true; this.open(from.clientX, from.clientY) }, 450)
+    }, {passive: true})
+    this.el.addEventListener("touchmove", e => {
+      const at = e.touches[0]
+      if (Math.hypot(at.clientX - from.clientX, at.clientY - from.clientY) > 10) stop()
+    }, {passive: true})
+    this.el.addEventListener("touchcancel", stop)
+    // (Letting go isn't a tap: that would close them again.)
+    this.el.addEventListener("touchend", e => { stop(); if (held) e.preventDefault(); held = false })
+    this.stop = stop
+  },
+  destroyed() { this.stop(); PageBlock.destroyed.call(this) },
+}
+
 // ── The box ──
 
 // What's being written, by list: it's there again when the chat is opened again.
@@ -124,22 +150,30 @@ export const MessageForm = {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
       e.preventDefault()
       e.stopPropagation()
-      this.pushEvent("close_chat", {})
+      // (While a message is edited, it only stops that.)
+      this.pushEvent(field.editing ? "stop_editing" : "close_chat", {})
     })
     // The keys go to the box, but a phone's keyboard waits for a tap.
     if (!field.disabled && matchMedia("(hover: hover) and (pointer: fine)").matches) field.focus({preventScroll: true})
   },
-  updated() { if (this.list !== this.field.dataset.list) this.fill() },
+  updated() {
+    const {list, edit} = this.field.dataset
+    if (this.field.list !== list || this.field.editing !== edit) this.fill()
+  },
+  // What the box is for (its list, or the message being edited), and the words of that.
   fill() {
-    this.list = this.field.dataset.list
-    this.field.linked?.set(drafts.get(this.list) || "")
+    const field = this.field, {list, edit, editText} = field.dataset
+    field.list = list
+    field.editing = edit
+    field.linked?.set(edit ? editText : drafts.get(list) || "")
   },
 }
 
+// (An edit isn't a draft: what was half written is there again after it.)
 export function keepMessage(field, markdown) {
-  if (field.id !== "chat-text") return
-  if (markdown) drafts.set(field.dataset.list, markdown)
-  else drafts.delete(field.dataset.list)
+  if (field.id !== "chat-text" || field.editing || !field.list) return
+  if (markdown) drafts.set(field.list, markdown)
+  else drafts.delete(field.list)
 }
 
 // ── Beside the list's people ──

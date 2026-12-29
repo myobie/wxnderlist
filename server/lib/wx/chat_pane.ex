@@ -74,7 +74,7 @@ defmodule Wx.ChatPane do
 
   defp message(m, names, titles) do
     spans = m.text |> LinkedText.spans(titles) |> named(names)
-    %{id: m.id, author_id: m.author_id, created_at: m.created_at, edited_at: m.edited_at, text: m.text, spans: spans}
+    %{id: m.id, author_id: m.author_id, created_at: m.created_at, edited_at: m.edited_at, text: m.text, plain: Enum.map_join(spans, & &1.text), spans: spans}
   end
 
   # An agent's line is the last bubble of its run when it wrote the last message.
