@@ -153,6 +153,9 @@ struct DeckCard: View {
             // lists is, its Back took no taps later.)
             .transaction { if deck.built { $0.animation = nil } }
             .allowsHitTesting(!isCard)
+            // One group, hidden and shown whole: without it, a list shown again can be over its own bar for VoiceOver,
+            // which then doesn't find the bar's buttons.
+            .accessibilityElement(children: .contain)
             // Those beside the open one are off the screen until they go.
             .accessibilityHidden(isCard || place != deck.place)
             .overlay {

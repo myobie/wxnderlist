@@ -1327,9 +1327,6 @@ struct TasksView: View {
 
     var body: some View {
         let _ = session.version
-        // Drawn again while it was a card, hidden from VoiceOver, SwiftUI can lose where the bar's buttons are pressed
-        // (VoiceOver's double tap, a touch test's tap): once more when it's the screen again.
-        let _ = inDeck ? session.deck.rests : 0
         let (open, done) = tasks
         let swatch = session.swatch
         List {
