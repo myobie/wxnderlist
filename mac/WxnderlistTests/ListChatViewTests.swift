@@ -546,8 +546,9 @@ import Testing
         tasks.writeToDo(nil)
         #expect(!tasks.writesMessage && tasks.addField.stringValue == "@Ben buy firewood")
         tasks.addTask()
-        #expect(try await until { try self.model.store.tasks(inList: self.list).map(\.title) == ["buy firewood"] })
-        #expect(try model.store.tasks(inList: list).first?.assigneeID == "ben" && model.store.messages(inList: list).isEmpty)
+        // (Who it's for is written just after the to-do.)
+        #expect(try await until { try self.model.store.tasks(inList: self.list).map { [$0.title, $0.assigneeID] } == [["buy firewood", "ben"]] })
+        #expect(try model.store.messages(inList: list).isEmpty)
     }
 
     @Test func chatInTheMenuWritesAMessageAndEscGoesBack() async throws {
