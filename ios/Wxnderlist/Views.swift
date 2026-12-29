@@ -1765,51 +1765,44 @@ struct TasksView: View {
             }
             // Only a folded group's heading has another right under it.
             let underFolded = Set(zip(lines, lines.dropFirst()).compactMap { above, line in
-                if case .heading = above, case .heading = line { line.id } else { nil }
+                above.isHeading && line.isHeading ? line.id : nil
             })
-            ForEach(lines) { line in
-                switch line {
-                case .heading(let group):
-                    let shown = !folds.folded(view, grouping, section: group.id)
-                    // As Completed: plain, across the whole row, with the chevron after the words.
-                    Button { withAnimation { session.foldSection(view, grouping, section: group.id) } } label: {
-                        HStack(spacing: 0) {
-                            header(group.title, owner: group.owner)
-                            HeadingArrow(open: shown)
-                        }
-                        .headingRoom(underFolded: underFolded.contains(line.id))
-                        .contentShape(Rectangle())
+            if GroupReorder.between(smart: smartKind?.rawValue) {
+                ForEach(lines) { line in
+                    switch line {
+                    case .heading(let group): heading(group, underFolded: underFolded.contains(line.id))
+                    // Each row as Session.groupedRows makes it (and the checks read).
+                    case .row(let task, let group, _, _): TaskRow(content: group.row(task))
                     }
-                        .buttonStyle(.plain)
-                        .headingStyle(session.swatch)
-                        .accessibilityLabel(group.owner.map { "\(group.title), \($0)'s agent" } ?? group.title)
-                        .accessibilityValue(shown ? "Shown" : "Hidden")
-                        .accessibilityIdentifier("section-toggle")
-                        .accessibilityAddTraits(.isHeader)
-                        .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
-                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                        .moveDisabled(true)
-                // Each row as Session.groupedRows makes it (and the checks read).
-                case .row(let task, let group, _, _): TaskRow(content: group.row(task))
+                }
+                .onMove { from, to in
+                    guard let from = from.first, case .row(let task, let group, _, _) = lines[from] else { return }
+                    let section = group.id, into = lines[max(to - 1, 0)].section
+                    // Within its own section, where the order is by position: next to its neighbours there (GroupReorder).
+                    if into == section, GroupReorder.allowed(smart: smartKind?.rawValue, sort: listSort, grouping: grouping) {
+                        let inSection = lines.enumerated().compactMap { i, line -> (Int, String)? in
+                            if case .row(let t, let g, _, _) = line, g.id == section { (i, t.id) } else { nil }
+                        }
+                        session.reorder(task.id, within: inSection.map(\.1), above: inSection.filter { $0.0 < to }.count,
+                                        smart: smartKind, privately: isList && listSort == "manual")
+                        return
+                    }
+                    // A drop nothing takes changes no data, so the list would keep the row where it was dropped:
+                    // drawn again, it's where the data says (the to-do's section).
+                    if !session.move(task.id, from: section, to: into, by: grouping) { session.refuseDrop(task.id) }
+                }
+            } else {
+                // Completed: nothing is dragged in it, so its groups needn't be one ForEach. A row that may
+                // be a heading or a to-do makes the List build every one before it shows (14 seconds for
+                // 5,000); rows that are all to-dos are built as they scroll in.
+                let rows = Dictionary(grouping: lines.compactMap(GroupRow.init), by: \.section)
+                ForEach(lines.filter(\.isHeading)) { line in
+                    if case .heading(let group) = line {
+                        heading(group, underFolded: underFolded.contains(line.id))
+                        ForEach(rows[group.id] ?? []) { row in TaskRow(content: group.row(row.task)) }
+                    }
                 }
             }
-            // Nothing is dragged in Completed: it only looks back.
-            .onMove(perform: !GroupReorder.between(smart: smartKind?.rawValue) ? nil : { from, to in
-                guard let from = from.first, case .row(let task, let group, _, _) = lines[from] else { return }
-                let section = group.id, into = lines[max(to - 1, 0)].section
-                // Within its own section, where the order is by position: next to its neighbours there (GroupReorder).
-                if into == section, GroupReorder.allowed(smart: smartKind?.rawValue, sort: listSort, grouping: grouping) {
-                    let inSection = lines.enumerated().compactMap { i, line -> (Int, String)? in
-                        if case .row(let t, let g, _, _) = line, g.id == section { (i, t.id) } else { nil }
-                    }
-                    session.reorder(task.id, within: inSection.map(\.1), above: inSection.filter { $0.0 < to }.count,
-                                    smart: smartKind, privately: isList && listSort == "manual")
-                    return
-                }
-                // A drop nothing takes changes no data, so the list would keep the row where it was dropped:
-                // drawn again, it's where the data says (the to-do's section).
-                if !session.move(task.id, from: section, to: into, by: grouping) { session.refuseDrop(task.id) }
-            })
         } else if canReorder {
             // Today and Tomorrow say each to-do's list, not their own day (WxCore's listDay).
             ForEach(open, id: \.id) { task in TaskRow(content: session.rowContent(task, showList: !isList, smart: smartKind)) }
@@ -1819,6 +1812,37 @@ struct TasksView: View {
         }
     }
 
+    /// A section's heading. As Completed's: plain, across the whole row, with the chevron after the words.
+    func heading(_ group: Session.RowGroup, underFolded: Bool) -> some View {
+        let view = selection.groupedView, grouping = grouping
+        let shown = !session.sectionFolds.folded(view, grouping, section: group.id)
+        return Button { withAnimation { session.foldSection(view, grouping, section: group.id) } } label: {
+            HStack(spacing: 0) {
+                header(group.title, owner: group.owner)
+                HeadingArrow(open: shown)
+            }
+            .headingRoom(underFolded: underFolded)
+            .contentShape(Rectangle())
+        }
+            .buttonStyle(.plain)
+            .headingStyle(session.swatch)
+            .accessibilityLabel(group.owner.map { "\(group.title), \($0)'s agent" } ?? group.title)
+            .accessibilityValue(shown ? "Shown" : "Hidden")
+            .accessibilityIdentifier("section-toggle")
+            .accessibilityAddTraits(.isHeader)
+            .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
+            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            .moveDisabled(true)
+    }
+
+    /// A to-do in a group, in Completed.
+    struct GroupRow: Identifiable {
+        let id: String, section: String, task: TaskRecord
+        init?(_ line: GroupedLine) {
+            guard case .row(let task, let group, _, _) = line else { return nil }
+            (id, section, self.task) = (line.id, group.id, task)
+        }
+    }
 
     /// A line of a grouped list: a section's heading, or a to-do in it.
     enum GroupedLine: Identifiable {
@@ -1832,6 +1856,8 @@ struct TasksView: View {
             case .row(_, _, let id, let drawn): drawn == 0 ? id : "\(id) \(drawn)"
             }
         }
+
+        var isHeading: Bool { if case .heading = self { true } else { false } }
 
         var section: String {
             switch self {

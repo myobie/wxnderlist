@@ -141,7 +141,20 @@ struct GroupByTests {
         for order in [times, times.reversed(), times.indices.map { times[$0 * 701 % times.count] }] {
             var days = Store.LocalDays()
             #expect(order.map { days.day(of: $0) } == order.map { Store.localDate($0) })
+            // As the server writes them, with and without parts of a second.
+            for style in [Date.ISO8601FormatStyle(includingFractionalSeconds: true), .iso8601] {
+                var days = Store.LocalDays()
+                #expect(order.map { days.day(of: $0.formatted(style)) } == order.map { Store.localDate($0) })
+            }
         }
+        // The first and last moments of a day here.
+        var days = Store.LocalDays()
+        let day = Calendar.current.dateInterval(of: .day, for: times[0])!
+        for (time, at) in [(day.start, 0.0), (day.end, -0.001), (day.end, 0), (day.start, -0.001)] {
+            let time = time.addingTimeInterval(at)
+            #expect(days.day(of: time.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))) == Store.localDate(time))
+        }
+        #expect(days.day(of: "not a time") == nil)
     }
 
     /// Date completed is offered in Completed alone.

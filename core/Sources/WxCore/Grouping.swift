@@ -261,33 +261,52 @@ extension Store {
                 ? try agentStatus(for: t, now: now).map { AgentsList.section($0, lastActivity: try agentLastActivity(t), now: now) }
                 : nil
             return Grouping.Item(id: t.id, title: t.title, listID: t.listID, listTitle: titles[t.listID] ?? "", listRank: rank[t.listID] ?? Int.max / 2,
-                                 dueDate: t.dueDate, addedDay: grouping == .added ? Store.addedTime(t).map { days.day(of: $0) } : nil,
-                                 completedDay: grouping == .completed ? days.day(of: Store.completedTime(t) ?? now) : nil, assigneeID: t.assigneeID, assigneeName: assignee?.name, assigneeIsAgent: assignee?.agent ?? false,
+                                 dueDate: t.dueDate, addedDay: grouping == .added ? days.added(t) : nil,
+                                 completedDay: grouping == .completed ? days.completed(t, now: now) : nil, assigneeID: t.assigneeID, assigneeName: assignee?.name, assigneeIsAgent: assignee?.agent ?? false,
                                  agentStatus: status)
         }
     }
 
-    /// When a to-do was made: when the server made it, or (not synced yet) the time in its id (UUIDv7).
-    public static func addedTime(_ task: TaskRecord) -> Date? {
-        task.createdAt.flatMap(parseServerTime) ?? UUIDv7.date(of: task.id)
+    /// The day a to-do was made, on the person's day: when the server made it, or (not synced yet)
+    /// the time in its id (UUIDv7).
+    public static func addedDay(_ task: TaskRecord) -> String? {
+        var days = LocalDays()
+        return days.added(task)
     }
-
-    /// The day a to-do was made, on the person's day.
-    public static func addedDay(_ task: TaskRecord) -> String? { addedTime(task).map { localDate($0) } }
-
-    /// When a to-do was completed. Nil: ticked a moment ago, with no time from the server yet. That
-    /// one was completed today (`newestCompletedFirst` puts it first too).
-    public static func completedTime(_ task: TaskRecord) -> Date? { task.completedAt.flatMap(parseServerTime) }
 
     /// The person's days of many times (`localDate`), quick when times of one day come together, as in Completed.
     struct LocalDays {
-        private var last: (interval: DateInterval, day: String)?
+        private var last: (interval: DateInterval, start: String, end: String, day: String)?
 
         mutating func day(of time: Date) -> String {
             if let last, last.interval.start <= time, time < last.interval.end { return last.day }
             let day = Store.localDate(time)
-            last = Calendar.current.dateInterval(of: .day, for: time).map { ($0, day) }
+            last = Calendar.current.dateInterval(of: .day, for: time).map { ($0, Self.second($0.start), Self.second($0.end), day) }
             return day
+        }
+
+        /// The day of a time as the server writes it (UTC: "2026-12-29T09:41:00.123456Z"). Those sort as
+        /// their times do, so one in the day read last isn't parsed: parsing is most of the work.
+        mutating func day(of time: String) -> String? {
+            let second = time.prefix(19)
+            if let last, time.utf8.last == UInt8(ascii: "Z"), last.start <= second, second < last.end { return last.day }
+            return Store.parseServerTime(time).map { day(of: $0) }
+        }
+
+        /// The day a to-do was made (`addedDay`).
+        mutating func added(_ task: TaskRecord) -> String? {
+            task.createdAt.flatMap { day(of: $0) } ?? UUIDv7.date(of: task.id).map { day(of: $0) }
+        }
+
+        /// The day a to-do was completed. One just ticked, with no time from the server yet, was
+        /// completed today (`newestCompletedFirst` puts it first too).
+        mutating func completed(_ task: TaskRecord, now: Date) -> String {
+            task.completedAt.flatMap { day(of: $0) } ?? day(of: now)
+        }
+
+        /// To the second, in UTC, as the server writes it, without the Z.
+        private static func second(_ time: Date) -> String {
+            String(time.formatted(.iso8601).prefix(19))
         }
     }
 
