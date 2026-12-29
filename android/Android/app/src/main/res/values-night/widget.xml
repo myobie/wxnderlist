@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Today widget, dark. -->
+<!-- The home screen widgets, dark (Classic). -->
 <resources>
-    <color name="widget_background">#1E1E1D</color>
-    <color name="widget_text">#ECECEC</color>
-    <color name="widget_secondary">#9A9A9A</color>
-    <color name="widget_overdue">#FF6B5E</color>
+    <color name="widget_background">#222221</color>
+    <color name="widget_text">#E1DDD6</color>
+    <color name="widget_secondary">#9F9E9E</color>
+    <color name="widget_overdue">#FF7A7A</color>
+    <color name="widget_box">#41413F</color>
+    <color name="widget_star">#EA3E35</color>
+    <color name="widget_accent">#9F9E9E</color>
 </resources>

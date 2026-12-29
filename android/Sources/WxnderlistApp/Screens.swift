@@ -862,8 +862,8 @@ struct ListScreen: View {
                 if !isCompleted { AddTaskField(session: session, place: place) }
             }
         }
-        .onAppear { session.showing(list: listID, task: nil) }
-        .onDisappear { session.closed(list: listID, task: nil) }
+        .onAppear { session.onScreen = place; session.showing(list: listID, task: nil) }
+        .onDisappear { if session.onScreen == place { session.onScreen = nil }; session.closed(list: listID, task: nil) }
     }
 }
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a widget shows (WidgetSetup.kt). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingTop="22dp" android:paddingBottom="12dp">
+    <TextView android:id="@+id/widget_setup_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingBottom="10dp"
+        android:text="@string/widget_setup" android:textSize="20sp" android:textFontWeight="600" android:textColor="@color/widget_text" />
+    <TextView android:id="@+id/widget_setup_none" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingTop="6dp" android:paddingBottom="18dp" android:minHeight="48dp"
+        android:text="@string/widget_no_lists" android:textSize="16sp" android:textColor="@color/widget_secondary" android:visibility="gone" />
+    <ListView android:id="@+id/widget_setup_list" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:divider="@null" android:dividerHeight="0dp" />
+</LinearLayout>
