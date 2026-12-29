@@ -443,7 +443,9 @@ private struct AllLists: View {
         }
         .modifier(HomeListStyle(pane: false))
         .scrollContentBackground(.hidden)
-        .contentMargins(.top, 0, for: .scrollContent)
+        // Its rows scroll up to the card's top, which is over where a list's start.
+        .contentMargins(.top, ListDeck.overTitle, for: .scrollContent)
+        .padding(.top, -ListDeck.overTitle)
         .contentMargins(.horizontal, ListEdges.row, for: .scrollContent)
         // Its bottom is off the screen, and the dots are over it.
         .contentMargins(.bottom, 190, for: .scrollContent)
