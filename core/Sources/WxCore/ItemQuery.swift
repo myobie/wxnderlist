@@ -154,12 +154,6 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
     public func adding(_ pill: Pill) -> ItemQuery { var q = self; q.add(pill); return q }
     public func removing(_ pill: Pill) -> ItemQuery { var q = self; q.remove(pill); return q }
 
-    /// Only what's yours: made by you or assigned to you.
-    public var onlyMine: Bool {
-        get { pills.contains(.me) }
-        set { if newValue { add(.me) } else { remove(.me) } }
-    }
-
     // MARK: Matching
 
     /// What the pills ask about an item.
@@ -232,9 +226,6 @@ public struct ItemQuery: Equatable, Hashable, Sendable {
         guard Store.smartQueryChanged(setting) else { return .standard(kind) }
         return ItemQuery(String(setting.dropFirst())).kept(in: kind)
     }
-
-    /// Whether Me or Everyone is a choice there: Assigned to me is always you, and Agents has its own.
-    public static func offersMe(_ kind: Store.SmartList) -> Bool { kind != .assigned && kind != .agents }
 
     /// What a smart list always looks for, whatever else it's narrowed to: Completed what's completed, Agents what an
     /// agent has (all of yours, everyone's, or one).

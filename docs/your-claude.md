@@ -78,6 +78,8 @@ A profile is a folder, `~/.wx/profiles/<name>/`, with its sign-in and its copy o
 
 The server writes it (`Wx.Agents.watch_prompt/2`), with its own address and the agent's id, and nothing secret. `fixtures/agent_prompts.json` has the prompt for a few agents and servers: the server's tests check it makes exactly that, and `core/Tests/wxTests` runs every command in it through `wx`'s argument parser.
 
+It has the agent sign in, install the skill, add one to-do ("👋 I'm connected") to a list it's on, then watch for work. If it's on no list yet, it makes one, "My agent", which is yours. In Settings ▸ Agents, its page says "Waiting for Robin to connect…" until it has signed in, then "Connected".
+
 ## One agent, or one per project
 
 You can mix the two:

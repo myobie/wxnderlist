@@ -165,6 +165,12 @@ export const CommentBar = {
   }
 }
 
+// A comment half written stays as it's typed when the page is drawn again: LiveView leaves only the
+// focused field alone. Another to-do's box starts empty.
+export function keepDraft(from, to) {
+  if (from.id === "comment-text" && from.dataset.task === to.dataset.task) to.value = from.value
+}
+
 export const GrowingField = {
   mounted() {
     const fit = () => {

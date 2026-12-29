@@ -689,34 +689,23 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         }
         let palette = model.palette
         let bar = model.filterItems().map { ItemFilter.bar(for: $0, chosen: model.itemFilter, store: model.store) } ?? .none
-        // Me: a smart list with only what's yours in it. First in the row, whatever else there is.
-        let onlyMine = smartKind.flatMap { ItemQuery.offersMe($0) && !model.editingSmart ? (try? model.store.query($0))?.onlyMine : nil }
-        guard !bar.pills.isEmpty || onlyMine != nil else {
+        guard !bar.pills.isEmpty else {
             filterBar.isHidden = true
             return
         }
-        let signature = "\(onlyMine as Any)|" + bar.pills.map { "\($0.filter.id)=\($0.count)" }.joined(separator: ",") + "|" + bar.selected.id + "|" + palette.signature
+        let signature = bar.pills.map { "\($0.filter.id)=\($0.count)" }.joined(separator: ",") + "|" + bar.selected.id + "|" + palette.signature
         if filterBar.identifier?.rawValue != signature {
             filterBar.identifier = .init(signature)
             let picked = pillsMove
             pillsMove = false
             let pills = Dictionary(uniqueKeysWithValues: bar.pills.enumerated().map { ($1.filter.id, (place: $0, pill: $1)) })
-            filterBar.show((onlyMine == nil ? [] : ["me"]) + (bar.clears ? ["clear"] : []) + bar.pills.map(\.filter.id), moves: picked && Motion.animates(in: view.window), inPlace: Motion.reduced) { id in
+            filterBar.show((bar.clears ? ["clear"] : []) + bar.pills.map(\.filter.id), moves: picked && Motion.animates(in: view.window), inPlace: Motion.reduced) { id in
                 let button = id == "clear" ? RoundPillButton() : PillButton()
                 button.setButtonType(id == "clear" ? .momentaryChange : .toggle)
                 button.target = self
-                button.action = id == "me" ? #selector(toggleOnlyMine(_:)) : #selector(pickFilter(_:))
+                button.action = #selector(pickFilter(_:))
                 return button
             } update: { button, id in
-                if id == "me" {
-                    let on = onlyMine == true
-                    button.fill = on ? palette.filterOn : palette.bgSunken
-                    button.say(String(localized: "Me"), font: palette.font(PillButton.fontSize, .semibold), ink: on ? palette.onFilterOn : palette.fgSecondary)
-                    button.state = on ? .on : .off
-                    button.toolTip = on ? String(localized: "Show everyone's") : String(localized: "Show only what you added or what's assigned to you")
-                    button.setAccessibilityLabel(String(localized: "Only mine"))
-                    return
-                }
                 guard let (place, pill) = pills[id] else {
                     button.fill = palette.bgSunken
                     (button as? RoundPillButton)?.show("xmark", side: 17, ink: palette.fgSecondary)
@@ -740,13 +729,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             }
         }
         filterBar.isHidden = false
-    }
-
-    @objc func toggleOnlyMine(_ sender: NSButton) {
-        guard let kind = smartKind else { return }
-        // Drawn from the store once it's kept (the click toggled the button itself).
-        filterBar.identifier = nil
-        model.setOnlyMine(kind, (try? model.store.query(kind))?.onlyMine != true)
     }
 
     /// The Agents smart list's switcher, where the filter pills are: My agents, Everyone's.

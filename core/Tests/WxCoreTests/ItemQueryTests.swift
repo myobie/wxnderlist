@@ -116,13 +116,13 @@ struct ItemQueryTests {
         #expect(Set(try store.smartList(.today).map(\.id)) == [mine, bens])
         var query = try store.query(.today)
         #expect(query == .standard(.today))
-        query.onlyMine = true
+        query.add(.me)
         try await engine.setQuery(.today, query)
         #expect(try store.smartList(.today).map(\.id) == [mine])
         #expect(try store.setting("smart_query.today") == "?due:today who:me")
 
         // Its own again.
-        query.onlyMine = false
+        query.remove(.me)
         try await engine.setQuery(.today, query)
         #expect(try store.setting("smart_query.today") == "auto")
         #expect(Set(try store.smartList(.today).map(\.id)) == [mine, bens])

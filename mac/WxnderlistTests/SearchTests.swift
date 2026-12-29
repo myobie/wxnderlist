@@ -188,7 +188,8 @@ import WxCore
         #expect(s.model.selection != .saved(saved.id))
     }
 
-    @Test func aSmartListIsOnlyMineWithOneClick() async throws {
+    /// Me is part of a smart list's search, never a pill above it.
+    @Test func aSmartListOfMineSaysNothingAboutIt() async throws {
         let s = try await searching()
         defer { s.fixture.close() }
         let id = s.fixture.ids["Milk"]!, other = s.fixture.ids["Eggs"]!
@@ -196,19 +197,10 @@ import WxCore
             try db.execute(sql: "UPDATE tasks SET starred = 1, created_by_id = CASE id WHEN ? THEN 'me' ELSE 'ben' END WHERE id IN (?, ?)", arguments: [id, id, other])
         }
         s.model.selection = .smart(.starred)
-        #expect(s.titles == ["Milk", "Eggs"])
-        func pill() throws -> PillButton { try #require(s.list.filterBar.views.compactMap { $0 as? PillButton }.first { $0.title == "Me" }) }
-        #expect(!s.list.filterScroll.isHidden)
-        #expect(try pill().state == .off)
-        try pill().performClick(nil)
+        #expect(s.titles == ["Milk", "Eggs"] && s.list.filterBar.isHidden)
+        try await s.model.engine.setQuery(.starred, try s.model.store.query(.starred).adding(.me))
         try await until { s.titles == ["Milk"] }
-        #expect(try pill().state == .on)
-        #expect(try s.model.store.setting("smart_query.starred") == "?is:starred who:me")
-        try pill().performClick(nil)
-        try await until { s.titles == ["Milk", "Eggs"] }
-        // Assigned to me is always you.
-        s.model.selection = .smart(.assigned)
-        #expect(!s.list.filterBar.views.contains { ($0 as? PillButton)?.title == "Me" } || s.list.filterBar.isHidden)
+        #expect(s.list.filterBar.isHidden)
     }
 
     @Test func aSmartListIsChangedWhereItsResultsShow() async throws {

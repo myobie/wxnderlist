@@ -685,7 +685,6 @@ enum Snapshot {
                 case "savedSearch":
                     // Opens a saved search, by its name.
                     if let saved = await settle.until({ (try? model.store.savedSearches())?.first(where: { $0.name == arg }) }) { model.selection = .saved(saved.id) }
-                case "onlyMine": if let kind = controller.tasks.smartKind { model.setOnlyMine(kind, arg != "off") }
                 case "settingsEdit":
                     // Settings ▸ Lists: the pencil of a smart list ("today") or a saved search (its name), or "new".
                     if let pane = SettingsWindowController.shared?.lists {

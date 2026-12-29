@@ -531,27 +531,27 @@ def check_group_pill():
 
 def check_smart_list_pills():
     # Smart lists have the filter pills too (Today here, Starred below): their to-dos' tags,
-    # Group by at the row's end, a pill picked narrows the rows. Me is first.
+    # Group by at the row's end, a pill picked narrows the rows.
     tagged = lambda theme: lambda cli: theme_actions(theme) + "; ".join([
         cli("list", "add", "Home"), cli("add", "Inbox", "Milk #shop", "--due", "today"), cli("add", "Home", "Fence #home", "--due", "today"),
         cli("add", "Inbox", "Call Sam", "--due", "today"), cli("add", "Inbox", "Someday #shop"), "wait:2500", "show:today", "wait:600"])
     r, _ = launch("today-pills", tagged("Classic/light"))
     bar = r["filter_bar"]
-    expect(bar["pills"] == ["Me", "#home", "#shop"] and bar["on"] == "" and bar["row_height"] == 26, f"Today's pills: {bar}")
+    expect(bar["pills"] == ["#home", "#shop"] and bar["on"] == "" and bar["row_height"] == 26, f"Today's pills: {bar}")
     expect(r["group_pill"]["pill"] == "Group by", f"Today's Group by pill: {r['group_pill']}")
     r, _ = launch("today-pills-shop", lambda cli: tagged("Classic/light")(cli) + "; pressPill:tag:shop; wait:300")
     expect(r["filter_bar"]["on"] == "#shop" and r["row_lines"] == ["Milk #shop"], f"#shop picked in Today: {r['filter_bar']} {r['row_lines']}")
     r, _ = launch("today-pills-dark", lambda cli: tagged("Everforest/dark")(cli) + "; pressPill:tag:home; wait:300")
     expect(r["filter_bar"]["on"] == "#home" and r["row_lines"] == ["Fence #home"], f"#home picked in Today: {r['filter_bar']} {r['row_lines']}")
-    # Untagged to-dos in Today: one kind, nothing to filter but Me.
+    # Untagged to-dos in Today: one kind, nothing to filter.
     r, _ = launch("today-no-pills", lambda cli: theme_actions("Classic/light") + "; ".join([cli("add", "Inbox", "Pay rent", "--due", "today"), "wait:2500", "show:today", "wait:600"]))
-    expect(r["filter_bar"]["pills"] == ["Me"] and r["filter_bar"]["on"] == "", f"the pills in Today without tags: {r['filter_bar']} {r['group_pill']}")
+    expect(r["filter_bar"]["pills"] == [] and r["filter_bar"]["on"] == "", f"the pills in Today without tags: {r['filter_bar']} {r['group_pill']}")
     # Starred: its tags as pills, still by list (its standard: the Group by pill on); #home picked narrows it.
     starred = lambda cli: theme_actions("Classic/light") + "; ".join([
         cli("list", "add", "Home"), cli("add", "Inbox", "Milk #shop", "--star"), cli("add", "Home", "Fence #home", "--star"),
         cli("add", "Home", "Paint #home", "--star"), cli("add", "Inbox", "Call Sam", "--star"), "wait:2500", "show:starred", "wait:600"])
     r, _ = launch("starred-pills", starred)
-    expect(r["filter_bar"]["pills"] == ["Me", "#home", "#shop"] and r["group_pill"]["pill"] == "Grouped by list" and r["group_pill"]["on"], f"Starred's pills: {r['filter_bar']} {r['group_pill']}")
+    expect(r["filter_bar"]["pills"] == ["#home", "#shop"] and r["group_pill"]["pill"] == "Grouped by list" and r["group_pill"]["on"], f"Starred's pills: {r['filter_bar']} {r['group_pill']}")
     r, _ = launch("starred-pills-home", lambda cli: starred(cli) + "; pressPill:tag:home; wait:300")
     expect(r["filter_bar"]["on"] == "#home" and r["row_lines"] == ["# Home", "Paint #home", "Fence #home"], f"#home picked in Starred: {r['filter_bar']} {r['row_lines']}")
 
@@ -2011,7 +2011,7 @@ def check_agent_offers():
     # Add puts it on the list and then assigns the to-do, or writes its name in the comment.
     made = lambda cli: "; ".join([cli("list", "add", "Garden"), cli("add", "Garden", "Water the roses"), cli("agent", "create", "Robin"),
                                   "agentsRefresh", "wait:1500", "show:Garden", "wait:600", "select:Water the roses", "wait:500"])
-    row = lambda r: next(t for t in r["rows"] if t["title"] == "Water the roses")
+    row = lambda r: r["rows"]["Water the roses"]
     r, _ = launch("agent-offer-no", lambda cli: made(cli) + "; answers:no; offerAgent:Add Robin…; wait:800")
     expect(r["confirmed"] == ["Add Robin?"] and row(r)["assignee"] == "", f"No: asked {r['confirmed']}, assigned {row(r)['assignee']!r}")
     r, _ = launch("agent-offer-yes", lambda cli: made(cli) + "; answers:yes; offerAgent:Add Robin…; wait:1500")

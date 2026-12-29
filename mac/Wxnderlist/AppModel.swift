@@ -171,13 +171,6 @@ final class AppModel {
         }
     }
 
-    /// A smart list shows only what's yours, or everyone's (kept, on every device).
-    func setOnlyMine(_ kind: Store.SmartList, _ on: Bool) {
-        guard var query = try? store.query(kind) else { return }
-        query.onlyMine = on
-        perform { [query] in try await $0.setQuery(kind, query) }
-    }
-
     /// The open view, where it keeps what it's grouped by; nil in a search.
     var groupedView: GroupedView? {
         switch selection {

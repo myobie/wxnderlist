@@ -3974,12 +3974,12 @@ defmodule WxWeb.AppLive do
               </form>
             </div>
           </details>
-          <.agent_ask :if={asking_agent(@agent_ask, @detail, "mention")} ask={@agent_ask} />
           <form phx-submit="comment" id="comment-form" phx-hook="CommentForm" class="wx-comment-form wx-grow">
-            <textarea name="text" id="comment-text" rows="1" placeholder="Add a comment…" autocomplete="off" required phx-hook="GrowingField" class="wx-growing" aria-label="Comment" data-agent-offers={@agent_offers && Jason.encode!(@agent_offers.offers)} data-mentions={mention_names(@detail, @users, @current_user)} data-mention-owners={mention_owners(@detail, @users, @current_user)}
+            <textarea name="text" id="comment-text" rows="1" placeholder="Add a comment…" autocomplete="off" required phx-hook="GrowingField" class="wx-growing" aria-label="Comment" data-task={@detail.task.id} data-agent-offers={@agent_offers && Jason.encode!(@agent_offers.offers)} data-mentions={mention_names(@detail, @users, @current_user)} data-mention-owners={mention_owners(@detail, @users, @current_user)}
                       aria-autocomplete="list" aria-controls="comment-mentions" phx-mounted={JS.ignore_attributes(["aria-activedescendant"])}></textarea>
             <button class="wx-send" title="Send (or press Return)">Send</button>
             <ul id="comment-mentions" class="wx-mentions" role="listbox" aria-label="Mention" phx-update="ignore" hidden></ul>
+            <.agent_ask :if={asking_agent(@agent_ask, @detail, "mention")} ask={@agent_ask} />
           </form>
           <details class="wx-more wx-up" id={"detail-more-#{@epoch}"}>
             <summary class="wx-ctl" aria-label="More" title="More">
