@@ -292,7 +292,7 @@ struct Harness {
         let index = Int.random(in: 0..<devices.count, using: &rng)
         let device = devices[index]
         let engine = device.engine
-        let roll = Int.random(in: 0..<200, using: &rng)
+        let roll = Int.random(in: 0..<212, using: &rng)
         opCount += 1
 
         let lists = (try? device.store.lists()) ?? []
@@ -509,6 +509,25 @@ struct Harness {
                 try await mixedStep(device: device, roll: roll, lists: lists, tasks: tasks, word: word)
             case 190..<200:
                 try await pageStep(device: device, roll: roll, tasks: tasks, word: word)
+            case 200..<206:
+                if let item = pick(try device.store.trash()), try device.store.canPutBack(item) {
+                    log("\(device.name) puts back \(item.kind.rawValue) \(item.title)")
+                    try await engine.putBack(item.id)
+                }
+            case 206..<208:
+                if let item = pick(try device.store.trash()), try device.store.canDeleteForGood(item) {
+                    log("\(device.name) deletes \(item.kind.rawValue) \(item.title) for good")
+                    try await engine.deleteForGood(item.id)
+                }
+            case 208..<209:
+                log("\(device.name) empties the Trash")
+                try await engine.emptyTrash()
+            case 209..<212:
+                // (Never the shared one: the rest of the run is about it.)
+                if let list = pick(lists.filter { !$0.isInbox && $0.id != sharedListID && $0.createdByID == engine.userID }) {
+                    log("\(device.name) deletes list \(list.title)")
+                    try await engine.deleteList(list.id)
+                }
             case 145..<147:
                 log("\(device.name) undoes a delete")
                 try await engine.undoDelete()
@@ -838,6 +857,15 @@ struct Harness {
             }
         }
 
+        func addTrash(_ objects: JSONValue?) {
+            for object in objects?.arrayValue ?? [] {
+                out["trash/\(object["id"]!.stringValue!)"] = [
+                    "type": object["type"] ?? .null, "title": object["title"] ?? .null, "list_id": object["type"] == "task" ? object["list_id"] ?? .null : .null,
+                    "deleted_by_id": object["deleted_by_id"] ?? .null,
+                ]
+            }
+        }
+
         let mine = try await http.request("GET", "/list_memberships", [:])["objects"]
         try add(MembershipRecord.self, mine)
         let memberships = try (mine?.arrayValue ?? []).map { try MembershipRecord.decode($0) }
@@ -874,12 +902,15 @@ struct Harness {
         let readableLists = out.compactMap { key, value -> String? in
             key.hasPrefix("task/") ? value["list_id"]?.stringValue : nil
         } + memberships.map(\.listID)
-        for listID in Set(readableLists) {
+        for listID in Set(readableLists).union(out.filter { $0.key.hasPrefix("list/") }.compactMap { $0.value["id"]?.stringValue }) {
+            // With what's in the Trash, and what's in that (Trash.swift).
+            let children = try await http.request("GET", "/lists/\(listID)/children", ["trash": true])["revisions"]
+            let trashed = (children?["trash"]?.arrayValue ?? []).compactMap { $0["id"] }
+            if !trashed.isEmpty { addTrash(try await http.request("GET", "/tasks", ["ids": .array(trashed), "trash": true])["objects"]) }
             for path in ["/notes", "/comments", "/files", "/subtasks", "/item_links", "/pages"] {
-                let revisions = try await http.request("GET", "\(path)/revisions", ["list_id": .string(listID)])["revisions"]?.arrayValue ?? []
-                let ids = revisions.compactMap { $0["id"] }
+                let ids = (children?[String(path.dropFirst())]?.arrayValue ?? []).compactMap { $0["id"] }
                 guard !ids.isEmpty else { continue }
-                let objects = try await http.request("GET", path, ["ids": .array(ids)])["objects"]
+                let objects = try await http.request("GET", path, ["ids": .array(ids), "trash": true])["objects"]
                 switch path {
                 case "/notes":
                     try add(NoteRecord.self, objects)
@@ -897,15 +928,7 @@ struct Harness {
                 }
             }
         }
-        // Folder lists without to-dos still count.
-        for (key, value) in out where key.hasPrefix("list/") {
-            if let id = value["id"]?.stringValue, !readableLists.contains(id), value["shared_folder_id"] != .null {
-                for path in ["/notes", "/comments", "/files", "/subtasks", "/item_links", "/pages"] {
-                    let revisions = try await http.request("GET", "\(path)/revisions", ["list_id": .string(id)])["revisions"]?.arrayValue ?? []
-                    if !revisions.isEmpty { log("unexpected children in an empty folder list \(id)") }
-                }
-            }
-        }
+        addTrash(try await http.request("GET", "/trash", [:])["objects"])
 
         // Profiles of everyone in any membership we can see, plus ourselves.
         var userIDs = Set([account.session.userID])

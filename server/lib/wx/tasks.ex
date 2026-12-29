@@ -208,7 +208,10 @@ defmodule Wx.Tasks do
         task = Repo.get!(Task, id)
         %Result{value: task, changes: [task], users: users}
       else
-        %Task{deleted_at: nil} -> {:error, {:invalid, "the to-do isn't deleted"}}
+        # Restored already (the answer to a first try was lost, or someone else did): as it is now.
+        %Task{deleted_at: nil} = task ->
+          if Wx.Sync.Reads.membership_in_list(user, task.list_id), do: %Result{value: task, changes: [], users: []}, else: {:error, :not_found}
+
         error -> error
       end
     end)

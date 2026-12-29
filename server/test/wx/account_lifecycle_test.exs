@@ -20,7 +20,9 @@ defmodule Wx.AccountLifecycleTest do
         assert restored.deleted_at == nil
       end)
 
-      assert {:error, {:invalid, _}} = Tasks.restore(ann, task.id)
+      # Again (the first answer was lost): the same to-do, and nothing moves.
+      assert_bumped([list], [], fn -> assert({:ok, %{value: %{deleted_at: nil}, users: []}} = Tasks.restore(ann, task.id)) end)
+      assert {:error, :not_found} = Tasks.restore(user!("eve"), task.id)
     end
 
     test "only people who can edit the list" do

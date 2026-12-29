@@ -180,10 +180,13 @@ public actor SyncEngine {
             guard let list = try ListRecord.fetchOne(db, key: id) else { throw EngineError.notFound(id) }
             let neverSent = try Store.neverSent(db, .list, id)
             if try Store.base(db, .list, id) == nil { try Store.setBase(db, .list, id, try list.json()) }
+            let open = try TaskRecord.filter(Column("list_id") == id).fetchCount(db)
             try Self.removeListLocally(db, id)
             if neverSent {
                 try Store.clearPending(db, .list, id)
             } else {
+                // (Only an owner can: it's in my Trash.)
+                try Store.putInTrash(db, id: id, type: .list, listID: nil, title: list.title, count: open, revision: 0, at: Self.completedTime(), by: userID, object: nil, prior: nil)
                 try Store.markPending(db, .list, id, .delete)
             }
         }
@@ -278,7 +281,15 @@ public actor SyncEngine {
             let neverSent = try Store.neverSent(db, .task, id)
             try Store.rememberDelete(db, .task, id, try task.json(), prior: prior)
             if try Store.base(db, .task, id) == nil { try Store.setBase(db, .task, id, try task.json()) }
+            // Put back a moment ago and not sent yet: on the server it never left the Trash.
+            if prior == .restore, let base = try Store.base(db, .task, id) {
+                try Store.clearPending(db, .task, id)
+                try Store.storeTrashed(db, .object(base))
+                return
+            }
             _ = try TaskRecord.deleteOne(db, key: id)
+            try Store.putInTrash(db, id: id, type: .task, listID: task.listID, title: task.title, count: nil, revision: -1,
+                                 at: Self.completedTime(), by: userID, object: try task.json(), prior: neverSent ? .create : prior)
             if neverSent {
                 try Store.clearPending(db, .task, id)
             } else {
@@ -414,8 +425,14 @@ public actor SyncEngine {
             guard let folder = try SharedFolderRecord.fetchOne(db, key: id) else { throw EngineError.notFound(id) }
             let neverSent = try Store.neverSent(db, .sharedFolder, id)
             if try Store.base(db, .sharedFolder, id) == nil { try Store.setBase(db, .sharedFolder, id, try folder.json()) }
+            let held = try ListRecord.filter(Column("shared_folder_id") == id).fetchCount(db)
             try Self.removeFolderLocally(db, id)
-            if neverSent { try Store.clearPending(db, .sharedFolder, id) } else { try Store.markPending(db, .sharedFolder, id, .delete) }
+            if neverSent {
+                try Store.clearPending(db, .sharedFolder, id)
+            } else {
+                try Store.putInTrash(db, id: id, type: .folder, listID: nil, title: folder.title, count: held, revision: 0, at: Self.completedTime(), by: userID, object: nil, prior: nil)
+                try Store.markPending(db, .sharedFolder, id, .delete)
+            }
         }
     }
 
@@ -581,6 +598,7 @@ public actor SyncEngine {
             }
             try db.execute(sql: "DELETE FROM \(type.table) WHERE list_id = ?", arguments: [listID])
         }
+        try db.execute(sql: "DELETE FROM trash WHERE list_id = ?", arguments: [listID])
         _ = try ListRecord.deleteOne(db, key: listID)
         try markWet(db, lists: wet, me: me)
     }
@@ -605,6 +623,7 @@ public actor SyncEngine {
 
     func send(_ item: Store.Pending) async throws {
         log("push \(item.kind.rawValue) \(item.type.rawValue) \(item.id)")
+        if item.kind == .restore { return try await sendRestore(item) }
         switch item.type {
         case .task: try await send(item, as: TaskRecord.self)
         case .list: try await send(item, as: ListRecord.self)
@@ -705,6 +724,8 @@ public actor SyncEngine {
                 }
             }
 
+        case .restore: try await sendRestore(item)
+
         case .delete:
             // Undoing it now waits for the answer (`undoDelete`).
             deleting.insert(item.id)
@@ -712,17 +733,30 @@ public actor SyncEngine {
             var revision = try store.base(item.type, item.id)?["revision"]?.intValue ?? 0
             for _ in 0..<20 {
                 do {
-                    _ = try await transport.request("DELETE", path, ["revision": .number(Double(revision))])
+                    let reply = try await transport.request("DELETE", path, ["revision": .number(Double(revision))])
                     try store.write { db in
                         try Store.clearPending(db, item.type, item.id)
                         try Store.deletedOnServer(db, item.id)
+                        // In the Trash with the server's words for it (its list, the time, the revision).
+                        if item.type == .task, let object = reply["object"], let list = object["list_id"]?.stringValue, try Self.canRead(db, listID: list, me: userID) {
+                            try Store.storeTrashed(db, object)
+                        }
                     }
                     return
                 } catch let error as ApiError where error.status == 409 {
                     // Mine wins: delete it anyway, from the newer revision.
                     revision = error.body["current"]?["revision"]?.intValue ?? revision + 1
                 } catch let error as ApiError where error.status == 404 {
-                    try store.write { db in try Store.clearPending(db, item.type, item.id) }
+                    // Someone deleted it first (its Trash row is theirs), or it's nothing of mine any more: the walk says.
+                    try store.write { db in
+                        try Store.clearPending(db, item.type, item.id)
+                        if item.type == .task, let list = try String.fetchOne(db, sql: "SELECT list_id FROM trash WHERE id = ?", arguments: [item.id]) {
+                            try db.execute(sql: "UPDATE trash SET prior_pending = NULL, revision = -1 WHERE id = ?", arguments: [item.id])
+                            try markWet(db, lists: [list])
+                        } else {
+                            try db.execute(sql: "DELETE FROM trash WHERE id = ?", arguments: [item.id])
+                        }
+                    }
                     return
                 } catch let error as ApiError where error.isRefusal {
                     try revert(R.self, id: item.id)
@@ -1013,6 +1047,8 @@ public actor SyncEngine {
         var readMarkers: [ReadMarkerRecord] = []
         /// Nil from a server older than blocks (Blocks.swift).
         var blocks: [BlockRecord]? = nil
+        /// My deleted lists and folders. Nil from a server older than the Trash (Trash.swift).
+        var trash: JSONValue? = nil
     }
 
     /// The meta key for GET /root's `personal` fingerprint as of the user-level rows last stored.
@@ -1029,10 +1065,11 @@ public actor SyncEngine {
         async let reminders: [ReminderRecord] = fetchMany("/reminders", [:])
         async let readMarkers: [ReadMarkerRecord] = fetchMany("/read_markers", [:])
         async let blocks = fetchBlocks()
+        async let trash = fetchTrashedLists()
         return UserLevel(
             privateFolders: try await privateFolders, listPreferences: try await listPreferences,
             settings: try await settings, reminders: try await reminders, readMarkers: try await readMarkers,
-            blocks: try await blocks)
+            blocks: try await blocks, trash: try await trash)
     }
 
     static func replaceUserLevel(_ db: Database, _ level: UserLevel) throws {
@@ -1042,6 +1079,7 @@ public actor SyncEngine {
         try replaceAll(db, level.reminders)
         try replaceAll(db, level.readMarkers)
         try replaceBlocks(db, level.blocks)
+        try replaceTrashedLists(db, level.trash)
     }
 
     /// Makes the local rows of one user-level type match the server's: removes
@@ -1140,7 +1178,7 @@ public actor SyncEngine {
     func listChildren(_ listID: String) async throws -> JSONValue? {
         guard listChildrenInOne else { return nil }
         do {
-            return try await transport.request("GET", "/lists/\(listID)/children", [:])
+            return try await transport.request("GET", "/lists/\(listID)/children", ["trash": true])
         } catch let error as ApiError where error.status == 404 && error.code == "no_route" {
             listChildrenInOne = false
             return nil
@@ -1162,7 +1200,10 @@ public actor SyncEngine {
             ? ["objects": combined?["members"] ?? .array([])]
             : transport.request("GET", "/list_memberships", ["list_id": .string(list.id)])
 
+        async let trashPart = fetchTrash(combined != nil ? revisions : nil)
+
         let tasks = try await tasksPart
+        let trash = try await trashPart
         let notes = try await notesPart
         let comments = try await commentsPart
         let files = try await filesPart
@@ -1175,6 +1216,7 @@ public actor SyncEngine {
 
         try store.write { db in
             try Self.applyChildren(db, tasks, listID: list.id)
+            try Self.applyTrash(db, trash, listID: list.id)
             try Self.applyChildren(db, notes, listID: list.id)
             try Self.applyChildren(db, comments, listID: list.id)
             try Self.applyChildren(db, files, listID: list.id)
@@ -1223,7 +1265,7 @@ public actor SyncEngine {
         return try await withThrowingTaskGroup(of: [R].self) { group in
             for batch in batches {
                 group.addTask {
-                    try await self.fetchMany(path, ["ids": .array(batch.map(JSONValue.string))])
+                    try await self.fetchMany(path, R.entityType.isListChild && R.entityType != .task ? ["ids": .array(batch.map(JSONValue.string)), "trash": true] : ["ids": .array(batch.map(JSONValue.string))])
                 }
             }
             var all: [R] = []
@@ -1260,7 +1302,15 @@ public actor SyncEngine {
         if gone || deleted {
             switch type {
             case .list: try removeListLocally(db, id)
-            case .task: _ = try TaskRecord.deleteOne(db, key: id)
+            case .task:
+                let me = try String.fetchOne(db, sql: "SELECT value FROM meta WHERE key = 'user_id'") ?? ""
+                if !gone, let list = object["list_id"]?.stringValue, try canRead(db, listID: list, me: me) {
+                    // Deleted: in the Trash. (As wet paint its revision isn't believed: the walk reads it.)
+                    try Store.storeTrashed(db, object, revision: keepRevision ? -1 : nil)
+                } else {
+                    _ = try TaskRecord.deleteOne(db, key: id)
+                    try Store.forgetTrashed(db, id)
+                }
             case .listMembership:
                 if let m = try MembershipRecord.fetchOne(db, key: id) {
                     let mine = try String.fetchOne(db, sql: "SELECT value FROM meta WHERE key = 'user_id'")
@@ -1374,6 +1424,7 @@ public actor SyncEngine {
             try db.execute(sql: sql + " AND id \(notPending)", arguments: ["me": me, "type": type.rawValue])
         }
         try prune("DELETE FROM tasks WHERE list_id NOT IN (\(readable))", .task)
+        try prune("DELETE FROM trash WHERE type = 'task' AND list_id NOT IN (\(readable))", .task)
         try prune("DELETE FROM notes WHERE list_id NOT IN (\(readable))", .note)
         try prune("DELETE FROM comments WHERE list_id NOT IN (\(readable))", .comment)
         try prune("DELETE FROM files WHERE list_id NOT IN (\(readable))", .file)

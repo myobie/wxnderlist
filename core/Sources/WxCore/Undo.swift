@@ -47,6 +47,14 @@ extension SyncEngine {
         let object = try JSONDecoder().decode(JSONValue.self, from: Data((entry["object"] as String).utf8))
         let task = try TaskRecord.decode(object)
 
+        // In the Trash, as anything deleted here is: put back, also offline.
+        if try store.trashed(id) != nil {
+            try await putBack(id)
+            try store.write { db in try db.execute(sql: "DELETE FROM undo_log WHERE seq = ?", arguments: [seq]) }
+            if !isOffline { try await pushPending() }
+            return try store.fetch(TaskRecord.self, id: id) ?? task
+        }
+
         // Puts it back here, when the server hasn't deleted it.
         func restoredHere() throws -> Bool {
             try store.write { db in

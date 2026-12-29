@@ -583,6 +583,90 @@ struct IntegrationTests {
         #expect(try laptop.store.badgeCount() == 1)
     }
 
+    @Test func theTrashSyncsAndOnlyAnOwnerDeletesForGood() async throws {
+        let ann = try await Device.signIn("ann")
+        let bob = try await Device.signIn("bob")
+        try await bob.engine.sync()
+        let list = try await ann.engine.createList(title: "Trip")
+        let task = try await ann.engine.createTask(listID: list.id, title: "Pack")
+        try await ann.engine.addSubtask(to: task.id, title: "Socks")
+        try await ann.engine.sync()
+        let invite = try #require(try await ann.engine.invite(email: try bob.email(), toList: list.id).member)
+        try await bob.engine.sync()
+        try await bob.engine.acceptInvite(membershipID: invite.id)
+        try await bob.engine.sync()
+
+        // Bob deletes it: it's in both Trashes, with what's in it, also on a device that wasn't there.
+        try await bob.engine.deleteTask(task.id)
+        try await bob.engine.sync()
+        try await ann.engine.sync()
+        let laptop = try await ann.anotherDevice(email: try ann.email())
+        try await laptop.engine.sync()
+        for device in [ann, bob, laptop] {
+            let item = try #require(try device.store.trash().first { $0.id == task.id })
+            #expect(item.title == "Pack" && item.deletedByID == bob.engine.userID)
+            #expect(try device.store.subtasks(forTask: task.id).map(\.title) == ["Socks"])
+            #expect(try device.store.tasks(inList: list.id).isEmpty)
+            #expect(try device.store.canPutBack(item))
+        }
+        #expect(try bob.store.canDeleteForGood(try #require(try bob.store.trashed(task.id))) == false)
+        await #expect(throws: ApiError.self) { try await bob.engine.deleteForGood(task.id) }
+
+        // Put back on one, it's back on all.
+        try await laptop.engine.putBack(task.id)
+        try await laptop.engine.sync()
+        for device in [ann, bob, laptop] {
+            try await device.engine.sync()
+            #expect(try device.store.tasks(inList: list.id).map(\.title) == ["Pack"])
+            #expect(try device.store.trash().isEmpty)
+        }
+
+        // The owner deletes it for good: gone on all, with what was in it.
+        try await ann.engine.deleteTask(task.id)
+        try await ann.engine.deleteForGood(task.id)
+        for device in [ann, bob, laptop] {
+            try await device.engine.sync()
+            #expect(try device.store.trash().isEmpty)
+            #expect(try device.store.subtasks(forTask: task.id).isEmpty)
+        }
+    }
+
+    @Test func aDeletedListIsInItsOwnersTrashAndComesBackWhole() async throws {
+        let ann = try await Device.signIn("ann")
+        let laptop = try await ann.anotherDevice(email: try ann.email())
+        let list = try await ann.engine.createList(title: "Trip")
+        let old = try await ann.engine.createTask(listID: list.id, title: "Old")
+        try await ann.engine.createTask(listID: list.id, title: "Pack")
+        try await ann.engine.sync()
+        try await ann.engine.deleteTask(old.id)
+        try await ann.engine.deleteList(list.id)
+        // Here at once, before the server has said.
+        #expect(try ann.store.trash().map(\.title) == ["Trip"])
+        try await ann.engine.sync()
+        try await laptop.engine.sync()
+        for device in [ann, laptop] {
+            let item = try #require(try device.store.trash().first)
+            #expect(item.kind == .list && item.count == 1)
+            #expect(try device.store.trash().count == 1)
+        }
+        try await laptop.engine.putBack(list.id)
+        try await ann.engine.sync()
+        for device in [ann, laptop] {
+            #expect(try device.store.tasks(inList: list.id).map(\.title) == ["Pack"])
+            // What was in the Trash from it is there again.
+            #expect(try device.store.trash().map(\.title) == ["Old"])
+        }
+
+        // Empty Trash takes everything that's mine.
+        try await ann.engine.deleteList(list.id)
+        let other = try await ann.engine.createList(title: "Home")
+        let gone = try await ann.engine.createTask(listID: other.id, title: "Gone")
+        try await ann.engine.deleteTask(gone.id)
+        #expect(try await ann.engine.emptyTrash() == 2)
+        try await laptop.engine.sync()
+        for device in [ann, laptop] { #expect(try device.store.trash().isEmpty) }
+    }
+
     @Test func commentsUnreadCountsAndFiles() async throws {
         let ann = try await Device.signIn("ann")
         let bob = try await Device.signIn("bob")

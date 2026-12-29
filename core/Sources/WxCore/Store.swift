@@ -15,6 +15,8 @@ public final class Store: Sendable {
 
     public enum PendingKind: String, Codable, Sendable {
         case create, update, delete
+        /// A to-do put back from the Trash (`SyncEngine.putBack`); edits since go after it.
+        case restore
     }
 
     public struct Pending: Sendable, Equatable {
@@ -201,6 +203,7 @@ public final class Store: Sendable {
             try db.execute(sql: "UPDATE lists SET revision = -1 WHERE id IN (\(lists))")
             try db.execute(sql: "UPDATE roots SET revision = -1")
         }
+        registerTrashMigration(&migrator)
         return migrator
     }
 
@@ -294,6 +297,7 @@ public final class Store: Sendable {
         let merged: PendingKind =
             switch (existing?.kind, kind) {
             case (.create?, .update): .create
+            case (.restore?, .update): .restore
             case (_, let k): k
             }
         let seq = try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(seq), 0) + 1 FROM pending")!
@@ -523,6 +527,13 @@ public final class Store: Sendable {
             try add(FileRecord.self)
             try add(SubtaskRecord.self)
             try add(ItemLinkRecord.self)
+            // The Trash: what's in it and who put it there. (Not what never reached the server.)
+            for row in try Row.fetchAll(db, sql: "SELECT id, type, title, list_id, deleted_by_id FROM trash WHERE COALESCE(prior_pending, '') != 'create'") {
+                out["trash/\(row["id"] as String)"] = [
+                    "type": .string(row["type"]), "title": .string(row["title"]), "list_id": (row["list_id"] as String?).map(JSONValue.string) ?? .null,
+                    "deleted_by_id": (row["deleted_by_id"] as String?).map(JSONValue.string) ?? .null,
+                ]
+            }
             try add(LinkRecord.self)
             try add(PageRecord.self)
             return out
