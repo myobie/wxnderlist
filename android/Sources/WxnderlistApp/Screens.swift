@@ -2088,10 +2088,10 @@ struct FileTile: View {
             if let saving { try? FileManager.default.removeItem(at: saving.deletingLastPathComponent()) }
             saving = nil
         }
-        // Until it's downloaded, try again at each change (a fresh launch would retry too).
+        // Until it's downloaded, try again: at each change, and after a while (FileCache.fileWhenItCan).
         .task(id: "\(file.id)|\(file.state)|\(photo == nil ? session.version : -1)") {
             guard isPhoto, file.state == "ready", photo == nil else { return }
-            photo = try? await FileCache.shared.file(file, engine: session.engine)
+            photo = await FileCache.shared.fileWhenItCan(file, engine: session.engine)
         }
     }
 
