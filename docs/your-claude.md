@@ -11,14 +11,14 @@ An agent can be on a list or shared folder only while you are, with no more acce
 
 ## Make an agent
 
-1. Open **Settings ▸ Agents ▸ Add Agent** (Mac, iPhone or web). Give it a name and tick the shared folders it should join.
+1. Open **Settings ▸ Agents ▸ Add Agent** (Mac, iPhone, Android or web) and give it a name.
 2. Connect it:
-   - **An agent that can run commands** (Claude Code, say): open the agent's **Setup prompt**, copy it, and paste it into the agent. It installs `wx`, asks you to allow the sign-in in your browser, and watches for work.
+   - **An agent that can run commands** (Claude Code, say): choose **Copy Setup Prompt** at the top of the agent's page, and paste it into the agent. It installs `wx`, asks you to allow the sign-in in your browser, and watches for work.
    - **A chat that can't run commands**: add the MCP address as a custom connector and choose **As an agent** when it asks ([mcp-oauth.md](mcp-oauth.md)). That makes a new agent, so skip step 1.
    - **A script, or an agent that can't open a browser**: **It can't sign in?** on the agent's page makes a token. It's shown once. Anyone with it can act as the agent in its lists.
-3. Add it to more lists from **Share**, like a person.
+3. Add it to lists and folders: on its page, under **Lists and folders**, choose **Add to a List or Folder…**. Or open a list's **Share** and choose **Add an Agent**; **New Agent…** there makes one, then asks to add it to that list.
 
-An agent's page in Settings also has the lists and folders it's in, what's signed in as it (each with Disconnect), and Delete.
+An agent's page in Settings shows the lists and folders it's in, each with an × that takes it off (you can always take your own agent off, whatever your role there). It also has what's signed in as it (each with Disconnect), and Delete.
 
 **Whose work it takes.** By default only yours: to-dos you assign it and comments you write. It can also take work from anyone in its lists.
 

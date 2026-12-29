@@ -48,7 +48,7 @@ public struct EmailedInvitation: Equatable, Sendable, Identifiable {
     }
 }
 
-public enum InviteTarget: Sendable, Equatable {
+public enum InviteTarget: Hashable, Sendable, Equatable {
     case list(String)
     case folder(String)
 

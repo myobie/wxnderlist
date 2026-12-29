@@ -22,8 +22,7 @@ defmodule Wx.SharingSheet do
   def link_roles, do: @link_roles
 
   @doc """
-  The sheet for `me` (a user id). Options: `has_agents_to_add` (I have agents not
-  on it yet), `has_link` (a live invite link), `through_folder` (a list in a
+  The sheet for `me` (a user id). Options: `has_link` (a live invite link), `through_folder` (a list in a
   shared folder: `members` are the folder's, shown read-only).
   """
   def make(me, subject, members, opts \\ []) when subject in [:list, :folder] do
@@ -47,7 +46,9 @@ defmodule Wx.SharingSheet do
         roles = if roles != [] and m.role not in roles, do: [m.role | roles], else: roles
 
         %{id: m.id, user_id: m.user_id, name: m.name, detail: detail(m, me), role: m.role, is_me: me?,
-          is_agent: m.is_agent, is_pending: not m.accepted, roles: roles, removable: may_manage}
+          is_agent: m.is_agent, is_pending: not m.accepted, roles: roles,
+          # Your own agent is yours to take off, whatever your role.
+          removable: may_manage or (my != nil and not through_folder and m.is_agent and Map.get(m, :agent_owner_id) == me)}
       end)
 
     others = Enum.any?(members, &(&1.user_id != me))
@@ -62,7 +63,6 @@ defmodule Wx.SharingSheet do
     adding =
       cond do
         can_invite -> :people
-        can_add_agent and Keyword.get(opts, :has_agents_to_add, false) -> :agents
         true -> :none
       end
 
@@ -72,6 +72,8 @@ defmodule Wx.SharingSheet do
       heading: heading(rows),
       rows: rows,
       adding: adding,
+      # Anyone who can edit may add an agent of their own.
+      agents: can_add_agent,
       note: if(can_invite or through_folder or is_nil(my), do: nil, else: who_invites(members, me)),
       grantable: if(can_invite, do: grantable, else: []),
       manages_link: can_manage,

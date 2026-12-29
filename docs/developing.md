@@ -146,7 +146,7 @@ $WX agent create -p laptop "Helper"           # saves a profile "helper" for it
 $WX agent invite -p laptop helper Groceries
 ```
 
-The Mac and iPhone sharing panels have Add Agent. To sign `wx` in as an agent: `wx login -p helper --agent Helper --server <address>`, then allow it in your browser (`--no-browser` prints a link and code for another device).
+Every app's sharing sheet has Add an Agent. To sign `wx` in as an agent: `wx login -p helper --agent Helper --server <address>`, then allow it in your browser (`--no-browser` prints a link and code for another device).
 
 ## Signing and devices
 

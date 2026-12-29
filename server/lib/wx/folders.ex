@@ -646,6 +646,8 @@ defmodule Wx.Folders do
       # Declining an invitation is always yours to do, even one to join as an owner.
       target.user_id == user.id and (target.role != "owner" or target.status == "pending") -> :ok
       target.user_id != user.id and Permissions.can_manage?(me, target) -> :ok
+      # Your own agent is yours to take off, whatever your role.
+      target.user_id != user.id and match?({:ok, _}, Wx.Agents.owned(user, target.user_id)) -> :ok
       true -> {:error, :forbidden}
     end
   end

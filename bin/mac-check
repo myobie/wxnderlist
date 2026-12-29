@@ -1091,7 +1091,7 @@ def state_account_and_agents_settings_from_another_device():
     expect(dump.count('"Sign Out…"') == 3 and 'field "Check"' in dump, f"the device signed in elsewhere, or your name, isn't in Account:\n{dump}")
     oracle("settings-agents", lambda cli: "; ".join([
         "settings:Agents", "wait:1200", cli("agent", "create", "Claude"), cli("agent", "token", "Claude", "--save", "made"),
-        cli.sh('"$WX" agent queue -p made'), cli("agent", "token", "Claude", "--save", "made"), "wait:2500"]), "settings:Agents; wait:1500")
+        cli.sh('"$WX" agent queue -p made'), cli("agent", "token", "Claude", "--save", "made"), "wait:2500", "agentsEnd"]), "settings:Agents; wait:1500; agentsEnd")
     dump = open(os.path.join(OUT, "settings-agents.live.txt")).read()
     expect("Claude" in dump and "A token" in dump, f"the agent made elsewhere isn't shown:\n{dump}")
 
@@ -1992,11 +1992,11 @@ def check_agents_settings_inline():
         expect(pane["address"] == f"{SERVER}/mcp" and r["clipboard"] == f"{SERVER}/mcp", f"the address: {pane} {r['clipboard']}")
         expect(len(pane["steps"]) == 3 and pane["vendors"] == page, f"{app}'s steps: {pane['steps']} {pane['vendors']}")
         expect(r["settings_fits"] is True, "Connect App doesn't fit its window")
-    # Add Agent: its page, its Setup prompt open (wx, nothing secret in it).
+    # Add Agent: its page, its setup prompt first (wx, nothing secret in it).
     r, _ = launch("agents-made", "settings:Agents; agentAdd:claude; agentCopyPrompt:code; wait:800", env={"WX_SNAPSHOT_WINDOW": "settings"})
     pane = r["agents_pane"]
     no_dialogs(r, "Make")
-    expect(pane["showing"] == "agent" and pane["agent"] == "Claude" and pane["setup_open"], f"made: {pane}")
+    expect(pane["showing"] == "agent" and pane["agent"] == "Claude" and "paste it into your coding agent" in pane["setup_note"], f"made: {pane}")
     expect(pane["signed_in"] == [] and pane["copied"] == "Copied the prompt." and pane["errors"] == [], f"the new agent: {pane}")
     clip = r["clipboard"]
     expect(pane["copy_above_prompt"], "Copy isn't above the prompt")
@@ -2004,6 +2004,19 @@ def check_agents_settings_inline():
         expect(part in clip, f"the copied prompt lacks {part!r}: {clip}")
     expect("--token" not in clip and clip == pane["prompt"], "the prompt holds a token, or isn't the one shown")
     expect(r["settings_fits"] is True, "Settings ▸ Agents on a new agent doesn't fit its window")
+    # Its lists and folders: one from + asks in place, then it's on it; its × asks, then it's off. (Never the Inbox.)
+    for n, (step, places, asks, free) in enumerate([
+        ("wait:100", [], "", ["Trip"]),
+        ("agentPlace:Trip; wait:300", [], "add Trip", ["Trip"]),
+        ("agentPlace:Trip; agentConfirm:place; wait:800", ["Trip"], "", ["It's on every list you can add it to"]),
+        ("agentPlace:Trip; agentConfirm:place; wait:800; agentPlace:Trip; wait:300", ["Trip"], "remove Trip", ["It's on every list you can add it to"]),
+        ("agentPlace:Trip; agentConfirm:place; wait:800; agentPlace:Trip; agentConfirm:place; wait:800", [], "", ["Trip"]),
+    ]):
+        r, _ = launch(f"agents-places-{n}", lambda cli: "; ".join([cli("list", "add", "Trip"), "wait:1200", "settings:Agents", "agentAdd:claude", "wait:600", step]), env={"WX_SNAPSHOT_WINDOW": "settings"})
+        pane = r["agents_pane"]
+        no_dialogs(r, "Lists and folders")
+        expect(pane["places"] == places and pane["confirm_place"] == asks and pane["places_to_add"] == free and pane["errors"] == [], f"{step}: {pane}")
+        expect(r["settings_fits"] is True, "Settings ▸ Agents with its lists doesn't fit its window")
     # Make with no name says so in place.
     r, _ = launch("agents-no-name", "settings:Agents; agentAdd:; wait:400", env={"WX_SNAPSHOT_WINDOW": "settings"})
     expect(r["agents_pane"]["errors"] == ["Give the agent a name."] and r["agents_pane"]["showing"] == "add", f"no name: {r['agents_pane']}")
@@ -2027,7 +2040,7 @@ def check_agents_settings_inline():
         env={"WX_SNAPSHOT_WINDOW": "settings"})
     pane = r["agents_pane"]
     no_dialogs(r, "New Token")
-    expect(pane["pane"] == "Agents" and pane["window_open"] and pane["setup_open"], f"not back on Agents with the token under Setup prompt: {pane}")
+    expect(pane["pane"] == "Agents" and pane["window_open"] and pane["prompt"], f"not back on Agents with the token under its prompt: {pane}")
     expect(pane["token_shown"] and r["clipboard"] == "<token>" and pane["errors"] == [], f"the token isn't shown after switching panes: {pane}")
     expect(r["settings_fits"] is True, "Settings ▸ Agents with a token doesn't fit its window")
     # Closing Settings forgets the token (shown once); it opens again on the agent.

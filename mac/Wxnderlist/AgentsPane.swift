@@ -45,7 +45,9 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
     var showing: AgentsItem { directory.showing(session.chosen) }
     var chosenAgent: Agent? { if case .agent(let id) = showing { directory.agent(id) } else { nil } }
     var chosenApp: MCPConnections.App? { if case .app(let id) = showing { directory.app(id) } else { nil } }
-    var folders: [(id: String, title: String)] { (try? model.store.foldersForAgents(me: model.me)) ?? [] }
+    /// The lists and folders an agent is on, and where it could be added.
+    func places(_ agentID: String) -> [AgentPlace] { (try? model.store.places(ofAgent: agentID, me: model.me)) ?? [] }
+    func placesToAdd(_ agentID: String) -> [AgentPlace] { (try? model.store.placesToAdd(agent: agentID, me: model.me)) ?? [] }
 
     override func loadView() {
         let root = NSView(frame: NSRect(origin: .zero, size: Self.size))
@@ -159,7 +161,8 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
 
     /// The detail, made again from state whenever what it shows changes (not while a name is being typed).
     private func drawDetail(_ d: AgentsDirectory, _ showing: AgentsItem) {
-        let key = String(describing: (showing, session, d, folders.map(\.id)))
+        let where_: ([AgentPlace], [AgentPlace]) = if case .agent(let id) = showing { (places(id), placesToAdd(id)) } else { ([], []) }
+        let key = String(describing: (showing, session, d, where_))
         if key == drawnKey { return }
         if nameField.currentEditor() != nil, case .agent(let id) = showing, drawnKey?.contains(id) == true { return }
         drawnKey = key
@@ -170,6 +173,11 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
         case .add: drawAdd()
         case .app(let id): if let app = d.app(id) { drawApp(app) }
         case .agent(let id): if let agent = d.agent(id) { drawAgent(agent, d) }
+        }
+        // What was just asked is in view, whatever it's under.
+        if let asked = parts["confirmPlace"] {
+            detail.layoutSubtreeIfNeeded()
+            asked.scrollToVisible(asked.bounds.insetBy(dx: 0, dy: -12))
         }
     }
 
@@ -295,34 +303,6 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
         return field
     }
 
-    /// Text in a card, its Copy button at the top right.
-    private func copyCard(_ text: NSTextField, _ copy: NSButton) -> NSView {
-        let top = NSStackView()
-        top.setViews([copy], in: .trailing)
-        let stack = NSStackView(views: [top, text])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 12, right: 12)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let card = NSBox()
-        card.boxType = .custom
-        card.titlePosition = .noTitle
-        card.cornerRadius = 8
-        card.borderColor = .separatorColor
-        card.fillColor = .quaternarySystemFill
-        card.contentViewMargins = .zero
-        let content = NSView()
-        content.addSubview(stack)
-        card.contentView = content
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: content.topAnchor), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            top.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24), card.widthAnchor.constraint(equalToConstant: Self.detailWidth),
-        ])
-        return card
-    }
-
     private func drawConnect() {
         func t(_ s: String) -> String { String(localized: String.LocalizationValue(s)) }
         let head = NSStackView(views: [title(t(ConnectAssistant.title)), note(t(ConnectAssistant.note))])
@@ -385,24 +365,114 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
         name.setAccessibilityLabel(String(localized: "The new agent's name"))
         parts["newName"] = name
         add(name)
-        if !folders.isEmpty { section(String(localized: "Folder access"), folders.map { folderRow($0, on: false, action: nil) }) }
+        add(note(String(localized: String.LocalizationValue(AgentSetup.next)), color: .labelColor))
         error(.add)
         let make = button(String(localized: "Add Agent"), #selector(makePressed))
         make.keyEquivalent = "\r"
         add(make, "make")
     }
 
-    /// A shared folder, with a switch: whether the agent works in it.
-    private func folderRow(_ folder: (id: String, title: String), on: Bool, action: Selector?) -> NSView {
-        let toggle = NSSwitch()
-        toggle.controlSize = .mini
-        toggle.target = self
-        toggle.action = action
-        toggle.identifier = .init(folder.id)
-        toggle.state = on ? .on : .off
-        toggle.setAccessibilityLabel(folder.title)
-        parts["folder.\(folder.id)"] = toggle
-        return SettingsGroup.row([SettingsWindowController.icon("folder"), NSTextField(labelWithString: folder.title)], [toggle])
+    /// Lists and folders: each it's on, with an ×, then + and a chooser of where it could be. Both ask in place first.
+    private func drawPlaces(_ agent: Agent) {
+        func t(_ s: String) -> String { String(localized: String.LocalizationValue(s)) }
+        let on = places(agent.id), free = placesToAdd(agent.id)
+        var rows: [NSView] = on.map { place in
+            let label = String(localized: "Remove \(agent.name) from \(place.title)")
+            let x = NSButton(image: NSImage.icon("xmark", label, pointSize: 12) ?? NSImage(), target: self, action: #selector(takeOffPressed(_:)))
+            x.isBordered = false
+            x.contentTintColor = .secondaryLabelColor
+            x.toolTip = label
+            x.setAccessibilityLabel(label)
+            x.identifier = .init(place.id)
+            parts["remove.\(place.id)"] = x
+            return SettingsGroup.row([Self.icon(place), NSTextField(labelWithString: place.name)], [x])
+        }
+        if on.isEmpty { rows.append(SettingsGroup.row([note(t(AgentSetup.nowhere), color: .labelColor, width: Self.detailWidth - 24)], [])) }
+        let plus = NSPopUpButton(frame: .zero, pullsDown: true)
+        plus.isBordered = false
+        plus.addItem(withTitle: t(AgentSetup.addPlace))
+        plus.item(at: 0)?.image = NSImage.icon("plus")
+        (plus.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+        plus.item(at: 0)?.attributedTitle = NSAttributedString(string: t(AgentSetup.addPlace), attributes: [.foregroundColor: NSColor.controlAccentColor, .font: NSFont.systemFont(ofSize: NSFont.systemFontSize)])
+        plus.contentTintColor = .controlAccentColor
+        plus.autoenablesItems = false
+        var folders = true
+        for place in free {
+            if folders, !place.isFolder, place != free.first { plus.menu?.addItem(.separator()) }
+            folders = place.isFolder
+            let item = NSMenuItem(title: place.title, action: #selector(placePicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = place.id
+            item.image = place.emoji == nil ? NSImage.icon(place.isFolder ? "folder" : "list.bullet") : nil
+            plus.menu?.addItem(item)
+        }
+        if free.isEmpty {
+            plus.addItem(withTitle: t(AgentSetup.nothingToAdd))
+            plus.lastItem?.isEnabled = false
+        }
+        plus.setAccessibilityLabel(t(AgentSetup.addPlace))
+        parts["addPlace"] = plus
+        rows.append(SettingsGroup.row([plus], []))
+        section(t(AgentSetup.places), rows, note: t(AgentSetup.placesNote), "places")
+        switch session.confirming(agent.id) {
+        case .addTo(let place)?:
+            let go = button(String(localized: "Add"), #selector(confirmPlace))
+            go.keyEquivalent = "\r"
+            let ask = NSStackView(views: [note(t(AgentsDirectory.question(add: agent.name, to: place)), color: .labelColor), row([button(String(localized: "Cancel"), #selector(cancelConfirm)), go])])
+            ask.orientation = .vertical
+            ask.alignment = .leading
+            add(ask, "confirmPlace")
+        case .takeOff(let place)?:
+            add(question(t(AgentsDirectory.question(takeOff: agent.name, place)), String(localized: "Remove"), #selector(confirmPlace)), "confirmPlace")
+        default: break
+        }
+        error(.folder, agent.id)
+    }
+
+    /// A list's or folder's icon: its emoji, if it has one.
+    private static func icon(_ place: AgentPlace) -> NSView {
+        guard let emoji = place.emoji else { return SettingsWindowController.icon(place.isFolder ? "folder" : "list.bullet") }
+        let label = NSTextField(labelWithString: emoji)
+        label.alignment = .center
+        label.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        return label
+    }
+
+    /// Set up ⟨name⟩: what to do with the prompt, one plain button that copies it, and the prompt itself.
+    private func drawSetup(_ agent: Agent) {
+        func t(_ s: String) -> String { String(localized: String.LocalizationValue(s)) }
+        let words = note(t(AgentSetup.note), color: .labelColor, width: Self.detailWidth - 24)
+        words.font = .systemFont(ofSize: NSFont.systemFontSize)
+        parts["setupNote"] = words
+        let card = NSStackView(views: [words])
+        card.orientation = .vertical
+        card.alignment = .leading
+        card.spacing = 12
+        card.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+        if let prompt = agent.codePrompt {
+            let copied = session.shown(agent.id).copied != nil
+            let copy = AccentButton(copied ? String(localized: "Copied") : t(AgentSetup.copy), icon: copied ? "checkmark" : "doc.on.doc",
+                                    target: self, action: #selector(copyPrompt))
+            parts["copyPrompt"] = copy
+            // Its first lines: Copy takes all of it, and what it works on isn't pushed off the page.
+            let text = copyable(prompt, part: "prompt", width: Self.detailWidth - 24)
+            text.textColor = .secondaryLabelColor
+            text.maximumNumberOfLines = 5
+            text.cell?.truncatesLastVisibleLine = true
+            card.addArrangedSubview(copy)
+            card.addArrangedSubview(text)
+        }
+        section(t(AgentSetup.title(agent.name)), [card], "setup")
+        if let token = session.shown(agent.id).token {
+            add(row([copyable(token, part: "token"), button(String(localized: "Copy"), #selector(copyToken))]))
+            add(note(String(localized: "Shown only now: it goes when you close Settings.")))
+        } else {
+            let more = NSButton(title: String(localized: "It can't sign in? Make a token instead"), target: self, action: #selector(newTokenPressed))
+            more.isBordered = false
+            more.attributedTitle = NSAttributedString(string: more.title, attributes: [.foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])
+            add(more, "newToken")
+        }
+        error(.token, agent.id)
     }
 
     private func popup(_ choices: [(title: String, value: String)], _ chosen: String, _ action: Selector, label: String) -> NSPopUpButton {
@@ -451,6 +521,9 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
         add(row([Self.icon(.agent(agent.id), name: agent.name, size: 40, color: agent.color), who]), "name")
         error(.name, agent.id)
 
+        drawSetup(agent)
+        drawPlaces(agent)
+
         let pickup = popup([(String(localized: "You"), Agent.PickupFrom.owner.rawValue), (String(localized: "Anyone in its lists"), Agent.PickupFrom.anyone.rawValue)],
                            agent.pickupFrom.rawValue, #selector(pickupPicked(_:)), label: String(localized: "Accept tasks from"))
         parts["pickup"] = pickup
@@ -482,15 +555,6 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
         error(.pickup, agent.id)
         error(.color, agent.id)
 
-        let lists = AgentsDirectory.lists(agent)
-        let also = lists.isEmpty ? nil : String(localized: "Also shared directly: \(lists.formatted(.list(type: .and))).")
-        if folders.isEmpty {
-            section(String(localized: "Folder access"), [SettingsGroup.row([note(also ?? String(localized: String.LocalizationValue(AgentsDirectory.nowhere)))], [])], "nowhere")
-        } else {
-            section(String(localized: "Folder access"), folders.map { folderRow($0, on: AgentsDirectory.worksIn(agent, folder: $0.id), action: #selector(folderTicked(_:))) }, note: also)
-        }
-        error(.folder, agent.id)
-
         let connections = d.connections(signedInAs: agent.id)
         var methods: [NSView] = agent.signIns.map { method("key", $0.id, $0.name, $0.lastUsedAt, String(localized: "Revoke…")) }
         methods += connections.map { method("link", $0.id, $0.name, $0.lastUsedAt, String(localized: "Disconnect…")) }
@@ -504,34 +568,6 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
             }
         }
         error(.signIn, agent.id)
-
-        // Setup prompt: the one prompt to paste into an agent; and a token for one that can't sign in.
-        let setupOpen = session.isOpen(.setup, agent.id)
-        let setup = SettingsGroup([SetupRow(open: setupOpen) { [weak self] in self?.toggle(.setup) }])
-        setup.widthAnchor.constraint(equalToConstant: Self.detailWidth).isActive = true
-        add(setup, "setupToggle")
-        if setupOpen {
-            add(note(String(localized: String.LocalizationValue(AgentSetup.note))))
-            if let prompt = agent.codePrompt {
-                let copied = session.shown(agent.id).copied != nil
-                let copy = button(copied ? String(localized: "Copied") : String(localized: "Copy"), #selector(copyPrompt))
-                copy.image = NSImage.icon(copied ? "checkmark" : "doc.on.doc")
-                copy.imagePosition = .imageLeading
-                copy.controlSize = .small
-                parts["copyPrompt"] = copy
-                add(copyCard(copyable(prompt, part: "prompt", width: Self.detailWidth - 24), copy))
-            }
-            if let token = session.shown(agent.id).token {
-                add(row([copyable(token, part: "token"), button(String(localized: "Copy"), #selector(copyToken))]))
-                add(note(String(localized: "Shown only now: it goes when you close Settings.")))
-            } else {
-                let more = NSButton(title: String(localized: "It can't sign in? Make a token instead"), target: self, action: #selector(newTokenPressed))
-                more.isBordered = false
-                more.attributedTitle = NSAttributedString(string: more.title, attributes: [.foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])
-                add(more, "newToken")
-            }
-            error(.token, agent.id)
-        }
 
         if session.confirming(agent.id) == .delete {
             add(question(String(localized: "Delete \(agent.name)? It leaves every list it's on, and everything signed in as it stops working. Its comments stay."), String(localized: "Delete Agent"), #selector(confirmDelete)), "confirmDelete")
@@ -653,18 +689,17 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
 
     @objc func makePressed() {
         let name = (parts["newName"] as? NSTextField)?.stringValue ?? ""
-        let chosen = parts.compactMap { key, view in key.hasPrefix("folder.") && (view as? NSSwitch)?.state == .on ? String(key.dropFirst(7)) : nil }
-        Task { await make(name: name, folders: chosen) }
+        Task { await make(name: name) }
     }
 
-    func make(name: String, folders: [String] = []) async {
+    func make(name: String) async {
         guard let work else { return }
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else {
             session.failed(.add, String(localized: "Give the agent a name."))
             return reload()
         }
-        do { session.made(try await work.makeAgent(name: name, folders: folders).id) }
+        do { session.made(try await work.makeAgent(name: name).id) }
         catch { session.failed(.add, SettingsWindowController.describe(error)) }
         reload()
     }
@@ -748,17 +783,37 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
         }
     }
 
-    @objc func folderTicked(_ sender: NSSwitch) {
-        guard let work, let agent = chosenAgent, let folder = sender.identifier?.rawValue else { return }
-        let on = sender.state == .on
-        Task {
-            do {
-                if on { try await work.join(agent, folder: folder) } else { try await work.leave(agent, folder: folder) }
-                session.succeeded(.folder, agent.id)
-            } catch { session.failed(.folder, SettingsWindowController.describe(error), agent.id) }
-            drawnKey = nil
-            reload()
-        }
+    /// Picked from +, or an ×: it asks in place first.
+    @objc func placePicked(_ sender: NSMenuItem) { ask(place: sender.representedObject as? String ?? "") }
+    @objc func takeOffPressed(_ sender: NSButton) { ask(place: sender.identifier?.rawValue ?? "") }
+
+    func ask(place id: String) {
+        guard let agent = chosenAgent else { return }
+        if let place = places(agent.id).first(where: { $0.id == id }) { session.ask(.takeOff(place), agent.id) }
+        else if let place = placesToAdd(agent.id).first(where: { $0.id == id }) { session.ask(.addTo(place), agent.id) }
+        reload()
+    }
+
+    /// Add Agent, for this list or folder: made, its page asks to add it there.
+    func add(to place: AgentPlace) {
+        session.add(to: place)
+        reload()
+    }
+
+    @objc func confirmPlace() { Task { await placeNow() } }
+
+    func placeNow() async {
+        guard let work, let agent = chosenAgent, let confirm = session.confirming(agent.id) else { return }
+        do {
+            switch confirm {
+            case .addTo(let place): try await work.add(agent, to: place)
+            case .takeOff(let place): try await work.takeOff(place)
+            default: return
+            }
+            session.succeeded(.folder, agent.id)
+        } catch { session.failed(.folder, SettingsWindowController.describe(error), agent.id) }
+        session.cancel(agent.id)
+        reload()
     }
 
     /// Revoke… or Disconnect… beside a sign-in method: it asks in place.
@@ -777,12 +832,6 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
             session.succeeded(.signIn, agent.id)
         } catch { session.failed(.signIn, SettingsWindowController.describe(error), agent.id) }
         session.cancel(agent.id)
-        reload()
-    }
-
-    func toggle(_ which: AgentsPaneSession.Disclosure, _ agentID: String? = nil) {
-        guard let id = agentID ?? chosenAgent?.id else { return }
-        session.toggle(which, id)
         reload()
     }
 
@@ -813,7 +862,6 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
             let made = try await model.engine.agentToken(agent.id)
             SettingsWindowController.shared?.copy(made.token)
             session.madeToken(made.token, agent.id)
-            if !session.isOpen(.setup, agent.id) { session.toggle(.setup, agent.id) }
         } catch { session.failed(.token, SettingsWindowController.describe(error), agent.id) }
         reload()
     }
@@ -881,13 +929,21 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
             "steps": showing == .connect ? session.connecting.steps.map(\.title) : [],
             "address": text("address"),
             "vendors": parts.keys.filter { $0.hasPrefix("vendor.") }.map { String($0.dropFirst(7)) }.sorted(),
-            "setup_open": agent.map { session.isOpen(.setup, $0.id) } ?? false,
+            "setup_note": text("setupNote"),
             "prompt": text("prompt"),
             "token_shown": !text("token").isEmpty,
-            "works_in": agent.map(AgentsDirectory.lines) ?? [],
+            "places": agent.map { places($0.id).map(\.title) } ?? [],
+            "places_to_add": (parts["addPlace"] as? NSPopUpButton)?.menu?.items.dropFirst().filter { !$0.isSeparatorItem }.map(\.title) ?? [],
+            "confirm_place": { () -> String in
+                switch agent.flatMap({ session.confirming($0.id) }) {
+                case .addTo(let p)?: "add " + p.title
+                case .takeOff(let p)?: "remove " + p.title
+                default: ""
+                }
+            }(),
             "signed_in": agent?.signIns.map(\.line) ?? [],
             "copied": agent.flatMap { session.shown($0.id).copied } ?? "",
-            // Copy is above the prompt, in its card.
+            // Copy is above the prompt.
             "copy_above_prompt": { () -> Bool in
                 guard let copy = parts["copyPrompt"], let prompt = parts["prompt"] else { return false }
                 return copy.convert(copy.bounds, to: nil).minY >= prompt.convert(prompt.bounds, to: nil).maxY
@@ -896,39 +952,39 @@ final class AgentsPaneController: NSViewController, NSTableViewDataSource, NSTab
             "confirm_disconnect": parts["confirmDisconnect"] != nil,
             "confirm_sign_in": parts["confirmSignIn"] != nil,
             "read_only": (parts["access"] as? NSPopUpButton)?.indexOfSelectedItem == 1,
-            "folders_ticked": parts.keys.filter { $0.hasPrefix("folder.") && (parts[$0] as? NSSwitch)?.state == .on }.map { String($0.dropFirst(7)) }.sorted(),
             "errors": parts.keys.filter { $0.hasPrefix("error.") }.sorted().compactMap { (parts[$0] as? NSTextField)?.stringValue },
         ]
     }
 }
 
-/// Setup prompt: the whole row opens or closes it; its chevron points down while open.
-private final class SetupRow: NSStackView {
-    private let run: () -> Void
-
-    init(open: Bool, run: @escaping () -> Void) {
-        self.run = run
+/// The one thing to do on a page: filled with the accent colour, in a window behind others too (where the
+/// system's own buttons all go grey).
+private final class AccentButton: NSButton {
+    init(_ title: String, icon: String, target: AnyObject, action: Selector) {
         super.init(frame: .zero)
-        let chevron = NSImageView(image: NSImage.icon(open ? "chevron.down" : "chevron.right") ?? NSImage())
-        chevron.contentTintColor = .tertiaryLabelColor
-        setViews([SettingsWindowController.icon("terminal"), NSTextField(labelWithString: String(localized: String.LocalizationValue(AgentSetup.title)))], in: .leading)
-        setViews([chevron], in: .trailing)
-        heightAnchor.constraint(greaterThanOrEqualToConstant: SettingsGroup.rowHeight).isActive = true
-        setAccessibilityElement(true)
-        setAccessibilityRole(.disclosureTriangle)
-        setAccessibilityLabel(String(localized: String.LocalizationValue(AgentSetup.title)))
-        setAccessibilityDisclosed(open)
+        self.target = target
+        self.action = action
+        isBordered = false
+        image = NSImage.icon(icon)
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        contentTintColor = .white
+        attributedTitle = NSAttributedString(string: title, attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14, weight: .semibold)])
+        setAccessibilityLabel(title)
     }
 
     required init?(coder: NSCoder) { fatalError() }
-    override var acceptsFirstResponder: Bool { true }
+    override var intrinsicContentSize: NSSize {
+        let size = super.intrinsicContentSize
+        return NSSize(width: size.width + 32, height: 36)
+    }
     override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() { bounds.fill() }
-    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
-    override func mouseDown(with event: NSEvent) {}
-    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { run() } }
-    override func keyDown(with event: NSEvent) { if event.charactersIgnoringModifiers == " " { run() } else { super.keyDown(with: event) } }
-    override func accessibilityPerformPress() -> Bool { run(); return true }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill() }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlAccentColor.blended(withFraction: isHighlighted ? 0.2 : 0, of: .black)?.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        super.draw(dirtyRect)
+    }
 }
 
 /// A sidebar row: an item's name follows its selection (white on the accent colour), a heading keeps its own colour.

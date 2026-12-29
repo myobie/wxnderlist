@@ -878,6 +878,12 @@ final class SettingsWindowController: NSWindowController {
         tabs.selectedTabViewItemIndex = i
     }
 
+    /// Settings ▸ Agents ▸ Add Agent, for this list or folder (New Agent… in its Share sheet).
+    func addAgent(to place: AgentPlace) {
+        choose(pane: "Agents")
+        agentsPane.add(to: place)
+    }
+
     init(model: AppModel) {
         self.model = model
         // The standard Mac settings window: a toolbar of panes, each sized to
