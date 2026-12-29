@@ -183,6 +183,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         get { UserDefaults.standard.bool(forKey: "showCompleted") }
         set { UserDefaults.standard.set(newValue, forKey: "showCompleted") }
     }
+    /// Whether the Completed heading is open here: as it was left, or for the item gone to (`AppModel.revealed`).
+    var completedOpen: Bool { showCompleted || model.revealed.flatMap(model.task)?.completed == true }
     var applyingSelection = false
     /// The theme the rows were drawn with.
     var drawnAppearance: WxCore.Appearance?
@@ -1090,10 +1092,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             // A search for what's completed shows it, as Completed does.
             new = completed.map(row)
         } else if !completedView, !completed.isEmpty {
-            new.append(.completedToggle(count: completed.count, shown: showCompleted))
-            if showCompleted { new += completed.map(row) }
+            new.append(.completedToggle(count: completed.count, shown: completedOpen))
+            if completedOpen { new += completed.map(row) }
         }
-        table.ruleGap = showCompleted && !completed.isEmpty ? 24 : 0
+        table.ruleGap = completedOpen && !completed.isEmpty ? 24 : 0
         // The empty state is the ruled lines; a search says it found nothing, and the
         // Inbox and smart lists say what shows up there (EmptyState, the same words
         // on every client). An ordinary list is the ruled lines alone.
@@ -1243,7 +1245,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         // Each row knows its section: by tag one to-do can be in two (rows are its section and it).
         let view = model.groupedView, grouping = model.grouping
         return sections.flatMap { section in
-            let folded = view.map { sectionFolds.folded($0, grouping, section: section.id) } ?? false
+            let folded = (view.map { sectionFolds.folded($0, grouping, section: section.id) } ?? false) && !section.tasks.contains { $0.id == model.revealed }
             let heading = Row.header(section.title, owner: Grouping.member(ofSection: section.id).flatMap(model.store.agentOwner),
                                      fold: view == nil ? nil : Fold(section: section.id, folded: folded))
             return [heading] + (folded ? [] : section.tasks.map { task in
@@ -1256,6 +1258,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     @objc func applyModelTaskSelection() {
         drawPeopleRim()
         guard visibleSelectionIDs != model.selectedTaskIDs else { return }
+        // Gone to under a folded heading: drawn first.
+        if let id = model.revealed, model.selectedTaskIDs == [id], !rows.contains(where: { if case .task(let t) = $0 { t.id == id } else { false } }) { return reload() }
         applyingSelection = true
         table.selectRowIndexes(selectionIndexes(model.selectedTaskIDs), byExtendingSelection: false)
         applyingSelection = false
@@ -1459,7 +1463,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     @objc func toggleShowCompleted(_ sender: Any?) {
-        showCompleted.toggle()
+        let open = completedOpen
+        model.revealed = nil
+        showCompleted = !open
         reload()
     }
 
@@ -1479,7 +1485,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
 
     func foldSection(_ section: String) {
         guard let view = model.groupedView else { return }
-        sectionFolds.toggle(view, model.grouping, section: section)
+        // Open only for the item gone to: it's folded again.
+        if sectionFolds.folded(view, model.grouping, section: section), rows.contains(where: { if case .header(_, _, let fold?) = $0 { fold.section == section && !fold.folded } else { false } }) {
+            model.revealed = nil
+        } else {
+            sectionFolds.toggle(view, model.grouping, section: section)
+        }
         reload()
     }
 

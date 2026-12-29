@@ -43,7 +43,11 @@ final class CompletionSound {
 enum TodayWidget {
     private static var queued = false
 
-    static var base: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+    nonisolated static func json(_ value: some Encodable) -> String? {
+        (try? JSONEncoder().encode(value)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    nonisolated static var base: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
 
     /// A second from now, once however many changes come meanwhile.
     static func publishSoon(_ store: Store) {
@@ -84,10 +88,14 @@ enum TodayWidget {
         func palette(_ dark: Bool) -> [String: Int] {
             let c = look.colors(systemDark: dark)
             return ["background": argb(c.bgBase), "text": argb(c.fgPrimary), "secondary": argb(c.fgSecondary), "overdue": argb(c.fgDanger),
+                    // Drawn over the background: a widget's colours replace a picture's, so none is see-through.
+                    "box": argb(c.fillBase, over: c.bgBase), "star": argb(c.ribbon, over: c.bgBase),
                     // The update dialog's (Updates.kt).
                     "raised": argb(c.bgRaised), "accent": argb(c.buttons)]
         }
-        let all = ["light": palette(false), "dark": palette(true)]
+        // The font setting's kind, as Android names it (none: the phone's own).
+        let font = switch look.font { case .serif: "serif"; case .mono: "monospace"; default: "" }
+        let all: [String: Any] = ["light": palette(false), "dark": palette(true), "font": font]
         guard let data = try? JSONSerialization.data(withJSONObject: all, options: [.sortedKeys]) else { return "{}" }
         return String(data: data, encoding: .utf8) ?? "{}"
     }
@@ -106,15 +114,22 @@ enum TodayWidget {
         return (a << 24) | (r << 16) | (g << 8) | b
     }
 
+    /// The same without any see-through in it: as it looks over `below`.
+    static func argb(_ css: String, over below: String) -> Int {
+        let top = argb(css), under = argb(below), alpha = (top >> 24) & 0xFF
+        func part(_ shift: Int) -> Int { (((top >> shift) & 0xFF) * alpha + ((under >> shift) & 0xFF) * (255 - alpha)) / 255 }
+        return (0xFF << 24) | (part(16) << 16) | (part(8) << 8) | part(0)
+    }
+
     /// Writes the snapshot (signing out writes an empty one) and redraws the widget when it changed.
     static func publish(_ snapshot: WidgetSnapshot) {
         let changed = snapshot.save(base: base)
-        guard changed || !drawn, let file = WidgetSnapshot.file(base: base) else { return }
+        guard changed || !drawn else { return }
         drawn = true
         #if os(Android)
         do {
             let widget = try AnyDynamicObject(forStaticsOfClassName: "wxnderlist.app.TodayWidget")
-            try widget.refresh(file.path, colors(snapshot)) as Void
+            try widget.refresh(colors(snapshot)) as Void
         } catch {
             print("widget: \(error)")
         }

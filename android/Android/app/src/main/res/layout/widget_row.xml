@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A to-do in a widget: its box (easy to hit: the space around it is its too), its title and star. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_row" style="@style/WidgetRow">
+    <ImageView android:id="@+id/widget_row_tick" style="@style/WidgetTick" />
+    <TextView android:id="@+id/widget_row_title" style="@style/WidgetRowTitle" />
+    <ImageView android:id="@+id/widget_row_star" style="@style/WidgetStar" />
+</LinearLayout>

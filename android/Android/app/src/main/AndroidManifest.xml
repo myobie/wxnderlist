@@ -45,20 +45,41 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
-        <!-- What a Today widget shows (WidgetSetup.kt). -->
+        <!-- What a widget shows (WidgetSetup.kt). -->
         <activity android:name=".WidgetSetup" android:exported="true" android:label="@string/widget_setup"
             android:theme="@style/Theme.AppCompat.DayNight.Dialog">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
-        <!-- The Today widget (TodayWidget.kt). -->
+        <!-- The home screen widgets: Today and List (TodayWidget.kt), Add a To-Do (AddWidget.kt). -->
         <receiver android:name=".TodayWidget" android:exported="false" android:label="@string/widget_today">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info" />
         </receiver>
+        <receiver android:name=".ListWidget" android:exported="false" android:label="@string/widget_list">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_list_info" />
+        </receiver>
+        <receiver android:name=".AddWidget" android:exported="false" android:label="@string/widget_add">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_add_info" />
+        </receiver>
+        <!-- Add a To-Do in Quick Settings (AddWidget.kt). -->
+        <service android:name=".AddTile" android:exported="true" android:label="@string/widget_add" android:icon="@drawable/tile_add"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- Files shared to other apps (FileShare.kt): read-only copies from the cache's "shared" folder. -->
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
             android:exported="false" android:grantUriPermissions="true">

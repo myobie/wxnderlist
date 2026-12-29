@@ -877,8 +877,8 @@ struct ListScreen: View {
                 if edit != nil { QueryBar(session: session, place: place) } else if !isCompleted { AddTaskField(session: session, place: place) }
             }
         }
-        .onAppear { session.showing(list: listID, task: nil) }
-        .onDisappear { session.closed(list: listID, task: nil) }
+        .onAppear { session.onScreen = place; session.showing(list: listID, task: nil) }
+        .onDisappear { if session.onScreen == place { session.onScreen = nil }; session.closed(list: listID, task: nil) }
         // Deleted here or elsewhere while it's open: back to the lists.
         .onChange(of: session.version) { _, _ in
             if case .saved(let id) = place, session.savedSearch(id) == nil { session.path = NavigationPath() }
@@ -2088,10 +2088,10 @@ struct FileTile: View {
             if let saving { try? FileManager.default.removeItem(at: saving.deletingLastPathComponent()) }
             saving = nil
         }
-        // Until it's downloaded, try again at each change (a fresh launch would retry too).
+        // Until it's downloaded, try again: at each change, and after a while (FileCache.fileWhenItCan).
         .task(id: "\(file.id)|\(file.state)|\(photo == nil ? session.version : -1)") {
             guard isPhoto, file.state == "ready", photo == nil else { return }
-            photo = try? await FileCache.shared.file(file, engine: session.engine)
+            photo = await FileCache.shared.fileWhenItCan(file, engine: session.engine)
         }
     }
 

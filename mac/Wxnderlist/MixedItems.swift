@@ -138,7 +138,7 @@ final class RelatedView: NSStackView {
         guard let id = sender.identifier?.rawValue else { return }
         var page = model
         if let task = model.task(id), task.listID != openListID { page = model.go(to: .list(task.listID)) }
-        page.selectedTaskIDs = [id]
+        if let list = model.task(id)?.listID { page.open(id, in: list) }
     }
 
     @objc func unlink(_ sender: NSButton) {

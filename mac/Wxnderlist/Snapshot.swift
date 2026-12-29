@@ -421,6 +421,31 @@ enum Snapshot {
                         }
                         break
                     }
+                case "clickTag":
+                    // A click on a #tag, on whatever is drawn there: in a row's title, or the open detail's ("detail|#home").
+                    guard let window = controller.window else { break }
+                    let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
+                    var spot: NSPoint?
+                    if parts.first == "detail" {
+                        let field = controller.detail.titleField
+                        spot = field.tagRects.first { $0.tag == parts.last }.map { field.convert(NSPoint(x: $0.rect.midX, y: $0.rect.midY), to: nil) }
+                    } else if let i = controller.tasks.rows.firstIndex(where: { if case .task(let t) = $0 { t.title == parts.first } else { false } }),
+                              let cell = controller.tasks.table.view(atColumn: 0, row: i, makeIfNecessary: true) as? TaskCell {
+                        // Where it's drawn, whatever the row thinks.
+                        spot = Hashtags.rects(in: cell.title).first { $0.tag == parts.last }.flatMap { hit in
+                            cell.title.superview.map { $0.convert(NSPoint(x: hit.rect.midX, y: hit.rect.midY), to: nil) }
+                        }
+                    }
+                    guard let spot else { Snapshot.unhandled.append(step); break }
+                    let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap {
+                        NSEvent.mouseEvent(with: $0, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                    }
+                    // To what's under the mouse, as in the key window (a check's never is, and there the first click
+                    // only brings it forward). The up is waiting: a table follows the mouse until it comes.
+                    guard events.count == 2, let under = window.contentView?.superview?.hitTest(spot) else { break }
+                    NSApp.postEvent(events[1], atStart: false)
+                    under.mouseDown(with: events[0])
                 case "tapStar":
                     // Clicks a visible to-do's star, as the mouse does (TaskCell.toggleStarred), one ⌘Z step.
                     let table = controller.tasks.table

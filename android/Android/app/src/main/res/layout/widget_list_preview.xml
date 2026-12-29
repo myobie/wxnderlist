@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The List widget in Android's list of widgets, with made-up to-dos. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView style="@style/WidgetBack" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:paddingTop="14dp" android:paddingBottom="14dp">
+        <LinearLayout style="@style/WidgetHeader">
+            <TextView style="@style/WidgetEmoji" android:text="🏕️" />
+            <TextView style="@style/WidgetTitle" android:text="@string/widget_sample_list" />
+            <TextView style="@style/WidgetCount" android:text="7" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_tent" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_map" />
+            <ImageView style="@style/WidgetStar" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_snacks" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_lantern" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_car" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_weather" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetRow">
+            <ImageView style="@style/WidgetTick" android:contentDescription="@null" />
+            <TextView style="@style/WidgetRowTitle" android:text="@string/widget_sample_bags" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

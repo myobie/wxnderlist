@@ -1,41 +1,129 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Today widget. Its colours are Classic's (fixtures/color-system.json), light, until the app
+<!-- The home screen widgets. Their colours are Classic's (fixtures/color-system.json), light, until the app
      sends the account's theme (TodayWidget.kt). -->
 <resources>
     <string name="widget_today">Today</string>
-    <string name="widget_tomorrow">Tomorrow</string>
-    <string name="widget_nothing">Nothing due today</string>
-    <string name="widget_nothing_tomorrow">Nothing due tomorrow</string>
-    <string name="widget_nothing_open">Nothing to do</string>
-    <string name="widget_description">To-dos due today, or a list you pick</string>
+    <string name="widget_list">List</string>
+    <string name="widget_add">Add a To-Do</string>
+    <string name="widget_today_description">What’s due today and overdue, or a list you pick</string>
+    <string name="widget_list_description">Any list</string>
+    <string name="widget_add_description">Opens Wxnderlist ready to type a new to-do</string>
     <string name="widget_setup">Show in the widget</string>
-    <string name="widget_complete">Complete</string>
+    <string name="widget_no_lists">Open Wxnderlist to see your lists</string>
+    <string name="widget_shown">Shown now</string>
+    <string name="widget_complete">Complete %1$s</string>
+    <string name="widget_starred">Starred</string>
+    <!-- Made-up to-dos, for Android’s list of widgets. -->
+    <string name="widget_sample_rent">Pay rent</string>
+    <string name="widget_sample_call">Call mom</string>
+    <string name="widget_sample_plants">Water the plants</string>
+    <string name="widget_sample_list">Camping</string>
+    <string name="widget_sample_tent">Air out the tent</string>
+    <string name="widget_sample_map">Print the map</string>
+    <string name="widget_sample_snacks">Buy snacks</string>
+    <string name="widget_sample_books">Return library books</string>
+    <string name="widget_sample_lantern">Charge the lantern</string>
+    <string name="widget_sample_car">Pack the car</string>
+    <string name="widget_sample_weather">Check the weather</string>
+    <string name="widget_sample_bags">Wash the sleeping bags</string>
     <string name="reminders_channel">Reminders</string>
-    <color name="widget_background">#FFFFFF</color>
-    <color name="widget_text">#1F1F1F</color>
-    <color name="widget_secondary">#7A7A7A</color>
-    <color name="widget_overdue">#D0021B</color>
-    <style name="WidgetLine">
+    <color name="widget_background">#F2F2F2</color>
+    <color name="widget_text">#2A2722</color>
+    <color name="widget_secondary">#666666</color>
+    <color name="widget_overdue">#C9372C</color>
+    <color name="widget_box">#E4E4E4</color>
+    <color name="widget_star">#E62E1E</color>
+    <color name="widget_accent">#666666</color>
+    <dimen name="widget_corner">20dp</dimen>
+    <style name="WidgetBack">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:scaleType">fitXY</item>
+        <item name="android:src">@drawable/widget_background</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="WidgetHeader">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">28sp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+    </style>
+    <style name="WidgetEmoji">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginEnd">6dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/widget_text</item>
+    </style>
+    <style name="WidgetTitle">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:textColor">@color/widget_text</item>
+    </style>
+    <style name="WidgetCount">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:textColor">@color/widget_secondary</item>
+    </style>
+    <style name="WidgetEmpty">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingBottom">14dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/widget_secondary</item>
+    </style>
+    <style name="WidgetRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:orientation">horizontal</item>
         <item name="android:gravity">center_vertical</item>
-        <item name="android:paddingTop">7dp</item>
-        <item name="android:visibility">gone</item>
+        <item name="android:paddingEnd">16dp</item>
     </style>
+    <!-- 16 before the box and 10 after it; a widget's rows set the room above and below (TodayWidget.kt). -->
     <style name="WidgetTick">
-        <item name="android:layout_width">20dp</item>
-        <item name="android:layout_height">20dp</item>
-        <item name="android:layout_marginEnd">10dp</item>
-        <item name="android:src">@drawable/widget_circle</item>
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:src">@drawable/widget_box</item>
     </style>
-    <style name="WidgetRow">
+    <style name="WidgetRowTitle">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
         <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/widget_text</item>
+    </style>
+    <style name="WidgetStar">
+        <item name="android:layout_width">15dp</item>
+        <item name="android:layout_height">15dp</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:src">@drawable/widget_star</item>
+        <item name="android:contentDescription">@string/widget_starred</item>
+    </style>
+    <style name="WidgetAddText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textFontWeight">600</item>
         <item name="android:textColor">@color/widget_text</item>
     </style>
 </resources>

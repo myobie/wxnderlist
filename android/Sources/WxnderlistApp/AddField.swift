@@ -125,6 +125,15 @@ struct AddTaskField: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
+        .onAppear { takeKeyboard() }
+        .onChange(of: session.wantsAdd) { _, _ in takeKeyboard() }
+    }
+
+    /// The keyboard, when Add a To-Do (a widget, Quick Settings) opened this list. Once.
+    func takeKeyboard() {
+        guard let listID, session.wantsAdd == listID else { return }
+        session.wantsAdd = nil
+        show(typed)
     }
 
     /// Puts `text` in the field, the caret after it.

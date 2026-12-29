@@ -315,7 +315,8 @@ final class AppModel {
         change(selection) { $0.beside(selection) }
         guard let page = windowModel.pages.first(where: { $0.selection == selection }) else { return }
         page.activate()
-        if let item { page.selectedTaskIDs = [item] }
+        guard let item else { return }
+        if case .list(let list) = selection { page.open(item, in: list) } else { page.selectedTaskIDs = [item] }
     }
 
     func closePage(_ selection: Selection) { change(selection) { $0.close(selection) } }
@@ -448,6 +449,7 @@ final class AppModel {
             guard selection != oldValue else { return }
             changedQuery = nil
             editingSmart = false
+            revealed = nil
             // A list open beside the window's: the window remembers where you've been.
             if host != nil {
                 if case .list(let id)? = selection { CommandBarPanel.opened(list: id) }
@@ -478,6 +480,21 @@ final class AppModel {
             closed.forEach { $0.leave() }
             if !closed.isEmpty { openListsChanged() }
         }
+    }
+
+    /// The item gone to from somewhere else (`open(_:in:)`): its row shows even where Completed or
+    /// its group is folded, until another list is opened or that's folded again. Session state.
+    var revealed: String?
+
+    /// Opens an item from outside its list: the activity, the command bar, a link, a notification.
+    /// Its row has to show: an item that isn't on screen isn't selected, and has no detail.
+    func open(_ item: String, in list: String) {
+        selection = .list(list)
+        revealed = item
+        // The pill hides it.
+        let shown = visibleTasks()
+        if itemFilter != .all, !(shown.open + shown.completed).contains(where: { $0.id == item }) { itemFilter = .all }
+        selectedTaskIDs = [item]
     }
 
     var selectedTaskIDs: [String] = [] {

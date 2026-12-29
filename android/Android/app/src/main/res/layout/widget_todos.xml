@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A widget of to-dos (TodayWidget.kt): its rows are widget_row. The heights here are WxCore's
+     WidgetFace.margin and header, which work out how many rows fit. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_back" style="@style/WidgetBack" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:paddingTop="14dp" android:paddingBottom="14dp">
+        <LinearLayout style="@style/WidgetHeader">
+            <TextView android:id="@+id/widget_emoji" style="@style/WidgetEmoji" android:visibility="gone" />
+            <TextView android:id="@+id/widget_title" style="@style/WidgetTitle" />
+            <TextView android:id="@+id/widget_count" style="@style/WidgetCount" />
+        </LinearLayout>
+        <TextView android:id="@+id/widget_empty" style="@style/WidgetEmpty" android:visibility="gone" />
+        <LinearLayout android:id="@+id/widget_rows" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical" />
+    </LinearLayout>
+</FrameLayout>

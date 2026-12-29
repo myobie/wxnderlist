@@ -49,7 +49,7 @@ View state that a fresh launch doesn't have to match:
 - the web's dismissible error banner.
 
 What the oracles don't cover:
-- **System surfaces:** notification banners, the widget on the home screen and Spotlight. Their content comes from tested functions: `TaskRowContent`, `WidgetSnapshot.on`, and the notification id that includes the content.
+- **System surfaces:** notification banners, the widget on the home screen and Spotlight. Their content comes from tested functions: `TaskRowContent`, `WidgetSnapshot.on` (Android's widgets: `WidgetFace`), and the notification id that includes the content.
 - **Real midnight:** `RowContentTests` and `WidgetDayTests` cover the rules.
 - **The web socket disconnect:** asserted as the broadcast on the token's topic, since LiveViewTest has no transport to close.
 - **Server-fetched lists in open windows** (devices, MCP URLs, agents, history) refetch on each change and each minute. They aren't diffed against a fresh fetch.
