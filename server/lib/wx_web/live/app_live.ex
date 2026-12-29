@@ -5461,7 +5461,7 @@ defmodule WxWeb.AppLive do
          8 apart. Short of room it gives way as fixtures/row_meta.json says (numbers go, then icons; new comments stay):
          container queries on the row's width in app.css. --%>
     <span class="wx-row-meta">
-      <.here_capsule :if={@here} capsule={@here} now={@here_now} id={"here-#{@key || @task.id}"} names={@names} users={@users} />
+      <.here_capsule :if={@here} capsule={@here} now={@here_now} task={@task.id} id={"here-#{@key || @task.id}"} names={@names} users={@users} />
       <span :if={@total > 0} class="wx-sub-chip" title="Subtasks" aria-label={"#{@done} of #{@total} subtasks done"}><.icon name="icon-checklist-16" class="wx-line-icon" /><span class="wx-n">{@done}/{@total}</span></span>
       <span :if={@links > 0} class="wx-count" title="Links" aria-label={"#{@links} link#{if @links != 1, do: "s"}"}><.icon name="icon-link-16" class="wx-line-icon" /><span class="wx-n">{@links}</span></span>
       <%!-- New comments (someone else's, since you last opened it): a filled bubble and a bold count, as in the apps. --%>
@@ -5489,6 +5489,7 @@ defmodule WxWeb.AppLive do
 
   attr :capsule, :map, required: true
   attr :now, :any, required: true
+  attr :task, :string, default: nil, doc: "the to-do's id: seeds its idle looks"
   attr :id, :string, required: true
   attr :names, :map, default: %{}
   attr :users, :map, default: %{}
@@ -5505,7 +5506,7 @@ defmodule WxWeb.AppLive do
 
     ~H"""
     <span id={@id} phx-hook="PresenceCapsule" class="wx-here-capsule" role="img" title={@label} aria-label={@label}
-          data-capsule={Jason.encode!(@capsule)} data-now={@now} style={"width:#{@width}px#{if @capsule.vanished, do: ";opacity:0"}"}>
+          data-capsule={Jason.encode!(@capsule)} data-now={@now} data-task={@task} style={"width:#{@width}px#{if @capsule.vanished, do: ";opacity:0"}"}>
       <svg class="wx-here-eyes" width="23" height="22" viewBox="0 0 23 22" aria-hidden="true"><g :for={cx <- [7.5, 15.25]} class="wx-eye"><ellipse
            class="wx-eye-white" cx={cx} cy="11" rx="3.5" ry="5.25" /><ellipse class="wx-eye-pupil" cx={cx - 0.575} cy="11" rx="1.925" ry="3" /></g></svg>
       <span :for={v <- @capsule.viewers} class="wx-here-avatar" data-user={v.user} hidden={v not in @staying}

@@ -2165,6 +2165,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         hereCapsule.isHidden = capsule == nil
         hereCapsule.fill = palette.fillBase
         hereCapsule.colors = PresenceCapsule.colors(palette.colors)
+        hereCapsule.seed = PresenceCapsuleView.idleLooks ? PresenceCapsule.seed(task.id) : nil
         hereCapsule.capsule = capsule
         hereCapsule.toolTip = hereLabel
         hereCapsule.setAccessibilityLabel(hereLabel)

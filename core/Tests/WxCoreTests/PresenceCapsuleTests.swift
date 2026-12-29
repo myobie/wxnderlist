@@ -16,8 +16,13 @@ final class PresenceCapsuleTests: XCTestCase {
     struct TimelineCase: Decodable { let name: String; let steps: [Step] }
     struct Eye: Decodable { let cx, cy, whiteWidth, whiteHeight, whiteOpacity, pupilX, pupilWidth, pupilHeight: Double }
     struct Avatar: Decodable { let user: String; let x, scale, opacity: Double }
-    struct Frame: Decodable { let width, scale, opacity: Double; let eyes: [Eye]; let avatars: [Avatar] }
-    struct Sample: Decodable { let capsule: String; let t: Double; let reduced: Bool; let max: Int?; let frame: Frame }
+    struct Frame: Decodable { let width, scale, opacity, eyesOpacity: Double; let eyes: [Eye]; let avatars: [Avatar] }
+    struct Sample: Decodable { let capsule: String; let t: Double; let reduced: Bool; let max: Int?; let seed: UInt32?; let frame: Frame }
+    struct Seed: Decodable { let id: String; let seed: UInt32 }
+    struct Hash: Decodable { let seed: UInt32; let k: Int; let hash: UInt32 }
+    struct Look: Decodable { let start: Double; let kind: String }
+    struct Idle: Decodable { let capsule: String; let seed: UInt32; let from, to: Double; let looks: [Look] }
+    struct Move: Decodable { let capsule: String; let t: Double; let reduced: Bool; let seed: UInt32?; let moves_until, next_move: Double? }
     struct Settle: Decodable { let capsule: String; let reduced: Bool; let at: Double }
     struct Fit: Decodable { let n: Int; let room: Double; let avatars: Int }
     struct Label: Decodable { let names: [String]; let label: String }
@@ -30,6 +35,10 @@ final class PresenceCapsuleTests: XCTestCase {
         let settles: [Settle]
         let fit: [Fit]
         let labels: [Label]
+        let seeds: [Seed]
+        let hashes: [Hash]
+        let idle: [Idle]
+        let moves: [Move]
     }
 
     func fixture() throws -> Fixture { try Fixtures.load("presence-capsule.json", as: Fixture.self) }
@@ -65,9 +74,10 @@ final class PresenceCapsuleTests: XCTestCase {
     func testTheFrames() throws {
         let f = try fixture()
         for s in f.frames {
-            let got = PresenceCapsule.frame(f.capsules[s.capsule]!, at: s.t, reducedMotion: s.reduced, maxAvatars: s.max ?? .max)
-            let what = "\(s.capsule) at \(s.t)\(s.reduced ? ", reduced" : "")"
-            for (a, b, name) in [(got.width, s.frame.width, "width"), (got.scale, s.frame.scale, "scale"), (got.opacity, s.frame.opacity, "opacity")] {
+            let got = PresenceCapsule.frame(f.capsules[s.capsule]!, at: s.t, reducedMotion: s.reduced, maxAvatars: s.max ?? .max, seed: s.seed)
+            let what = "\(s.capsule) at \(s.t)\(s.reduced ? ", reduced" : "")\(s.seed == nil ? "" : ", seeded")"
+            for (a, b, name) in [(got.width, s.frame.width, "width"), (got.scale, s.frame.scale, "scale"), (got.opacity, s.frame.opacity, "opacity"),
+                                 (got.eyesOpacity, s.frame.eyesOpacity, "eyesOpacity")] {
                 XCTAssertEqual(a, b, accuracy: 0.0001, "\(what): \(name)")
             }
             XCTAssertEqual(got.eyes.count, s.frame.eyes.count, what)
@@ -114,28 +124,120 @@ final class PresenceCapsuleTests: XCTestCase {
         let f = try fixture()
         let one = f.capsules["arriving"]!
         func eye(_ t: Double, reduced: Bool = false) -> PresenceCapsule.Eye { PresenceCapsule.frame(one, at: t, reducedMotion: reduced).eyes[0] }
-        XCTAssertEqual(eye(100.28).pupilX, 6.925, accuracy: 0.0001)    // in, reading
-        XCTAssertEqual(eye(100.46).pupilX, 8.675, accuracy: 0.0001)    // glanced at the avatar
-        XCTAssertEqual(eye(100.7).whiteOpacity, 0)                     // shut
-        XCTAssertEqual(eye(100.7).pupilHeight, 1.5)
-        XCTAssertEqual(eye(100.82).pupilX, 6.925, accuracy: 0.0001)    // back to reading
-        XCTAssertEqual(eye(100.82).whiteHeight, 10.5)
-        XCTAssertEqual(PresenceCapsule.settlesAt(one, reducedMotion: false), 100.82, accuracy: 0.000001)
-        XCTAssertEqual(eye(100.46, reduced: true).pupilX, 6.925, accuracy: 0.0001)
+        XCTAssertEqual(eye(100.5).pupilX, 6.925, accuracy: 0.0001)     // in, reading
+        XCTAssertEqual(eye(100.68).pupilX, 8.675, accuracy: 0.0001)    // glanced at the avatar
+        XCTAssertEqual(eye(100.92).whiteOpacity, 0)                    // shut
+        XCTAssertEqual(eye(100.92).pupilHeight, 1.5)
+        XCTAssertEqual(eye(101.04).pupilX, 6.925, accuracy: 0.0001)    // back to reading
+        XCTAssertEqual(eye(101.04).whiteHeight, 10.5)
+        XCTAssertEqual(PresenceCapsule.settlesAt(one, reducedMotion: false), 101.04, accuracy: 0.000001)
+        XCTAssertEqual(eye(100.68, reduced: true).pupilX, 6.925, accuracy: 0.0001)
         XCTAssertEqual(PresenceCapsule.settlesAt(one, reducedMotion: true), 100.15, accuracy: 0.000001)
 
         let already = f.capsules["already"]!
-        for t in [0.3, 0.46, 0.7] {
+        for t in [50, 50.2, 50.46] {
             XCTAssertEqual(PresenceCapsule.frame(already, at: t, reducedMotion: false).eyes[0].pupilX, 6.925, accuracy: 0.0001, "already there at \(t)")
         }
-        XCTAssertEqual(PresenceCapsule.settlesAt(already, reducedMotion: false), 0.28, accuracy: 0.000001)
+        XCTAssertEqual(PresenceCapsule.settlesAt(already, reducedMotion: false), 0.5, accuracy: 0.000001)
+    }
 
-        // A second viewer during the first look: the pupils go on from the glance (no jump back to the title).
-        let both = f.capsules["overlapping"]!
-        let before = PresenceCapsule.frame(both, at: 100.4999, reducedMotion: false).eyes[0].pupilX
-        let after = PresenceCapsule.frame(both, at: 100.5001, reducedMotion: false).eyes[0].pupilX
-        XCTAssertEqual(before, after, accuracy: 0.01)
-        XCTAssertEqual(PresenceCapsule.settlesAt(both, reducedMotion: false), 101.04, accuracy: 0.000001)
+    /// In (design feedback, Dec 29): the capsule pops in as wide as the avatar (a 22-point circle),
+    /// then widens for the eyes, which show and open; in by 0.5 s. Out: the eyes shut, it closes
+    /// up to the avatar, which fades and shrinks; gone by 0.4 s. With no room for avatars the eyes
+    /// come and go alone, as before.
+    func testInAndOut() throws {
+        let f = try fixture()
+        let one = f.capsules["arriving"]!, going = f.capsules["vanishing"]!
+        func at(_ c: PresenceTimeline.Capsule, _ t: Double, max: Int = .max) -> PresenceCapsule.Frame { PresenceCapsule.frame(c, at: t, reducedMotion: false, maxAvatars: max) }
+        XCTAssertEqual(at(one, 100.1).width, 22)
+        XCTAssertEqual(at(one, 100.1).avatars[0].x, 3)
+        XCTAssertEqual(at(one, 100.1).eyesOpacity, 0)
+        XCTAssertGreaterThan(at(one, 100.1).opacity, 0.5)
+        XCTAssertEqual(at(one, 100.5).width, 41)
+        XCTAssertEqual(at(one, 100.5).avatars[0].x, 22)
+        XCTAssertEqual(at(one, 100.5).eyesOpacity, 1)
+        XCTAssertEqual(at(one, 100.5).eyes[0].whiteHeight, 10.5)
+        XCTAssertEqual(at(one, 100.1, max: 0).width, 23)                // the eyes alone: as before
+        XCTAssertEqual(at(one, 100.28, max: 0).eyes[0].whiteHeight, 10.5)
+
+        XCTAssertEqual(PresenceCapsule.vanish, 0.4)
+        XCTAssertEqual(at(going, 110.12).eyes[0].whiteOpacity, 0)        // shut
+        XCTAssertEqual(at(going, 110.12).opacity, 1)
+        XCTAssertEqual(at(going, 110.24).width, 22)                      // closed up to the avatar
+        XCTAssertEqual(at(going, 110.24).eyesOpacity, 0)
+        XCTAssertEqual(at(going, 110.4).opacity, 0)
+        XCTAssertLessThan(at(going, 110.3).scale, 1)
+    }
+
+    /// The to-do's seed and each slot's number are the web's (seeds, hashes).
+    func testSeedsAndHashes() throws {
+        let f = try fixture()
+        for c in f.seeds { XCTAssertEqual(PresenceCapsule.seed(c.id), c.seed, c.id) }
+        for c in f.hashes { XCTAssertEqual(PresenceCapsule.hash(c.seed, c.k), c.hash, "\(c.seed) \(c.k)") }
+    }
+
+    /// Idle looks (design feedback, Dec 29): the fixture's, and when it moves and next starts to.
+    func testIdleLooksAndWhenItMoves() throws {
+        let f = try fixture()
+        for c in f.idle {
+            let got = PresenceCapsule.idleLooks(f.capsules[c.capsule]!, seed: c.seed, from: c.from, to: c.to)
+            XCTAssertEqual(got.map(\.kind.rawValue), c.looks.map(\.kind), c.capsule)
+            XCTAssertEqual(got.count, c.looks.count, c.capsule)
+            for (g, w) in zip(got, c.looks) { XCTAssertEqual(g.start, w.start, accuracy: 0.000001, c.capsule) }
+        }
+        for m in f.moves {
+            let c = f.capsules[m.capsule]!
+            let what = "\(m.capsule) at \(m.t)"
+            let until = PresenceCapsule.movesUntil(c, at: m.t, reducedMotion: m.reduced, seed: m.seed)
+            let next = PresenceCapsule.nextMove(c, after: m.t, reducedMotion: m.reduced, seed: m.seed)
+            XCTAssertEqual(until == nil, m.moves_until == nil, what)
+            if let a = until, let b = m.moves_until { XCTAssertEqual(a, b, accuracy: 0.000001, what) }
+            XCTAssertEqual(next == nil, m.next_move == nil, what)
+            if let a = next, let b = m.next_move { XCTAssertEqual(a, b, accuracy: 0.000001, what) }
+        }
+    }
+
+    /// Over a day of slots: a look every 2 to 6 s, every kind, each over before the next starts,
+    /// the width never changes, and the eyes are back where they rest between looks.
+    func testIdleLooksAreCalm() throws {
+        let c = try fixture().capsules["already"]!
+        let seed = PresenceCapsule.seed("01a29e4b-8394-7587-862a-0be8d758650f")
+        let looks = PresenceCapsule.idleLooks(c, seed: seed, from: 1_000_000, to: 1_086_400)
+        XCTAssertGreaterThan(looks.count, 21_000)
+        for (a, b) in zip(looks, looks.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(b.start - a.start, 2)
+            XCTAssertLessThanOrEqual(b.start - a.start, 6)
+            XCTAssertLessThan(a.end, b.start)
+        }
+        let kinds = Dictionary(grouping: looks, by: \.kind).mapValues(\.count)
+        XCTAssertEqual(Set(kinds.keys), [.glance, .glanceBlink, .blink, .doubleBlink])
+        XCTAssertLessThan(kinds[.doubleBlink]!, kinds[.blink]!)
+        for look in looks.prefix(50) {
+            let rest = PresenceCapsule.frame(c, at: look.end + 0.01, reducedMotion: false, seed: seed)
+            XCTAssertEqual(rest.eyes[0].pupilX, 6.925, accuracy: 0.0001)
+            XCTAssertEqual(rest.eyes[0].whiteHeight, 10.5)
+            for s in stride(from: 0.0, to: look.kind == .glance ? 0.88 : 0.54, by: 0.02) {
+                XCTAssertEqual(PresenceCapsule.frame(c, at: look.start + s, reducedMotion: false, seed: seed).width, 54)
+            }
+            XCTAssertEqual(PresenceCapsule.frame(c, at: look.start + 0.15, reducedMotion: true, seed: seed).eyes[0].pupilX, 6.925, accuracy: 0.0001)
+        }
+    }
+
+    /// Someone joining during an idle look: the pupils go on from where they are (no jump), and no
+    /// idle look starts during an arrival's.
+    func testAnArrivalDuringAnIdleLook() throws {
+        let f = try fixture()
+        let c = f.capsules["joiningMidLook"]!
+        let seed = PresenceCapsule.seed("01a29e4b-8394-7587-862a-0be8d758650f")
+        let joined = c.viewers[1].joined
+        var last: Double?
+        // Up to its blink (which is quick by design).
+        for t in stride(from: joined - 0.1, to: joined + 0.34, by: 0.004) {
+            let x = PresenceCapsule.frame(c, at: t, reducedMotion: false, seed: seed).eyes[0].pupilX
+            if let last { XCTAssertLessThan(abs(x - last), 0.2, "a jump at \(t)") }
+            last = x
+        }
+        XCTAssertFalse(PresenceCapsule.idleLooks(c, seed: seed, from: joined, to: joined + 0.54).contains { $0.start >= joined })
     }
 
     /// Every colour is a theme variable, and in all eight themes, light and dark, the eyes read as

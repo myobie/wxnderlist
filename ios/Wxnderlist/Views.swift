@@ -2558,7 +2558,7 @@ struct TaskRow: View {
         case .here:
             if let here {
                 let label = PresenceCapsule.label(names: here.viewers.filter { $0.left == nil || $0.left == here.vanished }.map { session.userName($0.user) })
-                PresenceCapsuleView(capsule: here, maxAvatars: avatars)
+                PresenceCapsuleView(capsule: here, maxAvatars: avatars, taskID: task.id)
                     .accessibilityElement()
                     .accessibilityLabel(label)
                     .help(label)
