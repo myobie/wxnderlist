@@ -135,14 +135,13 @@ final class AgentsPaneModel {
     /// The agent acted on last (automation acts on it).
     var lastAgentID: String?
 
-    /// Add Agent: one with this name, in these shared folders; its Setup prompt open.
+    /// Add Agent: one with this name.
     @discardableResult
-    func make(_ name: String, folders: [String] = [], _ app: Session) async -> Agent? {
+    func make(_ name: String, _ app: Session) async -> Agent? {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { session.failed(.add, "Give the agent a name."); return nil }
         do {
             let agent = try await app.engine.createAgent(name: name, assistant: nil).agent
-            for folder in folders { try await app.engine.inviteAgent(agent.id, toFolder: folder) }
             await app.coordinator.nudge()
             session.made(agent.id)
             lastAgentID = agent.id
@@ -153,19 +152,24 @@ final class AgentsPaneModel {
         }
     }
 
-    func folder(_ agent: Agent, _ folderID: String, on: Bool, _ app: Session) async {
+    /// The answer to what `session` asks about a list or folder: Add, or Remove.
+    func changePlace(_ agent: Agent, _ app: Session) async {
         do {
-            if on { try await app.engine.inviteAgent(agent.id, toFolder: folderID) } else { try await app.engine.removeAgent(agent.id, fromFolder: folderID) }
+            switch session.confirming(agent.id) {
+            case .addTo(let place)?: try await app.engine.addAgent(agent.id, to: place.target)
+            case .takeOff(let place)?: try await app.engine.removeAgent(from: place)
+            default: return
+            }
             await app.coordinator.nudge()
             session.succeeded(.folder, agent.id)
         } catch { session.failed(.folder, "Couldn't change that: \(Session.describe(error))", agent.id) }
+        session.cancel(agent.id)
     }
 
     func newToken(_ agent: Agent, _ app: Session) async {
         lastAgentID = agent.id
         do {
             session.madeToken(try await app.engine.agentToken(agent.id).token, agent.id)
-            session.set(.setup, agent.id, open: true)
         } catch { session.failed(.token, "Couldn't make a token: \(Session.describe(error))", agent.id) }
     }
 
@@ -372,37 +376,39 @@ struct ConnectAppView: View {
     }
 }
 
-/// Add Agent: a name and its shared folders.
+/// Add Agent: a name. Its page then has the prompt that sets it up, and the lists it works on.
 struct AddAgentView: View {
     @CurrentSession var session
     var pane: AgentsPaneModel { session.agentsPane }
+    /// From a list's Share sheet: this screen becomes the new agent's page (Settings goes to it by its path),
+    /// which asks first whether to add it to that list.
+    var from: AgentPlace?
+    @State private var made: String?
     @State private var name = ""
-    @State private var ticked: Set<String> = []
 
     var body: some View {
-        let folders = self.folders
+        if let made { AgentView(agentID: made, from: from) } else { form }
+    }
+
+    var form: some View {
         Form {
             SettingsCard {
                 TextField("Name (like Claude)", text: $name).accessibilityIdentifier("new-agent-name")
             } footer: {
-                if let failed = pane.session.error(.add) { Text(failed).foregroundStyle(.red).accessibilityIdentifier("agent-add-error") }
-            }
-            if !folders.isEmpty {
-                SettingsCard("Folder access") {
-                    ForEach(folders, id: \.id) { f in
-                        Toggle(isOn: Binding(get: { ticked.contains(f.id) }, set: { if $0 { ticked.insert(f.id) } else { ticked.remove(f.id) } })) { Label(f.title, icon: "folder") }
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    if let failed = pane.session.error(.add) { Text(failed).foregroundStyle(.red).accessibilityIdentifier("agent-add-error") }
+                    Text(AgentSetup.next)
                 }
             }
             Button(AgentsDirectory.add) {
                 Task {
-                    if let agent = await pane.make(name, folders: Array(ticked), session) { session.settingsPath = [.agents, .agent(agent.id)] }
+                    if let agent = await pane.make(name, session) {
+                        if from != nil { made = agent.id } else { session.settingsPath = [.agents, .agent(agent.id)] }
+                    }
                 }
             }
         }
     }
-
-    var folders: [(id: String, title: String)] { (try? session.store.foldersForAgents(me: session.me)) ?? [] }
 }
 
 /// A connected app: when it was added, what it may do, and Disconnect App.
@@ -451,13 +457,15 @@ struct AgentAppView: View {
     func load() async { app = AgentsDirectory(agents: nil, connections: try? await session.engine.mcpConnections()).app(appID) }
 }
 
-/// One agent: its name, whose work it takes, its shared folders, what's connected as it, its Setup
-/// prompt (a token if it can't sign in), and Delete…. All in the page; no alerts or dialogs.
+/// One agent: its name, the prompt that sets it up (a token if it can't sign in), its lists and folders,
+/// whose work it takes, what's connected as it, and Delete…. All in the page; no alerts or dialogs.
 struct AgentView: View {
     @CurrentSession var session
     var pane: AgentsPaneModel { session.agentsPane }
     @Environment(\.dismiss) var dismiss
     let agentID: String
+    /// The list it was made for (New Agent… in Share): that question is at the top, where people see it.
+    var from: AgentPlace?
     @State private var agent: Agent?
     @State private var connections: MCPConnections?
     @State private var name = ""
@@ -480,6 +488,33 @@ struct AgentView: View {
                     failure(.name)
                 }
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                if asksFirst(confirming) { SettingsCard { placeQuestion(agent, confirming) } }
+                SettingsCard {
+                    Text(AgentSetup.note)
+                    if let prompt = agent.codePrompt {
+                        let copied = shown.copied != nil
+                        Button { pane.copyPrompt(prompt, "Copied the prompt.", agentID) } label: {
+                            HStack(spacing: 8) {
+                                WxImage(copied ? "checkmark" : "doc.on.doc", size: .iconMeta).accessibilityHidden(true)
+                                Text(copied ? "Copied" : AgentSetup.copy)
+                            }
+                            .font(.body.weight(.semibold)).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .accessibilityIdentifier("agent-copy-watch-prompt")
+                        Text(prompt).font(.caption.monospaced()).textSelection(.enabled).lineLimit(8).accessibilityIdentifier("agent-watch-prompt")
+                    }
+                    if let token = shown.token {
+                        Text(token).font(.footnote.monospaced()).textSelection(.enabled).accessibilityIdentifier("agent-token")
+                        Button { UIPasteboard.general.string = token; session.showToast(.done("Copied", message: "Copied the token")) } label: { Label("Copy", icon: "doc.on.doc") }
+                        Text("Shown only now: it goes when you close Settings. Anyone with it can act as \(agent.name).").font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Button("It can't sign in? Make a token instead") { Task { await pane.newToken(agent, session) } }
+                            .font(.footnote).accessibilityIdentifier("agent-new-token")
+                    }
+                    failure(.token)
+                } header: { Text(AgentSetup.title(agent.name)) }
+                places(agent, confirming)
                 SettingsCard("Assignments") {
                     Picker("Accept tasks from", selection: Binding(get: { agent.pickupFrom }, set: { setPickup(agent, $0) })) {
                         Text("You").tag(Agent.PickupFrom.owner)
@@ -505,18 +540,6 @@ struct AgentView: View {
                     }
                     failure(.color)
                 }
-                SettingsCard {
-                    let fs = (try? session.store.foldersForAgents(me: session.me)) ?? []
-                    if fs.isEmpty && AgentsDirectory.lists(agent).isEmpty { Text(AgentsDirectory.nowhere).foregroundStyle(.secondary) }
-                    ForEach(fs, id: \.id) { f in
-                        Toggle(isOn: Binding(get: { AgentsDirectory.worksIn(agent, folder: f.id) },
-                                             set: { on in Task { await pane.folder(agent, f.id, on: on, session); await load() } })) { Label(f.title, icon: "folder") }
-                    }
-                    failure(.folder)
-                } header: { Text("Folder access") } footer: {
-                    let lists = AgentsDirectory.lists(agent)
-                    if !lists.isEmpty { Text("Also shared directly: \(lists.formatted(.list(type: .and))).") }
-                }
                 SettingsCard("Sign-in methods") {
                     let apps = d.connections(signedInAs: agent.id)
                     if agent.signIns.isEmpty && apps.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary) }
@@ -527,56 +550,6 @@ struct AgentView: View {
                         method("link", c.id, c.name, c.lastUsedAt, "Disconnect", asks: "Disconnect \(c.name)? It stops working until you connect it again.") { _ = await pane.disconnect(c.id, owner: agent.id, session) }
                     }
                     failure(.signIn)
-                }
-                SettingsCard {
-                    // A row that opens and closes it, its contents below while open: drawn from the session, like
-                    // everything here. A new agent's page starts with it open (`AgentsPaneSession.made`).
-                    let setupOpen = pane.session.isOpen(.setup, agentID)
-                    Button { pane.session.set(.setup, agentID, open: !setupOpen) } label: {
-                        HStack {
-                            Label { Text(AgentSetup.title).foregroundStyle(Color.primary) } icon: { Image(icon: "terminal") }
-                            Spacer()
-                            WxImage("chevron.right").foregroundStyle(Color(.tertiaryLabel))
-                                .rotationEffect(.degrees(setupOpen ? 90 : 0))
-                        }
-                        // The whole row takes the tap, the space between its words and arrow too.
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(AgentSetup.title)
-                    .accessibilityValue(setupOpen ? "open" : "closed")
-                    if setupOpen {
-                        Text(AgentSetup.note).font(.footnote).foregroundStyle(.secondary)
-                        if let prompt = agent.codePrompt {
-                            let copied = shown.copied != nil
-                            VStack(alignment: .leading, spacing: 8) {
-                                Button { pane.copyPrompt(prompt, "Copied the prompt.", agentID) } label: {
-                                    // Not a Label: a list gives its icon a row's width.
-                                    HStack(spacing: 4) {
-                                        WxImage(copied ? "checkmark" : "doc.on.doc", size: .iconMeta).accessibilityHidden(true)
-                                        Text(copied ? "Copied" : "Copy")
-                                    }
-                                    .font(.footnote.weight(.medium))
-                                }
-                                .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
-                                .accessibilityIdentifier("agent-copy-watch-prompt")
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                Text(prompt).font(.caption.monospaced()).textSelection(.enabled).lineLimit(8).accessibilityIdentifier("agent-watch-prompt")
-                            }
-                            .padding(10)
-                            .background(Color(.quaternarySystemFill), in: RoundedRectangle(cornerRadius: 10))
-                            // The line under it starts at the card's edge, not at Copy's words.
-                            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                        }
-                        if let token = shown.token {
-                            Text(token).font(.footnote.monospaced()).textSelection(.enabled).accessibilityIdentifier("agent-token")
-                            Button { UIPasteboard.general.string = token; session.showToast(.done("Copied", message: "Copied the token")) } label: { Label("Copy", icon: "doc.on.doc") }
-                            Text("Shown only now: it goes when you close Settings. Anyone with it can act as \(agent.name).").font(.footnote).foregroundStyle(.secondary)
-                        } else {
-                            Button("It can't sign in? Make a token instead") { Task { await pane.newToken(agent, session) } }
-                                .font(.footnote).accessibilityIdentifier("agent-new-token")
-                        }
-                        failure(.token)
-                    }
                 }
                 SettingsCard {
                     if confirming == .delete {
@@ -613,6 +586,55 @@ struct AgentView: View {
             Text(asks).font(.footnote)
             Button(title, role: .destructive) { Task { await run(); await load() } }
             Button("Cancel") { pane.session.cancel(agentID) }
+        }
+    }
+
+    /// Its lists and folders, each with an ×, then + and a menu of where it could be. Both ask in place first.
+    @ViewBuilder func places(_ agent: Agent, _ confirming: AgentsPaneSession.Confirm?) -> some View {
+        let _ = session.version
+        let on = (try? session.store.places(ofAgent: agent.id, me: session.me)) ?? []
+        let free = (try? session.store.placesToAdd(agent: agent.id, me: session.me)) ?? []
+        SettingsCard {
+            if on.isEmpty { Text(AgentSetup.nowhere) }
+            ForEach(on) { place in
+                HStack(spacing: 12) {
+                    if let emoji = place.emoji { Text(emoji) } else { Image(icon: place.isFolder ? "folder" : "list.bullet").foregroundStyle(.secondary) }
+                    Text(place.name).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Button { pane.session.ask(.takeOff(place), agent.id) } label: {
+                        WxImage("xmark", size: .iconMeta).foregroundStyle(.secondary).frame(width: 44, height: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(agent.name) from \(place.title)")
+                }
+            }
+            if free.isEmpty {
+                Text(AgentSetup.nothingToAdd).foregroundStyle(.secondary)
+            } else {
+                Menu {
+                    Section { ForEach(free.filter(\.isFolder)) { p in Button(p.title) { pane.session.ask(.addTo(p), agent.id) } } }
+                    Section { ForEach(free.filter { !$0.isFolder }) { p in Button(p.title) { pane.session.ask(.addTo(p), agent.id) } } }
+                } label: { Label(AgentSetup.addPlace, icon: "plus").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                    .accessibilityIdentifier("agent-add-place")
+            }
+            if !asksFirst(confirming) { placeQuestion(agent, confirming) }
+            failure(.folder)
+        } header: { Text(AgentSetup.places) } footer: { Text(AgentSetup.placesNote) }
+    }
+
+    func asksFirst(_ confirming: AgentsPaneSession.Confirm?) -> Bool { from.map { confirming == .addTo($0) } ?? false }
+
+    @ViewBuilder func placeQuestion(_ agent: Agent, _ confirming: AgentsPaneSession.Confirm?) -> some View {
+        switch confirming {
+        case .addTo(let place)?:
+            Text(AgentsDirectory.question(add: agent.name, to: place)).accessibilityIdentifier("agent-confirm-place")
+            Button("Add") { Task { await pane.changePlace(agent, session); await load() } }.fontWeight(.semibold)
+            Button("Cancel") { pane.session.cancel(agent.id) }
+        case .takeOff(let place)?:
+            Text(AgentsDirectory.question(takeOff: agent.name, place)).accessibilityIdentifier("agent-confirm-place")
+            Button("Remove", role: .destructive) { Task { await pane.changePlace(agent, session); await load() } }
+            Button("Cancel") { pane.session.cancel(agent.id) }
+        default: EmptyView()
         }
     }
 

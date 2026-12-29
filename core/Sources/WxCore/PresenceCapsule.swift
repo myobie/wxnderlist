@@ -110,12 +110,17 @@ public struct PresenceTimeline: Equatable, Sendable {
 /// The presence capsule on a to-do's row: when someone else has it open, a 22-point
 /// capsule in the checkbox's colour with one pair of eyes and the viewers' 16-point
 /// avatars (3 points overlapping, a 1-point ring in the capsule's colour between them).
-/// Its colours are the theme's (`colors`). It scales and fades in, the eyes opening toward the title;
-/// each viewer who arrives while the list is open (the first once the capsule is in, later ones
+/// Its colours are the theme's (`colors`).
+///
+/// In (0.5 s): the capsule pops in with just the avatars, then widens for the eyes, which open.
+/// Each viewer who arrives while the list is open (the first once the capsule is in, later ones
 /// as they pop in on the right) gets a look: the eyes glance at the avatars (0–180 ms), blink
-/// (340–400 ms) and look back (435–540 ms). People already there when the list opened get none.
-/// A viewer leaving shrinks and fades as the capsule closes up; the last
-/// one leaving takes the capsule with it. Nothing loops. Reduced motion: fades only.
+/// (340–400 ms) and look back (435–540 ms). While anyone is viewing, the eyes also look about
+/// now and then (`idleLooks`: one short look every 2 to 6 s, the same for a to-do on every
+/// device, people already there included). A viewer leaving shrinks and fades as the capsule
+/// closes up. Out (0.4 s): the eyes shut, the capsule closes up to the avatars, and those fade
+/// and shrink away. With no room for avatars the eyes come and go alone (scale and fade).
+/// Reduced motion: fades only, eyes still.
 /// Points, y down, from the capsule's top-left. fixtures/presence-capsule.json;
 /// assets/js/presence_capsule.js draws the same.
 public enum PresenceCapsule {
@@ -133,12 +138,28 @@ public enum PresenceCapsule {
     /// Where the pupils look, from the white's centre: the title (left), or the avatars (right).
     static let title = -0.575, glance = 1.175
 
-    static let appear = 0.28, appearFade = 0.16, eyesOpenFrom = 0.08, eyesOpen = 0.16
-    public static let vanish = 0.22
+    /// The eyes alone (no room for avatars): they scale and fade in, opening, and out the same way.
+    static let appear = 0.28, appearFade = 0.16, eyesOpenFrom = 0.08, eyesOpen = 0.16, eyesVanish = 0.22
+    /// In with avatars: the capsule pops in as wide as they are, then widens by `eyesPart` for the eyes.
+    static let popIn = 0.24, popInFade = 0.12, widenFrom = 0.2, widen = 0.24, eyesShowFrom = 0.24, eyesShow = 0.1
+    static let inEyesOpenFrom = 0.32, inEyesOpen = 0.18
+    /// When the capsule is in (the first arrival's look starts then).
+    public static let inDone = 0.5
+    /// Out with avatars: the eyes shut, the capsule closes up to the avatars, they fade and shrink.
+    static let shut = 0.12, closeUpFrom = 0.08, closeUp = 0.16, eyesHideFrom = 0.14, eyesHide = 0.08, fadeFrom = 0.22, fadeOut = 0.18
+    /// How long the last viewer's leaving takes the capsule (in every case).
+    public static let vanish = 0.4
+    /// How much narrower the capsule is without its eyes (just the avatars, 3 points around them).
+    static let eyesPart = 19.0
     static let join = 0.26, pop = 0.3, popFade = 0.12
     public static let leave = 0.24
     static let leaveFade = 0.18, reducedFade = 0.15
     static let glanceEnd = 0.18, closeFrom = 0.34, closed = 0.4, openFrom = 0.435, glanceDone = 0.54
+    /// A plain glance holds a little longer before looking back; a double blink's second blink.
+    static let glanceBack = 0.7, glanceBackDone = 0.88, secondBlink = 0.28
+    /// Idle looks: one per 4-second slot of the clock, starting 0 to 2 s into it.
+    public static let slot = 4.0
+    static let spread = 2.0
 
     /// Its colours, every one a theme variable: the capsule is the empty checkbox's
     /// (`fill.base`, also the ring between avatars). The eyes are light with dark pupils in
@@ -170,6 +191,8 @@ public enum PresenceCapsule {
 
     public struct Frame: Equatable, Sendable {
         public var width, scale, opacity: Double
+        /// The eyes' own opacity (they show as the capsule widens for them, and go as it closes up).
+        public var eyesOpacity: Double
         public var eyes: [Eye]
         public var avatars: [Avatar]
     }
@@ -208,40 +231,156 @@ public enum PresenceCapsule {
         v.left == nil || v.left == c.vanished
     }
 
-    /// When nothing in it moves any more: drawers redraw until then, and stop.
+    /// When nothing in it moves any more but the idle looks: drawers redraw until then.
     public static func settlesAt(_ c: PresenceTimeline.Capsule, reducedMotion reduced: Bool) -> Double {
-        var at = c.appeared + (reduced ? reducedFade : appear)
+        var at = c.appeared + (reduced ? reducedFade : inDone)
         if let v = c.vanished { at = max(at, v + (reduced ? reducedFade : vanish)) }
         for v in c.viewers {
             if v.joined > c.appeared { at = max(at, v.joined + (reduced ? reducedFade : glanceDone)) }
             if !stays(c, v), let left = v.left { at = max(at, left + (reduced ? reducedFade : leave)) }
         }
-        if !reduced, let last = looks(c).last { at = max(at, last + glanceDone) }
+        if !reduced, let last = arrivals(c).last { at = max(at, last + glanceDone) }
         return at
     }
 
-    /// When each look starts: the first viewer's once the capsule is in (it arrived while the list
-    /// was open), each later viewer's as they join. In order. None for people already there.
-    static func looks(_ c: PresenceTimeline.Capsule) -> [Double] {
-        var starts = c.appeared > PresenceTimeline.longAgo ? [c.appeared + appear] : []
+    /// When each arrival's look starts: the first viewer's once the capsule is in (it arrived
+    /// while the list was open), each later viewer's as they join. In order. None for people
+    /// already there.
+    static func arrivals(_ c: PresenceTimeline.Capsule) -> [Double] {
+        var starts = c.appeared > PresenceTimeline.longAgo ? [c.appeared + inDone] : []
         starts += c.viewers.map(\.joined).filter { $0 > c.appeared }
         return starts.sorted()
     }
 
+    public enum Kind: String, Sendable, CaseIterable {
+        /// An arrival's look, or an idle glance with a blink: glance, blink, look back.
+        case arrival, glanceBlink
+        /// A glance at the avatars and back; one blink; two.
+        case glance, blink, doubleBlink
+
+        var duration: Double {
+            switch self {
+            case .arrival, .glanceBlink: glanceDone
+            case .glance: glanceBackDone
+            case .blink: glanceDone - closeFrom
+            case .doubleBlink: secondBlink + glanceDone - closeFrom
+            }
+        }
+    }
+
+    public struct Look: Equatable, Sendable {
+        public var start: Double
+        public var kind: Kind
+        public var end: Double { start + kind.duration }
+    }
+
+    /// The to-do's seed for its idle looks (FNV-1a of its id's UTF-8): rows differ, and every
+    /// device shows a to-do's the same.
+    public static func seed(_ id: String) -> UInt32 {
+        var h: UInt32 = 2_166_136_261
+        for b in id.utf8 { h = (h ^ UInt32(b)) &* 16_777_619 }
+        return h
+    }
+
+    /// Slot k's number for this seed (a 32-bit mix; assets/js/presence_capsule.js has the same).
+    static func hash(_ seed: UInt32, _ k: Int) -> UInt32 {
+        var x = seed ^ (UInt32(truncatingIfNeeded: k) &* 0x9E37_79B9)
+        x ^= x >> 16
+        x = x &* 0x7FEB_352D
+        x ^= x >> 15
+        x = x &* 0x846C_A68B
+        x ^= x >> 16
+        return x
+    }
+
+    /// The idle looks starting from `a` to `b`: in slot k, one starts 0 to 2 s in, its kind from
+    /// the same number (glance 45%, glance and blink 20%, blink 30%, double blink 5%). None before
+    /// the capsule is in, during an arrival's look, or once it's leaving.
+    public static func idleLooks(_ c: PresenceTimeline.Capsule, seed: UInt32, from a: Double, to b: Double) -> [Look] {
+        let arrived = arrivals(c)
+        var looks: [Look] = []
+        for k in Int((a / slot).rounded(.down))...Int((b / slot).rounded(.down)) {
+            let h = hash(seed, k)
+            let start = Double(k) * slot + Double(h % 2001) / 1000
+            guard start >= a, start <= b, start >= c.appeared + inDone else { continue }
+            if let v = c.vanished, start >= v { continue }
+            if arrived.contains(where: { $0 <= start && start < $0 + glanceDone }) { continue }
+            let r = (h >> 12) % 20
+            looks.append(Look(start: start, kind: r < 9 ? .glance : r < 13 ? .glanceBlink : r < 19 ? .blink : .doubleBlink))
+        }
+        return looks
+    }
+
+    /// The looks that may still show at `now`: every arrival's and the idle ones of the last second.
+    static func looks(_ c: PresenceTimeline.Capsule, at now: Double, seed: UInt32?) -> [Look] {
+        var looks = arrivals(c).map { Look(start: $0, kind: .arrival) }
+        if let seed { looks += idleLooks(c, seed: seed, from: now - glanceBackDone, to: now) }
+        return looks.sorted { $0.start < $1.start }
+    }
+
+    /// Until when it moves, if it moves at `now` (nil: it's still). Drawers draw frames until then.
+    public static func movesUntil(_ c: PresenceTimeline.Capsule, at now: Double, reducedMotion reduced: Bool, seed: UInt32?) -> Double? {
+        var until: Double? = nil
+        let settles = settlesAt(c, reducedMotion: reduced)
+        if now < settles { until = settles }
+        if !reduced, let seed {
+            for look in idleLooks(c, seed: seed, from: now - glanceBackDone, to: now) where now < look.end {
+                until = max(until ?? look.end, look.end)
+            }
+        }
+        return until
+    }
+
+    /// When it next starts to move after `now` (nil: not until someone comes or goes). Drawers
+    /// sleep until then.
+    public static func nextMove(_ c: PresenceTimeline.Capsule, after now: Double, reducedMotion reduced: Bool, seed: UInt32?) -> Double? {
+        if now < settlesAt(c, reducedMotion: reduced) { return now }
+        guard !reduced, let seed, c.vanished == nil else { return nil }
+        return idleLooks(c, seed: seed, from: now, to: now + 2 * slot).first { $0.start > now }?.start
+    }
+
     /// The eyes: openness (0 shut, 1 open) and where the pupils look. The latest look started
     /// leads the gaze, from wherever an earlier one had it; a blink still under way finishes.
-    static func eyes(_ c: PresenceTimeline.Capsule, at now: Double, reduced: Bool) -> (open: Double, gaze: Double) {
+    static func eyes(_ c: PresenceTimeline.Capsule, at now: Double, reduced: Bool, withAvatars: Bool, seed: UInt32?) -> (open: Double, gaze: Double) {
         if reduced { return (1, title) }
-        var open = easeOut(clamp((now - c.appeared - eyesOpenFrom) / eyesOpen))
-        let starts = looks(c)
-        for start in starts where start <= now { open = min(open, look(now - start, from: title).open) }
-        return (open, gaze(looks: starts, at: now))
+        var open = withAvatars ? easeOut(clamp((now - c.appeared - inEyesOpenFrom) / inEyesOpen))
+                               : easeOut(clamp((now - c.appeared - eyesOpenFrom) / eyesOpen))
+        if withAvatars, let v = c.vanished { open = min(open, 1 - easeInOut(clamp((now - v) / shut))) }
+        let all = looks(c, at: now, seed: seed)
+        for look in all where look.start <= now { open = min(open, lookOpen(look.kind, now - look.start)) }
+        return (open, gaze(all, at: now))
     }
 
     /// Where the pupils are at `now`: the latest look started, from where the earlier ones had them then.
-    static func gaze(looks starts: [Double], at now: Double) -> Double {
-        guard let last = starts.last(where: { $0 <= now }) else { return title }
-        return look(now - last, from: gaze(looks: starts.filter { $0 < last }, at: last)).gaze
+    static func gaze(_ looks: [Look], at now: Double) -> Double {
+        guard let last = looks.last(where: { $0.start <= now }) else { return title }
+        return lookGaze(last.kind, now - last.start, from: gaze(looks.filter { $0.start < last.start }, at: last.start))
+    }
+
+    static func lookGaze(_ kind: Kind, _ s: Double, from: Double) -> Double {
+        switch kind {
+        case .arrival, .glanceBlink: return look(s, from: from).gaze
+        case .blink, .doubleBlink: return from
+        case .glance:
+            if s < glanceEnd { return mix(from, glance, easeInOut(s / glanceEnd)) }
+            if s < glanceBack { return glance }
+            if s < glanceBackDone { return mix(glance, title, easeInOut((s - glanceBack) / (glanceBackDone - glanceBack))) }
+            return title
+        }
+    }
+
+    static func lookOpen(_ kind: Kind, _ s: Double) -> Double {
+        switch kind {
+        case .arrival, .glanceBlink: look(s, from: title).open
+        case .glance: 1
+        case .blink: blink(s)
+        case .doubleBlink: min(blink(s), blink(s - secondBlink))
+        }
+    }
+
+    /// One blink, `s` seconds in: the look's shutting and opening.
+    static func blink(_ s: Double) -> Double {
+        s < 0 || s >= glanceDone - closeFrom ? 1 : look(s + closeFrom, from: title).open
     }
 
     /// One look, `s` seconds in, starting with the pupils at `from`: glance, blink, look back.
@@ -259,8 +398,9 @@ public enum PresenceCapsule {
 
     /// The capsule `now`: its width, and its scale and opacity about its centre; the two
     /// eyes; each avatar drawn (scale and opacity about its own centre). At most `maxAvatars`
-    /// of those staying (the first ones); the rest give way.
-    public static func frame(_ c: PresenceTimeline.Capsule, at now: Double, reducedMotion reduced: Bool, maxAvatars: Int = .max) -> Frame {
+    /// of those staying (the first ones); the rest give way. `seed` (`seed(_:)` of the to-do's
+    /// id) turns the idle looks on; nil leaves them off (the apps' checks, which need a still screen).
+    public static func frame(_ c: PresenceTimeline.Capsule, at now: Double, reducedMotion reduced: Bool, maxAvatars: Int = .max, seed: UInt32? = nil) -> Frame {
         var shown = 0
         var avatars: [Avatar] = []
         var x = avatarX, total = 0.0
@@ -285,21 +425,48 @@ public enum PresenceCapsule {
             x += step * weight
             total += weight
         }
-        let width = eyesOnly + firstAvatar * min(total, 1) + step * max(total - 1, 0)
-        var scale = reduced ? 1 : 0.6 + 0.4 * easeOutBack(clamp((now - c.appeared) / appear))
-        var opacity = clamp((now - c.appeared) / (reduced ? reducedFade : appearFade))
-        if let vanished = c.vanished {
-            let q = clamp((now - vanished) / (reduced ? reducedFade : vanish))
-            if !reduced { scale = min(scale, 1 - 0.4 * easeIn(q)) }
-            opacity = min(opacity, 1 - q)
+        let withAvatars = !reduced && shown > 0
+        // How much of the eyes' part is open: all of it, but while the capsule comes in and goes.
+        var eyesWeight = 1.0, eyesOpacity = 1.0
+        var scale: Double, opacity: Double
+        if reduced {
+            scale = 1
+            opacity = clamp((now - c.appeared) / reducedFade)
+            if let v = c.vanished { opacity = min(opacity, 1 - clamp((now - v) / reducedFade)) }
+        } else if withAvatars {
+            let t = now - c.appeared
+            scale = 0.6 + 0.4 * easeOutBack(clamp(t / popIn))
+            opacity = clamp(t / popInFade)
+            eyesWeight = easeInOut(clamp((t - widenFrom) / widen))
+            eyesOpacity = clamp((t - eyesShowFrom) / eyesShow)
+            if let v = c.vanished {
+                let o = now - v
+                eyesWeight = min(eyesWeight, 1 - easeInOut(clamp((o - closeUpFrom) / closeUp)))
+                eyesOpacity = min(eyesOpacity, 1 - clamp((o - eyesHideFrom) / eyesHide))
+                let q = clamp((o - fadeFrom) / fadeOut)
+                scale = min(scale, 1 - 0.4 * easeIn(q))
+                opacity = min(opacity, 1 - q)
+            }
+        } else {
+            scale = 0.6 + 0.4 * easeOutBack(clamp((now - c.appeared) / appear))
+            opacity = clamp((now - c.appeared) / appearFade)
+            if let v = c.vanished {
+                let q = clamp((now - v) / eyesVanish)
+                scale = min(scale, 1 - 0.4 * easeIn(q))
+                opacity = min(opacity, 1 - q)
+            }
         }
-        let (open, gaze) = eyes(c, at: now, reduced: reduced)
-        let eyes = eyeCenters.map { cx in
-            Eye(cx: cx, cy: eyeY, whiteWidth: whiteWidth, whiteHeight: mix(closedHeight, whiteHeight, open),
-                whiteOpacity: smoothstep(0, 0.3, open), pupilX: cx + gaze * open,
-                pupilWidth: mix(closedWidth, pupilWidth, open), pupilHeight: mix(closedHeight, pupilHeight, open))
+        let shift = eyesPart * (1 - eyesWeight)
+        let width = eyesOnly + firstAvatar * min(total, 1) + step * max(total - 1, 0) - shift
+        for i in avatars.indices { avatars[i].x -= shift }
+        let (open, gaze) = eyes(c, at: now, reduced: reduced, withAvatars: withAvatars, seed: reduced ? nil : seed)
+        let eyes = eyeCenters.map { centre in
+            let cx = centre - shift
+            return Eye(cx: cx, cy: eyeY, whiteWidth: whiteWidth, whiteHeight: mix(closedHeight, whiteHeight, open),
+                       whiteOpacity: smoothstep(0, 0.3, open), pupilX: cx + gaze * open,
+                       pupilWidth: mix(closedWidth, pupilWidth, open), pupilHeight: mix(closedHeight, pupilHeight, open))
         }
-        return Frame(width: width, scale: scale, opacity: opacity, eyes: eyes, avatars: avatars)
+        return Frame(width: width, scale: scale, opacity: opacity, eyesOpacity: eyesOpacity, eyes: eyes, avatars: avatars)
     }
 
     static func clamp(_ x: Double) -> Double { min(max(x, 0), 1) }

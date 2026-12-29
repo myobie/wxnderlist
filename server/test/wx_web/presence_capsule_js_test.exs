@@ -21,7 +21,7 @@ defmodule WxWeb.PresenceCapsuleJsTest do
       run("""
       const f = #{Jason.encode!(Map.take(@fixture, ~w(capsules frames settles fit labels)))}
       console.log(JSON.stringify({
-        frames: f.frames.map(s => P.frame(f.capsules[s.capsule], s.t, s.reduced, s.max ?? Infinity)),
+        frames: f.frames.map(s => P.frame(f.capsules[s.capsule], s.t, s.reduced, s.max ?? Infinity, s.seed)),
         settles: f.settles.map(s => P.settlesAt(f.capsules[s.capsule], s.reduced)),
         fit: f.fit.map(c => P.avatarsFitting(c.n, c.room)),
         labels: f.labels.map(c => P.label(c.names)),
@@ -37,5 +37,23 @@ defmodule WxWeb.PresenceCapsuleJsTest do
     assert got["fit"] == Enum.map(@fixture["fit"], & &1["avatars"])
     assert got["labels"] == Enum.map(@fixture["labels"], & &1["label"])
     assert got["widths"] == [@fixture["geometry"]["eyes_only"], 41, 54]
+  end
+
+  test "the seeds, each slot's number, the idle looks, and when it moves" do
+    got =
+      run("""
+      const f = #{Jason.encode!(Map.take(@fixture, ~w(capsules seeds hashes idle moves)))}
+      console.log(JSON.stringify({
+        seeds: f.seeds.map(c => P.seed(c.id)),
+        hashes: f.hashes.map(c => P.hash(c.seed, c.k)),
+        idle: f.idle.map(c => P.idleLooks(f.capsules[c.capsule], c.seed, c.from, c.to)),
+        moves: f.moves.map(m => [P.movesUntil(f.capsules[m.capsule], m.t, m.reduced, m.seed), P.nextMove(f.capsules[m.capsule], m.t, m.reduced, m.seed)])
+      }))
+      """)
+
+    assert got["seeds"] == Enum.map(@fixture["seeds"], & &1["seed"])
+    assert got["hashes"] == Enum.map(@fixture["hashes"], & &1["hash"])
+    assert close?(got["idle"], Enum.map(@fixture["idle"], & &1["looks"]))
+    assert close?(got["moves"], Enum.map(@fixture["moves"], &[&1["moves_until"], &1["next_move"]]))
   end
 end

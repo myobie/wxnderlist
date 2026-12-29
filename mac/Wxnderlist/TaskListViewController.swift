@@ -139,6 +139,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// each in a layer of its own until then, by to-do.
     var dragBeganAt: CFTimeInterval = 0
     var liftLayers: [String: CALayer] = [:]
+    var systemPlacesPictures = DragLook.systemPlacesPictures
     /// The drag's own pictures have taken over from those layers.
     var lifted = false
     /// How far the pointer had moved at the last tick of the drag.
@@ -1820,7 +1821,7 @@ final class RuledLinesView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// Clicks are the table's (empty space).
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -2196,6 +2197,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         hereCapsule.isHidden = capsule == nil
         hereCapsule.fill = palette.fillBase
         hereCapsule.colors = PresenceCapsule.colors(palette.colors)
+        hereCapsule.seed = PresenceCapsuleView.idleLooks ? PresenceCapsule.seed(task.id) : nil
         hereCapsule.capsule = capsule
         hereCapsule.toolTip = hereLabel
         hereCapsule.setAccessibilityLabel(hereLabel)

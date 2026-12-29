@@ -3543,9 +3543,9 @@ defmodule WxWeb.AppLive do
     on = MapSet.new(memberships, & &1.user_id)
     agents_to_add = user |> Wx.Agents.list() |> Enum.reject(&MapSet.member?(on, &1.id))
     members = Enum.map(memberships, &Wx.SharingSheet.member(&1, users))
-    sheet0 = Wx.SharingSheet.make(user.id, kind, members, has_agents_to_add: agents_to_add != [])
+    sheet0 = Wx.SharingSheet.make(user.id, kind, members)
     link = if sheet0.manages_link, do: invite_link(user, %{key => id}), else: :none
-    sheet = if is_map(link), do: Wx.SharingSheet.make(user.id, kind, members, has_agents_to_add: agents_to_add != [], has_link: true), else: sheet0
+    sheet = if is_map(link), do: Wx.SharingSheet.make(user.id, kind, members, has_link: true), else: sheet0
 
     # Invitations emailed to people with no account, not used yet (for those who can invite).
     waiting = with(true <- sheet.adding == :people, {:ok, list} <- Wx.InviteLinks.emailed(user, %{key => id}), do: list, else: (_ -> []))
@@ -5313,13 +5313,16 @@ defmodule WxWeb.AppLive do
           <span class="wx-share-plus" aria-hidden="true"><.icon name="icon-plus" /></span>Invite people
         </button>
       </li>
-      <li :if={@share.sheet.adding == :agents} class="wx-share-row">
-        <form phx-submit="invite_agent" class="wx-share-add-agent wx-grow">
-          <span class="wx-share-plus" aria-hidden="true"><.icon name="icon-plus" /></span>
-          <select name="agent_id" aria-label="Agent" class="wx-grow"><option :for={a <- @share.agents_to_add} value={a.id}>{a.name}</option></select>
-          <input type="hidden" name="role" value="editor" /><input type="hidden" name="kind" value={@kind} />
-          <button>Add agent</button>
-        </form>
+      <%!-- Your agents that aren't on it, and a new one (made in Settings ▸ Agents). --%>
+      <li :if={@share.sheet.agents} class="wx-share-row">
+        <.link :if={@share.agents_to_add == []} patch={"/app/settings/agents/new?to=#{@kind}:#{@share.id}"} class="wx-share-add" id={"new-agent-#{@kind}"}><span class="wx-share-plus" aria-hidden="true"><.icon name="icon-agents-outline" /></span>Add an agent</.link>
+        <details :if={@share.agents_to_add != []} class="wx-more wx-share-more wx-share-agents" id={"add-agent-#{@kind}"}>
+          <summary class="wx-share-add"><span class="wx-share-plus" aria-hidden="true"><.icon name="icon-agents-outline" /></span>Add an agent</summary>
+          <div class="wx-menu" role="menu">
+            <button :for={a <- @share.agents_to_add} type="button" role="menuitem" phx-click="invite_agent" phx-value-agent_id={a.id} phx-value-role="editor" phx-value-kind={@kind}>{a.name}</button>
+            <.link patch={"/app/settings/agents/new?to=#{@kind}:#{@share.id}"} role="menuitem">New agent…</.link>
+          </div>
+        </details>
       </li>
     </ul>
     <p :if={@share.sheet.note} class="wx-share-note">{@share.sheet.note}</p>
@@ -5458,7 +5461,7 @@ defmodule WxWeb.AppLive do
          8 apart. Short of room it gives way as fixtures/row_meta.json says (numbers go, then icons; new comments stay):
          container queries on the row's width in app.css. --%>
     <span class="wx-row-meta">
-      <.here_capsule :if={@here} capsule={@here} now={@here_now} id={"here-#{@key || @task.id}"} names={@names} users={@users} />
+      <.here_capsule :if={@here} capsule={@here} now={@here_now} task={@task.id} id={"here-#{@key || @task.id}"} names={@names} users={@users} />
       <span :if={@total > 0} class="wx-sub-chip" title="Subtasks" aria-label={"#{@done} of #{@total} subtasks done"}><.icon name="icon-checklist-16" class="wx-line-icon" /><span class="wx-n">{@done}/{@total}</span></span>
       <span :if={@links > 0} class="wx-count" title="Links" aria-label={"#{@links} link#{if @links != 1, do: "s"}"}><.icon name="icon-link-16" class="wx-line-icon" /><span class="wx-n">{@links}</span></span>
       <%!-- New comments (someone else's, since you last opened it): a filled bubble and a bold count, as in the apps. --%>
@@ -5486,6 +5489,7 @@ defmodule WxWeb.AppLive do
 
   attr :capsule, :map, required: true
   attr :now, :any, required: true
+  attr :task, :string, default: nil, doc: "the to-do's id: seeds its idle looks"
   attr :id, :string, required: true
   attr :names, :map, default: %{}
   attr :users, :map, default: %{}
@@ -5502,7 +5506,7 @@ defmodule WxWeb.AppLive do
 
     ~H"""
     <span id={@id} phx-hook="PresenceCapsule" class="wx-here-capsule" role="img" title={@label} aria-label={@label}
-          data-capsule={Jason.encode!(@capsule)} data-now={@now} style={"width:#{@width}px#{if @capsule.vanished, do: ";opacity:0"}"}>
+          data-capsule={Jason.encode!(@capsule)} data-now={@now} data-task={@task} style={"width:#{@width}px#{if @capsule.vanished, do: ";opacity:0"}"}>
       <svg class="wx-here-eyes" width="23" height="22" viewBox="0 0 23 22" aria-hidden="true"><g :for={cx <- [7.5, 15.25]} class="wx-eye"><ellipse
            class="wx-eye-white" cx={cx} cy="11" rx="3.5" ry="5.25" /><ellipse class="wx-eye-pupil" cx={cx - 0.575} cy="11" rx="1.925" ry="3" /></g></svg>
       <span :for={v <- @capsule.viewers} class="wx-here-avatar" data-user={v.user} hidden={v not in @staying}

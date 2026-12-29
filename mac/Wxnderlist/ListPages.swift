@@ -671,7 +671,7 @@ final class ListPagesViewController: NSViewController {
             }
         }
         var ground: NSColor = .clear { didSet { if ground != oldValue { needsDisplay = true } } }
-        override var isFlipped: Bool { true }
+        nonisolated override var isFlipped: Bool { true }
 
         override func draw(_ dirtyRect: NSRect) {
             ground.setFill()

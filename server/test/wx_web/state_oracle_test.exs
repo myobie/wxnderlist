@@ -569,7 +569,7 @@ defmodule WxWeb.StateOracleTest do
 
     # Leaving, the capsule fades away for a moment (Wx.PresenceTimeline); then it's gone, as on a fresh load.
     Wx.Presence.untrack(self(), topic, bob.id)
-    Process.sleep(300)
+    Process.sleep(500)
     html = assert_fresh(view, conn, path)
     refute html =~ "wx-here-capsule"
     refute html =~ "bob is here"

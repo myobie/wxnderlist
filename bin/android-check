@@ -678,6 +678,36 @@ def share_sheet():
     oracle("share", "list:Garden", setup=setup, touch=touch, expect=("Water the roses",), absent=("Invite People",))
 
 
+def new_agent_for_a_list():
+    """Share ▸ Add an Agent ▸ a name: its page has the setup prompt and asks to add it to that list; Add puts it
+    there, and its × (which asks too) takes it off."""
+    def setup(cli):
+        cli("list", "add", "Garden")
+        cli("add", "Garden", "Water the roses")
+
+    def touch():
+        tap("ellipsis", timeout=60)
+        tap("Share…")
+        tap("Add an Agent")
+        tap("Name (like Claude)")
+        adb("shell", "input", "text", "Robin")
+        tap("Add Agent", last=True)
+        settled("agent (asked)", expect=("Add Robin to “Garden”?",), timeout=60)
+        tap("Add")
+        settled("agent (added)", expect=("Copy Setup Prompt",), absent=("Add Robin to “Garden”?",))
+        w, h = map(int, adb("shell", "wm", "size").split()[-1].split("x"))
+        adb("shell", "input", "swipe", str(w // 2), str(h * 3 // 4), str(w // 2), str(h // 4), "400")
+        settled("agent (on it)", expect=("Garden",), absent=("Not on any lists yet. Add it to one so it has something to work on.",))
+        tap("Remove Robin from Garden")
+        settled("agent (asked to take it off)", expect=("Remove Robin from “Garden”?",))
+        tap("Remove")
+        settled("agent (off)", expect=("Not on any lists yet. Add it to one so it has something to work on.",))
+        adb("shell", "input", "keyevent", "4")
+        tap("Done")
+
+    oracle("agent", "list:Garden", setup=setup, touch=touch, expect=("Water the roses",), absent=("Add an Agent",))
+
+
 def side_by_side():
     """The size of a phone that folds, open: a list and the open to-do beside each other. Folded, the
     to-do is over its list; opened again, beside it."""
@@ -743,7 +773,7 @@ def wx_titles(cli, place):
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
          complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
-         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, side_by_side, account_pages, guest_deleted]
+         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, new_agent_for_a_list, side_by_side, account_pages, guest_deleted]
 
 
 def main():

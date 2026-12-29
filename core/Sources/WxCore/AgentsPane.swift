@@ -13,7 +13,7 @@ public struct AgentsPaneSession: Equatable, Sendable {
 
     /// An inline confirmation.
     /// (`signIn`: revoking or disconnecting one of an agent's sign-in methods, by its id.)
-    public enum Confirm: Equatable, Sendable { case delete, disconnect, signIn(String) }
+    public enum Confirm: Equatable, Sendable { case delete, disconnect, signIn(String), addTo(AgentPlace), takeOff(AgentPlace) }
 
     /// What's shown for an agent because of something you did here.
     public struct Shown: Equatable, Sendable {
@@ -32,14 +32,23 @@ public struct AgentsPaneSession: Equatable, Sendable {
     /// What's chosen in the list down the left (nil: `AgentsDirectory.showing` picks), and the app Connect App's steps are for.
     public private(set) var chosen: AgentsItem?
     public private(set) var connecting = ConnectAssistant.claude
-    /// An agent's disclosures: its Setup prompt, and It can't sign in? (closed until opened).
-    public enum Disclosure: String, Sendable, CaseIterable { case setup, cantSignIn }
+    /// An agent's disclosures: It can't sign in? (closed until opened).
+    public enum Disclosure: String, Sendable, CaseIterable { case cantSignIn }
     public private(set) var disclosed: [String: Set<Disclosure>] = [:]
 
     public init() {}
 
+    /// New Agent… in a list's or folder's Share sheet: once it's made, its page asks to add it there.
+    public private(set) var addingTo: AgentPlace?
+
+    public mutating func add(to place: AgentPlace) {
+        choose(.add)
+        addingTo = place
+    }
+
     public mutating func choose(_ item: AgentsItem) {
         chosen = item
+        addingTo = nil
         if item != .add { errors[""]?[.add] = nil }
     }
 
@@ -58,11 +67,12 @@ public struct AgentsPaneSession: Equatable, Sendable {
 
     public mutating func toggle(_ disclosure: Disclosure, _ agentID: String) { set(disclosure, agentID, open: !isOpen(disclosure, agentID)) }
 
-    /// A new agent from Add: its page, with its Setup prompt open.
+    /// A new agent from Add: its page.
     public mutating func made(_ agentID: String) {
         chosen = .agent(agentID)
         errors[""]?[.add] = nil
-        disclosed[agentID, default: []].insert(.setup)
+        if let addingTo { confirming[agentID] = .addTo(addingTo) }
+        addingTo = nil
     }
 
     public func shown(_ agentID: String) -> Shown { shown[agentID] ?? Shown() }
@@ -167,8 +177,6 @@ public struct AgentsDirectory: Sendable, Equatable {
         return places + (agent.worksInHidden > 0 ? ["\(agent.worksInHidden) more you can't open"] : [])
     }
 
-    public static let nowhere = "No lists yet. Share a list with it, or add it to a shared folder."
-
     private static func date(_ iso: String?) -> Date? {
         guard let iso else { return nil }
         return (try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(iso, strategy: .iso8601))
@@ -211,11 +219,14 @@ public struct AgentsDirectory: Sendable, Equatable {
         return nil
     }
 
-    /// The lists it's on outside any shared folder (the folders are checkboxes).
-    public static func lists(_ agent: Agent) -> [String] { (agent.worksIn ?? []).filter { $0.kind == .list }.map(\.title) }
-
-    /// Whether it works in this shared folder.
-    public static func worksIn(_ agent: Agent, folder: String) -> Bool { (agent.worksIn ?? []).contains { $0.kind == .folder && $0.id == folder } }
+    /// The question before it's added somewhere, and before it's taken off.
+    public static func question(add name: String, to place: AgentPlace) -> String {
+        place.isFolder ? "Add \(name) to “\(place.title)”? It can see and edit every list in this folder."
+            : "Add \(name) to “\(place.title)”? It can see and edit everything in this list."
+    }
+    public static func question(takeOff name: String, _ place: AgentPlace) -> String {
+        "Remove \(name) from “\(place.title)”? It can't see it any more."
+    }
 }
 
 /// A connected app's logo: a one-colour image in the apps' asset catalogs, on a tile or before words.
@@ -282,8 +293,18 @@ public enum ConnectAssistant: String, Sendable, CaseIterable {
 
 /// The words around an agent's setup.
 public enum AgentSetup {
-    public static let title = "Setup prompt"
-    public static let note = "Paste this into the agent (Claude Code, or any agent that can run commands). It sets itself up with wx, and asks you to allow it in your browser. A chat that can't run commands adds the MCP address instead."
+    /// The two things a new agent needs.
+    public static func title(_ name: String) -> String { "Set up \(name)" }
+    public static let note = "Copy this prompt and paste it into your coding agent (Claude Code, Codex, or any agent that can run commands). It sets itself up and asks you to allow it in your browser."
+    /// Under a new agent's name, before it's made.
+    public static let next = "Next you get a prompt that sets it up, and choose the lists it works on."
+    public static let copy = "Copy Setup Prompt"
+    public static let places = "Lists and folders"
+    /// Under its lists and folders.
+    public static let placesNote = "It sees only the lists and folders you add it to. Then assign it a to-do, or mention it in a comment."
+    public static let nowhere = "Not on any lists yet. Add it to one so it has something to work on."
+    public static let addPlace = "Add to a List or Folder"
+    public static let nothingToAdd = "It's on every list you can add it to"
     public static let cantSignIn = "It can't sign in?"
     public static let cantSignInNote = "A token for scripts, or for an agent that can't open a browser. Anyone with it can act as the agent in its lists."
 }

@@ -207,27 +207,82 @@ public struct MCPConnections: Sendable {
     }
 }
 
+/// A list or shared folder an agent is on, or could be: Settings ▸ Agents' "Lists and folders".
+public struct AgentPlace: Equatable, Hashable, Sendable, Identifiable {
+    public var target: InviteTarget
+    public var title: String
+    /// Its membership there; nil: it isn't on it.
+    public var membershipID: String?
+
+    public init(target: InviteTarget, title: String, membershipID: String? = nil) {
+        self.target = target; self.title = title; self.membershipID = membershipID
+    }
+
+    public var id: String {
+        switch target {
+        case .list(let id): "list:" + id
+        case .folder(let id): "folder:" + id
+        }
+    }
+    public var isFolder: Bool { if case .folder = target { true } else { false } }
+    /// "🏡 Home" is Home with its emoji for an icon.
+    public var name: String { ListTitle.split(title).name }
+    public var emoji: String? { ListTitle.split(title).emoji }
+}
+
 extension Store {
-    /// Shared folders you can add an agent to (as owner, admin or editor): Settings ▸ Agents' "Works in".
-    public func foldersForAgents(me: String) throws -> [(id: String, title: String)] {
-        try read { db in
+    /// The shared folders and lists an agent is on (that you can open), folders first, each by name.
+    /// A list in a shared folder is the folder's.
+    public func places(ofAgent agentID: String, me: String) throws -> [AgentPlace] {
+        try agentPlaces(agentID, me: me).filter { $0.membershipID != nil }
+    }
+
+    /// Where you could add it: shared folders and lists you can edit that it isn't on. Never your Inbox.
+    public func placesToAdd(agent agentID: String, me: String) throws -> [AgentPlace] {
+        try agentPlaces(agentID, me: me).filter { $0.membershipID == nil }
+    }
+
+    private func agentPlaces(_ agentID: String, me: String) throws -> [AgentPlace] {
+        let rows = try read { db in
             try Row.fetchAll(db, sql: """
-                SELECT f.id, f.title FROM shared_folders f JOIN folder_memberships m ON m.shared_folder_id = f.id
-                WHERE m.user_id = ? AND m.status = 'accepted' AND m.role IN ('owner', 'admin', 'editor')
-                ORDER BY f.title COLLATE NOCASE
-                """, arguments: [me]).map { (id: $0["id"], title: $0["title"]) }
+                SELECT 1 AS folder, f.id AS id, f.title AS title, mine.role AS role, a.id AS membership
+                  FROM shared_folders f
+                  JOIN folder_memberships mine ON mine.shared_folder_id = f.id AND mine.user_id = :me AND mine.status = 'accepted'
+                  LEFT JOIN folder_memberships a ON a.shared_folder_id = f.id AND a.user_id = :agent
+                UNION ALL
+                SELECT 0, l.id, l.title, mine.role, a.id
+                  FROM lists l
+                  JOIN list_memberships mine ON mine.list_id = l.id AND mine.user_id = :me AND mine.status = 'accepted'
+                  LEFT JOIN list_memberships a ON a.list_id = l.id AND a.user_id = :agent
+                  WHERE l.is_inbox = 0 AND l.shared_folder_id IS NULL
+                """, arguments: ["me": me, "agent": agentID])
+        }
+        return rows.compactMap { row -> AgentPlace? in
+            let role: String? = row["role"], membership: String? = row["membership"]
+            guard membership != nil || Roles.can(role, "write_tasks") else { return nil }
+            let id: String = row["id"]
+            return AgentPlace(target: row["folder"] == 1 ? .folder(id) : .list(id), title: row["title"], membershipID: membership)
+        }.sorted { a, b in
+            if a.isFolder != b.isFolder { return a.isFolder }
+            let order = a.name.localizedStandardCompare(b.name)
+            return order == .orderedSame ? a.id < b.id : order == .orderedAscending
         }
     }
 }
 
 extension SyncEngine {
-    /// Takes one of your agents out of a shared folder (unticking it in Settings ▸ Agents).
-    public func removeAgent(_ agentID: String, fromFolder folderID: String) async throws {
-        let id = try store.read { db in
-            try String.fetchOne(db, sql: "SELECT id FROM folder_memberships WHERE user_id = ? AND shared_folder_id = ?", arguments: [agentID, folderID])
+    /// Adds one of your agents to a list or shared folder; it joins straight away.
+    public func addAgent(_ agentID: String, to target: InviteTarget) async throws {
+        switch target {
+        case .list(let id): try await inviteAgent(agentID, toList: id)
+        case .folder(let id): try await inviteAgent(agentID, toFolder: id)
         }
-        guard let id else { throw EngineError.notFound(folderID) }
-        try removeFolderMembership(id)
+    }
+
+    /// Takes it off one (the × in Settings ▸ Agents).
+    public func removeAgent(from place: AgentPlace) async throws {
+        guard let id = place.membershipID else { return }
+        if place.isFolder { try removeFolderMembership(id) } else { try removeMembership(id) }
         try await sync()
     }
 }
