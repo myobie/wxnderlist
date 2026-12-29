@@ -20,9 +20,9 @@ struct ListChatView: View {
     /// How wide each bubble is drawn: the corners of the ones it's joined to go by it.
     @State private var widths: [String: CGFloat] = [:]
     @State private var position = ScrollPosition()
-    /// Whether it's been scrolled to where it opens: the first unread message then. (Nothing is drawn from it.)
-    @State private var opened = Opened()
-    private final class Opened { var done = false, touched = false, at: String? }
+    /// Whether it follows its end, and whether it's been scrolled to where it opens. (Nothing is drawn from it.)
+    @State private var scrolled = Scrolled()
+    private final class Scrolled { var at: ChatScroll?, follows = true, opened = false, touched = false, unread: String? }
     /// When the agents' last seen was last asked for.
     @State private var askedAgents = Date.distantPast
 
@@ -215,25 +215,37 @@ struct ListChatView: View {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.top, for: .alignment)
             .scrollDismissesKeyboard(.interactively)
-            // At the end it stays there: a new message, the keyboard, more lines in the box. Scrolled up, it stays put.
+            // It follows its end (a new message, the keyboard, more lines in the box) until you scroll up.
             .onScrollGeometryChange(for: ChatScroll.self) {
                 ChatScroll(end: $0.contentSize.height, bottom: $0.contentOffset.y + $0.containerSize.height, height: $0.containerSize.height)
-            } action: { old, new in
+            } action: { _, new in
                 #if DEBUG
                 DetailMeasure.frames["chat-scroll"] = CGRect(x: 0, y: new.bottom - new.height, width: new.end, height: new.height)
                 #endif
+                scrolled.at = new
+                guard new.height > 0, new.end > 0 else { return }
                 // It opens at the first message you haven't seen (once it's laid out: before, it would go to its end after all).
-                if !opened.done, new.height > 0, new.end > 0 {
-                    opened.done = true
-                    if new.end > new.height, let unread = opened.at ?? pane.firstUnread { DispatchQueue.main.async { proxy.scrollTo(unread, anchor: .top) } }
-                } else if let move = new.move(from: old), move == .end || !opened.touched {
-                    DispatchQueue.main.async { position.scrollTo(edge: move == .end ? .bottom : .top) }
+                if !scrolled.opened {
+                    scrolled.opened = true
+                    if new.end > new.height, let unread = scrolled.unread ?? pane.firstUnread {
+                        scrolled.follows = false
+                        return DispatchQueue.main.async { proxy.scrollTo(unread, anchor: .top) }
+                    }
                 }
+                guard !scrolled.touched, let move = new.move(follows: scrolled.follows) else { return }
+                DispatchQueue.main.async { position.scrollTo(edge: move == .end ? .bottom : .top) }
             }
-            .onScrollPhaseChange { _, phase in opened.touched = phase == .interacting || phase == .decelerating }
-            .onAppear { if opened.at == nil { opened.at = pane.firstUnread } }
+            .onScrollPhaseChange { old, phase in
+                let byHand: (ScrollPhase) -> Bool = { $0 == .tracking || $0 == .interacting || $0 == .decelerating }
+                scrolled.touched = byHand(phase)
+                // Let go (or moved by VoiceOver): at the end it follows that again.
+                if phase == .idle, byHand(old) || UIAccessibility.isVoiceOverRunning, let at = scrolled.at { scrolled.follows = at.isAtEnd }
+            }
+            .onAppear { if scrolled.unread == nil { scrolled.unread = pane.firstUnread } }
             .onChange(of: pane.messages.last?.id) {
-                if pane.messages.last?.isMine == true { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { position.scrollTo(edge: .bottom) } }
+                guard pane.messages.last?.isMine == true else { return }
+                scrolled.follows = true
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
             }
         }
     }

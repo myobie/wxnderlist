@@ -315,12 +315,11 @@ struct ChatPaneTests {
 
     @Test func whereAChatScrollsByItself() throws {
         for c in try #require(file["scroll"]?.arrayValue) {
-            func at(_ key: String) throws -> ChatScroll {
-                let n = try #require(c[key]?.arrayValue).compactMap { $0.intValue.map(Double.init) }
-                return ChatScroll(end: n[0], bottom: n[1], height: n[2])
-            }
-            #expect(try at("now").move(from: at("was"))?.rawValue == c["goes"]?.stringValue, "\(c["name"]?.stringValue ?? "")")
+            let n = try #require(c["now"]?.arrayValue).compactMap { $0.intValue.map(Double.init) }
+            let now = ChatScroll(end: n[0], bottom: n[1], height: n[2])
+            #expect(now.move(follows: c["follows"]?.boolValue == true)?.rawValue == c["goes"]?.stringValue, "\(c["name"]?.stringValue ?? "")")
         }
+        #expect(ChatScroll(end: 1000, bottom: 980, height: 600).isAtEnd && !ChatScroll(end: 1000, bottom: 940, height: 600).isAtEnd)
     }
 
     @Test func whoAndWhenAMessageWasWritten() {
