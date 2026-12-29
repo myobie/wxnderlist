@@ -268,6 +268,30 @@ import Testing
         }
     }
 
+    /// Where the Mac always shows scroll bars, they take no room here either: yours still end where the box does.
+    @Test func scrollBarsTakeNoRoom() async throws {
+        // The setting itself is the Mac's, so this answers for it.
+        let method = try #require(class_getClassMethod(NSScroller.self, #selector(getter: NSScroller.preferredScrollerStyle)))
+        let always: @convention(block) (AnyObject) -> Int = { _ in NSScroller.Style.legacy.rawValue }
+        let was = method_setImplementation(method, imp_implementationWithBlock(always))
+        defer { method_setImplementation(method, was) }
+        try #require(NSScroller.preferredScrollerStyle == .legacy)
+        for i in 0..<40 { try says("ann", "Message \(i)", ago: 300 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        let fresh = ListChatView(model: model)
+        fresh.isLookedAt = { false }
+        fresh.frame = chat.frame
+        fresh.draw(try #require(try model.store.chatPane(list: list)))
+        fresh.layoutSubtreeIfNeeded()
+        let mine = try #require(fresh.bubbles.last)
+        #expect(mine.convert(mine.bubble.frame, to: fresh).maxX == fresh.well.frame.maxX)
+        // Changed while it's open.
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+        fresh.layoutSubtreeIfNeeded()
+        #expect(mine.convert(mine.bubble.frame, to: fresh).maxX == fresh.well.frame.maxX)
+    }
+
     /// The text is laid out in the bubble's width as it was measured: no line breaks again.
     @Test func aBubbleIsAsWideAsItsLongestLine() async throws {
         let texts = ["Hi", "I can. I have the rental car from five.", "One\nand a longer one", "**Bold** and `code` and *slanted* words that go on for a while",
