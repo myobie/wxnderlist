@@ -86,12 +86,21 @@ import Testing
 
     /// The chat as it reads, top to bottom.
     func shown(_ chat: ListChatView) -> [String] {
-        [chat.titleLabel.stringValue] + (chat.scroll.isHidden ? [] : chat.content.arrangedSubviews.flatMap { v -> [String] in
-            if let c = v as? CommentView { return [c.text.stringValue, c.meta.stringValue] }
-            guard let s = v as? ChatStatusView else { return [] }
-            return [s.line.stringValue] + (s.detail.superview == nil ? [] : [s.detail.stringValue]) + (s.start.map { [$0.title] } ?? [])
-        }) + (chat.empty.isHidden ? [] : chat.empty.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue ?? ($0 as? NSButton)?.title })
-            + (chat.well.isHidden ? [] : ["[\(chat.field.stringValue)]"])
+        var out = [chat.titleLabel.stringValue]
+        for v in chat.scroll.isHidden ? [] : chat.content.arrangedSubviews {
+            if let c = v as? CommentView {
+                out += [c.text.stringValue, c.meta.stringValue]
+            } else if let s = v as? ChatStatusView {
+                out.append(s.line.stringValue)
+                if s.detail.superview != nil { out.append(s.detail.stringValue) }
+                if let start = s.start { out.append(start.title) }
+            }
+        }
+        for v in chat.empty.isHidden ? [] : chat.empty.arrangedSubviews {
+            if let words = (v as? NSTextField)?.stringValue ?? (v as? NSButton)?.title { out.append(words) }
+        }
+        if !chat.well.isHidden { out.append("[\(chat.field.stringValue)]") }
+        return out
     }
 
     // MARK: Opening and closing
@@ -199,6 +208,12 @@ import Testing
         }
         try await expectFresh("only looking")
         #expect(!chat.field.isEnabled && chat.field.placeholderAttributedString?.string == "You can only view this list" && shown(chat).last == "[]")
+        // A click on it, or beside its words, starts nothing.
+        let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: chat.well.convert(NSPoint(x: 4, y: 4), to: nil), modifierFlags: [], timestamp: 0,
+                                                    windowNumber: controller.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        chat.well.mouseDown(with: click)
+        chat.field.mouseDown(with: click)
+        #expect(chat.field.currentEditor() == nil && !(controller.window?.firstResponder === chat.field))
     }
 
     @Test func theTimeShowsOnlyUnderThePointer() async throws {
@@ -283,7 +298,8 @@ import Testing
 
     /// Typed as a person does: into the box's editor, so its delegate hears of it.
     func type(_ text: String) throws {
-        controller.window?.makeFirstResponder(chat.field)
+        // (Again while it's being written in would select it all.)
+        if chat.field.currentEditor() == nil { controller.window?.makeFirstResponder(chat.field) }
         try #require(chat.field.currentEditor() as? NSTextView).insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
