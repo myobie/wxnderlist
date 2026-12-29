@@ -55,7 +55,7 @@ Attached files are stored by [Garage](https://garagehq.deuxfleurs.fr) (`brew ins
 
 - **Lists and folders:** `lists`, `list add|rename|move|rm`, `folders`, `folder …`, `order`, `sort`, `reorder`
 - **To-dos:** `add` reads quick-add text ("call mom tomorrow at 5pm #family", "pay rent every month on the 1st *"; `--literal` turns that off). Also `edit` (`--due`, `--star`, `--assign`, `--repeat week:2` or `week:mon,thu`), and `complete`, `move` and `rm`, which take several to-dos. `undo` brings back the last deleted to-do.
-- **Details:** `task`, `page show|write|edit|rm` (a to-do's writing; edits merge), `comment`, `activity`, `conversations`, `attach`, `files`, `download`
+- **Details:** `task`, `page show|write|edit|rm` (a to-do's writing; edits merge), `comment`, `chat` (a list's chat, on a server with `LIST_CHAT=on`), `activity`, `conversations`, `attach`, `files`, `download`
 - **Smart lists and settings:** `today`, `tomorrow`, `starred`, `assigned`, `all`, `completed`, `settings`, `set`, `badge`
 - **Sharing:** `share`, `invites`, `accept`, `leave`, `members`, `role`, `remove`, `me`
 - **Reminders:** `remind <task> in 30m | tomorrow 9:00`, `reminders`; `watch` prints them when they fire
@@ -221,7 +221,7 @@ Run them with `make mac-check`, `bin/ios-check state_`, `bin/android-check` and 
 
 **Rows are a function of state.** A to-do row draws from `TaskRowContent` in WxCore: the to-do, its comments, notes and list, the day, and `TaskRowState(task:pending:)`, which covers the to-dos ticked a moment ago and not yet written (`PendingCompletions`, held by the iPhone's `Session` and the Mac's `AppModel`). Rows keep no state of their own that affects how they look. SwiftUI keeps a row's `@State` when it moves between sections, so a row that kept its own tick could show the wrong one. `CompletionTests` pin down that function, `RowsKeepNoStateTests` fails if the iPhone's `TaskRow` gains such state, and both `complete_then_reopen` scenarios check it end to end. `server/test/wx_web/socket_test.exs` tests the sync socket over real WebSockets.
 
-The convergence harness needs the test server (`bin/test-server start`) running. It signs in fresh users with several devices each, performs seeded random edits (including going offline, moving to-dos between lists, and removing and re-inviting members), lets everyone sync, and checks that every device matches what the server says that user can see. A failure prints the seed to replay; `--trace u1d1` prints one device's sync log.
+The convergence harness needs the test server (`bin/test-server start`) running. That server has chats in lists (`LIST_CHAT=on`), and the harness writes in them too; each run says how many times. It signs in fresh users with several devices each, performs seeded random edits (including going offline, moving to-dos between lists, and removing and re-inviting members), lets everyone sync, and checks that every device matches what the server says that user can see. A failure prints the seed to replay; `--trace u1d1` prints one device's sync log.
 
 ### A second Mac
 

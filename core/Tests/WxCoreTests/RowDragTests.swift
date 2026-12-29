@@ -57,7 +57,11 @@ struct RowDragTests {
             for distance in stride(from: -260.0, through: 260.0, by: 13) {
                 let drag = RowDrag(index: index, distance: distance)
                 var rows = Array(0..<5)
-                if let move = drag.move(heights: even) { rows.move(fromOffsets: move.from, toOffset: move.to) }
+                // As SwiftUI's move(fromOffsets:toOffset:), which Linux doesn't have.
+                if let move = drag.move(heights: even), let from = move.from.first {
+                    let row = rows.remove(at: from)
+                    rows.insert(row, at: move.to > from ? move.to - 1 : move.to)
+                }
                 #expect(rows.firstIndex(of: index) == drag.target(heights: even))
             }
         }

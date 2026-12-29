@@ -43,6 +43,7 @@ public enum EntityType: String, Codable, Sendable, CaseIterable {
     case itemLink = "item_link"
     case link
     case page
+    case message
 
     public var table: String {
         switch self {
@@ -65,11 +66,12 @@ public enum EntityType: String, Codable, Sendable, CaseIterable {
         case .itemLink: "item_links"
         case .link: "links"
         case .page: "pages"
+        case .message: "messages"
         }
     }
 
     /// Children of a list (they carry `list_id` and sync per list).
-    public var isListChild: Bool { [.task, .note, .comment, .file, .subtask, .itemLink, .link, .page].contains(self) }
+    public var isListChild: Bool { [.task, .note, .comment, .file, .subtask, .itemLink, .link, .page, .message].contains(self) }
 
     /// Owned by the user and synced at the user level, fetched in full.
     public var isUserLevel: Bool { [.privateFolder, .listPreference, .setting, .reminder, .readMarker].contains(self) }
@@ -379,11 +381,12 @@ public struct FolderMembershipRecord: SyncRecord {
     }
 }
 
-/// One person's view of one list: how they sort it, their private manual order, and what they group it by.
+/// One person's view of one list: how they sort it, their private manual order, what they group it by,
+/// and how far they've read its chat.
 public struct ListPreferenceRecord: SyncRecord {
     public static let entityType = EntityType.listPreference
     public static let databaseTableName = "list_preferences"
-    public static let editableFields = ["sort", "manual_order", "group_by"]
+    public static let editableFields = ["sort", "manual_order", "group_by", "chat_read_through_id"]
     public var id: String
     public var revision: Int
     public var userID: String
@@ -393,9 +396,12 @@ public struct ListPreferenceRecord: SyncRecord {
     public var manualOrder: [String]
     /// A `Grouping`'s raw value; nil when none was picked. Read it with `Store.chosenGrouping`.
     public var groupBy: String?
+    /// The last message seen in the list's chat (`Store.unreadMessages`).
+    public var chatReadThroughID: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, revision, sort
+        case chatReadThroughID = "chat_read_through_id"
         case groupBy = "group_by"
         case userID = "user_id"
         case listID = "list_id"

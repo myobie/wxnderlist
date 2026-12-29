@@ -1,0 +1,42 @@
+{
+  "comment": "The rules of a list's chat (WxCore/ListChat.swift). unread: messages from others after both the last one read and my own membership. is_message: whether what's typed in the add field goes to the chat. preview: what shows beside the list while the chat is closed; arrived and now are seconds, arrived null means it was there already.",
+  "unread": [
+    {"name": "an empty chat", "messages": [], "read_through": null, "joined": "01", "unread": []},
+    {"name": "never read: everything from others", "messages": [["02", "ann"], ["03", "me"], ["04", "bob"]], "read_through": null, "joined": "01", "unread": ["02", "04"]},
+    {"name": "read up to one", "messages": [["02", "ann"], ["04", "bob"]], "read_through": "02", "joined": "01", "unread": ["04"]},
+    {"name": "mine are never unread", "messages": [["02", "ann"], ["05", "me"]], "read_through": "02", "joined": "01", "unread": []},
+    {"name": "read through a message deleted since", "messages": [["02", "ann"], ["06", "bob"]], "read_through": "04", "joined": "01", "unread": ["06"]},
+    {"name": "said before I was invited", "messages": [["02", "ann"], ["04", "bob"]], "read_through": null, "joined": "03", "unread": ["04"]},
+    {"name": "in the order they were written", "messages": [["04", "bob"], ["02", "ann"]], "read_through": null, "joined": null, "unread": ["02", "04"]}
+  ],
+  "is_message": {
+    "names": ["Ann Avery", "Bob", "Claude", "Garden Claude"],
+    "cases": [
+      ["@Claude plan the snacks", true],
+      ["@claude plan the snacks", true],
+      ["  @Claude plan the snacks", true],
+      ["@Garden Claude water the beans", true],
+      ["@Ann did you book it?", true],
+      ["@\"Ann Avery\" did you book it?", true],
+      ["@Claude", true],
+      ["Plan the snacks @Claude", false],
+      ["Ask @Claude to plan the snacks", false],
+      ["@Claudette plan the snacks", false],
+      ["@Zoe plan the snacks", false],
+      ["@", false],
+      ["@ Claude", false],
+      ["ann@example.com", false],
+      ["Claude", false],
+      ["", false]
+    ]
+  },
+  "preview": [
+    {"name": "nothing unread", "unread": [], "arrived": null, "now": 100, "chat_open": false, "pointing": false, "shows": "hidden"},
+    {"name": "just in", "unread": [["02", "ann"]], "arrived": 100, "now": 100, "chat_open": false, "pointing": false, "shows": "open", "message": "02", "count": 1},
+    {"name": "almost eight seconds", "unread": [["02", "ann"], ["04", "bob"]], "arrived": 100, "now": 107.9, "chat_open": false, "pointing": false, "shows": "open", "message": "04", "count": 2},
+    {"name": "after eight seconds", "unread": [["02", "ann"], ["04", "bob"]], "arrived": 100, "now": 108, "chat_open": false, "pointing": false, "shows": "small", "author": "bob", "count": 2},
+    {"name": "there already", "unread": [["02", "ann"]], "arrived": null, "now": 100, "chat_open": false, "pointing": false, "shows": "small", "author": "ann", "count": 1},
+    {"name": "pointing at it", "unread": [["02", "ann"]], "arrived": null, "now": 100, "chat_open": false, "pointing": true, "shows": "open", "message": "02", "count": 1},
+    {"name": "the chat is open", "unread": [["02", "ann"]], "arrived": 100, "now": 101, "chat_open": true, "pointing": true, "shows": "hidden"}
+  ]
+}
