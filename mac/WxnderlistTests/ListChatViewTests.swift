@@ -435,6 +435,8 @@ import Testing
     }
 
     @Test func chatInTheMenuWritesAMessageAndEscGoesBack() async throws {
+        let entries = tasks.addMenu().items
+        #expect(entries.first?.title == "Chat" && entries.filter { !$0.isSeparatorItem }.allSatisfy { $0.image != nil })
         tasks.writeToChat(nil)
         #expect(tasks.writesMessage && tasks.addField.placeholderAttributedString?.string == "Message Weekend trip…")
         try typeInAddField("Who drives?")

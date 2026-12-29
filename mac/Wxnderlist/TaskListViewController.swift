@@ -2560,22 +2560,29 @@ extension TaskListViewController {
 extension TaskListViewController {
     /// The add field's +: what to add. In a to-do list, a to-do or files.
     @objc func showAddMenu(_ sender: NSButton) {
-        let menu = NSMenu()
-        if messageList != nil {
-            menu.addItem(withTitle: String(localized: "Chat"), action: #selector(writeToChat(_:)), keyEquivalent: "").target = self
+        addMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
+    }
+
+    /// What + offers: a message for the list's chat first, where there is one. Its entries have icons then.
+    func addMenu() -> NSMenu {
+        let menu = NSMenu(), chats = messageList != nil
+        func add(_ title: String, _ symbol: String, _ action: Selector?) -> NSMenuItem {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            if action != nil { item.target = self }
+            if chats { item.image = NSImage.icon(symbol, side: 16) }
+            return item
+        }
+        if chats {
+            _ = add(String(localized: "Chat"), "bubble.left", #selector(writeToChat(_:)))
             menu.addItem(.separator())
         }
-        menu.addItem(withTitle: String(localized: "To-Do"), action: #selector(focusAddField), keyEquivalent: "").target = self
-        if model.currentMixedList != nil {
-            menu.addItem(withTitle: String(localized: "Page"), action: #selector(typePage(_:)), keyEquivalent: "").target = self
-        }
-        menu.addItem(withTitle: String(localized: "Choose File…"), action: #selector(pickFilesToAdd(_:)), keyEquivalent: "").target = self
+        _ = add(String(localized: "To-Do"), "square", #selector(focusAddField))
+        if model.currentMixedList != nil { _ = add(String(localized: "Page"), "doc.plaintext", #selector(typePage(_:))) }
+        _ = add(String(localized: "Choose File…"), "folder", #selector(pickFilesToAdd(_:)))
         // Continuity Camera: AppKit fills this with "Take Photo" and "Scan Documents"
         // from a nearby iPhone; what comes back arrives in readSelection(from:).
-        let fromPhone = NSMenuItem(title: String(localized: "Import from iPhone"), action: nil, keyEquivalent: "")
-        fromPhone.identifier = NSMenuItem.importFromDeviceIdentifier
-        menu.addItem(fromPhone)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
+        add(String(localized: "Import from iPhone"), "iphone", nil).identifier = NSMenuItem.importFromDeviceIdentifier
+        return menu
     }
 
     /// The list whose name edits in place: a list, not the Inbox, not locked, not an unanswered invitation.
