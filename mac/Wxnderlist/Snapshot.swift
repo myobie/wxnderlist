@@ -491,14 +491,20 @@ enum Snapshot {
                                                                                     windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
                         window.sendEvent(event)
                     }
-                case "beside":
+                case "scrollLists":
+                    // Two fingers sideways over the open lists: "300" pulls them that far and lets go.
+                    controller.pages.grab()
+                    controller.pages.pull(by: Double(arg) ?? 0)
+                    controller.pages.letGo(speed: 0)
+                case "beside", "openFolder":
                     // A Shift-click on a row in the sidebar: that list opens beside the others, or closes.
+                    // openFolder: an Option click on a folder: its lists open side by side.
                     let outline = controller.sidebar.outline
                     if let window = controller.window, let row = (0..<outline.numberOfRows).first(where: { (outline.item(atRow: $0) as? SidebarNode)?.title == arg }) {
                         outline.scrollRowToVisible(row)
                         let rect = outline.rect(ofRow: row)
                         // (To the outline itself: a window in the background, as in the checks, keeps clicks to itself.)
-                        if let event = NSEvent.mouseEvent(with: .leftMouseDown, location: outline.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), modifierFlags: .shift, timestamp: ProcessInfo.processInfo.systemUptime,
+                        if let event = NSEvent.mouseEvent(with: .leftMouseDown, location: outline.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), modifierFlags: verb == "beside" ? .shift : .option, timestamp: ProcessInfo.processInfo.systemUptime,
                                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { outline.mouseDown(with: event) }
                     }
                 case "besideSelect", "besideDrop":

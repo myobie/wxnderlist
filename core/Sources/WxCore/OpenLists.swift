@@ -14,6 +14,12 @@ public struct OpenLists<Place: Equatable & Sendable>: Equatable, Sendable {
     /// A plain click: just that one.
     public mutating func only(_ place: Place) { open = [place] }
 
+    /// An Option click on a folder: its lists, as many as there may be. A folder without any changes nothing.
+    public mutating func all(_ places: [Place]) {
+        guard let first = places.first else { return }
+        self = OpenLists(first, beside: Array(places.dropFirst()))
+    }
+
     /// A Shift or Command click: opens it on the right (in the last place when the row is full), or closes it.
     public mutating func toggle(_ place: Place) {
         if open.contains(place) { return close(place) }
@@ -37,5 +43,5 @@ public struct OpenLists<Place: Equatable & Sendable>: Equatable, Sendable {
     }
 }
 
-/// The most lists open side by side.
-public let openListsMost = 3
+/// The most lists open side by side (docs/limits.md).
+public let openListsMost = 12

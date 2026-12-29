@@ -235,6 +235,11 @@ export const Sidebar = {
     const beside = e => e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && place(e)
     // Shift would select the words up to here.
     this.el.addEventListener("mousedown", e => { if (beside(e)) e.preventDefault() })
+    // An Option-click on a folder opens its lists side by side.
+    this.el.addEventListener("click", e => {
+      const folder = e.altKey && !matchMedia(PHONE).matches && e.target.closest(".wx-folder")
+      if (folder) this.pushEvent("open_folder", {id: folder.dataset.sidebarId})
+    })
     this.el.addEventListener("click", e => {
       if (!beside(e)) return
       e.preventDefault()

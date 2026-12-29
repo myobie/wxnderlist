@@ -66,6 +66,10 @@ extension SidebarViewController: NSMenuDelegate {
             }
             if !menu.items.isEmpty, case .list = node.kind { menu.addItem(.separator()) }
         }
+        if node.isFolder, node.lists.count > 1 {
+            add(String(localized: "Open Lists Side by Side"), #selector(openFolder(_:)))
+            menu.addItem(.separator())
+        }
         switch node.kind {
         case .list(let list):
             // The list's ⋯ menu without Group By and Sort By (WxCore ListMenu).
@@ -121,6 +125,10 @@ extension SidebarViewController: NSMenuDelegate {
 
     @objc func openOnly(_ sender: NSMenuItem) {
         if let selection = (sender.representedObject as? SidebarNode)?.selection { model.openOnly(selection) }
+    }
+
+    @objc func openFolder(_ sender: NSMenuItem) {
+        if let node = sender.representedObject as? SidebarNode { model.openAll(node.lists) }
     }
 
     @objc func toggleBeside(_ sender: NSMenuItem) {

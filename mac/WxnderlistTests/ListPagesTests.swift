@@ -124,8 +124,9 @@ import WxCore
         for list in ["Home", "Shop"] { f.toggle(list) }
         #expect(f.open == ["Trip", "Home", "Shop"])
         f.toggle("Work")
-        #expect(f.open == ["Trip", "Home", "Work"])
+        #expect(f.open == ["Trip", "Home", "Shop", "Work"])
         f.toggle("Trip")
+        f.toggle("Shop")
         #expect(f.open == ["Home", "Work"])
         expectFresh("the first closed")
         #expect(f.model.closeLastPage())
@@ -245,6 +246,117 @@ import WxCore
         try watch("the middle one closes")
         f.toggle("Trip")
         try watch("the first closes")
+    }
+
+    // MARK: More than fit
+
+    /// The lists on screen and where each starts, left to right.
+    func onScreen(_ f: Fixture) -> [String] {
+        f.pages.pages.filter { !$0.view.isHidden }.map { "\($0.titleLabel.stringValue) \(Int($0.view.frame.minX))" }
+    }
+
+    /// Four in 800: two whole ones, 360 wide, and 32 of the next. The one just opened is in view, as far right as it goes.
+    @Test func moreThanFitScrollSideways() async throws {
+        let f = try await Fixture(width: 800)
+        defer { f.close() }
+        f.toggle("Home")
+        #expect(onScreen(f) == ["Trip 16", "Home 408"])
+        f.toggle("Shop")
+        f.toggle("Work")
+        #expect(onScreen(f) == ["Home -328", "Shop 48", "Work 424"])
+        #expect(f.pages.pages.allSatisfy { $0.view.frame.width == 360 })
+        // The first is brought back when it's the one in use, at the left edge.
+        f.model.activate()
+        #expect(onScreen(f) == ["Trip 16", "Home 392", "Shop 768"])
+    }
+
+    @Test func itComesToRestWithAListAtTheLeft() async throws {
+        let f = try await Fixture(width: 800)
+        defer { f.close() }
+        f.model.openAll(["Trip", "Home", "Shop", "Work"].map(f.place))
+        #expect(onScreen(f) == ["Trip 16", "Home 392", "Shop 768"])
+        // Under the fingers it goes where they go.
+        f.pages.grab()
+        f.pages.pull(by: 100)
+        #expect(try f.page("Trip").view.frame.minX == -84)
+        // Let go near where it was: back. Further on: the next one. A flick: the next one too.
+        f.pages.letGo(speed: 0)
+        #expect(onScreen(f) == ["Trip 16", "Home 392", "Shop 768"])
+        f.pages.grab()
+        f.pages.pull(by: 250)
+        f.pages.letGo(speed: 0)
+        #expect(onScreen(f) == ["Home 16", "Shop 392", "Work 768"])
+        f.pages.grab()
+        f.pages.pull(by: -20)
+        f.pages.letGo(speed: -400)
+        #expect(onScreen(f) == ["Trip 16", "Home 392", "Shop 768"])
+        // Past the start it gives a little, and comes back.
+        f.pages.grab()
+        f.pages.pull(by: -300)
+        let pulled = try f.page("Trip").view.frame.minX
+        #expect(pulled > 16 && pulled < 80)
+        f.pages.letGo(speed: -2000)
+        #expect(onScreen(f) == ["Trip 16", "Home 392", "Shop 768"])
+    }
+
+    /// Scrolled away, the list in use is one you see; not while a to-do is open in it.
+    @Test func keysGoToAListOnScreen() async throws {
+        let f = try await Fixture(width: 800)
+        defer { f.close() }
+        f.model.openAll(["Trip", "Home", "Shop", "Work"].map(f.place))
+        #expect(f.pages.activeTasks === (try f.page("Trip")))
+        f.pages.step(forward: true)
+        #expect(f.pages.activeTasks === (try f.page("Home")))
+        #expect(onScreen(f) == ["Home 16", "Shop 392", "Work 768"])
+        try await f.select("Dishes", in: "Home")
+        f.pages.step(forward: true)
+        #expect(f.pages.activeTasks === (try f.page("Home")))
+    }
+
+    /// An open to-do is in view with its list, and a window made wider or narrower keeps the same list at the left.
+    @Test func theOpenToDoIsInViewAndTheWindowsWidthChangesNothing() async throws {
+        let f = try await Fixture(width: 800)
+        defer { f.close() }
+        f.model.openAll(["Trip", "Home", "Shop", "Work"].map(f.place))
+        f.pages.step(forward: true)
+        for width in [700.0, 900, 640] {
+            f.window.setContentSize(NSSize(width: width, height: 600))
+            f.pages.view.layoutSubtreeIfNeeded()
+            #expect(try f.page("Home").view.frame.minX == 16, "\(width)")
+        }
+        try await f.select("Milk", in: "Shop")
+        f.pages.view.layoutSubtreeIfNeeded()
+        let shop = try f.page("Shop").view.frame, detail = f.pages.detailHost.frame
+        #expect(shop.minX >= 16 && detail.minX == shop.maxX + 16 && detail.maxX <= 640 - 16)
+    }
+
+    @Test func aFolderOpensItsLists() async throws {
+        let f = try await Fixture()
+        defer { f.close() }
+        let family = try await f.model.engine.createPrivateFolder(title: "Family")
+        func folder(_ lists: [String]) throws -> SidebarNode {
+            SidebarNode(.privateFolder(family), title: "Family", children: try lists.map { SidebarNode(.list(try #require(f.model.list(f.ids[$0]!))), title: $0) })
+        }
+        f.model.openAll(try folder([]).lists)
+        #expect(f.open == ["Trip"])
+        f.model.openAll(try folder(["Shop", "Home"]).lists)
+        #expect(f.open == ["Shop", "Home"])
+        #expect(f.pages.activeTasks === f.pages.tasks)
+        f.model.goBack()
+        #expect(f.open == ["Trip"])
+    }
+
+    /// To-dos held at the edge bring the next list in.
+    @Test func draggingToTheEdgeGoesOn() async throws {
+        let f = try await Fixture(width: 800)
+        defer { f.close() }
+        f.model.openAll(["Trip", "Home", "Shop", "Work"].map(f.place))
+        let edge = f.pages.view.convert(NSPoint(x: 790, y: 300), to: nil)
+        for _ in 0..<7 {
+            f.pages.dragged(over: edge)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(onScreen(f) == ["Home 16", "Shop 392", "Work 768"])
     }
 
     // MARK: Dragging from one list to another

@@ -14,6 +14,7 @@ defmodule Wx.OpenListsTest do
         case c["do"] do
           "only" -> OpenLists.only(open, c["with"])
           "toggle" -> OpenLists.toggle(open, c["with"])
+          "all" -> OpenLists.all(open, c["with"])
           "close" -> OpenLists.close(open, c["with"])
           "close_last" -> OpenLists.close_last(open)
           "keep" -> OpenLists.keep(open, &(&1 in c["existing"]))
@@ -23,14 +24,8 @@ defmodule Wx.OpenListsTest do
     end
   end
 
-  test "an address can't hold a list twice, or more than fit" do
-    assert OpenLists.new(~w(a a b b c d)) == ~w(a b c)
-  end
-
-  test "without room for all, the furthest from the one in use goes first" do
-    assert OpenLists.out_first(3, 0) == [2, 1]
-    assert OpenLists.out_first(3, 1) == [2, 0]
-    assert OpenLists.out_first(3, 2) == [0, 1]
-    assert OpenLists.out_first(2, 1) == [0]
+  test "an address can't hold a list twice, or more than there may be" do
+    assert OpenLists.new(~w(a a b b c d)) == ~w(a b c d)
+    assert OpenLists.new(Enum.to_list(0..20)) == Enum.to_list(0..11)
   end
 end

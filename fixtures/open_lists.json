@@ -1,11 +1,15 @@
 {
-  "_doc": "Lists open side by side: what opening, closing and losing one does to the row of open lists (WxCore's OpenLists, core/Tests/WxCoreTests/OpenListsTests.swift; the web's Wx.OpenLists, server/test/wx/open_lists_test.exs). 'open' is the row, left to right, never empty, at most three. 'do' is 'only' (a plain click), 'toggle' (a Shift or Command click), 'close', 'close_last' (Esc) or 'keep' (the lists that still exist). 'then' is the row after.",
-  "most": 3,
+  "_doc": "Lists open side by side: what opening, closing and losing one does to the row of open lists (WxCore's OpenLists, core/Tests/WxCoreTests/OpenListsTests.swift; the web's Wx.OpenLists, server/test/wx/open_lists_test.exs). 'open' is the row, left to right, never empty, at most 'most'. 'do' is 'only' (a plain click), 'toggle' (a Shift or Command click), 'all' (an Option click on a folder: 'with' is its lists), 'close', 'close_last' (Esc) or 'keep' (the lists that still exist). 'then' is the row after.",
+  "most": 12,
   "cases": [
     { "name": "a second list opens on the right", "open": ["list:a"], "do": "toggle", "with": "list:b", "then": ["list:a", "list:b"] },
     { "name": "a smart list opens beside a list", "open": ["list:a"], "do": "toggle", "with": "smart:today", "then": ["list:a", "smart:today"] },
     { "name": "a third", "open": ["list:a", "list:b"], "do": "toggle", "with": "list:c", "then": ["list:a", "list:b", "list:c"] },
-    { "name": "a fourth takes the last place", "open": ["list:a", "list:b", "list:c"], "do": "toggle", "with": "list:d", "then": ["list:a", "list:b", "list:d"] },
+    { "name": "one more than there may be takes the last place", "open": ["list:a", "list:b", "list:c", "list:d", "list:e", "list:f", "list:g", "list:h", "list:i", "list:j", "list:k", "list:l"], "do": "toggle", "with": "list:m", "then": ["list:a", "list:b", "list:c", "list:d", "list:e", "list:f", "list:g", "list:h", "list:i", "list:j", "list:k", "list:m"] },
+    { "name": "a folder opens its lists, instead of what was open", "open": ["list:a", "smart:today"], "do": "all", "with": ["list:b", "list:a", "list:c"], "then": ["list:b", "list:a", "list:c"] },
+    { "name": "a folder with one list", "open": ["list:a", "list:b"], "do": "all", "with": ["list:c"], "then": ["list:c"] },
+    { "name": "an empty folder changes nothing", "open": ["list:a", "list:b"], "do": "all", "with": [], "then": ["list:a", "list:b"] },
+    { "name": "a folder with more lists than there may be opens the first of them", "open": ["list:z"], "do": "all", "with": ["list:a", "list:b", "list:c", "list:d", "list:e", "list:f", "list:g", "list:h", "list:i", "list:j", "list:k", "list:l", "list:m"], "then": ["list:a", "list:b", "list:c", "list:d", "list:e", "list:f", "list:g", "list:h", "list:i", "list:j", "list:k", "list:l"] },
     { "name": "an open one closes", "open": ["list:a", "list:b", "list:c"], "do": "toggle", "with": "list:b", "then": ["list:a", "list:c"] },
     { "name": "the first closes: the next one is first", "open": ["list:a", "list:b"], "do": "toggle", "with": "list:a", "then": ["list:b"] },
     { "name": "the only one stays", "open": ["list:a"], "do": "toggle", "with": "list:a", "then": ["list:a"] },

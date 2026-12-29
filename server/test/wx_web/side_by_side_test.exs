@@ -57,15 +57,37 @@ defmodule WxWeb.SideBySideTest do
 
     render_hook(view, "toggle_beside", %{"place" => "today"})
     assert_patch(view, "/app/lists/#{c.garden.id}?beside=#{c.trip.id},today")
-    # A fourth takes the last place.
     render_hook(view, "toggle_beside", %{"place" => c.books.id})
-    assert_patch(view, "/app/lists/#{c.garden.id}?beside=#{c.trip.id},#{c.books.id}")
+    assert_patch(view, "/app/lists/#{c.garden.id}?beside=#{c.trip.id},today,#{c.books.id}")
     render_hook(view, "toggle_beside", %{"place" => c.garden.id})
-    assert_patch(view, "/app/lists/#{c.trip.id}?beside=#{c.books.id}")
+    assert_patch(view, "/app/lists/#{c.trip.id}?beside=today,#{c.books.id}")
 
     view |> element("#nav-#{c.garden.id}") |> render_click()
     assert_patch(view, "/app/lists/#{c.garden.id}")
     assert live_children(view) == []
+  end
+
+  test "an Option-click on a folder opens its lists, in the sidebar's order, instead of what's open", c do
+    folder = Ecto.UUID.generate()
+    assert {:ok, _} = Web.api(c.ann, "POST", "private_folders", %{"id" => folder, "title" => "Out"})
+    view = open(c.conn, "/app/lists/#{c.garden.id}")
+    # Empty: nothing happens.
+    render_hook(view, "open_folder", %{"id" => folder})
+    assert live_children(view) == []
+
+    for list <- [c.trip, c.books] do
+      m = Repo.get_by!(Wx.ListMembership, list_id: list.id, user_id: c.ann.id)
+      assert {:ok, _} = Web.update(c.ann, Wx.ListMembership, "list_memberships", m.id, %{"private_folder_id" => folder})
+    end
+
+    settled(view)
+    view |> element("#folder-#{folder} button", "Open Lists Side by Side") |> render_click()
+    [first, second] = for id <- Regex.scan(~r/id="nav-([0-9a-f-]{36})"/, view |> element(".wx-sidebar") |> render(), capture: :all_but_first) |> List.flatten(), id in [c.trip.id, c.books.id], do: id
+    assert_patch(view, "/app/lists/#{first}?beside=#{second}")
+    assert has_element?(view, "#pages[data-active='#{first}']")
+    # Someone else's folder, or one that's gone: nothing.
+    render_hook(view, "open_folder", %{"id" => Ecto.UUID.generate()})
+    assert has_element?(view, "#pages[data-lists='2']")
   end
 
   test "a list closes from its own menu", c do

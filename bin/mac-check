@@ -925,6 +925,21 @@ def check_lists_side_by_side():
     expect(r["sidebar_menu"][:2] == ["Show Only This", "Close"], f"an open list's menu: {r['sidebar_menu']}")
 
 
+FOLDER = lambda cli: "; ".join([cli("folder", "add", "Family")] + [c for l in ("Home", "Trip", "Shop", "Work") for c in (cli("list", "add", "--folder", "Family", l), cli("add", l, l + " first"))] + ["wait:3000"])
+
+
+def check_a_folders_lists_as_columns():
+    # An Option click on a folder opens its lists side by side; more than fit scroll, and rest with one at the left edge.
+    r, _ = launch("folder-columns", lambda cli: FOLDER(cli) + "; windowWidth:1100; openFolder:Family; wait:1200")
+    p = r["pages"]
+    expect(p["lists"] == ["Home", "Trip", "Shop", "Work"] and p["active"] == "Home", f"open: {p}")
+    at = [[int(x) for x in f.split("+")] for f in p["frames"] if f != "hidden"]
+    expect(at[0][0] == 16 and all(w >= 280 for _, w in at) and len(at) < 4, f"the columns: {p}")
+    r, _ = launch("folder-columns-scrolled", lambda cli: FOLDER(cli) + f"; windowWidth:1100; openFolder:Family; wait:1200; scrollLists:{at[0][1]}; wait:1200")
+    p = r["pages"]
+    expect(p["frames"][0] == "hidden" and p["frames"][1].startswith("16+") and p["active"] == "Trip", f"after scrolling one on: {p}")
+
+
 def state_lists_side_by_side():
     # Another device adds to one of them and renames the other: as a fresh launch with both open draws them.
     oracle("beside-remote", lambda cli: "; ".join([SIDE_BY_SIDE, cli("add", "Trip", "Tickets"), cli("list", "rename", "Home", "House"), "wait:2500", "show:Trip"]),

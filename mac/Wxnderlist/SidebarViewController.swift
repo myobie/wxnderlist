@@ -64,6 +64,9 @@ final class SidebarNode: Hashable {
         }
     }
 
+    /// A folder's lists, as they're in the sidebar.
+    var lists: [Selection] { children.compactMap { if case .list = $0.kind { $0.selection } else { nil } } }
+
     var isFolder: Bool {
         switch kind {
         case .privateFolder, .sharedFolder: true
@@ -105,11 +108,17 @@ final class SidebarOutlineView: NSOutlineView {
 
     /// A Shift or Command click opens a list beside the others, or closes it. True: it was one.
     var onBeside: ((_ row: Int) -> Bool)?
+    /// An Option click on a folder opens its lists side by side. True: it was one.
+    var onFolder: ((_ row: Int) -> Bool)?
     override func mouseDown(with event: NSEvent) {
         let held = event.modifierFlags.intersection([.shift, .command, .option, .control])
         if held == .shift || held == .command {
             let row = row(at: convert(event.locationInWindow, from: nil))
             if row >= 0, onBeside?(row) == true { return }
+        }
+        if held == .option {
+            let row = row(at: convert(event.locationInWindow, from: nil))
+            if row >= 0, onFolder?(row) == true { return }
         }
         super.mouseDown(with: event)
     }
@@ -186,6 +195,11 @@ final class SidebarViewController: NSViewController, NSTextFieldDelegate, NSOutl
         outline.onBeside = { [weak self] row in
             guard let self, let selection = (outline.item(atRow: row) as? SidebarNode)?.selection else { return false }
             model.toggleBeside(selection)
+            return true
+        }
+        outline.onFolder = { [weak self] row in
+            guard let self, let node = outline.item(atRow: row) as? SidebarNode, node.isFolder else { return false }
+            model.openAll(node.lists)
             return true
         }
         outline.registerForDraggedTypes([.wxTasks, .wxSidebarItem])

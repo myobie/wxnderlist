@@ -12,7 +12,7 @@ defmodule WxWeb.AppLive do
 
   Settings is a dialog over it (`WxWeb.SettingsPage`): `/app/settings/…` keeps what's behind as it is.
 
-  Up to three lists can be open next to each other (`Wx.OpenLists`). The address says which:
+  Several lists can be open next to each other (`Wx.OpenLists`). The address says which:
   `/app/lists/A?beside=B,today&task=x&in=1` is A, B and Today, with a to-do of B open. This page shows
   the first list and the open to-do; each list beside it is a `WxWeb.PaneLive`, which runs the
   same code for its own list and sends this page what concerns all of them (`handle_info({:pane, …})`).
@@ -188,14 +188,6 @@ defmodule WxWeb.AppLive do
   # The list in use: keys and ⌘K are for it. The one the open to-do is in, else the one used last.
   defp active(%{task_id: task, at: at} = assigns) when task != nil, do: Enum.at(views(assigns), at)
   defp active(assigns), do: if(assigns.active in assigns.beside, do: assigns.active, else: assigns.view)
-
-  # Which lists app.css leaves out when there's no room for all ("2 0": the third, then the first).
-  defp out_first(%{beside: []}), do: nil
-
-  defp out_first(assigns) do
-    views = views(assigns)
-    views |> length() |> Wx.OpenLists.out_first(Enum.find_index(views, &(&1 == active(assigns)))) |> Enum.join(" ")
-  end
 
   # Each pane's open to-do: only the list it was opened in has it.
   defp tell_panes(socket) do
@@ -1031,6 +1023,16 @@ defmodule WxWeb.AppLive do
     case to_view(place) do
       nil -> {:noreply, socket}
       view -> {:noreply, socket |> assign(active: view) |> show_lists(Wx.OpenLists.toggle(views(socket.assigns), view))}
+    end
+  end
+
+  # An Option-click on a folder in the sidebar, or its menu: its lists open side by side, the first the one in use.
+  def handle_event("open_folder", %{"id" => id}, socket) do
+    views = Enum.find_value(socket.assigns.sidebar.items, [], fn {kind, %{id: ^id}, lists} when kind != :list -> for({l, _} <- lists, do: {:list, l.id}); _ -> nil end)
+
+    case Wx.OpenLists.all(views(socket.assigns), views) do
+      [first | _] = open when views != [] -> {:noreply, socket |> assign(active: first) |> show_lists(open)}
+      _ -> {:noreply, socket}
     end
   end
 
@@ -3684,7 +3686,7 @@ defmodule WxWeb.AppLive do
                    what you can do to it: rename, add a list, share, delete or leave. Its lists always show under it. --%>
               <div class="wx-folder-row" id={"folder-#{f.id}"}>
                 <div class="wx-folder" draggable="true" data-sidebar-kind={Atom.to_string(kind)} data-sidebar-id={f.id} data-sidebar-group="top"><.icon name="icon-chevron-down" class="wx-nav-icon wx-folder-chevron" /><span class="wx-grow">{f.title}</span><.share_mark :if={@sidebar.marks[f.id]} names={@sidebar.marks[f.id]} class="wx-folder-shared" /></div>
-                <.folder_menu kind={kind} folder={f} owns={kind == :shared_folder and owns_folder?(@sidebar, f.id)} />
+                <.folder_menu kind={kind} folder={f} several={length(lists) > 1} owns={kind == :shared_folder and owns_folder?(@sidebar, f.id)} />
               </div>
               <.nav_list :for={{l, n} <- lists} list={l} count={n} title={sidebar_name(l)} emoji={sidebar_emoji(l)} open={[@view | @beside]} indent shared_with={@sidebar.marks[l.id]}
                          group={if kind == :shared_folder, do: "shared:#{f.id}", else: "folder:#{f.id}"} />
@@ -3745,7 +3747,7 @@ defmodule WxWeb.AppLive do
       </section>
       <%!-- The first list, the ones beside it, and the open to-do, which app.css puts after the list it's in. --%>
       <div class="wx-pages" id="pages" phx-hook="Pages" data-places={Enum.map_join([@view | @beside], ",", &place/1)}
-           data-lists={@beside != [] && length(@beside) + 1} data-at={@detail && @at} data-active={place(active(assigns))} data-out={out_first(assigns)}>
+           phx-mounted={JS.ignore_attributes(["style"])} data-lists={@beside != [] && length(@beside) + 1} data-at={@detail && @at} data-active={place(active(assigns))}>
       <main class="wx-main" data-place={place(@view)} phx-drop-target={@mixed && @uploads.item_file.ref}>
         {list_page(assigns)}
       </main>
@@ -5039,6 +5041,7 @@ defmodule WxWeb.AppLive do
   attr :kind, :atom, required: true
   attr :folder, :map, required: true
   attr :owns, :boolean, default: false
+  attr :several, :boolean, default: false, doc: "it has more than one list"
 
   def folder_menu(assigns) do
     assigns = assign(assigns, menu: "folder-more-#{assigns.folder.id}", kind_value: if(assigns.kind == :shared_folder, do: "shared", else: "private"))
@@ -5057,6 +5060,7 @@ defmodule WxWeb.AppLive do
           <input name="title" placeholder="New list in this folder" autocomplete="off" aria-label={"New list in #{@folder.title}"} required />
           <button>Add</button>
         </form>
+        <button :if={@several} type="button" class="wx-wide-only" phx-click={JS.push("open_folder") |> JS.remove_attribute("open", to: "##{@menu}")} phx-value-id={@folder.id}>Open Lists Side by Side</button>
         <button :if={@kind == :private_folder} type="button" phx-click="share_folder" phx-value-id={@folder.id}
                 data-confirm={"Share “#{@folder.title}”? It becomes a shared folder: people you invite can open every list in it. This can't be undone."}>Share Folder…</button>
         <button :if={@kind == :shared_folder} type="button" phx-click="open_folder_sharing" phx-value-id={@folder.id}>Share…</button>
@@ -5081,7 +5085,7 @@ defmodule WxWeb.AppLive do
   def shortcuts do
     [
       {"⌘K (Ctrl+K)", "Search and commands"}, {"n", "New to-do"}, {"/", "Search"}, {"j / ↓", "Next to-do"}, {"k / ↑", "Previous to-do"}, {"x", "Complete"}, {"s", "Star"},
-      {"e", "Edit the title"}, {"⌘⌫ (Ctrl+Backspace)", "Delete (asks first, then Undo)"}, {"⌘-click", "Select several"}, {"⇧-click", "Select a range"}, {"⇧-click a list", "Open it beside the others, or close it"}, {"Esc", "Close"}, {"?", "This list"}
+      {"e", "Edit the title"}, {"⌘⌫ (Ctrl+Backspace)", "Delete (asks first, then Undo)"}, {"⌘-click", "Select several"}, {"⇧-click", "Select a range"}, {"⇧-click a list", "Open it beside the others, or close it"}, {"⌥-click a folder (Alt)", "Open its lists side by side"}, {"Esc", "Close"}, {"?", "This list"}
     ]
   end
 

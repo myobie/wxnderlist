@@ -1052,6 +1052,7 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
     }
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
+        listPages?.dragged(over: info.draggingLocation)
         if let source = source(of: info) {
             let ids = draggedIDs(info)
             switch arrival(ids, above: row) {

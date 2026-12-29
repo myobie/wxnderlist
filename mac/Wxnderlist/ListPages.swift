@@ -3,7 +3,7 @@ import WxCore
 
 /// The window's middle: the open list filling it, or several lists side by side as cards (AppModel.pages),
 /// with an open to-do's details as a page beside the list it was picked in. Drawn from the model; where
-/// everything goes is WxCore's OpenListsLayout.
+/// everything goes is WxCore's OpenListsLayout. More than fit scroll sideways, a list at a time.
 final class ListPagesViewController: NSViewController {
     let model: AppModel
     /// The first list's, which is there with one open too.
@@ -153,6 +153,231 @@ final class ListPagesViewController: NSViewController {
                                                fullScreen: window.styleMask.contains(.fullScreen))
     }
 
+    // MARK: Scrolling sideways
+
+    /// The list at the left edge, when there are more than fit. Session state, like how far a list is scrolled.
+    private weak var leading: AppModel?
+    /// While it's being scrolled, or on its way to rest: how far (else it's at `leading`'s stop).
+    private var pulled: Double?
+    private var settling: (Settling, began: CFTimeInterval)?
+    private var settleLink: CADisplayLink?
+    /// The gesture under way: sideways (ours) or not (the list's under the pointer), and where it's got to.
+    private var gesture: (sideways: Bool, start: Double, at: Double)?
+    private var steps: [(time: TimeInterval, by: Double)] = []
+    private var lastNotch: TimeInterval = 0
+    private var wheel: Any?
+
+    private func layout() -> OpenListsLayout {
+        OpenListsLayout.make(width: canvas.bounds.width, lists: model.pages.count, detailAfter: detailAfter)
+    }
+
+    /// How far the row is scrolled.
+    private func offset(_ layout: OpenListsLayout) -> Double {
+        guard layout.scrolls else { return 0 }
+        return pulled ?? model.pages.firstIndex { $0 === leading }.map { layout.stops[$0] } ?? 0
+    }
+
+    private func rest(_ layout: OpenListsLayout, at stop: Double) {
+        pulled = nil
+        leading = layout.stops.firstIndex(of: stop).map { model.pages[$0] }
+    }
+
+    /// What was in use, and open, when the row last moved to show it.
+    private struct Shown: Equatable { var lists: [ObjectIdentifier], active: ObjectIdentifier, detail: Int? }
+    private var shown: Shown?
+
+    /// The list now in use comes into view, with its open to-do.
+    private func revealActive() {
+        let now = Shown(lists: model.pages.map(ObjectIdentifier.init), active: ObjectIdentifier(model.activePage), detail: detailAfter)
+        guard now != shown else { return }
+        let was = shown
+        // A click in a list that's partly past the edge: the row moves once the click is over, not under it.
+        if let was, was.lists == now.lists, was.detail == now.detail, NSEvent.pressedMouseButtons != 0 {
+            return Deferred.after(0.05, DispatchWorkItem { [weak self] in self?.move() })
+        }
+        shown = now
+        stopSettling()
+        let layout = layout(), active = model.pages.firstIndex { $0 === model.activePage } ?? 0
+        let at = was?.active == now.active ? detailAfter ?? active : active
+        rest(layout, at: layout.revealing(at, from: offset(layout)))
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        // The lists and the details scroll by themselves and keep every wheel event: the sideways ones are taken first.
+        guard wheel == nil else { return }
+        wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            MainActor.assumeIsolated { self?.takes(event) == true } ? nil : event
+        }
+    }
+
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        if let wheel { NSEvent.removeMonitor(wheel) }
+        wheel = nil
+        stopSettling()
+    }
+
+    /// Whether a scroll is the row's: sideways, over it, with more lists than fit.
+    private func takes(_ event: NSEvent) -> Bool {
+        guard event.window === view.window, several else { return false }
+        let starts = event.phase.contains(.began) || event.phase.contains(.mayBegin)
+        if starts { gesture = nil }
+        if event.phase.isEmpty, event.momentumPhase.isEmpty {
+            // A mouse's wheel, held with Shift.
+            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), over(event) else { return false }
+            if event.timestamp - lastNotch > 0.2 {
+                lastNotch = event.timestamp
+                step(forward: event.scrollingDeltaX < 0)
+            }
+            return true
+        }
+        if gesture == nil {
+            guard event.momentumPhase.isEmpty, event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 else { return false }
+            gesture = (abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) && over(event), 0, 0)
+            if gesture!.sideways { grab() }
+        }
+        guard gesture!.sideways else { return false }
+        // Let go: it comes to rest its own way.
+        guard event.momentumPhase.isEmpty else { return true }
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+            let since = event.timestamp - 0.08, recent = steps.filter { $0.time >= since }
+            letGo(speed: recent.count > 1 ? recent.reduce(0) { $0 + $1.by } / 0.08 : 0)
+        } else {
+            steps.append((event.timestamp, -event.scrollingDeltaX))
+            if steps.count > 20 { steps.removeFirst() }
+            pull(by: -event.scrollingDeltaX)
+        }
+        return true
+    }
+
+    private func over(_ event: NSEvent) -> Bool {
+        let layout = layout(), point = canvas.convert(event.locationInWindow, from: nil)
+        guard layout.scrolls, canvas.bounds.contains(point), let content = view.window?.contentView else { return false }
+        // A list's filter pills scroll sideways themselves when they don't fit.
+        var under = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+        while let view = under, view !== canvas {
+            if let strip = view as? SidewaysScrollView, let pills = strip.documentView, pills.frame.width > strip.contentSize.width { return false }
+            under = view.superview
+        }
+        return under != nil
+    }
+
+    /// A finger takes hold of the row, wherever it is on its way to.
+    func grab() {
+        if from != nil { arrive(moves) }
+        let layout = layout(), at = offset(layout)
+        stopSettling()
+        pulled = at
+        steps = []
+        let start = layout.stops.min { abs($0 - at) < abs($1 - at) } ?? 0
+        gesture = (true, start, at)
+    }
+
+    func pull(by distance: Double) {
+        guard gesture != nil else { return }
+        gesture!.at += distance
+        pulled = layout().pulled(to: gesture!.at)
+        place(at: 1)
+    }
+
+    func letGo(speed: Double) {
+        guard let held = gesture else { return }
+        // (What's left of the gesture still comes here: `gesture` stays until the next begins.)
+        let layout = layout()
+        settle(layout, at: layout.resting(from: held.start, at: held.at, speed: speed), speed: speed)
+    }
+
+    /// To the next list or the one before.
+    func step(forward: Bool) {
+        if from != nil { arrive(moves) }
+        let layout = layout(), at = settling?.0.to ?? offset(layout)
+        settle(layout, at: layout.step(forward, from: at), speed: 0)
+    }
+
+    private func settle(_ layout: OpenListsLayout, at stop: Double, speed: Double) {
+        let now = offset(layout)
+        settleLink?.invalidate()
+        settleLink = nil
+        settling = nil
+        guard now != stop, moving, view.window != nil else { return settled(layout, at: stop) }
+        pulled = now
+        settling = (Settling(from: now, to: stop, speed: speed), CACurrentMediaTime())
+        let link = canvas.displayLink(target: Ticker(self), selector: #selector(Ticker.settle))
+        link.add(to: .main, forMode: .common)
+        settleLink = link
+        // A window that isn't on screen gets no frames: it still comes to rest.
+        let mine = link
+        Deferred.after(1.2, DispatchWorkItem { [weak self] in
+            guard let self, settleLink === mine else { return }
+            settled(self.layout(), at: stop)
+        })
+    }
+
+    fileprivate func settleTick(_ now: CFTimeInterval) {
+        guard let (way, began) = settling else { return stopSettling() }
+        let t = max(0, now - began)
+        if way.rests(after: t) { return settled(layout(), at: way.to) }
+        pulled = way.offset(after: t)
+        place(at: 1)
+    }
+
+    private func settled(_ layout: OpenListsLayout, at stop: Double) {
+        settleLink?.invalidate()
+        settleLink = nil
+        settling = nil
+        // (The window may have another width by now.)
+        rest(layout, at: layout.stops.min { abs($0 - stop) < abs($1 - stop) } ?? 0)
+        place(at: 1)
+        let now = goal()
+        movedTo = (now.pages, now.detail)
+        useOneInView(self.layout())
+    }
+
+    private func stopSettling() {
+        settleLink?.invalidate()
+        settleLink = nil
+        if let to = settling?.0.to {
+            settling = nil
+            rest(layout(), at: to)
+        }
+    }
+
+    /// The list in use is off screen now: the first that's whole is, so that keys go to one you see.
+    /// Not while you have a to-do open or are typing in it.
+    private func useOneInView(_ layout: OpenListsLayout) {
+        let at = offset(layout), pages = pages
+        func whole(_ i: Int) -> Bool { layout.lists[i].x >= at && layout.lists[i].end <= at + layout.width }
+        guard layout.scrolls, let active = pages.firstIndex(where: { $0 === activeTasks }), !whole(active),
+              model.activePage.selectedTaskIDs.isEmpty, !holdsFocus(pages[active].view), let next = pages.indices.first(where: whole) else { return }
+        pages[next].model.activate()
+        if view.window?.firstResponder === pages[active].table { view.window?.makeFirstResponder(pages[next].table) }
+    }
+
+    /// Something is being typed in it.
+    private func holdsFocus(_ page: NSView) -> Bool {
+        guard let editor = view.window?.firstResponder as? NSText else { return false }
+        return editor.isDescendant(of: page)
+    }
+
+    /// To-dos dragged to the edge of the row: the next list there comes in, one at a time.
+    func dragged(over point: NSPoint) {
+        guard several else { return }
+        let x = canvas.convert(point, from: nil).x, now = ProcessInfo.processInfo.systemUptime
+        let side = x > canvas.bounds.width - OpenListsLayout.edge ? 1 : x < OpenListsLayout.edge ? -1 : 0
+        // (Asked again and again while a drag is over the lists: a pause means it's another drag.)
+        if side != edgeSide || now - edgeLast > 0.3 { (edgeSide, edgeSince) = (side, now) }
+        edgeLast = now
+        guard side != 0, now - edgeSince > 0.5 else { return }
+        edgeSince = now
+        step(forward: side > 0)
+    }
+    private var edgeSide = 0
+    private var edgeSince: TimeInterval = 0
+    private var edgeLast: TimeInterval = 0
+
+    // MARK: Where everything goes
+
     /// Where everything goes with these lists and details open.
     private func goal() -> (pages: [Pose], detail: Pose?, covers: Bool) {
         let size = canvas.bounds.size
@@ -165,9 +390,8 @@ final class ListPagesViewController: NSViewController {
         // Under the toolbar as the list's own header is when the sidebar is hidden.
         let gap = CGFloat(OpenListsLayout.gap), top = max(gap, fullTop - TaskListViewController.titleInRow + gap)
         let height = max(0, size.height - top - gap)
-        let active = model.pages.firstIndex { $0 === model.activePage } ?? 0
-        let layout = OpenListsLayout.make(width: size.width, lists: model.pages.count, active: active, detailAfter: detailAfter)
-        func pose(_ place: OpenListsLayout.Place) -> Pose { Pose(frame: NSRect(x: place.x, y: top, width: max(0, place.width), height: height), card: 1, alpha: place.shown ? 1 : 0) }
+        let layout = layout(), scrolled = offset(layout)
+        func pose(_ place: OpenListsLayout.Place) -> Pose { Pose(frame: NSRect(x: place.x - scrolled, y: top, width: max(0, place.width), height: height), card: 1) }
         return (layout.lists.map(pose), layout.detail.map(pose), layout.detailCovers)
     }
 
@@ -176,13 +400,15 @@ final class ListPagesViewController: NSViewController {
     func place(at p: CGFloat) {
         guard canvas.bounds.width > 0 else { return }
         progress = p
-        let goal = goal(), many = model.pages.count > 2, top = fullTop
+        let goal = goal(), many = model.pages.count > 2, top = fullTop, room = canvas.bounds.width
+        // Lists that just opened come in from the right together, at the widths they will have.
+        let opening = from.map { from in zip(pages, goal.pages).filter { from[ObjectIdentifier($0.0.model)] == nil }.map(\.1.frame.minX).min() ?? 0 } ?? 0
         for (page, end) in zip(pages, goal.pages) {
-            // A list that just opened comes in from the right, at the width it will have.
-            let start = from.map { $0[ObjectIdentifier(page.model)] ?? Pose(frame: end.frame.offsetBy(dx: canvas.bounds.width - end.frame.minX + 24, dy: 0), card: 1) }
+            let start = from.map { $0[ObjectIdentifier(page.model)] ?? Pose(frame: end.frame.offsetBy(dx: max(0, room - opening) + 24, dy: 0), card: 1) }
             let pose = start?.toward(end, p) ?? end
             show(page.view, pose)
-            page.view.isHidden = p >= 1 && end.alpha == 0
+            // Past the edge there's nothing to draw. (What's being typed there goes on: a hidden view loses the keys.)
+            page.view.isHidden = (pose.frame.maxX <= 0 || pose.frame.minX >= room) && !holdsFocus(page.view)
             page.place(card: pose.card, tight: many, fullTop: top)
         }
         for closed in leaving { closed.view.alphaValue = 1 - min(1, p * 1.6) }
@@ -299,6 +525,7 @@ final class ListPagesViewController: NSViewController {
             view.superview?.layoutSubtreeIfNeeded()
         }
         if let at = detailAfter { put(detail(of: model.pages[at])) } else if endsInPane { put(firstDetail) }
+        if several { revealActive() } else { shown = nil; stopSettling(); pulled = nil; leading = nil }
         let end = goal()
         let same = movedTo.map { $0.pages == end.pages && $0.detail == end.detail } ?? false
         movedTo = (end.pages, end.detail)
@@ -331,6 +558,10 @@ final class ListPagesViewController: NSViewController {
             guard t < 1 else { return pages.arrive(pages.moves) }
             pages.place(at: ListPagesViewController.ease(t))
             pages.canvas.layoutSubtreeIfNeeded()
+        }
+        @objc @MainActor func settle(_ link: CADisplayLink) {
+            guard let pages else { return link.invalidate() }
+            pages.settleTick(link.targetTimestamp)
         }
     }
 

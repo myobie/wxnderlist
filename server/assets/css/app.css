@@ -1435,8 +1435,9 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 
 /* ── Lists side by side ───────────────────────────────────────────────
    One list: its page fills the room beside the sidebar. Several (data-lists): each is a card on
-   the darker ground, with the open to-do after the list it's in (data-at). Pages that don't fit
-   are left out, those furthest from the one in use first (data-out). Motion: assets/js/pages.js. */
+   the darker ground, with the open to-do after the list it's in (data-at). They share the room; when
+   they'd be too narrow, the row scrolls and always rests with a page at the left edge. How wide they
+   are (--list, --detail) and motion: assets/js/pages.js. */
 .wx-pages { display: contents; }
 #pages-leaving { display: contents; }
 /* Not on a phone (below): there it's one list at a time, the first. */
@@ -1444,18 +1445,26 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-pane { display: block; }
 .wx-app .wx-pages[data-lists] .wx-detail .wx-back { display: none; }
 .wx-pane-page { min-height: 100%; }
-.wx-pages[data-lists] { grid-column: 2 / -1; grid-row: 1; display: flex; gap: 16px; min-width: 0; height: 100vh; height: 100dvh; padding: 16px; background: var(--bg-sunken); overflow: hidden; }
-.wx-pages[data-lists] > .wx-main { flex: 1 1 0; min-width: 0; padding: 14px 20px 0; border-radius: 16px; }
-.wx-pages[data-lists="3"] > .wx-main { padding: 14px 12px 0; }
-.wx-pages[data-lists] > .wx-detail { flex: 0 0 clamp(300px, 30%, 520px); width: auto; height: auto; min-height: 0; padding: 0; background: none; }
+.wx-pages[data-lists] { grid-column: 2 / -1; grid-row: 1; display: flex; gap: 16px; min-width: 0; height: 100vh; height: 100dvh; padding: 16px; background: var(--bg-sunken); overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding: 16px; scrollbar-width: none; }
+.wx-pages[data-lists]::-webkit-scrollbar { display: none; }
+.wx-pages[data-lists] > .wx-main { flex: 1 0 var(--list, 280px); min-width: 0; padding: 14px 20px 0; border-radius: 16px; scroll-snap-align: start; }
+.wx-pages[data-lists]:not([data-lists="2"]) > .wx-main { padding: 14px 12px 0; }
+.wx-pages[data-lists] > .wx-detail { flex: 0 0 var(--detail, 300px); scroll-snap-align: start; width: auto; height: auto; min-height: 0; padding: 0; background: none; }
 /* The pages that close, drawn where they were while they fade. */
 .wx-pages.wx-leaving { position: fixed; top: 0; left: 0; width: 0; height: 0; padding: 0; background: none; overflow: visible; pointer-events: none; }
-.wx-pages > main { order: 0; }
-.wx-pages > .wx-pane { order: 2; }
-.wx-pages > .wx-pane ~ .wx-pane { order: 4; }
-.wx-pages[data-at="0"] > .wx-detail { order: 1; }
-.wx-pages[data-at="1"] > .wx-detail { order: 3; }
-.wx-pages[data-at="2"] > .wx-detail { order: 5; }
+/* The open to-do goes after its list: the panes further on go after it. */
+.wx-pages[data-at] > .wx-detail { order: 1; }
+.wx-pages[data-at="0"] > .wx-pane:nth-of-type(n+1),
+.wx-pages[data-at="1"] > .wx-pane:nth-of-type(n+2),
+.wx-pages[data-at="2"] > .wx-pane:nth-of-type(n+3),
+.wx-pages[data-at="3"] > .wx-pane:nth-of-type(n+4),
+.wx-pages[data-at="4"] > .wx-pane:nth-of-type(n+5),
+.wx-pages[data-at="5"] > .wx-pane:nth-of-type(n+6),
+.wx-pages[data-at="6"] > .wx-pane:nth-of-type(n+7),
+.wx-pages[data-at="7"] > .wx-pane:nth-of-type(n+8),
+.wx-pages[data-at="8"] > .wx-pane:nth-of-type(n+9),
+.wx-pages[data-at="9"] > .wx-pane:nth-of-type(n+10),
+.wx-pages[data-at="10"] > .wx-pane:nth-of-type(n+11) { order: 2; }
 /* Sharing is in the ⋯ menu when several are open. */
 .wx-pages[data-lists] .wx-share { display: none; }
 /* Titles on one line, so the lists' rows start level. */
@@ -1466,28 +1475,6 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app > .wx-pages[data-lists] ~ .wx-toasts { grid-column: 2 / -1; }
 /* A drag from another list, over one whose order isn't ours to change: it goes in as a whole. */
 .wx-main .wx-drop-list { outline: 2px solid var(--link); outline-offset: 4px; border-radius: 10px; }
-/* Three lists beside the sidebar; three and a to-do beside it, then without it (under 1024 it makes room). */
-@media (max-width: 943px) {
-  .wx-app:not(.wx-no-sidebar) > .wx-pages[data-lists="3"]:not([data-at])[data-out^="0"] > main,
-  .wx-app:not(.wx-no-sidebar) > .wx-pages[data-lists="3"]:not([data-at])[data-out^="1"] > main + .wx-pane,
-  .wx-app:not(.wx-no-sidebar) > .wx-pages[data-lists="3"]:not([data-at])[data-out^="2"] > .wx-pane ~ .wx-pane { display: none; }
-}
-@media (min-width: 1024px) and (max-width: 1259px) {
-  .wx-app:not(.wx-no-sidebar) > .wx-pages[data-lists="3"][data-at][data-out^="0"] > main,
-  .wx-app:not(.wx-no-sidebar) > .wx-pages[data-lists="3"][data-at][data-out^="1"] > main + .wx-pane,
-  .wx-app:not(.wx-no-sidebar) > .wx-pages[data-lists="3"][data-at][data-out^="2"] > .wx-pane ~ .wx-pane { display: none; }
-}
-@media (max-width: 1009px) {
-  .wx-pages[data-lists="3"][data-at][data-out^="0"] > main,
-  .wx-pages[data-lists="3"][data-at][data-out^="1"] > main + .wx-pane,
-  .wx-pages[data-lists="3"][data-at][data-out^="2"] > .wx-pane ~ .wx-pane { display: none; }
-}
-/* One list and its to-do. */
-@media (max-width: 783px) {
-  .wx-pages[data-lists][data-at][data-out$="0"] > main,
-  .wx-pages[data-lists][data-at][data-out$="1"] > main + .wx-pane,
-  .wx-pages[data-lists][data-at][data-out$="2"] > .wx-pane ~ .wx-pane { display: none; }
-}
 }
 
 /* ── On a phone ─────────────────────────────────────────────────────────────

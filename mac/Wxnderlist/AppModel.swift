@@ -188,6 +188,17 @@ final class AppModel {
     /// Opens a list on its own, as a click in the sidebar does. One that's open already stays as it is.
     func openOnly(_ selection: Selection) { change(selection) { $0.only(selection) } }
 
+    /// A folder's lists, side by side (an Option click on it).
+    func openAll(_ selections: [Selection]) {
+        guard let first = selections.first else { return }
+        guard var lists = openLists else {
+            windowModel.selection = first
+            return windowModel.arrange(OpenLists(first, beside: Array(selections.dropFirst())), usingFirst: true)
+        }
+        lists.all(selections)
+        windowModel.arrange(lists, usingFirst: true)
+    }
+
     /// Opens a list beside the others, or closes it (a Shift or Command click).
     func toggleBeside(_ selection: Selection) { change(selection) { $0.toggle(selection) } }
 
@@ -221,7 +232,8 @@ final class AppModel {
     }
 
     /// Shows these lists. Those that stay open keep their model, and so what's selected, filtered and scrolled.
-    func arrange(_ lists: OpenLists<Selection>, remembered: Bool = true) {
+    /// The one in use then is what was just added, on the right, or the first.
+    func arrange(_ lists: OpenLists<Selection>, remembered: Bool = true, usingFirst: Bool = false) {
         guard let selection, let now = openLists, now != lists else { return }
         // One list for another: as ever.
         if beside.isEmpty, lists.beside.isEmpty { return self.selection = lists.first }
@@ -248,7 +260,7 @@ final class AppModel {
             takingOver = nil
         }
         for page in had where !beside.contains(where: { $0 === page }) { page.leave() }
-        if let added { lastActive = added }
+        if usingFirst { lastActive = self } else if let added { lastActive = added }
         openListsChanged()
     }
 
@@ -276,8 +288,7 @@ final class AppModel {
         let open = saved.compactMap(Selection.init(saved:)).filter(exists)
         guard let first = open.first else { return }
         selection = first
-        arrange(OpenLists(first, beside: Array(open.dropFirst())), remembered: false)
-        lastActive = self
+        arrange(OpenLists(first, beside: Array(open.dropFirst())), remembered: false, usingFirst: true)
     }
 
     /// Closes the open lists that are gone. True when the window still has one.
