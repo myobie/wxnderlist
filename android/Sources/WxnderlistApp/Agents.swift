@@ -67,36 +67,6 @@ struct AgentsScreen: View {
         }
     }
 
-    /// Its lists and folders, each with an ×, then + and a menu of where it could be. Both ask first.
-    @ViewBuilder func places(_ agent: Agent) -> some View {
-        let on = (try? session.store.places(ofAgent: agent.id, me: session.me)) ?? []
-        let free = (try? session.store.placesToAdd(agent: agent.id, me: session.me)) ?? []
-        Section {
-            if on.isEmpty { Text(AgentSetup.nowhere) }
-            ForEach(on) { place in
-                HStack(spacing: 12) {
-                    Text(place.title).lineLimit(1)
-                    Spacer()
-                    Button { changing = place } label: { Image(systemName: "xmark").foregroundStyle(.secondary) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Remove \(agent.name) from \(place.title)"))
-                }
-            }
-            if free.isEmpty {
-                Text(AgentSetup.nothingToAdd).foregroundStyle(.secondary)
-            } else {
-                Menu {
-                    ForEach(free) { place in Button(place.title) { changing = place } }
-                } label: { Text(AgentSetup.addPlace + "…") }
-            }
-        } header: {
-            Text(AgentSetup.places)
-        } footer: {
-            Text(AgentSetup.placesNote)
-        }
-        .themedRow(session)
-    }
-
     func act(_ work: @escaping () async throws -> Void) {
         Task {
             do { try await work(); await load() } catch { problem = UserFacingError.words(for: error) }
@@ -223,6 +193,36 @@ struct AgentScreen: View {
     @State var changing: AgentPlace?
     @State var revoking: Agent.SignIn?
     @Environment(\.dismiss) var dismiss
+
+    /// Its lists and folders, each with an ×, then + and a menu of where it could be. Both ask first.
+    @ViewBuilder func places(_ agent: Agent) -> some View {
+        let on = (try? session.store.places(ofAgent: agent.id, me: session.me)) ?? []
+        let free = (try? session.store.placesToAdd(agent: agent.id, me: session.me)) ?? []
+        Section {
+            if on.isEmpty { Text(AgentSetup.nowhere) }
+            ForEach(on) { place in
+                HStack(spacing: 12) {
+                    Text(place.title).lineLimit(1)
+                    Spacer()
+                    Button { changing = place } label: { Image(systemName: "xmark").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Remove \(agent.name) from \(place.title)"))
+                }
+            }
+            if free.isEmpty {
+                Text(AgentSetup.nothingToAdd).foregroundStyle(.secondary)
+            } else {
+                Menu {
+                    ForEach(free) { place in Button(place.title) { changing = place } }
+                } label: { Text(AgentSetup.addPlace + "…") }
+            }
+        } header: {
+            Text(AgentSetup.places)
+        } footer: {
+            Text(AgentSetup.placesNote)
+        }
+        .themedRow(session)
+    }
 
     var body: some View {
         let _ = session.version

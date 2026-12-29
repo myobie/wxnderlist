@@ -398,6 +398,8 @@ struct ShareAddLabel: View {
             // Not .primary: in a menu or a button that's a shade of its tint.
             Text(title).foregroundStyle(Color.primary)
         }
+        // The whole row takes the tap (a menu is only as wide as its label).
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
     }
 }
 

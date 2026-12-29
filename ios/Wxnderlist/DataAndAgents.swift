@@ -607,7 +607,7 @@ struct AgentView: View {
             Menu {
                 Section { ForEach(free.filter(\.isFolder)) { p in Button(p.title) { pane.session.ask(.addTo(p), agent.id) } } }
                 Section { ForEach(free.filter { !$0.isFolder }) { p in Button(p.title) { pane.session.ask(.addTo(p), agent.id) } } }
-            } label: { Label(free.isEmpty ? AgentSetup.nothingToAdd : AgentSetup.addPlace, icon: "plus").frame(maxWidth: .infinity, alignment: .leading) }
+            } label: { Label(free.isEmpty ? AgentSetup.nothingToAdd : AgentSetup.addPlace, icon: "plus").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                 .disabled(free.isEmpty)
                 .accessibilityIdentifier("agent-add-place")
             switch confirming {
