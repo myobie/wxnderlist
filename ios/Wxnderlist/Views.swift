@@ -1250,6 +1250,8 @@ struct TasksView: View {
     @State private var addMode = ListChat.AddMode.auto
     /// How wide an iPad's name row is: what's new in the chat shows in what the name and the people leave.
     @State private var titleRowWidth: CGFloat = 0
+    /// How wide its people and its ⋯ are.
+    @State private var titleControls: CGFloat = 0
     /// The add field's words, as a to-do's.
     private var newTask: String {
         get { typed.text }
@@ -1646,17 +1648,21 @@ struct TasksView: View {
             HStack(spacing: 10) {
             if splitNavigation, let list = glanceList {
                 // What's new in its chat, in what the name leaves: its words only with room for a few.
-                let taken = TitleRowLayout.width(of: titleDraft ?? title) + 28 + CGFloat(min(people?.count ?? 0, 4)) * 26 + 70
+                let room = TitleRowLayout.room(in: titleRowWidth, title: TitleRowLayout.width(of: titleDraft ?? title), controls: titleControls,
+                                               leading: showLists == nil ? 0 : PaneButton.size, windowButtons: windowButtons)
                 ChatGlanceReader(listID: list) { glance in
-                    if let glance { ChatGlanceView(listID: list, glance: glance, swatch: swatch, pill: min(380, titleRowWidth - taken)).transition(.opacity) }
+                    if let glance { ChatGlanceView(listID: list, glance: glance, swatch: swatch, pill: min(380, room)).transition(.opacity) }
                 }
             }
-            if let people {
-                // Who's on it; a tap opens the sharing sheet.
-                PeopleButton(list: mixedList?.id, people: people, swatch: swatch)
-                .modifier(HiddenInOverview())
+            HStack(spacing: 10) {
+                if let people {
+                    // Who's on it; a tap opens the list's chat, or the sharing sheet.
+                    PeopleButton(list: mixedList?.id, people: people, swatch: swatch)
+                    .modifier(HiddenInOverview())
+                }
+                if splitNavigation, hasListMenu { ListOptionsMenu(selection: selection, swatch: swatch) }
             }
-            if splitNavigation, hasListMenu { ListOptionsMenu(selection: selection, swatch: swatch) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleControls = $0 }
             }
             if let showLists {
                 Button { showLists.run() } label: { Image(icon: "sidebar.left").modifier(PaneButton()) }
@@ -2497,6 +2503,14 @@ struct TitleRowLayout: Layout {
         let base = UIFont.preferredFont(forTextStyle: .largeTitle)
         let font = base.fontDescriptor.withSymbolicTraits(.traitBold).map { UIFont(descriptor: $0, size: 0) } ?? base
         return ceil((title as NSString).size(withAttributes: [.font: font]).width) + 4
+    }
+
+    /// The room for the chat's pill (10 before the controls): it never moves the name to another line.
+    static func room(in width: CGFloat, title: CGFloat, controls: CGFloat, leading: CGFloat, windowButtons: PadPanes.WindowButtons) -> CGFloat {
+        let under = windowButtons.width > 0, gap: CGFloat = under ? 8 : 12
+        let before = leading > 0 && !under ? leading + gap : 0, left = width - before - title - controls - gap
+        // The name has a line of its own already: all beside the controls is free.
+        return max(0, (left >= 0 ? left : width - (under ? windowButtons.width + leading : before) - controls - gap) - 10)
     }
 
     private struct Measured {
