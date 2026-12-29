@@ -300,8 +300,13 @@ struct ChatPaneTests {
             }
         }
         for c in try #require(bubbles["corners"]?.arrayValue) {
-            let corners = ChatBubbles.corners(width: number(c["width"]) ?? 0, above: number(c["above"]), below: number(c["below"]))
-            #expect([corners.nearTop, corners.nearBottom, corners.farTop, corners.farBottom] == (c["corners"]?.arrayValue ?? []).compactMap(number), "\(c["name"]?.stringValue ?? "")")
+            let wanted = (c["corners"]?.arrayValue ?? []).compactMap(number)
+            // The same corners are tight on every device, each in its own size (the cases are the Mac's).
+            for sizes in [ChatBubbles.mac, ChatBubbles.phone] {
+                let corners = ChatBubbles.corners(width: number(c["width"]) ?? 0, above: number(c["above"]), below: number(c["below"]), sizes)
+                #expect([corners.nearTop, corners.nearBottom, corners.farTop, corners.farBottom]
+                    == wanted.map { $0 == ChatBubbles.mac.corner ? sizes.corner : sizes.joinedCorner }, "\(c["name"]?.stringValue ?? "")")
+            }
         }
         for c in try #require(bubbles["max_width"]?.arrayValue).compactMap(\.arrayValue) {
             #expect(ChatBubbles.maxWidth(chat: number(c[0]) ?? 0) == number(c[1]))

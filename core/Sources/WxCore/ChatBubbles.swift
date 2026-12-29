@@ -4,11 +4,23 @@ import Foundation
 /// The same on every client: fixtures/list_chat.json, `bubbles`. (Your own bubble's colour is
 /// `ColorTemplate.myBubble`.)
 public enum ChatBubbles {
-    /// Space inside a bubble, left and right, above and below.
-    public static let padX = 10.0, padY = 6.0
-    public static let corner = 12.0, joinedCorner = 6.0
-    /// Between bubbles of one run, and between runs (who and when shows in there).
-    public static let joinedGap = 3.0, gap = 18.0
+    /// How big they are on a kind of device; everything else about them is the same.
+    public struct Sizes: Equatable, Sendable {
+        /// The message's text, and from line to line of it.
+        public let text, line: Double
+        /// Space inside a bubble, left and right, above and below.
+        public let padX, padY: Double
+        public let corner, joinedCorner: Double
+        /// Between bubbles of one run, and between runs (who and when shows in there).
+        public let joinedGap, gap: Double
+        public let faceSize: Double
+        /// Between a face and the bubble it's beside.
+        public let faceGap: Double
+    }
+
+    public static let mac = Sizes(text: DetailDesign.commentText, line: DetailDesign.commentLine, padX: 10, padY: 6, corner: 12, joinedCorner: 6, joinedGap: 3, gap: 18, faceSize: 20, faceGap: 4)
+    /// iPhone and iPad.
+    public static let phone = Sizes(text: 16, line: 22, padX: 12.5, padY: 7.5, corner: 15, joinedCorner: 7.5, joinedGap: 4, gap: 22, faceSize: 25, faceGap: 5)
 
     // MARK: Runs
 
@@ -44,9 +56,9 @@ public enum ChatBubbles {
     /// Tighter corners where a bubble is joined to the one above or below in its run (their widths; nil: none).
     /// The far corner of a wider one meets nothing, so it stays round. At the bottom, on the
     /// author's side, it's always tight.
-    public static func corners(width: Double, above: Double?, below: Double?) -> Corners {
-        func far(_ other: Double?) -> Double { other.map { width <= $0 + 1 } == true ? joinedCorner : corner }
-        return Corners(nearTop: above == nil ? corner : joinedCorner, nearBottom: joinedCorner, farTop: far(above), farBottom: far(below))
+    public static func corners(width: Double, above: Double?, below: Double?, _ sizes: Sizes) -> Corners {
+        func far(_ other: Double?) -> Double { other.map { width <= $0 + 1 } == true ? sizes.joinedCorner : sizes.corner }
+        return Corners(nearTop: above == nil ? sizes.corner : sizes.joinedCorner, nearBottom: sizes.joinedCorner, farTop: far(above), farBottom: far(below))
     }
 
     // MARK: The face
@@ -59,10 +71,10 @@ public enum ChatBubbles {
         case firstLine = "first_line"
 
         /// How far in the bubbles start.
-        public var indent: Double {
+        public func indent(_ sizes: Sizes) -> Double {
             switch self {
-            case .beside: ChatBubbles.faceSize + ChatBubbles.faceGap
-            case .firstLine: ChatBubbles.faceSize - 4
+            case .beside: sizes.faceSize + sizes.faceGap
+            case .firstLine: sizes.faceSize - 4
             }
         }
 
@@ -72,14 +84,13 @@ public enum ChatBubbles {
         public func isOn(_ place: Place) -> Bool { self == .beside ? place.isLast : place.isFirst }
     }
 
-    public static let faceSize = 20.0
-    /// Between a face and the bubble it's beside.
-    public static let faceGap = 4.0
     /// The one the apps draw.
     public static let face = Face.beside
 
     // MARK: Width
 
+    /// What a bubble always leaves free of the chat's width.
+    public static let margin = 72.0
     /// The widest a bubble gets in a chat this wide: a long answer never takes the full width.
-    public static func maxWidth(chat: Double) -> Double { max(120, chat - 72) }
+    public static func maxWidth(chat: Double) -> Double { max(120, chat - margin) }
 }

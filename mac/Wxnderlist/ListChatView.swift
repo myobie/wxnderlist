@@ -68,7 +68,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
         content.orientation = .vertical
         content.alignment = .leading
-        content.spacing = ChatBubbles.gap
+        content.spacing = ChatBubbles.mac.gap
         // (Below the last there's room for who and when.)
         content.edgeInsets = NSEdgeInsets(top: Self.headerBelow, left: Self.side, bottom: 16, right: Self.side)
         scroll.automaticallyAdjustsContentInsets = false
@@ -250,7 +250,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         places = ChatBubbles.places(pane.messages.map(\.authorID) + pane.statuses.map(\.id))
         for (i, view) in views.enumerated() {
             view.place(places[i], face: face)
-            content.setCustomSpacing(places[i].isLast ? ChatBubbles.gap : ChatBubbles.joinedGap, after: view)
+            content.setCustomSpacing(places[i].isLast ? ChatBubbles.mac.gap : ChatBubbles.mac.joinedGap, after: view)
             // The run's face looks as its agent does: at work or not, wherever in the run it is.
             let status = pane.statuses.first { $0.id == view.avatar.userID && lines[$0.id] === views[run(of: i).upperBound] }
             view.avatar.agentTaskID = pane.listID
@@ -288,7 +288,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         let widths = views.map { $0.fit(most) }
         for (i, view) in views.enumerated() {
             view.setWidth(widths[i])
-            view.corners = ChatBubbles.corners(width: widths[i], above: places[i].isFirst ? nil : widths[i - 1], below: places[i].isLast ? nil : widths[i + 1])
+            view.corners = ChatBubbles.corners(width: widths[i], above: places[i].isFirst ? nil : widths[i - 1], below: places[i].isLast ? nil : widths[i + 1], ChatBubbles.mac)
         }
     }
 

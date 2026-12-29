@@ -260,7 +260,7 @@ import Testing
             let picture = faced.avatar.convert(faced.avatar.bounds, to: chat)
             #expect(mine.maxX == chat.well.frame.maxX)
             #expect(picture.minX == chat.well.frame.minX && hidden.avatar.isHidden && all[2].avatar.isHidden)
-            #expect(short.minX == picture.minX + face.indent && long.minX == short.minX)
+            #expect(short.minX == picture.minX + face.indent(ChatBubbles.mac) && long.minX == short.minX)
             #expect(long.width <= ChatBubbles.maxWidth(chat: chat.bounds.width) && short.width < long.width)
             #expect(all[1].frame.minY - all[0].frame.maxY == 3 && all[2].frame.minY - all[1].frame.maxY == 18)
             #expect(short.height == 31 && long.height > 31)
@@ -304,7 +304,7 @@ import Testing
         for row in rows {
             let words = row.text.stringValue, cell = try #require(row.text.cell)
             func height(_ width: CGFloat) -> CGFloat { cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 9999)).height }
-            let most = ChatBubbles.maxWidth(chat: chat.bounds.width) - 2 * ChatBubbles.padX + 4
+            let most = ChatBubbles.maxWidth(chat: chat.bounds.width) - 2 * ChatBubbles.mac.padX + 4
             #expect(row.text.frame.height == height(most) && height(row.text.frame.width) == height(most), "\(words)")
             #expect(row.bubble.frame.height == row.text.frame.height + 12 && row.bubble.frame.width <= ChatBubbles.maxWidth(chat: chat.bounds.width), "\(words)")
             #expect(row.contextMenu().items.map(\.title) == ["Copy Text"] && row.text.menu(for: NSEvent())?.items.map(\.title) == ["Copy Text"])

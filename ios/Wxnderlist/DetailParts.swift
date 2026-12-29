@@ -233,7 +233,7 @@ struct DetailComment: View {
                 .measured("comment-avatar")
             VStack(alignment: .leading, spacing: D.commentMetaGap) {
                 // Links (open in the browser) and inline Markdown: WxCore's CommentText, as on every client.
-                Text(CommentText.attributed(comment.text))
+                Text(CommentText.attributed(session.store.titled(comment.text)))
                     .font(DetailFont.font(D.commentText))
                     .tint(swatch.link)
                     .lineSpacing(DetailFont.lineSpacing(D.commentText, line: D.commentLine))
@@ -249,6 +249,7 @@ struct DetailComment: View {
                     .accessibilityLabel(D.commentMeta(author: who.spoken, time: time, edited: comment.editedAt != nil))
             }
         }
+        .modifier(OpensLinks())
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10, style: .continuous).inset(by: -6))
         .contextMenu {
             Button { UIPasteboard.general.string = comment.text } label: { Label("Copy Text", icon: "doc.on.doc") }
@@ -288,7 +289,7 @@ struct LatestCommentBubble: View {
                 HStack(spacing: 10) {
                     AvatarView(userID: latest.authorID, size: inCard ? PadPanes.cardBubbleEnd : D.bubbleAvatar, initialSize: 13)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(CommentText.plain(latest.text).replacingOccurrences(of: "\n", with: " "))
+                        Text(CommentText.plain(session.store.titled(latest.text)).replacingOccurrences(of: "\n", with: " "))
                             .font(DetailFont.font(D.bubbleText)).foregroundStyle(swatch.fgPrimary).lineLimit(1)
                         let who = session.member(latest.authorID)
                         Text("\(who.text(ownerColor: swatch.fgTertiary))\(D.commentMeta(author: "", time: time, edited: false))")
@@ -310,7 +311,7 @@ struct LatestCommentBubble: View {
                 .navGlass(Capsule(), swatch: swatch)
             }
             .buttonStyle(PressScale())
-            .accessibilityLabel("\(count) comments. Newest: \(CommentText.plain(latest.text))")
+            .accessibilityLabel("\(count) comments. Newest: \(CommentText.plain(session.store.titled(latest.text)))")
         }
         .measured("bubble", global: true)
     }

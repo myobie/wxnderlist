@@ -411,7 +411,7 @@ struct QueryTextField: UIViewRepresentable {
 
     func updateUIView(_ field: Field, context: Context) {
         context.coordinator.parent = self
-        let font = AddTextField.font(swatch.appearance.font.design)
+        let font = WritingField.font(swatch.appearance.font.design)
         if field.font != font { field.font = font }
         field.textColor = UIColor(swatch.fgPrimary)
         field.tintColor = UIColor(swatch.link)
