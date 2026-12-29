@@ -65,6 +65,8 @@ public enum ReportTarget: Sendable, Equatable {
     /// An invitation to a shared folder (its folder membership's id).
     case folderInvitation(String)
     case comment(String)
+    /// A message in a list's chat.
+    case message(String)
     /// A person (their user id).
     case person(String)
 
@@ -73,6 +75,7 @@ public enum ReportTarget: Sendable, Equatable {
         case .listInvitation(let id): ["kind": "invitation", "list_membership_id": .string(id)]
         case .folderInvitation(let id): ["kind": "invitation", "folder_membership_id": .string(id)]
         case .comment(let id): ["kind": "comment", "comment_id": .string(id)]
+        case .message(let id): ["kind": "message", "message_id": .string(id)]
         case .person(let id): ["kind": "person", "user_id": .string(id)]
         }
     }
@@ -146,7 +149,7 @@ extension SyncEngine {
         try store.write { db in _ = try BlockRecord.deleteOne(db, key: block.id) }
     }
 
-    /// Reports an invitation, a comment or a person to the people who run the server, with an
+    /// Reports an invitation, a comment, a message or a person to the people who run the server, with an
     /// optional note. `alsoBlock` blocks the person reported (for an invitation, who sent it).
     @discardableResult
     public func report(_ target: ReportTarget, note: String = "", alsoBlock: Bool = false) async throws -> ReportResult {

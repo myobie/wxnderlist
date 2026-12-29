@@ -4,10 +4,10 @@ import Foundation
 /// the web's `WxWeb.Reporting`): what's being reported, who it's about, and every sentence the
 /// dialog says. The apps draw it; what it says and when it's offered is decided here.
 public struct ReportPrompt: Sendable, Equatable {
-    public enum What: String, Sendable { case invitation, comment, person }
+    public enum What: String, Sendable { case invitation, comment, message, person }
 
     public let target: ReportTarget
-    /// Who's reported (and blocked with "Also block"): the inviter, the comment's author, or the person.
+    /// Who's reported (and blocked with "Also block"): the inviter, the comment's or message's author, or the person.
     public let personID: String
     public let name: String
     /// Blocked already: no "Also block" and no "Block without reporting".
@@ -39,6 +39,11 @@ public struct ReportPrompt: Sendable, Equatable {
         make(.comment(c.id), c.authorID, store: store, me: me)
     }
 
+    /// Someone else's message in a list's chat (nil for your own).
+    public static func message(_ m: MessageRecord, store: Store, me: String) -> ReportPrompt? {
+        make(.message(m.id), m.authorID, store: store, me: me)
+    }
+
     /// A person (nil for yourself).
     public static func person(_ userID: String, store: Store, me: String) -> ReportPrompt? {
         make(.person(userID), userID, store: store, me: me)
@@ -55,18 +60,26 @@ public struct ReportPrompt: Sendable, Equatable {
         switch target {
         case .listInvitation, .folderInvitation: .invitation
         case .comment: .comment
+        case .message: .message
         case .person: .person
         }
     }
 
     /// The menu item that opens it.
-    public var menuTitle: String { what == .comment ? "Report Comment…" : "Report or Block…" }
-    public var title: String { what == .comment ? "Report Comment" : "Report or Block" }
+    public var menuTitle: String { title + "…" }
+    public var title: String {
+        switch what {
+        case .comment: "Report Comment"
+        case .message: "Report Message"
+        case .invitation, .person: "Report or Block"
+        }
+    }
 
     public var intro: String {
         switch what {
         case .invitation: "Report this invitation from \(name) to the people who run Wxnderlist?"
         case .comment: "Report this comment by \(name) to the people who run Wxnderlist?"
+        case .message: "Report this message by \(name) to the people who run Wxnderlist?"
         case .person: "Report \(name) to the people who run Wxnderlist?"
         }
     }
@@ -75,6 +88,7 @@ public struct ReportPrompt: Sendable, Equatable {
         let what = switch self.what {
         case .invitation: "the list or folder's name"
         case .comment: "the comment"
+        case .message: "the message"
         case .person: "when you report"
         }
         return "We'll see who you are, who you're reporting, \(what) and your note. They won't know you reported them."

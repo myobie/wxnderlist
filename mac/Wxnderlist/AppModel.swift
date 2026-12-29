@@ -549,7 +549,6 @@ final class AppModel {
 
     /// Sends a message. One that can't be sent goes back in the field, and the reason is shown.
     func sendMessage(_ text: String, to listID: String) {
-        setChatDraft("", listID)
         var sent = false
         perform({ engine in _ = try await engine.addMessage(toList: listID, text: text); await MainActor.run { sent = true } },
                 then: { [weak self] in if !sent { self?.putBack(text, in: listID) } })

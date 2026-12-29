@@ -337,8 +337,25 @@ import Testing
             let most = ChatBubbles.maxWidth(chat: chat.bounds.width) - 2 * ChatBubbles.mac.padX + 4
             #expect(row.text.frame.height == height(most) && height(row.text.frame.width) == height(most), "\(words)")
             #expect(row.bubble.frame.height == row.text.frame.height + 12 && row.bubble.frame.width <= ChatBubbles.maxWidth(chat: chat.bounds.width), "\(words)")
-            #expect(row.contextMenu().items.map(\.title) == ["Copy Text"] && row.text.menu(for: NSEvent())?.items.map(\.title) == ["Copy Text"])
         }
+    }
+
+    /// Yours can be deleted while you may write, someone else's reported, from the bubble and from its text.
+    @Test func aMessagesMenu() async throws {
+        let wood = try await model.engine.createTask(listID: list, title: "Buy firewood").id
+        try says("ann", "I’ll do wx://task/\(wood)", ago: 30)
+        try says("ben", "Thanks", ago: 20)
+        model.chatOpen = true
+        await turn()
+        func menus() -> [[String]] { chat.bubbles.compactMap { ($0 as? ChatMessageView)?.contextMenu().items.map(\.title) } }
+        #expect(menus() == [["Copy Text", "Delete Message"], ["Copy Text", "", "Report Message…"]])
+        let mine = try #require(chat.bubbles.first as? ChatMessageView)
+        #expect(mine.text.menu(for: NSEvent())?.items.count == 2 && mine.text.stringValue == "I’ll do Buy firewood", "copied with the to-do's title")
+        // Only viewing now: what's yours stays.
+        try await model.store.write { [list] db in try db.execute(sql: "UPDATE list_memberships SET role = 'viewer' WHERE list_id = ? AND user_id = 'ann'", arguments: [list]) }
+        model.storeChanged()
+        await turn()
+        #expect(menus() == [["Copy Text"], ["Copy Text", "", "Report Message…"]])
     }
 
     /// At work: three dots in a bubble with its face.
@@ -496,6 +513,14 @@ import Testing
         model.putBack("Who drives?", in: list)
         await turn()
         #expect(chat.field.stringValue == "Who drives?\nand bring snacks")
+    }
+
+    /// What's half written in the chat stays when a message is sent from the list's add field.
+    @Test func sendingFromTheListLeavesTheChatsDraft() async throws {
+        model.setChatDraft("Who drives?", list)
+        model.sendMessage("I packed the tent", to: list)
+        #expect(try await until { try self.model.store.messages(inList: self.list).count == 1 })
+        #expect(model.chatDraft(list) == "Who drives?")
     }
 
     @Test func escapeClosesIt() async throws {

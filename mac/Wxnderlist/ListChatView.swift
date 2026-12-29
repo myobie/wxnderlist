@@ -296,7 +296,24 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         let view = ChatMessageView(model: model, isMine: message.isMine), id = message.id
         view.onPoint = { [weak self] pointing in self?.point(at: pointing ? id : nil, from: id) }
         view.text.onLink = { [weak self] in self?.open($0) ?? false }
+        view.menuItems = { [weak self] in self?.menuItems(id) ?? [] }
         return view
+    }
+
+    /// A message's menu after Copy Text: your own, while you may write, can be deleted; someone else's, reported.
+    private func menuItems(_ id: String) -> [NSMenuItem] {
+        guard let pane, let message = pane.messages.first(where: { $0.id == id }) else { return [] }
+        if message.isMine {
+            guard pane.canWrite else { return [] }
+            return [ClosureMenuItem(title: String(localized: "Delete Message")) { [weak self] in self?.delete(id) }.drawnAsDanger(model.palette)]
+        }
+        let record = (try? model.store.fetch(MessageRecord.self, id: id)) ?? nil
+        return ReportDialog.item(record.flatMap { ReportPrompt.message($0, store: model.store, me: model.me) }, model: model).map { [.separator(), $0] } ?? []
+    }
+
+    private func delete(_ id: String) {
+        guard Prompt.confirm(String(localized: "Delete this message?"), message: "", button: String(localized: "Delete")) else { return }
+        model.perform { try await $0.deleteMessage(id) }
     }
 
     /// The message under the pointer.
@@ -552,6 +569,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         mentionList.hide()
         let text = field.markdown.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let pane, pane.canWrite, !text.isEmpty else { return }
+        model.setChatDraft("", pane.listID)
         field.markdown = ""
         drawSend()
         fitBox()

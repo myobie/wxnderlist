@@ -144,11 +144,13 @@ class ChatBubbleView: NSView {
     override func mouseExited(with event: NSEvent) { onPoint?(false) }
 }
 
-/// A message: its text as a comment's (links, selecting, Copy Text on a right-click).
+/// A message: its text as a comment's (links, selecting, a menu on a right-click).
 final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
     let text = CommentTextField(wrappingLabelWithString: "")
     /// Said by VoiceOver: who and when, as of now.
     var spoken: () -> String = { "" }
+    /// What its menu has after Copy Text, as of now.
+    var menuItems: () -> [NSMenuItem] = { [] }
     private var textWidth: NSLayoutConstraint!
     private var fitted: (most: CGFloat, width: CGFloat)?
 
@@ -195,6 +197,7 @@ final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
     func contextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(CommentView.copyItem(text.stringValue))
+        for item in menuItems() { menu.addItem(item) }
         return menu
     }
 

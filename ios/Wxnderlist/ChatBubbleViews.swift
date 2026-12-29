@@ -42,13 +42,14 @@ private struct BubbleGround: ViewModifier {
     }
 }
 
-/// A message: its text as a comment's (links, and Copy Text on a long press). A tap shows who wrote it and when.
+/// A message: its text as a comment's (links, a menu on a long press). A tap shows who wrote it and when.
 struct ChatMessageBubble: View {
     @CurrentSession var session
     let message: ChatPane.Message
     let names: [String]
     let shape: UnevenRoundedRectangle
     let swatch: Swatch
+    let canWrite: Bool
 
     var body: some View {
         Text(words)
@@ -62,6 +63,18 @@ struct ChatMessageBubble: View {
             .contentShape(.contextMenuPreview, shape)
             .contextMenu {
                 Button { UIPasteboard.general.string = CommentText.plain(message.text) } label: { Label("Copy Text", icon: "doc.on.doc") }
+                if message.isMine, canWrite {
+                    Button(role: .destructive) {
+                        let id = message.id
+                        session.perform { try await $0.deleteMessage(id) }
+                    } label: { Label("Delete Message", icon: "trash") }
+                }
+                // Someone else's: Report Message… (docs/features.md, Report and block).
+                if !message.isMine, let record = (try? session.store.fetch(MessageRecord.self, id: message.id)) ?? nil,
+                   let prompt = ReportPrompt.message(record, store: session.store, me: session.me) {
+                    Divider()
+                    Button(prompt.menuTitle, icon: "exclamationmark.bubble") { session.report(prompt) }
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(message.who(now: Date())): \(CommentText.plain(message.text))")

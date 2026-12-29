@@ -198,7 +198,7 @@ struct ListChatView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(bubbles.enumerated()), id: \.element.id) { i, bubble in
-                        row(bubble, place: places[i], shape: shape(i, bubbles: bubbles, places: places), names: pane.names, swatch: swatch)
+                        row(bubble, place: places[i], shape: shape(i, bubbles: bubbles, places: places), pane: pane, swatch: swatch)
                             .overlay(alignment: bubble.isMine ? .bottomTrailing : .bottomLeading) {
                                 if let who, who.under == bubble.id { ChatWho(message: who.message, swatch: swatch, indent: bubble.isMine ? 0 : B.face.indent(sizes)) }
                             }
@@ -267,7 +267,7 @@ struct ListChatView: View {
             : UnevenRoundedRectangle(topLeadingRadius: c.nearTop, bottomLeadingRadius: c.nearBottom, bottomTrailingRadius: c.farBottom, topTrailingRadius: c.farTop, style: .continuous)
     }
 
-    private func row(_ bubble: Bubble, place: B.Place, shape: UnevenRoundedRectangle, names: [String], swatch: Swatch) -> some View {
+    private func row(_ bubble: Bubble, place: B.Place, shape: UnevenRoundedRectangle, pane: ChatPane, swatch: Swatch) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
             if bubble.isMine {
                 Spacer(minLength: B.margin)
@@ -281,7 +281,7 @@ struct ListChatView: View {
             }
             Group {
                 switch bubble {
-                case .message(let message): ChatMessageBubble(message: message, names: names, shape: shape, swatch: swatch)
+                case .message(let message): ChatMessageBubble(message: message, names: pane.names, shape: shape, swatch: swatch, canWrite: pane.canWrite)
                 case .status(let status): ChatStatusBubble(status: status, shape: shape, swatch: swatch)
                 }
             }
