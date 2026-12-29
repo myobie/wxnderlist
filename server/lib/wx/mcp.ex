@@ -254,6 +254,11 @@ defmodule Wx.MCP do
         %{task: str(@task_ref), trigger: str("The item's trigger, from the work queue."), session_url: str("Where you're working on it (your claude.ai session link), if you know.")}, ["task", "trigger"]),
       tool("add_link", "Add a link to a to-do (a web page, a pull request, your claude.ai session). Answers with its id (added_link) and the link.", %{task: str(@task_ref), url: str("The address."), title: str("What it is.")}, ["task", "url"]),
       tool("delete_task", "Delete a to-do.", %{task: str(@task_ref)}, ["task"]),
+      tool("trash", "What was deleted and can still be put back, newest first: items from the lists you're in, and the lists and shared folders you own. " <>
+             "Each: id (for put_back), kind (todo, page, link, file, list or folder), title, about (where it was, who deleted it, how many days it stays) and can_put_back.",
+        %{limit: %{type: "integer", description: "At most this many (default #{@page}, at most #{@max_page})."}}, [], true),
+      tool("put_back", "Take something out of the Trash (see trash): it's back where it was, with everything in it. Answers with it (put_back).",
+        %{item: str("Its id, from trash.")}, ["item"]),
       tool("create_list", "Create a list. Lists hold to-dos, and pages and links as items beside them. " <>
              "An agent making a list for someone (a packing list, groceries, steps to follow) gives for: it becomes theirs, and the agent can fill it in (in your own person's sidebar at once; anyone else is invited to it and accepts). " <>
              "Without for, an agent's list is for the person the agent belongs to. " <>
@@ -613,6 +618,16 @@ defmodule Wx.MCP do
 
   def call("delete_task", %{"task" => ref}, user) do
     with {:ok, task} <- find_task(ref, user), {:ok, _} <- Web.delete(user, Wx.Task, "tasks", task.id), do: {:ok, %{deleted: task.title}}
+  end
+
+  def call("trash", args, user),
+    do: {:ok, %{trash: Wx.TrashContent.make(user).rows |> Enum.take(clamp(args["limit"], @page, @max_page)) |> Enum.map(&trashed/1)}}
+
+  def call("put_back", %{"item" => id}, user) do
+    case Enum.find(Wx.TrashContent.make(user).rows, &(&1.id == id)) do
+      nil -> {:error, "Nothing in the Trash with the id #{id} (see trash)."}
+      row -> with {:ok, _} <- Web.api(user, "POST", Wx.TrashContent.put_back_path(row.kind, id)), do: {:ok, %{put_back: trashed(row)}}
+    end
   end
 
   def call("create_list", %{"title" => title, "for" => person}, %User{kind: "agent"} = user) when is_binary(person) and person != "" do
@@ -1327,6 +1342,8 @@ defmodule Wx.MCP do
   defp int(n, _default) when is_integer(n), do: n
   defp int(s, default) when is_binary(s), do: (case Integer.parse(s) do {n, ""} -> n; _ -> default end)
   defp int(_, default), do: default
+
+  defp trashed(row), do: %{id: row.id, kind: if(row.item == "shared_folder", do: "folder", else: row.item), title: row.title, about: row.about, can_put_back: row.put_back}
 
   defp clamp(value, default, most), do: value |> int(default) |> max(1) |> min(most)
 

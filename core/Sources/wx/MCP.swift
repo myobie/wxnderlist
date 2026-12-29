@@ -384,6 +384,19 @@ final class MCPServer: @unchecked Sendable {
             try await engine.deleteTask(t.id)
             return { _ in ["deleted": .string(t.title)] }
 
+        case "trash":
+            let limit = MCPTools.clamp(a["limit"], MCPTools.page, MCPTools.maxPage)
+            return { ["trash": .array(Array(try $0.trash().prefix(limit)))] }
+
+        case "put_back":
+            let id = try arg("item")
+            guard let item = try MCPAnswers(store: store).trash().first(where: { $0["id"]?.stringValue == id }) else {
+                throw ToolError(message: "Nothing in the Trash with the id \(id) (see trash).")
+            }
+            guard item["can_put_back"] == true else { throw ToolError(message: "You can't do that on this list.") }
+            try await engine.putBack(id)
+            return { _ in ["put_back": item] }
+
         case "create_list":
             let title = try arg("title")
             // An agent's list with no `for` is for its own person: one only the agent could

@@ -1018,15 +1018,8 @@ defmodule WxWeb.AppLive do
   def handle_event("trash_open", %{"id" => id}, socket),
     do: {:noreply, socket |> assign(trash_open: if(socket.assigns.trash_open == id, do: nil, else: id)) |> load()}
 
-  def handle_event("trash_put_back", %{"id" => id, "kind" => kind}, socket) do
-    path = case kind do
-      "task" -> "tasks/#{id}/restore"
-      "list" -> "trash/lists/#{id}/restore"
-      "shared_folder" -> "trash/shared_folders/#{id}/restore"
-    end
-
-    write(socket, Web.api(socket.assigns.current_user, "POST", path))
-  end
+  def handle_event("trash_put_back", %{"id" => id, "kind" => kind}, socket),
+    do: write(socket, Web.api(socket.assigns.current_user, "POST", Wx.TrashContent.put_back_path(kind, id)))
 
   def handle_event("trash_ask", %{"id" => id}, socket), do: {:noreply, assign(socket, trash_ask: id)}
   def handle_event("trash_cancel", _, socket), do: {:noreply, assign(socket, trash_ask: nil)}

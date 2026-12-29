@@ -41,6 +41,11 @@ defmodule Wx.TrashContent do
     %{rows: rows, emptying: if(mine > 0, do: TrashWords.emptying(mine, length(rows) - mine)), nothing: TrashWords.nothing(days)}
   end
 
+  @doc "Where the API puts a row back."
+  def put_back_path("task", id), do: "tasks/#{id}/restore"
+  def put_back_path("list", id), do: "trash/lists/#{id}/restore"
+  def put_back_path("shared_folder", id), do: "trash/shared_folders/#{id}/restore"
+
   @doc "Whether the sidebar has the Trash: always, never, or when there's something in it. `setting`: `smart_list.trash`."
   def shown?(_user, "show"), do: true
   def shown?(_user, "hide"), do: false

@@ -391,6 +391,42 @@
       }
     },
     {
+      "name": "trash",
+      "description": "What was deleted and can still be put back, newest first: items from the lists you're in, and the lists and shared folders you own. Each: id (for put_back), kind (todo, page, link, file, list or folder), title, about (where it was, who deleted it, how many days it stays) and can_put_back.",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "At most this many (default 500, at most 2000)."
+          }
+        }
+      }
+    },
+    {
+      "name": "put_back",
+      "description": "Take something out of the Trash (see trash): it's back where it was, with everything in it. Answers with it (put_back).",
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "Its id, from trash."
+          }
+        }
+      }
+    },
+    {
       "name": "create_list",
       "description": "Create a list. Lists hold to-dos, and pages and links as items beside them. An agent making a list for someone (a packing list, groceries, steps to follow) gives for: it becomes theirs, and the agent can fill it in (in your own person's sidebar at once; anyone else is invited to it and accepts). Without for, an agent's list is for the person the agent belongs to. Answers with the list (created), with the same fields as lists.",
       "annotations": {
@@ -1108,6 +1144,13 @@
       "invited_by",
       "invited_by_id",
       "invited_at"
+    ],
+    "trashed": [
+      "id",
+      "kind",
+      "title",
+      "about",
+      "can_put_back"
     ]
   },
   "answers": {
@@ -1170,6 +1213,12 @@
     ],
     "tags": [
       "tags"
+    ],
+    "trash": [
+      "trash"
+    ],
+    "put_back": [
+      "put_back"
     ]
   },
   "times": [

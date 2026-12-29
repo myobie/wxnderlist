@@ -72,7 +72,7 @@ struct WX: AsyncParsableCommand {
             Add.self, Edit.self, Complete.self, Move.self, Remove.self, Reorder.self, Sort.self, Order.self,
             Share.self, Invites.self, Accept.self, Leave.self, Members.self, Role.self, RemoveMember.self, Me.self,
             ShowTask.self, SubtaskCommand.self, ItemCommand.self, PresenceCommand.self, InviteLinkCommand.self, JoinCommand.self, PageCommand.self, CommentCommand.self, Activity.self, Conversations.self,
-            Attach.self, Files.self, Download.self, Remind.self, Reminders.self, Search.self, Tag.self, Undo.self, Copy.self, Export.self, BackupCommand.self, UrlCommand.self, AccountCommand.self, MCP.self, DevicesCommand.self, SecurityCommand.self, HistoryCommand.self, RestoreCommand.self, Picture.self, AgentCommand.self, CalendarCommand.self, MailURLCommand.self, ImportWunderlist.self, ImportCommand.self,
+            Attach.self, Files.self, Download.self, Remind.self, Reminders.self, Search.self, Tag.self, Undo.self, TrashCommand.self, Copy.self, Export.self, BackupCommand.self, UrlCommand.self, AccountCommand.self, MCP.self, DevicesCommand.self, SecurityCommand.self, HistoryCommand.self, RestoreCommand.self, Picture.self, AgentCommand.self, CalendarCommand.self, MailURLCommand.self, ImportWunderlist.self, ImportCommand.self,
             Settings.self, SetSetting.self, Badge.self,
             SmartListCommand<TodayKind>.self, SmartListCommand<TomorrowKind>.self, SmartListCommand<StarredKind>.self,
             SmartListCommand<AssignedKind>.self, SmartListCommand<AgentsKind>.self, SmartListCommand<AllKind>.self, SmartListCommand<CompletedKind>.self,
@@ -796,7 +796,7 @@ struct Move: AsyncParsableCommand {
 }
 
 struct Remove: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "rm", abstract: "Delete to-dos. `wx undo` brings the last one back.")
+    static let configuration = CommandConfiguration(commandName: "rm", abstract: "Delete to-dos. `wx undo` brings the last one back; `wx trash` has the rest.")
     @OptionGroup var common: Common
     @Argument(help: "One or more to-dos.") var tasks: [String]
     func run() async throws {

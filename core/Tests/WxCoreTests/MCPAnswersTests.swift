@@ -229,6 +229,21 @@ struct MCPAnswersTests {
         #expect(try store.tags() == ["groceries", "groceries-list", "home"])
     }
 
+    @Test func whatsInTheTrash() throws {
+        let store = try store()
+        let list = try #require(try store.lists().first)
+        try store.write { db in
+            var json = try TaskRecord(id: "gone", revision: 1, listID: list.id, title: "Ideas", position: "a0").json()
+            json["kind"] = "page"
+            try Store.putInTrash(db, id: "gone", type: .task, listID: list.id, title: "Ideas", count: nil, revision: 1, at: "2026-12-10T12:00:00Z", by: "ann", object: json, prior: nil)
+            try Store.putInTrash(db, id: "home", type: .folder, listID: nil, title: "Home", count: 2, revision: 1, at: "2026-12-09T12:00:00Z", by: "ann", object: nil, prior: nil)
+        }
+        let trash = try MCPAnswers(store: store).trash()
+        for t in trash { #expect(keys(t) == shape("trashed")) }
+        #expect(trash.map { $0["kind"] } == ["page", "folder"])
+        #expect(trash[1]["about"] == "Folder with 2 lists · Deleted by you" && trash[1]["can_put_back"] == true)
+    }
+
     @Test func invitationsToListsAndFolders() throws {
         let store = try store()
         try store.write { db in

@@ -130,6 +130,11 @@ public enum MCPTools {
         tool("add_link", "Add a link to a to-do (a web page, a pull request, your claude.ai session). Answers with its id (added_link) and the link.",
              ["task": taskRef, "url": string("The address."), "title": string("What it is.")], ["task", "url"]),
         tool("delete_task", "Delete a to-do.", ["task": taskRef], ["task"]),
+        tool("trash", "What was deleted and can still be put back, newest first: items from the lists you're in, and the lists and shared folders you own. "
+             + "Each: id (for put_back), kind (todo, page, link, file, list or folder), title, about (where it was, who deleted it, how many days it stays) and can_put_back.",
+             ["limit": integer("At most this many (default \(page), at most \(maxPage)).")], [], readOnly: true),
+        tool("put_back", "Take something out of the Trash (see trash): it's back where it was, with everything in it. Answers with it (put_back).",
+             ["item": string("Its id, from trash.")], ["item"]),
         tool("create_list", "Create a list. Lists hold to-dos, and pages and links as items beside them. "
              + "An agent making a list for someone (a packing list, groceries, steps to follow) gives for: it becomes theirs, and the agent can fill it in (in your own person's sidebar at once; anyone else is invited to it and accepts). "
              + "Without for, an agent's list is for the person the agent belongs to. "
@@ -559,6 +564,10 @@ public struct MCPAnswers {
     // MARK: Invitations
 
     /// My pending invitations, oldest first, as the invitations tool answers with them.
+    public func trash() throws -> [JSONValue] {
+        try TrashContent.make(store).rows.map { ["id": .string($0.id), "kind": .string($0.what), "title": .string($0.title), "about": .string($0.about), "can_put_back": .bool($0.canPutBack)] }
+    }
+
     public func invitations() throws -> [JSONValue] {
         try store.read { db in
             var out: [(String, JSONValue)] = []

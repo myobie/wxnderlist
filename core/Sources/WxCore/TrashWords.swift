@@ -48,6 +48,8 @@ public struct TrashContent: Equatable, Sendable {
     public struct Row: Identifiable, Equatable, Sendable {
         public let id: String
         public let kind: Trashed.Kind
+        /// What it is, for `wx` and assistants: todo, page, link, file, list or folder.
+        public let what: String
         public let title: String
         public let about: String
         public let symbol: String
@@ -75,7 +77,7 @@ public struct TrashContent: Equatable, Sendable {
             let can = try may[key] ?? (store.canPutBack(item), store.canDeleteForGood(item))
             may[key] = can
             let by = item.deletedByID.flatMap { $0 == me ? "" : store.memberName($0)?.name }
-            return Row(id: item.id, kind: item.kind, title: item.title,
+            return Row(id: item.id, kind: item.kind, what: item.kind == .folder ? "folder" : item.kind == .list ? "list" : (item.task?.kind ?? .todo).rawValue, title: item.title,
                        about: TrashWords.about(item.kind, list: item.listID.flatMap { lists[$0] }, count: item.count, by: by, daysLeft: item.daysLeft(days, now: now)),
                        symbol: item.kind == .folder ? "folder" : item.kind == .list ? "list.bullet" : CommandBar.symbol(item: item.task?.kind ?? .todo),
                        canPutBack: can.putBack, canDelete: can.delete,

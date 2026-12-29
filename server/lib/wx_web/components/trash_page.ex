@@ -40,7 +40,7 @@ defmodule WxWeb.TrashPage do
 
   defp words(assigns) do
     ~H"""
-    <span class="wx-trash-title">{@row.title}</span><span class="wx-trash-about">{@row.about}</span>
+    <span class="wx-trash-title">{@row.title}</span><span class="wx-trash-about">{String.replace(@row.about, ~r/(\d+) (days?) (left)$/, "\\1\u00A0\\2\u00A0\\3")}</span>
     """
   end
 

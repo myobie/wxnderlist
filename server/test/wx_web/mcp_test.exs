@@ -588,6 +588,23 @@ defmodule WxWeb.MCPTest do
     assert message =~ "No invitation"
   end
 
+  test "the Trash: what's in it, and putting it back; never deleting for good", %{conn: conn, ann: ann, token: token} do
+    list = list!(ann, "Trip")
+    task = task!(ann, list, "Pack")
+    {false, _} = tool(conn, token, "delete_task", %{task: task.id})
+    {false, _} = tool(conn, token, "delete_list", %{list: list!(ann, "Home").id})
+    {false, %{"trash" => [home, pack] = trash}} = tool(conn, token, "trash", %{})
+    for t <- trash, do: assert(keys(t) == shape("trashed"))
+    assert %{"kind" => "list", "title" => "Home"} = home
+    assert %{"kind" => "todo", "title" => "Pack", "about" => "Trip · Deleted by you" <> _, "can_put_back" => true} = pack
+    {false, %{"put_back" => %{"title" => "Pack"}}} = tool(conn, token, "put_back", %{item: task.id})
+    {false, %{"put_back" => %{"title" => "Home"}}} = tool(conn, token, "put_back", %{item: home["id"]})
+    assert reload(task).deleted_at == nil
+    {false, %{"trash" => []}} = tool(conn, token, "trash", %{})
+    {true, message} = tool(conn, token, "put_back", %{item: task.id})
+    assert message =~ "Nothing in the Trash"
+  end
+
   test "agents only see what their user can see", %{conn: conn, token: token} do
     bob = user!("bob")
     secret = task!(bob, list!(bob, "Bob's secrets"), "surprise party")
