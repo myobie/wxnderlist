@@ -15,13 +15,13 @@ enum TaskLinks {
         guard !tasks.isEmpty else { return }
         write(tasks, to: pasteboard)
         let message = tasks.count == 1 ? String(localized: "Copied a link to “\(tasks[0].title)”") : String(localized: "Copied links to \(tasks.count) to-dos")
-        NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": message])
+        model.say(.done(String(localized: "Copied"), message: message))
     }
 
     /// A list's link (`ListLink`), the same way.
     static func copy(_ list: ListRecord, model: AppModel) {
         write(ListLink.string(for: list.id), title: list.displayName, to: pasteboard)
-        NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": String(localized: "Copied a link to “\(list.displayName)”")])
+        model.say(.done(String(localized: "Copied"), message: String(localized: "Copied a link to “\(list.displayName)”")))
     }
 
     static func write(_ tasks: [TaskRecord], to board: NSPasteboard) {
@@ -49,7 +49,7 @@ enum TaskLinks {
     /// Shows the list; one this Mac hasn't synced yet gets a sync first, as a to-do does.
     @MainActor static func open(list url: URL, in window: MainWindowController) {
         let model = window.model
-        func say(_ message: String) { NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": message]) }
+        func say(_ problem: String) { model.say(.problem(problem)) }
         guard let id = ListLink.id(from: url.absoluteString) else { return say(String(localized: "That isn't a link to a list")) }
         window.showWindow(nil)
         NSApp.activate()
@@ -65,7 +65,7 @@ enum TaskLinks {
     @MainActor static func open(_ url: URL, in window: MainWindowController) {
         let model = window.model
         guard let id = TaskLink.id(from: url.absoluteString) else {
-            NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": String(localized: "That isn't a link to a to-do")])
+            model.say(.problem(String(localized: "That isn't a link to a to-do")))
             return
         }
         window.showWindow(nil)
@@ -80,7 +80,7 @@ enum TaskLinks {
         Task { @MainActor in
             await model.coordinator.syncNow()
             if !show() {
-                NotificationCenter.default.post(name: .showToast, object: model, userInfo: ["message": String(localized: "That to-do isn't in this account")])
+                model.say(.problem(String(localized: "That to-do isn't in this account")))
             }
         }
     }

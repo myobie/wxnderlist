@@ -41,6 +41,17 @@ defmodule Wx.SecurityTest do
     assert "device_revoked" in kinds(ann)
   end
 
+  # An event without its own words shows its bare name ("invitation emailed").
+  test "everything recorded has its own words" do
+    kinds =
+      for file <- Path.wildcard("lib/**/*.ex"), [_, kind] <- Regex.scan(~r/Security\.record\([^"\n]*"([a-z_]+)"/, File.read!(file)), uniq: true, do: kind
+
+    assert "invitation_emailed" in kinds
+    said = fn kind -> Security.describe(%Security.Event{kind: kind, detail: %{"title" => "Trip", "email" => "ann@example.com", "name" => "Ann Avery"}}) end
+    assert Enum.filter(kinds, &(said.(&1) == String.replace(&1, "_", " "))) == []
+    assert said.("invitation_emailed") == "Emailed ann@example.com an invitation to “Trip”"
+  end
+
   test "sign-ins are logged; an existing account gets an email about the new device, a new one doesn't" do
     {:ok, %{code: code}} = SignIn.start("pat@example.com")
     {:ok, %{user: pat, new_user: true}} = SignIn.finish("pat@example.com", code, device: "Pat's iPhone")

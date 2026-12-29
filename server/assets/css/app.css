@@ -173,7 +173,7 @@
 .wx-task.wx-drop-before::before { top: -2.5px; }
 .wx-task.wx-drop-after::after { bottom: -2.5px; }
 /* Grouped: the section it will join. */
-#rows section.wx-drop-section { outline: 2px solid var(--link); outline-offset: 4px; border-radius: 10px; }
+[id$=rows] section.wx-drop-section { outline: 2px solid var(--link); outline-offset: 4px; border-radius: 10px; }
 .wx-nav.wx-drop-target { background: #2c6fb7; color: white; }
 /* Dragging lists and folders in the sidebar: a line where it goes, or the folder it files into. */
 .wx-sidebar [data-sidebar-id] { position: relative; }
@@ -187,11 +187,31 @@
 .wx-sidebar .wx-drop-into { box-shadow: inset 0 0 0 2px var(--buttons); border-radius: 8px; }
 .wx-bulk { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.95); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
 .wx-bulk button { padding: 3px 9px; border-radius: 6px; background: #eef2f7; }
-.wx-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: rgba(30,30,32,.94); color: white; border-radius: 22px; padding: 9px 16px; display: flex; gap: 12px; align-items: center; box-shadow: 0 6px 24px rgba(0,0,0,.3); }
-.wx-toast button { color: #8ab4ff; font-weight: 600; } .wx-toast .wx-quiet { color: #aaa; }
-/* "Delete …?" (⌘⌫): Delete stands out, and shows its focus ring (Return answers it). */
-.wx-toast.wx-confirm .wx-danger { padding: 3px 12px; border-radius: 12px; }
-.wx-toast.wx-confirm button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+/* The messages at the bottom (Wx.Toast): a small glass pill over the list, one at a time (the last one there). */
+.wx-toasts { position: fixed; inset: auto 0 14px; z-index: 25; display: flex; justify-content: center; pointer-events: none; }
+.wx-app { position: relative; }
+.wx-app > .wx-toasts { position: absolute; grid-column: 2 / 3; grid-row: 1; }
+.wx-toasts > .wx-toast:has(~ .wx-toast:not([hidden])) { display: none; }
+.wx-toast { box-sizing: border-box; display: flex; align-items: center; gap: 5px; width: max-content; max-width: min(420px, calc(100% - 32px)); min-height: 28px; margin: 0; padding: 6px 12px 6px 9px; border: none; border-radius: 14px;
+  color: var(--fg-primary, CanvasText); font-size: 12px; font-weight: 600; line-height: 16px; text-align: left; pointer-events: auto;
+  background: color-mix(in srgb, var(--bg-raised, Canvas) 72%, transparent); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 0 0 .5px color-mix(in srgb, var(--fg-primary, CanvasText) 14%, transparent), 0 2px 12px rgba(0,0,0,.14); }
+.wx-toast[hidden] { display: none; }
+.wx-toast-icon { flex: none; width: 16px; height: 16px; color: var(--fg-secondary, GrayText); }
+button.wx-toast .wx-toast-icon { color: inherit; }
+.wx-toast-problem .wx-toast-icon { color: var(--fg-danger, #c8322b); }
+.wx-toast-words { min-width: 0; max-width: 320px; font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.wx-toast button { position: relative; flex: none; padding: 0 5px; background: none; color: inherit; font: inherit; } .wx-toast .wx-toast-close { color: var(--fg-secondary, GrayText); }
+.wx-toast button:last-child { margin-right: -5px; }
+/* "Delete …?" (⌘⌫): plain words, not the red button of other questions; Delete shows its focus ring (Return answers it). */
+.wx-toast.wx-confirm .wx-danger { background: none !important; color: inherit !important; border-radius: 8px; }
+button.wx-toast:focus-visible, .wx-toast button:focus-visible { outline: 2px solid var(--buttons, Highlight); outline-offset: 1px; }
+#copied-note { display: contents; }
+.wx-toast.wx-copied { position: fixed; inset: auto auto 14px 50%; transform: translateX(-50%); }
+@media (prefers-reduced-motion: no-preference) {
+  .wx-toast { transition: opacity .2s, translate .2s; }
+  @starting-style { .wx-toast { opacity: 0; translate: 0 6px; } }
+}
 .wx-tag { color: #2c6fb7; text-decoration: none; } .wx-tag:hover { text-decoration: underline; }
 .wx-tags { display: flex; gap: 6px; } .wx-tags .wx-tag { background: #e8f0fb; border-radius: 10px; padding: 1px 8px; font-size: 12px; }
 .wx-thumb { display: block; max-width: 100%; max-height: 180px; border-radius: 8px; margin: 4px 0; }
@@ -401,12 +421,11 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 4px; border-radius: 6px; background: rgba(0,0,0,.05); text-decoration: none; color: inherit; cursor: pointer; }
 .wx-icon-button:hover { background: rgba(0,0,0,.12); }
 .wx-star { border-radius: 6px; background: rgba(0,0,0,.04); min-width: 26px; height: 24px; }
-.wx-star:hover { background: rgba(0,0,0,.1); }
 .wx-task input[type=checkbox] { cursor: pointer; }
 .wx-tag:hover { text-decoration: underline; }
 @media (prefers-color-scheme: dark) {
   .wx-icon-button, .wx-star { background: rgba(255,255,255,.06); }
-  .wx-icon-button:hover, .wx-star:hover { background: rgba(255,255,255,.14); }
+  .wx-icon-button:hover { background: rgba(255,255,255,.14); }
 }
 
 .wx-inline-check { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 13px; }
@@ -468,8 +487,8 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-header-actions .wx-menu button:hover { background: var(--fill-base); }
 /* A row's menu (right-click): where the click was (RowMenu keeps it in the window). */
 .wx-app .wx-row-menu { position: fixed; right: auto; z-index: 30; }
-.wx-app .wx-row-menu button { text-align: left; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--fg-primary); font-size: 14px; font-weight: 500; background: none; }
-.wx-app .wx-row-menu button:hover, .wx-app .wx-row-menu button:focus-visible { background: var(--fill-base); outline: none; }
+.wx-app .wx-row-menu :is(button, a) { display: flex; align-items: center; text-align: left; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--fg-primary); font-size: 14px; font-weight: 500; background: none; }
+.wx-app .wx-row-menu :is(button, a):is(:hover, :focus-visible) { background: var(--fill-base); outline: none; }
 .wx-app .wx-row-menu hr { margin: 4px 6px; border: 0; border-top: .5px solid var(--border-subtle); }
 .wx-app .wx-header-actions button.wx-share { color: var(--fg-primary); background: var(--glass); }
 .wx-app .wx-add input { height: 44px; margin: 14px 0 8px; padding: 0 14px; border-radius: 10px; background: var(--bg-sunken); color: var(--fg-primary); font-size: 15px; }
@@ -494,14 +513,13 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-task input[type=checkbox]:checked { background: var(--solid-base) var(--tick) center / 100% no-repeat; }
 /* The star: a soft star, or the ribbon hanging from the top of the row. */
 .wx-app .wx-star { color: var(--fill-base); background: none; width: 38px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 0; }
-.wx-app .wx-star:hover { background: none; color: var(--fill-hover); }
 /* On a selected row an empty checkbox and star are a little stronger, to stand out as much. */
-.wx-app .wx-task:is(.wx-selected, .wx-multi) :is(input[type=checkbox], .wx-star) { --fill-base: var(--fill-on-selected); --fill-hover: var(--fill-hover-on-selected); }
+.wx-app .wx-task:is(.wx-selected, .wx-multi) :is(input[type=checkbox], .wx-star) { --fill-base: var(--fill-on-selected); }
 .wx-app .wx-task .wx-star.wx-on { align-self: flex-start; position: relative; }
 .wx-app .wx-star .wx-ribbon { position: absolute; left: auto; right: 2px; width: 24px; height: 39px; overflow: visible; }
 .wx-app .wx-star .wx-ribbon-star { stroke-width: .9885; }
 /* The ruled lines of an empty page, below the last row. */
-.wx-app #rows::after { content: ""; display: block; height: 70vh; margin: 2px 8px 0; background: repeating-linear-gradient(to bottom, transparent 0 44.5px, var(--empty-rule) 44.5px 46px); }
+.wx-app .wx-main [id$=rows]::after { content: ""; display: block; height: 70vh; margin: 2px 8px 0; background: repeating-linear-gradient(to bottom, transparent 0 44.5px, var(--empty-rule) 44.5px 46px); }
 .wx-app.wx-app .wx-empty { padding: 14px; }
 /* Detail: a rounded card on the ground. */
 .wx-app .wx-tag { color: var(--link); }
@@ -588,24 +606,24 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-sub-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--bg-base); color: var(--fg-secondary); font-size: 12px; font-weight: 600; }
 
 /* Mixed lists: pills, kind marks, related items. */
-.wx-app .wx-pills { display: flex; gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
-.wx-app .wx-pill { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--bg-sunken); color: var(--fg-secondary); font-size: 13px; font-weight: 600; }
-.wx-app .wx-pill span { font-weight: 500; opacity: .75; margin-left: 4px; }
-/* Filter chips: unselected bg.sunken with fg.secondary; selected filterOn (Wx.ColorSystem). */
+.wx-app .wx-pills { position: relative; display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; }
+/* Pills on their way out, under the row. */
+.wx-app .wx-pills-gone { position: absolute; inset: 0; pointer-events: none; }
+.wx-app .wx-pill-list { position: relative; flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.wx-app .wx-pill { height: 30px; padding: 0 12px; border-radius: 15px; background: var(--bg-sunken); color: var(--fg-secondary); font-size: 13px; font-weight: 600; }
+/* Filter pills: unselected bg.sunken with fg.secondary; selected filterOn (Wx.ColorSystem). */
 .wx-app .wx-pill.wx-on { background: var(--filter-on); color: var(--on-filter-on); }
-/* All, as a split button (a list with tags and kinds): the words pick All; the ▾ at the end,
-   past a hairline, opens the menu (All tags, All types). */
-.wx-app .wx-pill-split { display: inline-flex; align-items: center; padding: 0; }
-.wx-app .wx-pill-split .wx-pill-main { height: 100%; padding: 0 9px 0 12px; border: 0; border-radius: 999px 0 0 999px; background: none; color: inherit; font: inherit; cursor: pointer; }
-.wx-app .wx-pill-menu { position: relative; height: 100%; display: flex; align-items: center; }
-.wx-app .wx-pill-menu::before { content: ""; width: 1px; height: 16px; background: currentColor; opacity: .35; }
-.wx-app .wx-pill-menu summary { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 100%; padding-right: 2px; border-radius: 0 999px 999px 0; list-style: none; cursor: pointer; }
-.wx-app .wx-pill-menu summary::-webkit-details-marker { display: none; }
-.wx-app .wx-pill-menu .wx-menu { left: auto; right: 0; top: 36px; color: var(--fg-primary); font-weight: 400; }
-/* Group by, pinned at the right end of the pills (Wx.Grouping): its words and a ▾ open the menu. */
-.wx-app .wx-pill-group { position: relative; margin-left: auto; display: inline-flex; align-items: center; padding: 0; }
-.wx-app .wx-pill-group summary { display: inline-flex; align-items: center; gap: 2px; height: 100%; padding: 0 9px 0 12px; border-radius: 999px; list-style: none; cursor: pointer; }
+/* A tag and a kind picked: one pill, cut in two (2 between them). */
+.wx-app .wx-pill.wx-joined { padding-right: 10px; border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+.wx-app .wx-pill.wx-joined + .wx-joined { margin-left: -4px; padding: 0 12px 0 10px; border-radius: 5px 15px 15px 5px; }
+/* Round, as high as the pills: the × and Group by. */
+.wx-app .wx-pill-round { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 0; cursor: pointer; }
+.wx-app .wx-pill-round [class^="icon-"] { width: 20px; height: 20px; }
+/* Group by, pinned at the right end of the pills (Wx.Grouping): a light tint of the filter colour while it groups. */
+.wx-app .wx-pill-group { position: relative; flex: none; }
+.wx-app .wx-pill-group summary { list-style: none; }
 .wx-app .wx-pill-group summary::-webkit-details-marker { display: none; }
+.wx-app .wx-pill-group.wx-grouped summary { background: var(--group-fill); color: var(--group-text); }
 .wx-app .wx-pill-group .wx-menu { left: auto; right: 0; top: 36px; color: var(--fg-primary); font-weight: 400; }
 .wx-app .wx-pill-group .wx-menu button { text-align: left; height: 32px; padding: 0 10px 0 28px; border-radius: 8px; background: none; color: var(--fg-primary); font-size: 14px; font-weight: 500; position: relative; }
 .wx-app .wx-pill-group .wx-menu button:hover { background: var(--fill-base); }
@@ -624,6 +642,15 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
   padding: 16px 18px 18px; background: var(--bg-raised, white); color: var(--fg-primary, #222); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 .wx-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
 .wx-dialog::backdrop { background: rgba(0,0,0,.45); }
+/* "Sign in on your phone or computer" (Wx.OIDC.device_card?/1): the card in the sidebar, and its dialog. */
+.wx-app .wx-device-card { border-radius: 10px; padding: 12px; gap: 8px; line-height: 1.35; background: var(--bg-raised); }
+.wx-device-card > div { margin-bottom: 2px; color: var(--fg-secondary); font-size: 14px; } .wx-device-card strong { color: var(--fg-primary); font-size: 15px; font-weight: 600; } .wx-device-card a { text-decoration: underline; text-underline-offset: 2px; }
+:is(.wx-device-card, .wx-device) button:not(.wx-dialog-close) { padding: 5px 11px; border-radius: 8px; font-size: 14px; font-weight: 500; background: var(--fill-base); color: var(--fg-primary); }
+:is(.wx-device-card, .wx-device) button:not(.wx-dialog-close):hover { background: var(--bg-selected); }
+.wx-app .wx-device-card button { padding: 5px 8px; }
+.wx-app .wx-device-card #device-card-open { background: var(--solid-base); color: var(--on-solid); } .wx-app .wx-device-card #device-card-open:hover { background: var(--solid-hover); }
+.wx-device .wx-device-link { border-top: 0; padding: 0; } .wx-device .wx-device-link p { margin: 0; }
+.wx-device .wx-qr { align-self: center; box-sizing: border-box; width: 216px; max-width: 100%; padding: 14px; background: white; border-radius: 8px; }
 .wx-dialog.wx-history { width: min(560px, calc(100vw - 32px)); }
 .wx-dialog-head { display: flex; align-items: center; gap: 8px; }
 .wx-dialog-head h2 { flex: 1; margin: 0; font-size: 17px; }
@@ -872,7 +899,6 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-detail-star { position: sticky; top: 0; z-index: 4; flex: none; align-self: flex-end; display: block; width: 24px; height: 51px; margin: -12px 4px -39px 0; padding: 0; border: none; background: none; cursor: pointer; }
 .wx-app .wx-detail-star svg { position: absolute; display: block; overflow: visible; }
 .wx-app .wx-star-plain { top: 16px; left: 0; width: 24px; height: 24px; fill: var(--fill-base); stroke: var(--fill-base); stroke-width: 1.5; stroke-linejoin: round; transition: fill .12s, stroke .12s; }
-.wx-app .wx-detail-star:hover .wx-star-plain { fill: var(--fill-hover); stroke: var(--fill-hover); }
 .wx-app .wx-ribbon { top: 0; left: -2px; width: 26px; height: 51px; transform-origin: 50% 0; }
 .wx-app .wx-ribbon-cloth { fill: var(--ribbon); }
 .wx-app .wx-ribbon-star { fill: var(--on-ribbon); stroke: var(--on-ribbon); stroke-width: .9885; stroke-linejoin: round; transform-box: fill-box; transform-origin: center; }
@@ -934,7 +960,6 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-detail-head { position: relative; display: block; padding: 4px 40px 4px 38px; }
 .wx-app .wx-detail-head input[type=checkbox] { position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; margin: 0; border-radius: 5.83px; }
 .wx-app .wx-detail-head input[type=checkbox] { appearance: none; -webkit-appearance: none; border: none; background: var(--fill-base); cursor: pointer; }
-.wx-app .wx-detail-head input[type=checkbox]:hover { filter: brightness(.97); }
 .wx-app .wx-detail-head input[type=checkbox]:checked { background: var(--solid-base) var(--tick) center / 100% no-repeat; }
 .wx-app .wx-title-form { margin: 0; }
 .wx-app .wx-title-input { display: block; width: 100%; margin: 0; padding: 0; border: none; outline: none; resize: none; overflow: hidden; background: transparent; color: var(--fg-primary); font: inherit; font-size: 18px; line-height: 24px; font-weight: 700; caret-color: var(--link); }
@@ -987,7 +1012,9 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-when-day { width: 33px; height: 33px; padding: 0; border: none; border-radius: 50%; background: none; color: var(--fg-primary); font: inherit; font-size: 14px; font-weight: 450; letter-spacing: -0.21px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .wx-app .wx-when-day:hover { background: var(--fill-base); }
 .wx-app .wx-when-day.wx-when-out { color: var(--fg-tertiary); }
-.wx-app .wx-when-day.wx-when-today { color: var(--solid-base); font-weight: 650; }
+/* Today: the set day's circle, light (When.todayTint in WxCore has the same numbers). */
+.wx-app .wx-when-day.wx-when-today { background: light-dark(color-mix(in srgb, var(--solid-base) 18%, transparent), color-mix(in srgb, var(--solid-base) 28%, transparent)); color: var(--fg-primary); font-weight: 650; }
+.wx-app .wx-when-day.wx-when-today:not(.wx-when-due):hover { background: light-dark(color-mix(in srgb, var(--solid-base) 28%, transparent), color-mix(in srgb, var(--solid-base) 38%, transparent)); }
 .wx-app .wx-when-day.wx-when-due { background: var(--solid-base); color: var(--on-solid); font-weight: 650; box-shadow: none; }
 .wx-app .wx-when-pop button:focus-visible, .wx-app .wx-when-pop select:focus-visible, .wx-app .wx-when-pop input:focus-visible { outline: 2px solid var(--buttons); outline-offset: 1px; }
 /* A field's own icon rule (left: 10px) would otherwise put the chevron under the calendar icon. */
@@ -1367,6 +1394,10 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-signin-themed #agree a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .wx-signin-themed #agree a:hover { color: var(--fg-primary); }
 .wx-signin-themed .wx-apple { border-radius: 8px; }
+.wx-signin-themed .wx-oidc { display: flex; align-items: center; justify-content: center; background: var(--solid-base); color: var(--on-solid); border-radius: 8px; padding: 9px; font-weight: 600; text-decoration: none; }
+.wx-signin-themed .wx-oidc:hover { background: var(--solid-hover); }
+/* Beside it, the emailed code is the second choice. */
+.wx-signin-themed .wx-oidc ~ form button { background: var(--fill-base); color: var(--fg-primary); } .wx-signin-themed .wx-oidc ~ form button:hover { background: var(--bg-selected); }
 .wx-signin-themed .wx-skip { align-self: center; padding: 6px 12px; font-size: 14px; color: var(--fg-secondary); text-decoration: none; }
 .wx-signin-themed .wx-skip:hover { color: var(--fg-primary); text-decoration: underline; }
 .wx-signin-themed .wx-error { background: transparent; color: var(--fg-danger); padding: 0; }
@@ -1404,6 +1435,50 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-style-heading textarea.wx-page-text { font-size: 17px !important; }
 }
 
+/* ── Lists side by side ───────────────────────────────────────────────
+   One list: its page fills the room beside the sidebar. Several (data-lists): each is a card on
+   the darker ground, with the open to-do after the list it's in (data-at). They share the room; when
+   they'd be too narrow, the row scrolls and always rests with a page at the left edge. How wide they
+   are (--list, --detail) and motion: assets/js/pages.js. */
+.wx-pages { display: contents; }
+#pages-leaving { display: contents; }
+/* Not on a phone (below): there it's one list at a time, the first. */
+@media (min-width: 700px) and (min-height: 501px), (min-width: 700px) and (pointer: fine), (min-width: 700px) and (pointer: none) {
+.wx-app .wx-pane { display: block; }
+.wx-app .wx-pages[data-lists] .wx-detail .wx-back { display: none; }
+.wx-pane-page { min-height: 100%; }
+.wx-pages[data-lists] { grid-column: 2 / -1; grid-row: 1; display: flex; gap: 16px; min-width: 0; height: 100vh; height: 100dvh; padding: 16px; background: var(--bg-sunken); overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding: 16px; scrollbar-width: none; }
+.wx-pages[data-lists]::-webkit-scrollbar { display: none; }
+.wx-pages[data-lists] > .wx-main { flex: 1 0 var(--list, 280px); min-width: 0; padding: 14px 20px 0; border-radius: 16px; scroll-snap-align: start; }
+.wx-pages[data-lists]:not([data-lists="2"]) > .wx-main { padding: 14px 12px 0; }
+.wx-pages[data-lists] > .wx-detail { flex: 0 0 var(--detail, 300px); scroll-snap-align: start; width: auto; height: auto; min-height: 0; padding: 0; background: none; }
+/* The pages that close, drawn where they were while they fade. */
+.wx-pages.wx-leaving { position: fixed; top: 0; left: 0; width: 0; height: 0; padding: 0; background: none; overflow: visible; pointer-events: none; }
+/* The open to-do goes after its list: the panes further on go after it. */
+.wx-pages[data-at] > .wx-detail { order: 1; }
+.wx-pages[data-at="0"] > .wx-pane:nth-of-type(n+1),
+.wx-pages[data-at="1"] > .wx-pane:nth-of-type(n+2),
+.wx-pages[data-at="2"] > .wx-pane:nth-of-type(n+3),
+.wx-pages[data-at="3"] > .wx-pane:nth-of-type(n+4),
+.wx-pages[data-at="4"] > .wx-pane:nth-of-type(n+5),
+.wx-pages[data-at="5"] > .wx-pane:nth-of-type(n+6),
+.wx-pages[data-at="6"] > .wx-pane:nth-of-type(n+7),
+.wx-pages[data-at="7"] > .wx-pane:nth-of-type(n+8),
+.wx-pages[data-at="8"] > .wx-pane:nth-of-type(n+9),
+.wx-pages[data-at="9"] > .wx-pane:nth-of-type(n+10),
+.wx-pages[data-at="10"] > .wx-pane:nth-of-type(n+11) { order: 2; }
+/* Sharing is in the ⋯ menu when several are open. */
+.wx-pages[data-lists] .wx-share { display: none; }
+/* Titles on one line, so the lists' rows start level. */
+.wx-pages[data-lists] .wx-header { gap: 14px; }
+.wx-pages[data-lists] .wx-header h1 { min-width: 0; font-size: 24px; line-height: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wx-pages[data-lists] .wx-rename input { font-size: 24px; line-height: 36px; }
+.wx-pages[data-lists] .wx-add input:placeholder-shown { text-overflow: ellipsis; }
+.wx-app > .wx-pages[data-lists] ~ .wx-toasts { grid-column: 2 / -1; }
+/* A drag from another list, over one whose order isn't ours to change: it goes in as a whole. */
+.wx-main .wx-drop-list { outline: 2px solid var(--link); outline-offset: 4px; border-radius: 10px; }
+}
+
 /* ── On a phone ─────────────────────────────────────────────────────────────
    One thing at a time, as the iPhone app: the lists, then a list, then a to-do. Which
    one is the page's state (AppLive.screen/2, in data-screen); the others are in the page,
@@ -1423,6 +1498,9 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 @media (max-width: 1023px) {
   .wx-app[data-screen=detail] { grid-template-columns: minmax(0, 1fr) 380px; }
   .wx-app[data-screen=detail] .wx-sidebar { display: none; }
+  .wx-app[data-screen=detail] > .wx-toasts { grid-column: 1 / 2; }
+  .wx-app[data-screen=detail] > .wx-pages[data-lists] { grid-column: 1 / -1; }
+  .wx-app[data-screen=detail] > .wx-pages[data-lists] ~ .wx-toasts { grid-column: 1 / -1; }
   .wx-app .wx-detail { flex-direction: column; height: auto; min-height: 0; }
   .wx-app .wx-detail .wx-back { display: flex; flex: none; margin-top: -8px; }
   .wx-app .wx-card { min-height: 0; }
@@ -1435,6 +1513,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   /* One column, the one the state says, as tall as what Safari's bars (and the keyboard) leave. */
   .wx-app, .wx-app.wx-no-sidebar { position: fixed; inset: 0 0 auto; display: flex; flex-direction: column; height: var(--app-h, 100dvh); touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
   .wx-app .wx-sidebar, .wx-app .wx-main, .wx-app .wx-detail { display: none; flex: 1; min-height: 0; width: 100%; overscroll-behavior: contain; }
+  .wx-app .wx-pages > .wx-pane { display: none !important; }
   .wx-app[data-screen=home] .wx-sidebar { display: flex; visibility: visible; }
   .wx-app[data-screen=list] .wx-main { display: flex; }
   .wx-app[data-screen=detail] .wx-detail { display: flex; }
@@ -1498,20 +1577,18 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-add-more > summary { min-width: 44px; justify-content: center; }
   .wx-app .wx-add-more-menu { top: calc(100% + 6px); min-width: 220px; }
   .wx-app .wx-add-more-menu > button, .wx-app .wx-add-more-menu > .wx-add-assign { height: 44px; font-size: 16px; }
-  .wx-app .wx-pills { gap: 8px; }
+  .wx-app .wx-pill-list { gap: 8px; }
   .wx-app .wx-pill { position: relative; height: 36px; max-width: 100%; padding: 0 14px; border-radius: 18px; font-size: 14px; white-space: nowrap; }
-  .wx-app .wx-pill:is(.wx-pill-split, .wx-pill-group) { padding: 0; }
-  .wx-app .wx-pill-menu summary { width: 38px; }
-  .wx-app .wx-pill-split .wx-menu { left: 0; right: auto; top: 42px; }
-  .wx-app .wx-pill-menu { position: static; }
+  .wx-app .wx-pill.wx-joined { padding-right: 12px; }
+  .wx-app .wx-pill.wx-joined + .wx-joined { margin-left: -6px; padding: 0 14px 0 12px; border-radius: 5px 18px 18px 5px; }
+  .wx-app .wx-pill-round { width: 36px; padding: 0; }
   .wx-app .wx-pill-group .wx-menu { top: 42px; }
-  .wx-app .wx-pill-group summary { position: relative; }
   .wx-app .wx-empty { font-size: 16px; }
 
   /* A row: the title on up to three lines, where it comes from under it, the date and the star beside them. */
   .wx-app .wx-tasks { gap: 3px; }
   /* Here the add field's (or the pills') own 10 isn't shared with the first title's margin. */
-  .wx-app #rows > section:first-child > .wx-group { margin-top: 6px; }
+  .wx-app .wx-main [id$=rows] > section:first-child > .wx-group { margin-top: 6px; }
   .wx-app .wx-task:not(.wx-empty) { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto 44px; align-items: center; gap: 0; min-height: 52px; padding: 0; }
   .wx-app .wx-task > :first-child { grid-column: 1; grid-row: 1 / span 2; justify-self: center; align-self: center; margin: 0; }
   .wx-app .wx-task .wx-task-title { grid-column: 2; grid-row: 1; margin: 11px 0; font-size: 16px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
@@ -1522,7 +1599,6 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-row-meta:not(:has(> *)) { display: none; }
   .wx-app .wx-task > .wx-star { grid-column: 4; grid-row: 1 / span 2; width: 44px; height: 100%; min-height: 52px; }
   .wx-app .wx-star .wx-ribbon { right: 8px; top: 0; }
-  .wx-app .wx-star:hover { color: var(--fill-base); }
   /* The box is 20, its room 44 (what's round it is the padding, not painted). */
   .wx-app .wx-task > input[type=checkbox], .wx-app .wx-task > input[type=checkbox]:checked { width: 48px; height: 52px; padding: 16px 14px; border-radius: 22px; background-clip: content-box; background-origin: content-box; }
   .wx-app .wx-detail-head input[type=checkbox], .wx-app .wx-detail-head input[type=checkbox]:checked { left: -6px; top: -6px; width: 44px; height: 44px; padding: 12px; border-radius: 18px; background-clip: content-box; background-origin: content-box; }
@@ -1567,8 +1643,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-slash-menu { max-height: 240px; }
 
   /* Small things to tap reach further than they're drawn. */
-  .wx-app :is(.wx-pill:not(.wx-pill-split, .wx-pill-group), .wx-pill-group summary, .wx-pill-main, .wx-chip summary, .wx-share, .wx-header-actions .wx-more summary, .wx-add-suggestion, .wx-add-accepted button)::after { content: ""; position: absolute; inset: -4px 0; }
-  .wx-app .wx-pill-main { position: relative; }
+  .wx-app :is(.wx-pill, .wx-chip summary, .wx-share, .wx-header-actions .wx-more summary, .wx-add-suggestion, .wx-add-accepted button)::after { content: ""; position: absolute; inset: -4px 0; }
+  .wx-app .wx-pills .wx-pill.wx-pill-round::after { inset: -4px; }
   .wx-app .wx-send::after { content: ""; position: absolute; inset: -6px -4px; }
 
   /* Menus: rows of 44, never taller than the screen. */
@@ -1632,9 +1708,14 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-act-foot { flex-wrap: wrap; align-items: center; font-size: 14px; }
   .wx-act-foot a { min-height: 44px; display: inline-flex; align-items: center; }
 
-  .wx-toast { bottom: calc(16px + env(safe-area-inset-bottom) + var(--kb, 0px)); width: max-content; max-width: calc(100vw - 32px); z-index: 25; }
-  .wx-toast button { min-height: 44px; min-width: 44px; }
-  .toast .alert { width: auto; max-width: calc(100vw - 2rem); }
+  .wx-toasts, .wx-app > .wx-toasts, .wx-toast.wx-copied { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
+  /* Over the to-do's comment field, and the lists' New List and Search. */
+  .wx-app:is([data-screen=detail], [data-screen=home]) > .wx-toasts { bottom: calc(76px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
+  .wx-toast { min-height: 36px; padding: 8px 15px 8px 12px; border-radius: 18px; font-size: 15px; line-height: 20px; }
+  .wx-toast-icon { width: 18px; height: 18px; }
+  /* 44 to tap, though it's drawn smaller. */
+  button.wx-toast { position: relative; } button.wx-toast::after, .wx-toast button::after { content: ""; position: absolute; inset: -4px 0; }
+  .wx-toast button::after { inset: -12px -4px; }
 
   /* Settings: the whole screen. The sections, then the one opened. */
   .wx-settings { width: 100%; height: var(--app-h, 100dvh); margin: 0; border: 0; border-radius: 0; font-size: 16px; overflow-wrap: anywhere; }
@@ -1681,7 +1762,7 @@ html:has(#wx-signin) { background: var(--bg-base); }
   .wx-signin .wx-signin-card :is(button, .wx-apple) { min-height: 48px; font-size: 16px; }
   .wx-signin .wx-signin-card :is(input:not([type=checkbox], [type=radio]), select) { min-height: 44px; }
   .wx-signin .wx-signin-card .wx-skip { min-height: 44px; display: inline-flex; align-items: center; }
-  .wx-signin .wx-signin-card p a { display: inline-block; padding: 14px 0; }
+  .wx-signin .wx-signin-card p a { display: inline-flex; align-items: center; min-height: 44px; }
   .wx-signin .mcp-consent input:is([type=checkbox],[type=radio]) { width: 22px; height: 22px; flex: none; }
   .wx-signin .mcp-consent label { min-height: 44px; }
 }

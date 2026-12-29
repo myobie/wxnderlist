@@ -2,7 +2,41 @@ import Foundation
 import Testing
 @testable import WxCore
 
-// Links in text come from NSDataDetector, which Linux doesn't have: there TextLinks finds none (docs/linux.md).
+/// What Linux and Android find: web and mail addresses, no data detectors (docs/linux.md).
+@Suite struct WrittenLinksTests {
+    @Test func findsWebAndMailAddresses() {
+        let text = "🎉 https://example.com/a_(b), or (http://example.com). mailto:sam@example.com!"
+        let found = TextLinks.written(in: text), ns = text as NSString
+        #expect(found.map { ns.substring(with: $0.range) } == ["https://example.com/a_(b)", "http://example.com", "mailto:sam@example.com"])
+        #expect(found.map(\.url.absoluteString) == ["https://example.com/a_(b)", "http://example.com", "mailto:sam@example.com"])
+    }
+
+    @Test func leavesTheRestAlone() {
+        for text in ["see example.com, www.example.com or sam@example.com", "ftp://example.com/file", "wx://task/1", "xhttp://example.com", "mailto:", "at 10:30", ""] {
+            #expect(TextLinks.written(in: text).isEmpty, "\(text)")
+        }
+    }
+
+    /// The page as Android's field draws it: marks counted in scalars become places in the whole text.
+    @Test func aPagesLooks() {
+        var first = PageKeys.Line.text("🎉 bold", block: "a")
+        first.marks = [PageMark(.bold, 2, 6)]
+        let lines = [first, .text("go to https://example.com now", block: "b")]
+        #expect(PageFlat.looks(lines) == "b:3-7,l:14-33")
+        #expect(PageFlat.address(at: 14, in: lines)?.absoluteString == "https://example.com")
+        #expect(PageFlat.address(at: 33, in: lines) == nil)
+        #expect(PageFlat.address(at: 3, in: lines) == nil)
+    }
+
+    @Test func aTitlesTags() {
+        let title = "🎉 Buy #milk and #Bread, not#this"
+        let found = QuickAdd.hashtagRanges(in: title), ns = title as NSString
+        #expect(found.map { ns.substring(with: $0.range) } == ["#milk", "#Bread"])
+        #expect(found.map(\.tag) == ["milk", "bread"])
+    }
+}
+
+// Apple's data detectors, which Linux and Android don't have.
 #if canImport(Darwin)
 @Suite struct TextLinksTests {
     @Test func findsWrittenAddresses() {

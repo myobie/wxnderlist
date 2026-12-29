@@ -163,7 +163,7 @@ final class SelectionSubmenus: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         let window = NSApp.mainWindow?.windowController as? MainWindowController
             ?? NSApp.windows.lazy.compactMap { $0.windowController as? MainWindowController }.first
-        let tasks = window?.tasks
+        let tasks = window?.activeTasks
         let selected = tasks.map { $0.model.selectedTaskIDs.compactMap($0.model.task) } ?? []
         if let tasks, !selected.isEmpty {
             switch menu.title {

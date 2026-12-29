@@ -372,6 +372,7 @@ Put any of these in `.env`, then run `bin/self-host setup --yes`.
 |---|---|---|
 | Email | `MAIL_FROM` (an address your service sends for), and your mail server's settings ([Email](#email)), or `POSTMARK_API_KEY`, or `CLOUDFLARE_EMAIL_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` | sign-in links ([People](#people)) |
 | Push notifications | an APNs key, and apps built with your team ([push.md](push.md)) | reminders still notify on the device |
+| Signing in with OIDC (beta) | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` ([Signing in with OIDC](#signing-in-with-oidc)) | email codes and sign-in links |
 | Reports | `SUPPORT_EMAIL`: where reports of people and diagnostic reports go | they're only logged |
 | Importing from Microsoft To Do | `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`: an app you register with Microsoft (Entra ▸ App registrations), for any organization and personal accounts, with the delegated permission `Tasks.Read` and the web redirect address `https://wx.example.com/import/microsoft/callback` (your server's own) | the option isn't shown |
 | Other rate limits | `RATE_LIMITS` ([limits.md](limits.md#rate-limits)) | the defaults |
@@ -405,6 +406,49 @@ SMTP_PASSWORD=...
 | `SMTP_TLS` | `starttls` (the default), `tls` (encrypted from the start; the default on port 465) or `none`. With `none`, everything is sent unencrypted, the password too: use it only for a mail server on the same machine or your own network. |
 
 The mail server's certificate must be valid for the name in `SMTP_HOST`. If it isn't, no email is sent.
+
+### Signing in with OIDC
+
+This is in beta.
+
+If you run your own sign-in provider, such as [Pocket ID](https://pocket-id.org) or [Authelia](https://www.authelia.com), people can sign in to Wxnderlist with it. The web app shows a "Sign in with…" button.
+
+At the provider, add a client:
+
+- **Redirect address (callback URL):** `https://wx.example.com/auth/oidc/callback`, with your server's own name.
+- **Kind:** confidential (it has a secret), with PKCE.
+- **Scopes:** `openid`, `profile`, `email`, and `groups` if you use `OIDC_ALLOWED_GROUP`.
+
+Then put these in `.env` and run `bin/self-host setup --yes`:
+
+```
+OIDC_ISSUER=https://id.example.com
+OIDC_CLIENT_ID=...
+OIDC_CLIENT_SECRET=...
+OIDC_NAME=Pocket ID
+```
+
+| Setting | What it is |
+|---|---|
+| `OIDC_ISSUER` | The provider's address, exactly as it gives it. Its settings are at this address with `/.well-known/openid-configuration` after it, and `issuer` there has to be the same, also the `/` at the end. |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | From the client you added. |
+| `OIDC_NAME` | What the button calls it. "OIDC", unless you set it. |
+| `OIDC_ALLOWED_GROUP` | People in this group at the provider get an account the first time they sign in. The provider has to send their groups in a claim named `groups`, or the one in `OIDC_GROUPS_CLAIM`. Without this setting, an admin adds people first ([People](#people)). |
+| `OIDC_GROUPS_CLAIM` | The claim with a person's groups, if your provider doesn't call it `groups`: `roles`, or `https://example.com/groups`. It's the exact name, not a path to something inside another claim. Only use one that people can't change themselves at the provider: someone could put themselves in the group. |
+| `OIDC_ONLY` | `on`: no codes are emailed, so the provider is the way in. Sign-in links from an admin and Add a Device still work. Without email set up, it's the same without this setting. |
+| `OIDC_TRUST_EMAIL` | `on`: every email address from the provider counts as verified. Only turn it on if people can't change their own address at the provider: someone could enter another person's address and get into their account here. |
+
+Settings ▸ People ▸ This Server shows whether the provider answers.
+
+**Someone you've added** signs in with the same email address as here.
+
+**Email addresses** have to be verified at the provider (the `email_verified` claim) the first time someone signs in. Microsoft Entra and authentik don't say so unless you set them up to. With those, turn on `OIDC_TRUST_EMAIL`, or each person first signs in with a sign-in link from an admin, then links the provider in Settings ▸ Account.
+
+**An admin** links it first: sign in as usual, then choose Settings ▸ Account and **Link…** beside the provider's name.
+
+**The apps and `wx`** don't show the button. After signing in on the web, choose **Sign in on your phone or computer** in the sidebar, or in Settings ▸ Account. It shows a QR code, a link and a code to type.
+
+**Removing someone:** remove them at the provider and in Settings ▸ People. Removed only at the provider, they stay signed in where they are. Removed only here, someone in `OIDC_ALLOWED_GROUP` can sign in again, to a new, empty account.
 
 ## On a Synology
 

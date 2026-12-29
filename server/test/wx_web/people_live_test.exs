@@ -211,6 +211,22 @@ defmodule WxWeb.PeopleLiveTest do
     assert has_element?(view, "#tested", "ann@example.com")
   end
 
+  test "this server: the sign-in provider, when there is one, and whether it answers", %{conn: conn} do
+    view = page(conn, "/server")
+    render_async(view)
+    refute has_element?(view, "#server-oidc")
+    Wx.FakeOIDC.start!()
+    view = page(conn, "/server")
+    html = render_async(view)
+    assert has_element?(view, "#server-oidc", "Working")
+    assert html =~ "Sign-in with Pocket ID"
+    refute html =~ "shhh"
+    stop_supervised!(Wx.OIDC.Provider)
+    view = page(conn, "/server")
+    render_async(view)
+    assert has_element?(view, "#server-oidc", "Not answering")
+  end
+
   test "a new admin sees who to add first, and nothing in red", %{conn: conn, ben: ben} do
     :ok = People.remove(:command_line, ben.id)
     view = page(conn, "")

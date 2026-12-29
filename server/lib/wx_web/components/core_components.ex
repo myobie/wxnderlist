@@ -35,26 +35,14 @@ defmodule WxWeb.CoreComponents do
       :if={msg = render_slot(@inner_block) || Phoenix.Flash.get(@flash, @kind)}
       id={@id}
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
-      role="alert"
-      class="toast toast-top toast-end z-50"
+      phx-hook={@inner_block == [] && "Toast"}
+      data-seconds={@inner_block == [] && Wx.Toast.seconds(if(@kind == :error, do: :problem, else: :done), msg)}
+      role={if @kind == :error, do: "alert", else: "status"}
+      class={["wx-toast", @kind == :error && "wx-toast-problem"]}
       {@rest}
     >
-      <div class={[
-        "alert w-80 sm:w-96 max-w-80 sm:max-w-96 text-wrap",
-        @kind == :info && "alert-info",
-        @kind == :error && "alert-error"
-      ]}>
-        <.icon :if={@kind == :info} name="icon-hero-information-circle" class="size-5 shrink-0" />
-        <.icon :if={@kind == :error} name="icon-hero-exclamation-circle" class="size-5 shrink-0" />
-        <div>
-          <p :if={@title} class="font-semibold">{@title}</p>
-          <p>{msg}</p>
-        </div>
-        <div class="flex-1" />
-        <button type="button" class="group self-start cursor-pointer" aria-label="close">
-          <.icon name="icon-hero-x-mark" class="size-5 opacity-40 group-hover:opacity-70" />
-        </button>
-      </div>
+      <.icon name={if @kind == :error, do: "icon-hero-exclamation-circle", else: "icon-checkmark"} class="wx-toast-icon" />
+      <span class="wx-toast-words"><b :if={@title}>{@title}</b> {msg}</span>
     </div>
     """
   end
@@ -98,6 +86,7 @@ defmodule WxWeb.CoreComponents do
   def show(js \\ %JS{}, selector) do
     JS.show(js,
       to: selector,
+      display: "flex",
       time: 300,
       transition:
         {"transition-all ease-out duration-300",

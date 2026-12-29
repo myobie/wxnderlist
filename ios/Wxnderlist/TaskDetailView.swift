@@ -107,6 +107,8 @@ struct TaskDetailView: View {
                                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { scroll(to: "comments", proxy) }
                                 }
                             }
+                            .onAppear { ToastPlace.shared.bubbles += 1 }
+                            .onDisappear { ToastPlace.shared.bubbles -= 1 }
                         }
                         navigation(task, swatch: swatch, proxy: proxy)
                     }
@@ -690,36 +692,19 @@ struct TaskDetailView: View {
 
     /// + at the comment capsule's end: what goes on the page (every kind has one), and linking an item.
     func plusMenu(_ task: TaskRecord, swatch: Swatch) -> some View {
-        let canLink = session.list(task.listID) != nil && !session.linkCandidates(for: task.id, matching: "", otherLists: true).items.isEmpty
-        return Menu {
-            Button { subtaskRequest += 1 } label: { Label("Subtask", icon: "checklist") }
-            Button { pickingPhoto = true } label: { Label("Photo", icon: "photo") }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button { takingPhoto = true } label: { Label("Camera", icon: "camera") }
-            }
-            Button { importing = true } label: { Label("File", icon: "doc") }
-            Button {
+        PlusMenu(taskID: task.id, swatch: swatch, inCard: inCard) { choice in
+            switch choice {
+            case .subtask: subtaskRequest += 1
+            case .photo: pickingPhoto = true
+            case .camera: takingPhoto = true
+            case .file: importing = true
+            case .link:
                 // The clipboard's address, when it holds one.
                 newLink = UIPasteboard.general.string.flatMap { LinkRecord.isAddress($0) ? $0 : nil } ?? ""
                 addingLink = true
-            } label: { Label("Add Link", icon: "link") }
-            if canLink {
-                Button { linkingItem = true } label: { Label("Link an Item", icon: "link") }
-            }
-        } label: {
-            // In an iPad's card, a button of its own beside the field, as on the Mac.
-            if inCard {
-                DetailControl(symbol: "plus", swatch: swatch)
-            } else {
-                WxImage("plus")
-                    .foregroundStyle(swatch.buttons)
-                    .frame(width: D.navPlus, height: D.navPlus)
-                    .background(Circle().fill(swatch.fillArea))
-                    .touchArea(width: D.navPlus, height: D.navPlus)
+            case .item: linkingItem = true
             }
         }
-        .measured("control-plus", global: true)
-        .accessibilityLabel("Add to this to-do")
     }
 
     /// ⋯: Star, Move to…, Share, History…, Delete (and who made it, who ticked it).
@@ -1016,5 +1001,46 @@ struct KeyboardInset: Equatable {
     func keep() {
         if !goingBack { kept = offset }
         goingBack = false
+    }
+}
+
+/// The to-do's + menu. A view of its own, so the read it needs isn't made inside the whole detail's
+/// body: that ran out of the main thread's stack in a Debug build as a to-do opened.
+struct PlusMenu: View {
+    enum Choice { case subtask, photo, camera, file, link, item }
+    @CurrentSession private var session
+    let taskID: String
+    let swatch: Swatch
+    let inCard: Bool
+    let pick: (Choice) -> Void
+
+    var body: some View {
+        let _ = session.version
+        let canLink = (try? session.store.hasLinkCandidates(for: taskID)) ?? false
+        Menu {
+            Button { pick(.subtask) } label: { Label("Subtask", icon: "checklist") }
+            Button { pick(.photo) } label: { Label("Photo", icon: "photo") }
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button { pick(.camera) } label: { Label("Camera", icon: "camera") }
+            }
+            Button { pick(.file) } label: { Label("File", icon: "doc") }
+            Button { pick(.link) } label: { Label("Add Link", icon: "link") }
+            if canLink {
+                Button { pick(.item) } label: { Label("Link an Item", icon: "link") }
+            }
+        } label: {
+            // In an iPad's card, a button of its own beside the field, as on the Mac.
+            if inCard {
+                DetailControl(symbol: "plus", swatch: swatch)
+            } else {
+                WxImage("plus")
+                    .foregroundStyle(swatch.buttons)
+                    .frame(width: D.navPlus, height: D.navPlus)
+                    .background(Circle().fill(swatch.fillArea))
+                    .touchArea(width: D.navPlus, height: D.navPlus)
+            }
+        }
+        .measured("control-plus", global: true)
+        .accessibilityLabel("Add to this to-do")
     }
 }

@@ -6,13 +6,15 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/wxnderlist"
 import topbar from "../vendor/topbar"
 import {AddMenu, CommentBar, CommentForm, DetailCard, GrowingField, ResetOnSubmit, TitleField, Uploaders} from "./notes"
-import {Rows, RowMenu, Sidebar, Keys, Dialog, Idle} from "./interactions"
+import {Rows, RowMenu, Sidebar, Keys, Dialog, Idle, Toast} from "./interactions"
 import {Page, PageText, PageBlock} from "./page"
 import {WhenPopover, WhenGrid} from "./when"
 import "./phone"
 import "./theme_color"
 import {AgentAvatar} from "./agent_avatar"
 import {PresenceCapsule} from "./presence_capsule"
+import {Pills} from "./pills"
+import {Pages, pagesWillChange} from "./pages"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 // ⌘K's field: ⌥↩ on the quick add row picks the list it goes to (instead of submitting).
@@ -31,7 +33,8 @@ const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken, tz_offset: -new Date().getTimezoneOffset(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, languages: navigator.languages},
   uploaders: Uploaders,
-  hooks: {...colocatedHooks, AddMenu, CommentBar, CommentForm, DetailCard, TitleField, ResetOnSubmit, Rows, RowMenu, Sidebar, Keys, Dialog, Idle, GrowingField, Page, PageText, PageBlock, WhenPopover, WhenGrid, AgentAvatar, PresenceCapsule, CommandField},
+  hooks: {...colocatedHooks, AddMenu, CommentBar, CommentForm, DetailCard, TitleField, ResetOnSubmit, Rows, RowMenu, Sidebar, Keys, Dialog, Idle, Toast, GrowingField, Page, PageText, PageBlock, WhenPopover, WhenGrid, AgentAvatar, PresenceCapsule, CommandField, Pills, Pages},
+  dom: {onBeforeElUpdated: pagesWillChange},
 })
 
 // Show progress bar on live navigation and form submits

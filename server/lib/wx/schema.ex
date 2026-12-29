@@ -49,6 +49,10 @@ defmodule Wx.User do
     field :assistant, :string
     field :pickup_from, :string, default: "owner"
     field :apple_sub, :string
+    # Signing in with a self-hosted server's own provider (Wx.OIDC): which one, and its id for them.
+    field :oidc_issuer, :string
+    field :oidc_sub, :string
+    field :device_card_closed, :boolean, default: false
     # Apple's refresh token (encrypted) and the client it was given to: revoked with the account (Wx.AppleTokens).
     field :apple_refresh_token, :string, redact: true
     field :apple_client_id, :string

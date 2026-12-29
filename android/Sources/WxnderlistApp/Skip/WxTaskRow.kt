@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -69,15 +70,16 @@ private const val FIELD = "\u001F"
 /// Skip's layers, and a screenful took most of the time it takes to open a list.
 ///
 /// `spec` is what the row shows (`TaskRowSpec` in Rows.swift writes it): parts split by \u001E, their
-/// fields by \u001F. The first part: checked, struck, starred (0 or 1), the title, the details after it.
+/// fields by \u001F. The first part: checked, struck, starred (0 or 1), the title, the details after it,
+/// the title's tags ("start-end-name", comma-separated).
 /// Then the marks at its right, in order:
 ///   d  a date's words, its icons (comma-separated), its colour
 ///   c  an icon, a count, the icon's colour, the count's colour, bold (0 or 1), what it's called
 ///   a  an agent: its colour, its eyes' colour, the eyes ("x,y,width,height,radius;…" on a 20 grid), its name
 ///   p  people: for each, initials, colour, picture (a file) or "", ring colour or "", name
 /// `palette`: the box ticked, the box, the X, the title, a struck title, details, the card, the ribbon,
-/// its star, the plain star (CSS). `shapes`: the ribbon, the star, the agent's hexagon (SVG paths).
-/// `act`: "box", "star" or "open".
+/// its star, the plain star, a tag (CSS). `shapes`: the ribbon, the star, the agent's hexagon (SVG paths).
+/// `act`: "box", "star", "open", or "tag:" and a tag's name.
 @Composable
 fun WxTaskRow(spec: String, palette: String, shapes: String, act: (String) -> Unit, modifier: Modifier) {
     val parts = remember(spec) { spec.split(PART).map { it.split(FIELD) } }
@@ -108,8 +110,17 @@ fun WxTaskRow(spec: String, palette: String, shapes: String, act: (String) -> Un
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val tags = parts[0].getOrElse(5) { "" }
+                    val words = remember(title, tags, colors) {
+                        AnnotatedString.Builder(title).apply {
+                            for (tag in tags.split(",")) {
+                                val (from, to, name) = tag.split("-", limit = 3).takeIf { it.size == 3 } ?: continue
+                                addLink(tapped("tag:$name", colors[10], underlined = false, act), from.toInt(), minOf(to.toInt(), title.length))
+                            }
+                        }.toAnnotatedString()
+                    }
                     BasicText(
-                        title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        words, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = titleStyle.copy(color = if (struck) colors[4] else colors[3], fontWeight = FontWeight.Medium,
                                                 textDecoration = if (struck) TextDecoration.LineThrough else null)
                     )

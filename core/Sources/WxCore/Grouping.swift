@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-/// Group by: the list menu's Group By and the pill at the right end of a list's pills (`GroupPill`), and the sections it makes,
+/// Group by: the list menu's Group By and the round button at the right end of a list's pills (`GroupPill`), and the sections it makes,
 /// drawn like the smart lists grouped by list (a heading, then its rows). One rule for every
 /// client: `fixtures/grouping.json`, which the web's `Wx.Grouping` passes too.
 ///
@@ -26,7 +26,7 @@ public enum Grouping: String, CaseIterable, Sendable {
     case ungrouped = "none"
     case list, tag, date, added, person, agent, status
 
-    /// The pill's word when it's on, and the menu's.
+    /// The menu's word.
     public var label: String {
         switch self {
         case .ungrouped: "None"
@@ -39,9 +39,6 @@ public enum Grouping: String, CaseIterable, Sendable {
         case .status: "Agent status"
         }
     }
-
-    /// The pill: "Group by" when nothing's grouped, else what it groups by ("By date").
-    public var pill: String { self == .ungrouped ? "Group by" : "By \(label.lowercased())" }
 
     /// Where the pill is: a list (nil) or a smart list.
     public static func choices(smart: Store.SmartList?) -> [Grouping] {
@@ -346,7 +343,7 @@ extension Store {
     }
 }
 
-/// The Group by pill, pinned at the right end of the filter pills' row (Mac, iPhone). It's there
+/// The Group by button, round, pinned at the right end of the filter pills' row (Mac, iPhone). It's there
 /// only with the row (a list with something to filter, or Agents' switcher) and only where the
 /// view has choices; with no row, Group By is in the ⋯ alone. Its menu is the ⋯'s Group By:
 /// the same choices, the same pick (`Grouping.applied`).
@@ -356,11 +353,11 @@ public struct GroupPill: Equatable, Sendable {
     /// Its menu's choices, in order (`Grouping.choices`).
     public let choices: [Grouping]
 
-    /// On (drawn as a selected filter pill) while it groups.
+    /// Its icon.
+    public static let symbol = "slider.horizontal.2"
+    /// On (`groupFill` and `groupText`) while it groups.
     public var on: Bool { applied != .ungrouped }
-    /// Its words: "Group by", or what it groups by ("By date").
-    public var title: String { applied.pill }
-    /// For VoiceOver: "Group by", or "Grouped by date".
+    /// For VoiceOver and its tooltip: "Group by", or "Grouped by date".
     public var accessibilityLabel: String { on ? "Grouped by \(applied.label.lowercased())" : "Group by" }
 
     /// The pill for a view, or nil for none: no pill row, or nothing to group by.

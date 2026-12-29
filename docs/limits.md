@@ -10,6 +10,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | Lists a person has | 1,000 |
 | Lists in a shared folder | 500 |
 | Folders a person has | 200 |
+| Lists open side by side in a window (Mac, web) | 12 |
 | Members of a list or shared folder | 100 |
 | Invitations waiting for one person | 200 |
 | Invitations emailed to addresses with no account, from one person | 20 a day |
@@ -39,6 +40,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | Settings in one write (`PUT /settings` with a list) | one for each setting there is (fixtures/settings.json), each key once |
 | Ids one request asks for (`?ids=`) | 1,000 (the apps ask for 100 at a time); more is a 422 |
 | A request to the HTTP API (JSON or a form) | 8 MB |
+| To-dos changed in one write (`PUT /tasks` with `tasks`) | 1,000; all of them change, or none |
 | Requests waiting on one connection | 1,000 |
 | Sign-in or delete-account codes for one person | 5 an hour |
 | Wrong sign-in codes for one address | 20 a day (then no code works for it until the day has passed, and its sign-in emails have only a link) |

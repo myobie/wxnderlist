@@ -111,16 +111,39 @@ defmodule WxWeb.AppLiveMoreTest do
     refute Repo.get!(Wx.Task, a.id).completed
     refute has_element?(view, "#undo-complete")
 
-    # The selection's Complete: Undo opens only the ones it completed.
+    # Several soon after each other: one Undo for all, the selection's too (only what it completed).
     render_click(view, "toggle_complete", %{"id" => c.id})
     render_click(view, "row_click", %{"id" => a.id, "meta" => true})
     render_click(view, "row_click", %{"id" => b.id, "meta" => true})
     render_click(view, "row_click", %{"id" => c.id, "meta" => true})
     render_click(view, "bulk", %{"action" => "complete"})
-    assert render(view) =~ "Completed 2 to-dos"
-    render_click(view, "undo_complete", %{})
-    refute Repo.get!(Wx.Task, a.id).completed or Repo.get!(Wx.Task, b.id).completed
-    assert Repo.get!(Wx.Task, c.id).completed
+    assert view |> element("#undo-complete") |> render() =~ "Completed 3 to-dos"
+    view |> element("#undo-complete") |> render_click()
+    for t <- [a, b, c], do: refute(Repo.get!(Wx.Task, t.id).completed)
+  end
+
+  test "Undo goes when its time is up, a newer one's own time", %{conn: conn, list: list, tasks: [a, b | _]} do
+    {:ok, view, _} = live(conn, "/app/lists/#{list.id}")
+    timer = fn -> :sys.get_state(view.pid).socket.assigns.undo_timer end
+    render_click(view, "toggle_complete", %{"id" => a.id})
+    first = timer.()
+    render_click(view, "toggle_complete", %{"id" => b.id})
+    send(view.pid, {:undo_over, first})
+    assert view |> element("#undo-complete") |> render() =~ "Undo 2"
+    send(view.pid, {:undo_over, timer.()})
+    refute has_element?(view, "#undo-complete")
+    assert Repo.get!(Wx.Task, a.id).completed and Repo.get!(Wx.Task, b.id).completed
+  end
+
+  test "a reminder stays until it's opened or closed, the next one after it", %{conn: conn, list: list, tasks: [a, b | _]} do
+    {:ok, view, _} = live(conn, "/app/lists/#{list.id}")
+    for t <- [a, b], do: send(view.pid, {:wx_reminder, %{list_id: list.id, task_id: t.id, title: t.title}})
+    assert view |> element("#reminder") |> render() =~ a.title
+    view |> element("#reminder button", "Open") |> render_click()
+    assert_patch(view, "/app/lists/#{list.id}?task=#{a.id}")
+    assert view |> element("#reminder") |> render() =~ b.title
+    view |> element("#reminder button[aria-label=Close]") |> render_click()
+    refute has_element?(view, "#reminder")
   end
 
   test "drag between two to-dos with one position: they're spaced apart, and it lands between them", %{conn: conn, ann: ann, list: list, tasks: [a, b, c, d]} do

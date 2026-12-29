@@ -559,6 +559,8 @@ defmodule Wx.Api.Router do
 
   defp route("POST", ["tasks"], params, user), do: write(Tasks.create(user, params))
   defp route("PUT", ["tasks", id], params, user), do: write(Tasks.update(user, id, params))
+  # Several in one write: `{"tasks": [{"id": …, "revision": …, …}, …]}`, all of them or none.
+  defp route("PUT", ["tasks"], %{"tasks" => changes}, user) when is_list(changes), do: write(Tasks.update_many(user, changes))
   defp route("DELETE", ["tasks", id], params, user), do: write(Tasks.delete(user, id, params))
   defp route("POST", ["tasks", id, "restore"], _params, user), do: write(Tasks.restore(user, id))
 

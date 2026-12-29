@@ -13,7 +13,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     let titleField = DetailTitleField()
     /// The title's height: as many lines as it takes at the field's width (fitTitle).
     lazy var titleHeight = titleField.heightAnchor.constraint(equalToConstant: DetailLayout.titleLine)
-    let star = HoverImageButton()
+    let star = StarButton()
     /// When and Who as pills on one line under the title (and the title's #tags after them).
     let whenChip = ChipButton(symbol: "calendar")
     let whoChip = ChipButton(symbol: "person")
@@ -24,6 +24,20 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// A window of its own (not the main window's pane): no card, the to-do fills the window.
     /// Set before the view loads.
     var fillsWindow = false
+    /// A page beside lists open side by side (ListPagesViewController): no room around the card.
+    var inPages = false {
+        didSet {
+            guard inPages != oldValue, isViewLoaded else { return }
+            let inset = inPages ? 0 : DetailLayout.paneInset
+            cardTop.constant = inset
+            cardBottom.constant = -inset
+            cardTrailing.constant = -inset
+            drawTheme(model.palette)
+            view.needsLayout = true
+        }
+    }
+    private lazy var cardBottom = card.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+    private lazy var cardTrailing = card.trailingAnchor.constraint(equalTo: view.trailingAnchor)
     /// The card's top: up in the window's top row, or under the toolbar's own strip in full screen.
     var cardTop: NSLayoutConstraint!
     let commentsStack = NSStackView()
@@ -97,7 +111,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         titleField.delegate = self
         titleField.onTag = { [weak self] tag in
             guard let self else { return }
-            NotificationCenter.default.post(name: .searchFor, object: self.model, userInfo: ["query": tag])
+            NotificationCenter.default.post(name: .searchFor, object: self.model.windowModel, userInfo: ["query": tag])
         }
         titleField.focusRingType = .none
         // The whole title, on as many lines as it takes (rows show one line; the detail shows it all).
@@ -302,14 +316,17 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             mentionList.trailingAnchor.constraint(lessThanOrEqualTo: commentRow.trailingAnchor),
             mentionList.bottomAnchor.constraint(equalTo: commentRow.topAnchor, constant: -6),
         ])
-        cardTop = card.topAnchor.constraint(equalTo: root.topAnchor, constant: fillsWindow ? 0 : L.paneInset)
+        cardTop = card.topAnchor.constraint(equalTo: root.topAnchor, constant: fillsWindow || inPages ? 0 : L.paneInset)
+        view = root
+        cardBottom.constant = fillsWindow || inPages ? 0 : -L.paneInset
+        cardTrailing.constant = fillsWindow || inPages ? 0 : -L.paneInset
         let pad = L.cardPadding
         NSLayoutConstraint.activate([
             // 12 around the card (none on the left: it follows the list).
             cardTop,
-            card.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: fillsWindow ? 0 : -L.paneInset),
+            cardBottom,
             card.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            card.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: fillsWindow ? 0 : -L.paneInset),
+            cardTrailing,
             // The scroll runs to the card's edges (inside its hairline), down to 10 above the controls.
             scroll.topAnchor.constraint(equalTo: card.topAnchor, constant: 1),
             scroll.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 1),
@@ -372,7 +389,6 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         pageHost.widthAnchor.constraint(equalTo: content.widthAnchor, constant: inner + 2 * PageEmbedDrawing.rowOut).isActive = true
         relatedLeft.isActive = true
         pageLeft.isActive = true
-        view = root
     }
 
     /// The scroll's room for the header (the title and pills sit over it).
@@ -427,6 +443,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         card.radius = fillsWindow ? 0 : DetailLayout.cardRadius
         card.shadowed = false
         if fillsWindow { view.layer?.backgroundColor = palette.bgRaised.cgColor }
+        if inPages { view.layer?.backgroundColor = .clear }
         header.layer?.backgroundColor = palette.bgRaised.cgColor
         header.layer?.cornerRadius = fillsWindow ? 0 : DetailLayout.cardRadius - 1
         check.empty = palette.fillBase
@@ -759,9 +776,9 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         titleLeft.constant = DetailLayout.cardPadding + DetailDesign.titleInset(for: task.kind)
         if titleField.currentEditor() == nil { drawTitle(task.title) }
         // The star: a ribbon hanging from the card's top edge, or a plain star level with the title.
-        star.set(task.starred
+        star.image = task.starred
             ? StarImage.detailRibbon(palette.ribbon, star: palette.onRibbon)
-            : StarImage.detailPlain(palette.fillBase), hover: nil)
+            : StarImage.detailPlain(palette.fillBase)
         star.toolTip = task.starred ? String(localized: "Unstar") : String(localized: "Star")
         star.animate(from: task.starred ? model.starStart(task.id) : nil) { frame in
             StarImage.detailRibbon(palette.ribbon, star: palette.onRibbon, motion: frame)
@@ -1488,7 +1505,7 @@ extension TaskDetailViewController {
     /// The box's height depends on its width: fit again whenever the pane lays out.
     override func viewDidLayout() {
         super.viewDidLayout()
-        if !fillsWindow, let window = view.window {
+        if !fillsWindow, !inPages, let window = view.window {
             let inset = DetailLayout.paneInset
             let top = window.styleMask.contains(.fullScreen) ? max(inset, view.safeAreaInsets.top) : inset
             if cardTop.constant != top { cardTop.constant = top }
@@ -1505,7 +1522,7 @@ extension TaskDetailViewController {
     /// `titleRight` before the card's padding. Known before the pane lays out.
     var titleWidth: CGFloat {
         let L = DetailLayout.self
-        let card = view.bounds.width - (fillsWindow ? 0 : L.paneInset)
+        let card = view.bounds.width - (fillsWindow || inPages ? 0 : L.paneInset)
         let width = card - titleLeft.constant - (L.cardPadding + L.titleRight)
         // The constraints place the field's alignment rect; the field itself is a little wider.
         return width > 0 ? titleField.frame(forAlignmentRect: NSRect(x: 0, y: 0, width: width, height: L.titleLine)).width : 0
@@ -1564,7 +1581,7 @@ extension TaskDetailViewController {
     /// the to-dos, so the next Esc closes the detail as it does from the list (nothing focused).
     func leaveToList() {
         guard let window = view.window else { return }
-        window.makeFirstResponder((window.windowController as? MainWindowController)?.tasks.table)
+        window.makeFirstResponder((window.windowController as? MainWindowController)?.activeTasks.table)
     }
 
     /// Return sends; Shift-Return adds a line (as on the web), and so do Option- and Control-Return,

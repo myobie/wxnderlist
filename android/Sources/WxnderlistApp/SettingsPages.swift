@@ -286,8 +286,12 @@ struct AccountSettings: View {
                 .themedRow(session)
             }
             Section {
+                if !session.isGuest { NavigationLink("Emails") { EmailsScreen(session: session) } }
                 NavigationLink("Devices") { DevicesScreen(session: session) }
-                LabeledContent("Server", value: session.account.server)
+                NavigationLink("Server") { ServerScreen(session: session) }
+                if !BlockedPeople.rows(session.store).isEmpty {
+                    NavigationLink(BlockedPeople.title) { BlockedPeopleScreen(session: session) }
+                }
             }
             .themedRow(session)
             Section {

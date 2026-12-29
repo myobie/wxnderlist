@@ -11,6 +11,9 @@ defmodule Wx.Application do
 
     Wx.Backup.sweep_leftovers()
 
+    # A self-hosted server's own sign-in provider (OIDC_ISSUER and the rest; docs/self-hosting.md).
+    Wx.OIDC.configure()
+
     children = [
       # Recent errors in memory (GET /_status), first so it hears everything after.
       Wx.Errors,
@@ -41,6 +44,8 @@ defmodule Wx.Application do
       # Tells ALERT_USER_ID when a machine starts or stops (off unless set).
       Wx.ClusterWatch
     ] ++
+      # A self-hosted server's own sign-in provider: its addresses and keys (off unless set).
+      Wx.OIDC.children() ++
       Wx.Metrics.children() ++
       [
       # Start to serve requests, typically the last entry

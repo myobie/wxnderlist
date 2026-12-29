@@ -315,6 +315,7 @@ defmodule WxWeb.PeoplePane do
       <div><dt>File storage</dt><dd id="server-storage">{if @server.storage, do: "Working", else: "Not answering"}</dd></div>
       <div><dt>Email</dt><dd id="server-email">{if @server.email, do: "On", else: "Not set up"}</dd></div>
       <div><dt>Push notifications</dt><dd id="server-push">{if @server.push, do: "On", else: "Not set up"}</dd></div>
+      <div :if={@server.oidc}><dt>Sign-in with {@server.oidc.name}</dt><dd id="server-oidc">{if @server.oidc.working, do: "Working", else: "Not answering"}</dd></div>
       <div><dt>Last backup</dt><dd id="server-backup">{last_backup(@server.backup)}</dd></div>
     </dl>
     <p :if={@server && elem(@server.backup, 0) == :new} id="backup-hint">

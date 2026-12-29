@@ -48,9 +48,40 @@ public enum TextLinks {
         }
     }
     #else
-    /// Linux has no NSDataDetector: no links found in text there (docs/linux.md).
-    public static func find(in text: String) -> [Found] { [] }
+    /// Linux and Android have no NSDataDetector: web and mail addresses only (docs/linux.md).
+    public static func find(in text: String) -> [Found] { written(in: text) }
     #endif
+
+    /// The web and mail addresses written with their scheme, without the punctuation after them (as in
+    /// a comment, `CommentText.bare`): what `find` finds without Apple's data detectors.
+    static func written(in text: String) -> [Found] {
+        guard text.contains(":") else { return [] }
+        let c = Array(text)
+        var out: [Found] = [], i = 0, at = 0
+        while i < c.count {
+            let before = i > 0 ? c[i - 1] : " "
+            if !before.isLetter, !before.isNumber, !"./@".contains(before), let (address, end) = address(c, i), let url = URL(string: address) {
+                let length = String(c[i..<end]).utf16.count
+                out.append(Found(range: NSRange(location: at, length: length), url: url))
+                at += length
+                i = end
+            } else {
+                at += String(c[i]).utf16.count
+                i += 1
+            }
+        }
+        return out
+    }
+
+    private static func address(_ c: [Character], _ i: Int) -> (String, Int)? {
+        let head = String(c[i..<min(c.count, i + 8)]).lowercased()
+        if head.hasPrefix("http://") || head.hasPrefix("https://") { return CommentText.bare(c, i) }
+        guard head.hasPrefix("mailto:") else { return nil }
+        var end = i + 7
+        while end < c.count, !c[end].isWhitespace { end += 1 }
+        while end > i + 7, ".,;:!?\"')]".contains(c[end - 1]) { end -= 1 }
+        return c[(i + 7)..<end].contains("@") ? (String(c[i..<end]), end) : nil
+    }
 
     static func query(_ base: String, _ name: String, _ value: String) -> URL? {
         var c = URLComponents(string: base)

@@ -54,6 +54,8 @@ erDiagram
     string kind "person or agent"
     uuid owner_id
     string apple_sub "unique"
+    string oidc_issuer "unique with oidc_sub; self-hosted (Wx.OIDC)"
+    string oidc_sub
     string avatar_key
     bool server_admin "self-hosted servers, not synced"
   }

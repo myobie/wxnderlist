@@ -52,6 +52,17 @@ let logger: Logger = Logger(subsystem: "wxnderlist.app", category: "WxnderlistAp
         Task { @MainActor in await Automation.run(json) }
     }
 
+    /// Files picked, photographed, scanned or shared to the app: a JSON array of {path, name, type} (FilePick.kt).
+    /* SKIP @bridge */public func picked(_ files: String, _ target: String) {
+        let all = (try? JSONDecoder().decode([PickedFile].self, from: Data(files.utf8))) ?? []
+        Task { @MainActor in AppModel.shared.picked(all, for: target) }
+    }
+
+    /// Picking didn't work (FilePick.kt).
+    /* SKIP @bridge */public func pickProblem(_ words: String) {
+        Task { @MainActor in Session.current?.showToast(.problem(words)) }
+    }
+
     /// The phone's name, for signing in (Main.kt).
     /* SKIP @bridge */public func deviceName(_ name: String) {
         if !name.isEmpty { AppModel.device = String(name.prefix(96)) }

@@ -318,51 +318,110 @@ extension AppModel {
 }
 
 extension Notification.Name {
-    /// userInfo: "message" (String), "undo" (Bool: offer Undo).
+    /// userInfo: "toast" (`Toast`), none to take away one that says something is under way (`AppModel.say`).
     static let showToast = Notification.Name("WxShowToast")
     /// userInfo: "query" (String).
     static let searchFor = Notification.Name("WxSearchFor")
 }
 
-/// A short message at the bottom of the list, with Undo when it makes sense
-/// ("Deleted “Milk” — Undo"). Goes away after a few seconds.
-final class ToastView: NSVisualEffectView {
+extension AppModel {
+    /// Shows the small message over the list; nil takes away one that says something is under way.
+    func say(_ toast: Toast?) {
+        NotificationCenter.default.post(name: .showToast, object: windowModel, userInfo: toast.map { ["toast": $0] })
+    }
+}
+
+/// The small message at the bottom of the list (`Toast`): glass, as wide as its words. All of it is the
+/// button when there's something to undo.
+final class ToastView: NSView {
+    static let height: CGFloat = 28
+    private(set) var toast: Toast?
+    weak var target: UndoActions?
+    private let glass = NSGlassEffectView()
+    private let icon = NSImageView()
+    private let spinner = NSProgressIndicator()
     let label = NSTextField(labelWithString: "")
-    let undoButton = NSButton(title: String(localized: "Undo"), target: nil, action: #selector(UndoActions.undoFromToast(_:)))
+    /// The widest the words get before they wrap; three lines at most.
+    static let widest: CGFloat = 320
+    /// As wide as the words are, wrapped into even lines when they need more than one; less where the list is narrower.
+    private lazy var wordsWidth = label.widthAnchor.constraint(equalToConstant: 0)
+    /// Around the words: a little more when they wrap, so the round corners don't crowd them.
+    private lazy var over = label.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor)
+    private lazy var before = icon.leadingAnchor.constraint(equalTo: content.leadingAnchor)
+    private lazy var between = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor)
+    private lazy var after = content.trailingAnchor.constraint(equalTo: label.trailingAnchor)
+    private let content = NSView()
     private var hideWork: DispatchWorkItem?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        material = .hudWindow
-        blendingMode = .withinWindow
-        state = .active
-        wantsLayer = true
-        layer?.cornerRadius = 10
         isHidden = true
-        label.textColor = .labelColor
-        undoButton.bezelStyle = .inline
-        let stack = NSStackView(views: [label, undoButton])
-        stack.edgeInsets = NSEdgeInsets(top: 8, left: 14, bottom: 8, right: 10)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        glass.cornerRadius = Self.height / 2
+        glass.translatesAutoresizingMaskIntoConstraints = false
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        label.maximumNumberOfLines = 3
+        label.lineBreakMode = .byWordWrapping
+        label.cell?.truncatesLastVisibleLine = true
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.required, for: .vertical)
+        for view in [icon, spinner, label] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        content.translatesAutoresizingMaskIntoConstraints = false
+        glass.contentView = content
+        addSubview(glass)
+        wordsWidth.priority = .defaultHigh
+        // No taller than it has to be.
+        let low = content.heightAnchor.constraint(equalToConstant: Self.height)
+        low.priority = .defaultLow
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            wordsWidth, over, before, between, after, low,
+            glass.topAnchor.constraint(equalTo: topAnchor), glass.bottomAnchor.constraint(equalTo: bottomAnchor),
+            glass.leadingAnchor.constraint(equalTo: leadingAnchor), glass.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.topAnchor.constraint(equalTo: topAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.height),
+            label.centerYAnchor.constraint(equalTo: content.centerYAnchor), icon.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 16), icon.heightAnchor.constraint(equalToConstant: 16),
+            spinner.centerXAnchor.constraint(equalTo: icon.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
+            spinner.widthAnchor.constraint(equalToConstant: 16), spinner.heightAnchor.constraint(equalToConstant: 16),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ message: String, undo: Bool) {
-        label.stringValue = message
-        undoButton.isHidden = !undo
+    func show(_ toast: Toast, palette: Palette) {
+        self.toast = toast
+        let lines = NSMutableParagraphStyle()
+        lines.lineBreakMode = .byWordWrapping
+        lines.lineSpacing = 1
+        label.attributedStringValue = NSAttributedString(string: toast.words, attributes: [
+            .font: palette.font(12, toast.undoes ? .semibold : .medium), .foregroundColor: palette.fgPrimary, .paragraphStyle: lines])
+        wordsWidth.constant = evenWidth()
+        fit(wordsWidth.constant)
+        needsLayout = true
+        icon.isHidden = toast.symbol == nil
+        icon.image = toast.symbol.flatMap { NSImage.icon($0, side: 16) }
+        icon.contentTintColor = toast.kind == .problem ? palette.fgDanger : toast.undoes ? palette.fgPrimary : palette.fgSecondary
+        spinner.isHidden = toast.symbol != nil
+        if toast.symbol == nil { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        setAccessibilityElement(true)
+        setAccessibilityRole(toast.undoes ? .button : .staticText)
+        setAccessibilityLabel(toast.undoes ? toast.words : toast.message)
+        setAccessibilityValue(toast.undoes ? toast.message : nil)
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: toast.message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
         if isHidden {
             alphaValue = 0
             isHidden = false
             Motion.animate(Motion.quick) { self.animator().alphaValue = 1 }
+            wantsLayer = true
             if !Motion.reduced, let layer {
                 let rise = CABasicAnimation(keyPath: "transform.translation.y")
-                rise.fromValue = -12
+                rise.fromValue = -6
                 rise.toValue = 0
                 rise.duration = Motion.standard
                 rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -372,16 +431,70 @@ final class ToastView: NSVisualEffectView {
             alphaValue = 1
         }
         hideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.3; self?.animator().alphaValue = 0 } completionHandler: { self?.isHidden = true }
-        }
+        guard let seconds = toast.seconds else { return }
+        let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func wordsHeight(_ width: CGFloat) -> CGFloat {
+        label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0
+    }
+
+    /// The words' width on one line or, past `widest`, the narrowest that takes no more lines than `widest` does.
+    private func evenWidth() -> CGFloat {
+        let whole = ceil(label.cell?.cellSize.width ?? 0)
+        guard whole > Self.widest else { return whole }
+        let height = wordsHeight(Self.widest)
+        var width = Self.widest
+        while width > Self.widest / 2, wordsHeight(width - 4) <= height { width -= 4 }
+        return width
+    }
+
+    private func fit(_ width: CGFloat) {
+        label.preferredMaxLayoutWidth = width
+        let wraps = width < ceil(label.cell?.cellSize.width ?? 0)
+        over.constant = wraps ? 8 : 6
+        before.constant = wraps ? 12 : 9
+        between.constant = wraps ? 7 : 5
+        after.constant = wraps ? 14 : 12
+    }
+
+    /// A narrow list gives the words less than they want: their height follows the width they got.
+    override func layout() {
+        super.layout()
+        layoutSubtreeIfNeeded()
+        guard label.frame.width > 0, abs(label.preferredMaxLayoutWidth - label.frame.width) > 0.5 else { return }
+        fit(label.frame.width)
+        super.layout()
     }
 
     func dismiss() {
         hideWork?.cancel()
-        Motion.animate(Motion.quick) { self.animator().alphaValue = 0 } completion: { self.isHidden = true }
+        let gone = toast
+        Motion.animate(Motion.quick) { self.animator().alphaValue = 0 } completion: {
+            // Unless another came meanwhile.
+            guard self.toast == gone, self.alphaValue == 0 else { return }
+            self.isHidden = true
+            self.toast = nil
+        }
+    }
+
+    // MARK: A button
+
+    override func hitTest(_ point: NSPoint) -> NSView? { toast?.undoes == true && frame.contains(point) ? self : nil }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { alphaValue = 0.7 }
+
+    override func mouseUp(with event: NSEvent) {
+        alphaValue = 1
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { _ = accessibilityPerformPress() }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard toast?.undoes == true else { return false }
+        target?.undoFromToast(self)
+        return true
     }
 }
 

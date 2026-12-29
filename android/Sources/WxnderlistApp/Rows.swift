@@ -151,14 +151,15 @@ struct RowStar: View {
 
     static func palette(_ colors: ColorSet.Colors, done: Bool) -> String {
         [colors.solidBase, colors.fillBase, colors.onSolid, colors.fgPrimary, colors.fgTertiary, colors.fgSecondary,
-         done ? colors.rowDone : colors.bgRaised, colors.ribbon, colors.onRibbon, colors.fillBase].joined(separator: "|")
+         done ? colors.rowDone : colors.bgRaised, colors.ribbon, colors.onRibbon, colors.fillBase, colors.link].joined(separator: "|")
     }
 
     static func make(_ session: Session, _ task: TaskRecord, _ row: TaskRowContent) -> String {
         let colors = session.colors
         let lookers = session.lookers(task.id)
         var parts = [[row.state.checked ? "1" : "0", row.state.struck ? "1" : "0", task.starred ? "1" : "0", row.title,
-                      [row.listName, row.detail].compactMap { $0 }.joined(separator: " · ")]]
+                      [row.listName, row.detail].compactMap { $0 }.joined(separator: " · "),
+                      row.state.struck ? "" : QuickAdd.hashtagRanges(in: row.title).map { "\($0.range.location)-\($0.range.location + $0.range.length)-\($0.tag)" }.joined(separator: ",")]]
         func icon(_ symbol: String) -> String { (WxIcon.asset(symbol, side: 16) ?? symbol).replacingOccurrences(of: "Icons/", with: "") }
         func count(_ symbol: String, _ text: String, _ color: String, _ label: String, textColor: String? = nil, bold: Bool = false) {
             parts.append(["c", icon(symbol), text, color, textColor ?? color, bold ? "1" : "0", label])
@@ -187,7 +188,7 @@ struct RowStar: View {
             case .comments:
                 let unread = row.unreadComments > 0
                 count(unread ? "bubble.left.fill" : "bubble.left", "\(row.comments)", unread ? colors.link : colors.fgSecondary,
-                      unread ? "\(row.comments) comments, \(row.unreadComments) new" : "\(row.comments) comments",
+                      "\(row.comments) comment" + (row.comments == 1 ? "" : "s") + (unread ? ", \(row.unreadComments) new" : ""),
                       textColor: unread ? colors.unreadCount : nil, bold: unread)
             }
         }

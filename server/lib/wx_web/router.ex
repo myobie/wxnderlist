@@ -118,6 +118,14 @@ defmodule WxWeb.Router do
     get "/finish", AppleWebController, :finish
   end
 
+  # A self-hosted server's own sign-in provider (Wx.OIDC): a 404 unless it's set up.
+  scope "/auth/oidc", WxWeb do
+    pipe_through :browser
+    get "/", OIDCController, :start
+    get "/callback", OIDCController, :callback
+    post "/link", OIDCController, :link
+  end
+
   # Apple posts the result here from its own page: no session or forgery check.
   # The signed state carries what's needed.
   scope "/auth/apple", WxWeb do

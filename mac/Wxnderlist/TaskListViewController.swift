@@ -86,13 +86,17 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// The list's ⋯: its menu (Group By, Sort By, History, Share, the list as text, Delete or Leave).
     let menuButton = GlassButton()
     let people = NSStackView()
-    let filterBar = NSStackView()
+    let filterBar = PillRow()
     /// The pills scroll sideways when there are more than fit.
     let filterScroll = SidewaysScrollView()
-    /// Group by: a pill pinned at the right end of the pills' row (WxCore GroupPill), there only
-    /// with the row. Its menu is the ⋯'s Group By.
-    let groupPill = PillButton()
-    /// The filter pills run under the Group by pill when it's there, to the field's end otherwise.
+    /// Group by: a round button pinned at the right end of the pills' row (WxCore GroupPill), there
+    /// only with the row. Its menu is the ⋯'s Group By.
+    let groupPill = RoundPillButton()
+    /// The view the button was last drawn for.
+    var groupPillView: GroupedView?
+    /// A pill was clicked: the row moves to what it shows next (`drawFilters`).
+    var pillsMove = false
+    /// The filter pills run under the Group by button when it's there, to the field's end otherwise.
     lazy var filterToGroup = filterScroll.trailingAnchor.constraint(equalTo: groupPill.leadingAnchor, constant: -8)
     lazy var filterToWell = filterScroll.trailingAnchor.constraint(equalTo: addWell.trailingAnchor)
     /// The filter bar's height: the pills' when there's something to filter, 0 otherwise (always in the layout).
@@ -134,8 +138,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     var lastMoved = CGVector.zero
     /// Dropped to-dos on their way to their rows (TaskActions.beginLanding).
     var landing: Landing?
-    /// The list's picture over it, from a drop until its rows are drawn in their new order (TaskActions.holdPicture).
-    var heldPicture: CALayer?
+    /// The lists' pictures over them, from a drop until their rows are drawn in their new order (TaskActions.holdPicture).
+    var heldPictures: [HeldPicture] = []
+    /// To-dos are dragged from another list open beside this one: this one holds its rows still too.
+    var heldForDrag = false
     /// The look the dragged to-dos are heading for (DragLook.nextPlace), and how far the morph
     /// there has come (0: rows, 1: cards).
     var dragPlace: DragLook.Place = .list
@@ -176,8 +182,67 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// list side being empty), or under it when the sidebar is hidden (its toggle, the bell and
     /// the arrows are on the list's side then).
     var titleTop: NSLayoutConstraint!
-    /// Told whether the sidebar is showing (the window moves back and forward to match).
-    var onSidebarShown: ((Bool) -> Void)?
+    /// The window's middle, which this list fills or is a card in.
+    weak var listPages: ListPagesViewController?
+    /// How much of a card this is: 1 beside other lists, 0 filling the window's middle.
+    private(set) var card: CGFloat = 0
+    private lazy var titleLeading = titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22)
+    private lazy var menuTrailing = menuButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)
+    private lazy var wellLeading = addWell.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20)
+    private lazy var wellTrailing = addWell.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)
+    /// In a card the header is nearer its top.
+    static let titleInCard: CGFloat = 8
+
+    /// Its header and margins, on the way between filling the window's middle and a card (`tight`: one of three).
+    func place(card: CGFloat, tight: Bool, fullTop: CGFloat) {
+        self.card = card
+        drawPlaceholder()
+        // It's back as the list fills the window again.
+        shareButton.alphaValue = 1 - card
+        func mix(_ full: CGFloat, _ inCard: CGFloat) -> CGFloat { full + (inCard - full) * card }
+        let side: CGFloat = tight ? 12 : 16
+        let scale = view.window?.backingScaleFactor ?? 2
+        let top = mix(fullTop, Self.titleInCard).onPixel(scale), left = mix(20, side).onPixel(scale), right = mix(24, side).onPixel(scale)
+        for (constraint, constant) in [(titleTop!, top), (titleLeading, left + 2), (menuTrailing, -right), (wellLeading, left), (wellTrailing, -right)]
+        where constraint.constant != constant { constraint.constant = constant }
+        guard let scroll = table.enclosingScrollView, scroll.contentInsets.left != left || scroll.contentInsets.right != right else { return }
+        let y = scroll.contentView.bounds.minY
+        scroll.contentInsets = NSEdgeInsets(top: 0, left: left, bottom: scroll.contentInsets.bottom, right: right)
+        scroll.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: -right)
+        scroll.contentView.scroll(to: NSPoint(x: -left, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    /// What the add field says when it's empty: everything it takes, where there's room to say it.
+    private func drawPlaceholder() {
+        let all = model.currentMixedList != nil && (card == 0 || view.bounds.width >= 360)
+        let words = all ? String(localized: "Add a to-do, page, link, or file") : String(localized: "Add a to-do…")
+        // Always in the theme's colour: a plain placeholder would drop it.
+        let palette = model.palette
+        let styled = NSAttributedString(string: words, attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(15)])
+        if addField.placeholderAttributedString != styled { addField.placeholderAttributedString = styled }
+    }
+    private lazy var titleBeforeShare = titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareButton.leadingAnchor, constant: -12)
+
+    /// The first list closed and `page`, open beside it, goes on in this view: scrolled as it was, with what was being typed.
+    func takeOver(_ page: TaskListViewController) {
+        let window = view.window, responder = window?.firstResponder
+        let typing = page.addField.currentEditor() != nil, selected = page.addField.currentEditor()?.selectedRange
+        addChoices = page.addChoices
+        addField.stringValue = page.addField.stringValue
+        drawChrome()
+        view.layoutSubtreeIfNeeded()
+        if let from = page.table.enclosingScrollView?.contentView, let scroll = table.enclosingScrollView {
+            scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: from.bounds.minY))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        if typing {
+            window?.makeFirstResponder(addField)
+            if let selected { addField.currentEditor()?.selectedRange = selected }
+        } else if responder === page.table {
+            window?.makeFirstResponder(table)
+        }
+    }
     /// The header's row (title, people, ⋯) centres on the detail pane's checkbox beside it: 18 from
     /// the top, the 44 title's centre at 40.
     static let titleInRow: CGFloat = DetailLayout.paneInset + DetailLayout.cardPadding + DetailLayout.checkInset
@@ -203,16 +268,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let hidden = min(1, max(0, 1 - listX / sidebarMinimum))
         // On whole pixels (2x), so the title stays sharp while it moves.
         return ((titleInRow + (belowToolbar - titleInRow) * hidden) * 2).rounded() / 2
-    }
-
-    override func viewDidLayout() {
-        super.viewDidLayout()
-        guard let window = view.window else { return }
-        let x = view.convert(NSPoint.zero, to: nil).x
-        let top = Self.titleTop(listX: x, belowToolbar: view.safeAreaInsets.top + 6, fullScreen: window.styleMask.contains(.fullScreen))
-        if let titleTop, titleTop.constant != top { titleTop.constant = top }
-        // Nothing to its left in the window: the sidebar is hidden.
-        onSidebarShown?(x >= 1)
     }
 
     override func loadView() {
@@ -256,6 +311,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         titleLabel.onFocus = { [weak self] in self?.beginTitleEdit() }
         titleLabel.focusRingType = .none
         titleLabel.cell?.isScrollable = true
+        // (Scrolling as you type sets it to cut at the edge.)
+        titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setAccessibilityIdentifier("listTitle")
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -264,7 +321,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         addWell.field = addField
         // Rounded as the rows' cards.
         addWell.radius = LinkRowMark.cardRadius
-        addField.onFocus = { [weak self] in self?.drawAddFieldFocus() }
+        addField.onFocus = { [weak self] in
+            self?.drawAddFieldFocus()
+            self?.model.activate()
+        }
         addField.font = .systemFont(ofSize: 15)
         addField.isBordered = false
         addField.drawsBackground = false
@@ -306,7 +366,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         people.addGestureRecognizer(peopleClick)
         people.toolTip = String(localized: "Members")
 
-        filterBar.spacing = 6
+        filterBar.spacing = PillButton.gap
         filterBar.isHidden = true
         for (button, symbol, label, action) in [(micButton, "mic", String(localized: "Dictate"), #selector(dictateIntoAddField))] {
             button.image = NSImage.icon(symbol, label)
@@ -326,7 +386,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         groupPill.target = self
         groupPill.action = #selector(showGroupMenu(_:))
         groupPill.setAccessibilityIdentifier("group-by")
-        groupPill.toolTip = String(localized: "Group by")
         for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, people, filterBar, filterScroll, groupPill] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -353,15 +412,16 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         marginClick.delaysPrimaryMouseButtonEvents = false
         root.addGestureRecognizer(marginClick)
         titleTop = titleLabel.topAnchor.constraint(equalTo: root.topAnchor, constant: Self.titleInRow)
+        view = root
         NSLayoutConstraint.activate([
             background.topAnchor.constraint(equalTo: root.topAnchor),
             background.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             background.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             background.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             titleTop,
-            titleLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 22),
+            titleLeading,
             titleLabel.heightAnchor.constraint(equalToConstant: Self.titleHeight),
-            menuButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            menuTrailing,
             menuButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             menuButton.widthAnchor.constraint(equalToConstant: 32),
             menuButton.heightAnchor.constraint(equalToConstant: 32),
@@ -371,10 +431,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             people.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -10),
             people.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: people.leadingAnchor, constant: -12),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareButton.leadingAnchor, constant: -12),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: menuButton.leadingAnchor, constant: -12),
             addWell.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: Self.addBelowTitle),
-            addWell.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            addWell.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            wellLeading,
+            wellTrailing,
             addWell.heightAnchor.constraint(equalToConstant: 44),
             // The + centres on the rows' checkbox column and the text starts where their titles do
             // (the well and the rows share a left edge; TaskCell: a 44 column, then 4).
@@ -405,7 +465,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
-        view = root
     }
 
     /// The add field while you type in it: the row colour, a ring in the primary colour and a primary +.
@@ -439,7 +498,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             Task { await engine.titleLinkItemsFromPages(inList: id) }
         }
         // Another list: the whole of it fades in over the last one, quickly. Rows both have don't slide.
-        let switched = shownSelection != model.selection
+        // (One that was open beside the first, and is the first now, is only moving over.)
+        let switched = shownSelection != model.selection && model.takingOver == nil
         shownSelection = model.selection
         if switched, view.window != nil { Motion.crossfade(view, duration: Motion.listSwitch) }
         drawn = nil
@@ -457,9 +517,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         titleLabel.isEditable = renamableList != nil
         titleLabel.isSelectable = renamableList != nil
         // The list's name is in the header already: the field doesn't repeat it.
-        addField.placeholderString = model.currentMixedList != nil
-            ? String(localized: "Add a to-do, page, link, or file")
-            : String(localized: "Add a to-do…")
+        drawPlaceholder()
         drawFilters()
         // The pill row only when there's something to filter (ItemFilter.bar has pills in a list or Today, or the Agents switcher).
         let pillRow = !filterBar.isHidden
@@ -483,9 +541,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         addField.textColor = palette.fgPrimary
         micButton.contentTintColor = palette.fgSecondary
         drawAddFieldFocus()
-        if let placeholder = addField.placeholderString {
-            addField.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(15)])
-        }
         addWell.isHidden = addField.isHidden
         addIcon.isHidden = addField.isHidden
         micButton.isHidden = addField.isHidden
@@ -503,7 +558,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let others = members.filter { $0 != model.me }
         // ⋯: every list (the Inbox too) and every smart list with something to group by; none while invited.
         menuButton.isHidden = pendingInvitation != nil || listMenuSections().isEmpty
-        shareButton.isHidden = list == nil || !others.isEmpty || pendingInvitation != nil
+        // Beside other lists there's no room for Share: it's in the ⋯.
+        shareButton.isHidden = list == nil || !others.isEmpty || pendingInvitation != nil || model.pages.count > 1
+        titleBeforeShare.isActive = !shareButton.isHidden
         people.isHidden = list == nil || others.isEmpty
         // The list's people: here and active first (a green ring), then here but idle (yellow), then the rest.
         let here = Dictionary(model.present.map { ($0.userID, $0.idle) }, uniquingKeysWith: { a, b in a && b })
@@ -576,7 +633,15 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         return mask
     }
 
-    @objc func shareCurrentList() { (view.window?.windowController as? MainWindowController)?.shareList(nil) }
+    @objc func shareCurrentList() {
+        guard let list = openList, !list.isInbox else { return }
+        SharingWindowController.show(model: model.windowModel, target: .list(list))
+    }
+
+    /// Close, in the ⋯ menu of a list open beside others.
+    @objc func closeOpenPage() {
+        if let selection = model.selection { model.closePage(selection) }
+    }
 
     @objc func openCurrentListInNewWindow() {
         guard let list = openList else { return }
@@ -597,9 +662,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         HistoryPanel.popover(model: model, list: id, from: menuButton)
     }
 
-    /// The filter pills above a list or Today (ItemFilter.bar): its tags, or its kinds (All, To-dos,
-    /// Pages, Links, PDF…). None when there's nothing to filter. With both, All is a split button:
-    /// its words pick All, its ▾ opens a menu ("All tags", "All types") that switches between them.
+    /// The filter pills above a list or Today (ItemFilter.bar): its tags, then its kinds (To-dos,
+    /// Pages, Links, PDF…). None when there's nothing to filter. A picked one stands alone after a ×,
+    /// with what narrows it once more beside it.
     func drawFilters() {
         if case .smart(.agents)? = model.selection {
             drawAgentsScope()
@@ -615,35 +680,40 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             filterBar.isHidden = true
             return
         }
-        let signature = bar.pills.map { "\($0.filter.id)=\($0.label)=\($0.count)" }.joined(separator: ",") + "|" + bar.selected.id + "|" + palette.signature
+        let signature = bar.pills.map { "\($0.filter.id)=\($0.count)" }.joined(separator: ",") + "|" + bar.selected.id + "|" + palette.signature
         if filterBar.identifier?.rawValue != signature {
             filterBar.identifier = .init(signature)
-            filterBar.setViews(bar.pills.enumerated().map { i, pill -> NSView in
-                let on = pill.filter == bar.selected
-                let title = { (words: String) in NSAttributedString(string: words, attributes: [
-                    .foregroundColor: on ? palette.onFilterOn : palette.fgSecondary, .font: palette.font(PillButton.fontSize, .semibold)]) }
-                // With tags and kinds, All is a split button: its words pick All, its ▾ opens the menu.
-                if i == 0 && bar.switchable {
-                    let button = SplitPillButton()
-                    button.fill = on ? palette.filterOn : palette.bgSunken
-                    button.attributedTitle = title("\(pill.label)  \(pill.count)")
-                    button.identifier = .init(pill.filter.id)
-                    button.state = on ? .on : .off
-                    button.target = self
-                    button.action = #selector(pickFilter(_:))
-                    button.showMenu = { [weak self] in self?.showAllMenu($0) }
-                    return button
-                }
-                let button = PillButton()
-                button.fill = on ? palette.filterOn : palette.bgSunken
-                button.attributedTitle = title("\(pill.label)  \(pill.count)")
-                button.identifier = .init(pill.filter.id)
-                button.state = on ? .on : .off
-                button.setButtonType(.toggle)
+            let picked = pillsMove
+            pillsMove = false
+            let pills = Dictionary(uniqueKeysWithValues: bar.pills.enumerated().map { ($1.filter.id, (place: $0, pill: $1)) })
+            filterBar.show((bar.clears ? ["clear"] : []) + bar.pills.map(\.filter.id), moves: picked && Motion.animates(in: view.window), inPlace: Motion.reduced) { id in
+                let button = id == "clear" ? RoundPillButton() : PillButton()
+                button.setButtonType(id == "clear" ? .momentaryChange : .toggle)
                 button.target = self
                 button.action = #selector(pickFilter(_:))
                 return button
-            }, in: .leading)
+            } update: { button, id in
+                guard let (place, pill) = pills[id] else {
+                    button.fill = palette.bgSunken
+                    (button as? RoundPillButton)?.show("xmark", side: 17, ink: palette.fgSecondary)
+                    button.pick = .all
+                    button.setAccessibilityLabel(String(localized: "Show everything"))
+                    button.toolTip = String(localized: "Show everything")
+                    return
+                }
+                button.cut = !bar.joined ? .none : place == 0 ? .right : .left
+                button.fill = pill.on ? palette.filterOn : palette.bgSunken
+                button.say(pill.label, font: palette.font(PillButton.fontSize, .semibold), ink: pill.on ? palette.onFilterOn : palette.fgSecondary)
+                button.pick = pill.pick
+                button.state = pill.on ? .on : .off
+                button.setAccessibilityLabel("\(pill.label), \(pill.count)")
+            } placed: {
+                guard picked else { return }
+                // A pill picked further along the row: the row it leaves is seen from its start.
+                filterScroll.layoutSubtreeIfNeeded()
+                filterScroll.contentView.scroll(to: .zero)
+                filterScroll.reflectScrolledClipView(filterScroll.contentView)
+            }
         }
         filterBar.isHidden = false
     }
@@ -654,19 +724,19 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let signature = "scope|\(scope.rawValue)|\(palette.signature)"
         if filterBar.identifier?.rawValue != signature {
             filterBar.identifier = .init(signature)
-            filterBar.setViews(AgentsList.Scope.allCases.map { s -> NSView in
-                let on = s == scope
+            filterBar.show(AgentsList.Scope.allCases.map { "scope:" + $0.rawValue }, moves: false) { _ in
                 let button = PillButton()
-                button.fill = on ? palette.filterOn : palette.bgSunken
-                button.attributedTitle = NSAttributedString(string: s.label, attributes: [
-                    .foregroundColor: on ? palette.onFilterOn : palette.fgSecondary, .font: palette.font(PillButton.fontSize, .semibold)])
-                button.identifier = .init("scope:" + s.rawValue)
                 button.setButtonType(.toggle)
-                button.state = on ? .on : .off
                 button.target = self
                 button.action = #selector(pickAgentsScope(_:))
                 return button
-            }, in: .leading)
+            } update: { button, id in
+                guard let s = AgentsList.Scope.allCases.first(where: { "scope:" + $0.rawValue == id }) else { return }
+                let on = s == scope
+                button.fill = on ? palette.filterOn : palette.bgSunken
+                button.say(s.label, font: palette.font(PillButton.fontSize, .semibold), ink: on ? palette.onFilterOn : palette.fgSecondary)
+                button.state = on ? .on : .off
+            }
         }
         filterBar.isHidden = false
     }
@@ -680,25 +750,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     @objc func pickFilter(_ sender: NSButton) {
-        model.itemFilter = ItemFilter(id: sender.identifier?.rawValue ?? "all")
-    }
-
-    /// The All pill's ▾, in a list with tags and kinds: show the tags or the kinds.
-    func showAllMenu(_ sender: NSButton) {
-        let shown = sender.identifier?.rawValue ?? "all"
-        let menu = NSMenu()
-        for (title, filter) in [(String(localized: "All tags"), ItemFilter.all), (String(localized: "All types"), .allTypes)] {
-            let item = NSMenuItem(title: title, action: #selector(pickAll(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = filter.id
-            item.state = shown == filter.id ? .on : .off
-            menu.addItem(item)
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
-    }
-
-    @objc func pickAll(_ sender: NSMenuItem) {
-        model.itemFilter = ItemFilter(id: sender.representedObject as? String ?? "all")
+        guard let pill = sender as? PillButton else { return }
+        pillsMove = true
+        model.itemFilter = pill.pick
     }
 
     /// What the open view's ⋯ menu is about (WxCore ListMenu): a list, or a smart list; nil for a search.
@@ -776,6 +830,12 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             if i > 0 { menu.addItem(.separator()) }
             section.forEach(menu.addItem)
         }
+        if model.pages.count > 1 {
+            menu.addItem(.separator())
+            let close = menu.addItem(withTitle: String(localized: "Close"), action: #selector(closeOpenPage), keyEquivalent: "")
+            close.target = self
+            close.image = NSImage.icon("xmark", side: 16)
+        }
         return menu
     }
 
@@ -796,8 +856,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         return listMenu()
     }
 
-    /// The Group by pill (WxCore GroupPill): "Group by", or what it groups by ("By date") and on
-    /// (a selected filter pill's colours) while it groups. Only with the pill row.
+    /// The Group by button (WxCore GroupPill): grey like the pills, or its icon in the filter colour
+    /// on a light tint of it while the view is grouped. Only with the pill row.
     func drawGroupPill(pillRow: Bool) {
         guard model.groupedView != nil, pendingInvitation == nil,
               let pill = GroupPill.make(pillRow: pillRow, smart: model.groupingSmart, chosen: model.chosenGrouping, overdue: model.groupingOverdue) else {
@@ -805,23 +865,20 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             return
         }
         let palette = model.palette
-        let ink = pill.on ? palette.onFilterOn : palette.fgSecondary
         let signature = "\(pill.applied.rawValue)|\(palette.signature)"
         if groupPill.identifier?.rawValue != signature {
+            // Turned on or off in the open view: its colours change over the time a pick takes.
+            let changes = !groupPill.isHidden && groupPillView == model.groupedView && Motion.animates(in: view.window), seen = groupPill.seen
             groupPill.identifier = .init(signature)
-            groupPill.fill = pill.on ? palette.filterOn : palette.bgSunken
-            // The words, then a chevron down (a menu), 16, as the iPhone's pill has.
-            let title = NSMutableAttributedString(string: String(localized: String.LocalizationValue(pill.title)) + " ", attributes: [
-                .foregroundColor: ink, .font: palette.font(PillButton.fontSize, .semibold)])
-            let chevron = NSTextAttachment()
-            chevron.image = NSImage.icon("chevron.down", color: ink, side: 16)
-            // Centred on the words' cap height (an attachment sits on the baseline).
-            let words = palette.font(PillButton.fontSize, .semibold)
-            chevron.bounds = NSRect(x: 0, y: ((words.capHeight - 16) / 2).rounded(), width: 16, height: 16)
-            title.append(NSAttributedString(attachment: chevron))
-            groupPill.attributedTitle = title
-            groupPill.setAccessibilityLabel(String(localized: String.LocalizationValue(pill.accessibilityLabel)))
+            groupPill.fill = pill.on ? palette.groupFill : palette.bgSunken
+            groupPill.show(GroupPill.symbol, side: 16, ink: pill.on ? palette.groupText : palette.fgSecondary)
+            groupPill.drawLayers()
+            if changes { groupPill.move(.travels, from: seen, x: seen.x, inPlace: true) }
+            let words = String(localized: String.LocalizationValue(pill.accessibilityLabel))
+            groupPill.setAccessibilityLabel(words)
+            groupPill.toolTip = words
         }
+        groupPillView = model.groupedView
         groupPill.state = pill.on ? .on : .off
         groupPill.isHidden = false
     }
@@ -839,21 +896,21 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         return menu
     }
 
-    /// The Group by pill, clicked: Group By's choices under it.
+    /// The Group by button, clicked: Group By's choices under it, titled, ending where it ends.
     @objc func showGroupMenu(_ sender: NSButton) {
         // The click toggled it: on is whether it groups, not the click.
         sender.state = model.grouping != .ungrouped ? .on : .off
-        groupingMenu(title: String(localized: "Group By")).popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+        let menu = groupingMenu(title: String(localized: "Group By"))
+        menu.insertItem(.sectionHeader(title: menu.title), at: 0)
+        menu.popUp(positioning: nil, at: NSPoint(x: sender.bounds.width - menu.size.width, y: sender.bounds.height + 4), in: sender)
     }
 
-    /// What the Group by pill shows, and where (its right edge against the add field's).
+    /// What the Group by button says ("" with none), and where it is (its right edge against the add field's).
     var groupReport: [String: Any] {
         guard !groupPill.isHidden else { return ["pill": "", "choices": [String]()] }
-        return ["pill": groupPill.attributedTitle.string.replacingOccurrences(of: " \u{FFFC}", with: ""),
-                "on": groupPill.state == .on && groupPill.fill == model.palette.filterOn,
-                "label": groupPill.accessibilityLabel() ?? "",
+        return ["pill": groupPill.accessibilityLabel() ?? "",
+                "on": groupPill.state == .on && groupPill.fill == model.palette.groupFill,
                 "choices": groupingMenu(title: "").items.map { $0.title + ($0.state == .on ? " ✓" : "") },
-                "chevron": groupPill.attributedTitle.containsAttachments,
                 "right_gap": Double(addWell.frame.maxX - groupPill.frame.maxX),
                 "mid_y_gap": Double(abs(groupPill.frame.midY - filterScroll.frame.midY)),
                 "pills_end_gap": Double(groupPill.frame.minX - filterScroll.frame.maxX),
@@ -915,16 +972,15 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         }
     }
 
-    /// What the filter bar shows: each pill's words ("All tags  3 ▾") and which is on.
+    /// What the filter bar shows: each pill's words ("×" first while something's picked), and the picked ones'.
     var filterReport: [String: Any] {
         // The row's height: 0 when there's nothing to filter (the row takes no space).
         guard !filterBar.isHidden else { return ["pills": [String](), "on": "", "row_height": Double(filterHeight.constant)] }
-        let buttons = filterBar.views.compactMap { $0 as? NSButton }
-        // A split pill's words, then its ▾ ("All tags  3 ▾").
-        let words = { (b: NSButton) in b.attributedTitle.string + (b is SplitPillButton ? " ▾" : "") }
-        return ["pills": buttons.map(words), "on": buttons.first { $0.state == .on }.map(words) ?? "",
+        let buttons = filterBar.views.compactMap { $0 as? PillButton }, words = { (b: PillButton) in b is RoundPillButton ? "×" : b.title }
+        return ["pills": buttons.map(words), "on": buttons.filter { $0.state == .on }.map(words).joined(separator: ", "),
+                "scrolled": Double(filterScroll.contentView.bounds.minX),
                 "height": Double(buttons.first?.frame.height ?? 0),
-                "font": Double((buttons.first?.attributedTitle.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0),
+                "font": Double((buttons.last?.text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0),
                 // The strip's width (the add field's), and the pills' (wider when they scroll sideways).
                 "strip": Double(filterScroll.frame.width), "pills_width": Double(filterBar.fittingSize.width),
                 "well": Double(addWell.frame.width), "row_height": Double(filterHeight.constant)]
@@ -992,7 +1048,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     @objc func reload() {
         drawChrome()
         // Drawn again as the drag ends (draggingEnded).
-        if draggingFromList { return }
+        if draggingFromList || heldForDrag { return }
         let (open, completed) = model.visibleTasks()
         var new: [Row] = groupedRows(open)
         if case .smart(.completed) = model.selection {
@@ -1509,7 +1565,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
                 let first = ((try? model.store.sidebar()) ?? []).lazy.compactMap { item -> String? in
                     if case .sharedFolder(let f, _, let lists) = item, f.id == folder { lists.first?.id } else { nil }
                 }.first
-                if let first { model.selection = .list(first) } else if let inbox = (try? model.store.lists())?.first(where: \.isInbox) { model.selection = .list(inbox.id) }
+                if let first { _ = model.go(to: .list(first)) } else { model.leaveOpenList() }
                 await model.coordinator.nudge()
             } catch {
                 model.present(error)
@@ -1539,7 +1595,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     @objc func declineInvitation() {
         guard let invitation = pendingInvitation else { return }
         let id = invitation.membershipID
-        if let inbox = (try? model.store.lists())?.first(where: \.isInbox) { model.selection = .list(inbox.id) }
+        model.leaveOpenList()
         if invitation.isFolder { model.perform { try await $0.removeFolderMembership(id) } } else { model.perform { try await $0.removeMembership(id) } }
     }
 
@@ -1552,7 +1608,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
 
     /// The table makes a row's view anew whenever it draws it again: one still landing stays unseen.
     func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
-        if landing != nil, landingRows().values.contains(row) { rowView.alphaValue = 0 }
+        // They may come from another list beside this one, or be on their way to one.
+        let from = (listPages?.pages ?? [self]).first { $0.landing?.page === self }
+        if let from, from.landingRows().values.contains(row) { rowView.alphaValue = 0 }
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
@@ -1600,6 +1658,14 @@ extension TaskListViewController.Row {
 /// The table, with keyboard handling for the selected to-dos.
 final class TaskTableView: NSTableView {
     weak var model: AppModel?
+    var list: TaskListViewController? { delegate as? TaskListViewController }
+
+    /// The keys are this list's now: it's the one in use.
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took { model?.activate() }
+        return took
+    }
 
     /// No system outline around the right-clicked row: the row the menu acts on draws its own ring.
     @objc(drawContextMenuHighlightForRow:) func drawContextMenuHighlight(forRow row: Int) {}
@@ -1612,7 +1678,7 @@ final class TaskTableView: NSTableView {
     override func hideRows(at indexes: IndexSet, withAnimation rowAnimation: NSTableView.AnimationOptions = []) {
         super.hideRows(at: indexes, withAnimation: rowAnimation)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self, (delegate as? TaskListViewController)?.draggingFromList != true, !hiddenRowIndexes.isEmpty else { return }
+            guard let self, list?.draggingFromList != true, !hiddenRowIndexes.isEmpty else { return }
             unhideRows(at: hiddenRowIndexes, withAnimation: [])
         }
     }
@@ -1624,7 +1690,7 @@ final class TaskTableView: NSTableView {
         if NSTableView.instancesRespond(to: #selector(NSDraggingSource.draggingSession(_:movedTo:))) {
             super.draggingSession(session, movedTo: screenPoint)
         }
-        (delegate as? TaskListViewController)?.draggingMoved(session, to: screenPoint)
+        list?.draggingMoved(session, to: screenPoint)
     }
     private var pendingDeselect: DispatchWorkItem?
 
@@ -1655,6 +1721,8 @@ final class TaskTableView: NSTableView {
         if clicked < 0 {
             window?.makeFirstResponder(self)
             deselectAll(nil)
+            // Nor in a list beside this one.
+            for page in model?.pages ?? [] where page !== model { page.selectedTaskIDs = [] }
             return
         }
         guard afterSelecting || selectedRowIndexes == IndexSet(integer: clicked) else {
@@ -1894,7 +1962,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         case .comments: comments
         }
     }
-    let star = HoverImageButton()
+    let star = StarButton()
     /// The tile's place: 22, centred in the box's column; a web link's preview is 28, 8 in
     /// from the card's edges (the card is 44: 8 above and below), corners nested in the card's 12.
     private lazy var tileCentred = kindTile.centerXAnchor.constraint(equalTo: check.centerXAnchor)
@@ -1918,6 +1986,8 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         title.font = .systemFont(ofSize: 14)
         title.setContentCompressionResistancePriority(.init(260), for: .horizontal)
         title.maximumNumberOfLines = 1
+        // Its styled text breaks at words: "…" where that's cut.
+        title.cell?.truncatesLastVisibleLine = true
         meta.lineBreakMode = .byTruncatingTail
         meta.maximumNumberOfLines = 1
         meta.cell?.usesSingleLineMode = true
@@ -1980,7 +2050,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let hit = tagRects.first(where: { $0.rect.contains(point) }) {
-            NotificationCenter.default.post(name: .searchFor, object: model, userInfo: ["query": hit.tag])
+            NotificationCenter.default.post(name: .searchFor, object: model.windowModel, userInfo: ["query": hit.tag])
             return
         }
         super.mouseDown(with: event)
@@ -2142,10 +2212,8 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
             date.stringValue = ""
             date.isHidden = true
         }
-        // Hovering previews the click: an empty star takes the primary colour, a ribbon lightens.
         if task.starred {
-            star.set(StarImage.ribbon(palette.ribbon, star: palette.onRibbon),
-                     hover: StarImage.ribbon(palette.ribbon.withAlphaComponent(0.75), star: palette.onRibbon))
+            star.image = StarImage.ribbon(palette.ribbon, star: palette.onRibbon)
         }
         drawEmptyControls()
         star.animate(from: task.starred ? model.starStart(task.id) : nil) { frame in
@@ -2163,8 +2231,7 @@ final class TaskCell: NSTableCellView, ThemeDrawn {
         let palette = model.palette, selected = (superview as? NSTableRowView)?.isSelected ?? false
         check.empty = selected ? palette.fillOnSelected : palette.fillBase
         guard !content.task.starred else { return }
-        star.set(StarImage.plain(selected ? palette.fillOnSelected : palette.fillBase),
-                 hover: StarImage.plain(selected ? palette.fillHoverOnSelected : palette.fillHover))
+        star.image = StarImage.plain(selected ? palette.fillOnSelected : palette.fillBase)
     }
 
     override func viewDidMoveToSuperview() {
@@ -2630,6 +2697,8 @@ final class ListTitleField: NSTextField {
     }
     override var stringValue: String { didSet { invalidateIntrinsicContentSize() } }
     override var font: NSFont? { didSet { invalidateIntrinsicContentSize() } }
+    /// Only a click or Rename… edits the name: Tab, or a focused view hiding, never lands here.
+    override var canBecomeKeyView: Bool { false }
     /// Clicked into (or focused): the controller takes which list it's naming.
     var onFocus: (() -> Void)?
     override func becomeFirstResponder() -> Bool {

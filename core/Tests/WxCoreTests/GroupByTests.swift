@@ -86,8 +86,8 @@ struct GroupByTests {
         #expect(!Grouping.overdue([task("2026-12-13"), task(nil), task("2026-12-14")], today: "2026-12-13"))
         #expect(!Grouping.overdue([task("2026-12-12", done: true)], today: "2026-12-13"))
         #expect(Grouping.overdue([task("2026-12-13"), task("2026-12-12")], today: "2026-12-13"))
-        // Today's pill and the ⋯ say "By date" then; a pick still wins.
-        #expect(GroupPill.make(pillRow: true, smart: .today, chosen: nil, overdue: true)?.title == "By date")
+        // Today's button and the ⋯ say so then; a pick still wins.
+        #expect(GroupPill.make(pillRow: true, smart: .today, chosen: nil, overdue: true)?.accessibilityLabel == "Grouped by date")
         #expect(Grouping.applied(.ungrouped, smart: .today, overdue: true) == .ungrouped)
     }
 
@@ -106,13 +106,6 @@ struct GroupByTests {
         #expect(Grouping.applied(nil, smart: .starred) == .list)
         #expect(Grouping.applied(.ungrouped, smart: .starred) == .ungrouped)
         #expect(Grouping.applied(.date, smart: nil) == .date)
-    }
-
-    @Test func thePillSaysWhatItGroupsBy() {
-        #expect(Grouping.ungrouped.pill == "Group by")
-        #expect(Grouping.date.pill == "By date")
-        #expect(Grouping.person.pill == "By person")
-        #expect(Grouping.status.label == "Agent status" && Grouping.status.pill == "By agent status")
     }
 
     /// Agent status is offered in every list and smart list (but Completed), not only Agents.
@@ -197,7 +190,7 @@ struct GroupByTests {
         let sections = try #require(try store.sections([old, fresh], by: .added))
         #expect(sections.map(\.title) == ["Today", String(Store.localDate(then).prefix(4))])
         #expect(sections.map { $0.tasks.map(\.title) } == [["Just now"], ["Long ago"]])
-        #expect(Grouping.added.label == "Date added" && Grouping.added.pill == "By date added")
+        #expect(Grouping.added.label == "Date added")
     }
 
     /// The Agents smart list: my agents' open to-dos (or everyone's), grouped by status;
@@ -250,16 +243,16 @@ struct GroupByTests {
         #expect(GroupPill.make(pillRow: true, smart: .completed, chosen: nil) == nil)
         let pill = try! #require(GroupPill.make(pillRow: true, smart: nil, chosen: nil))
         #expect(pill.choices == Grouping.choices(smart: nil))
-        #expect(!pill.on && pill.title == "Group by" && pill.accessibilityLabel == "Group by")
+        #expect(!pill.on && pill.accessibilityLabel == "Group by")
     }
 
     @Test func aSetPillIsOnAndSaysWhatItGroupsBy() {
         let pill = try! #require(GroupPill.make(pillRow: true, smart: nil, chosen: .date))
-        #expect(pill.on && pill.title == "By date" && pill.accessibilityLabel == "Grouped by date")
-        #expect(GroupPill.make(pillRow: true, smart: nil, chosen: .added)?.title == "By date added")
+        #expect(pill.on && pill.accessibilityLabel == "Grouped by date")
+        #expect(GroupPill.make(pillRow: true, smart: nil, chosen: .added)?.accessibilityLabel == "Grouped by date added")
         // Picked back to None: off again.
         #expect(GroupPill.make(pillRow: true, smart: nil, chosen: .ungrouped)?.on == false)
         // Agents (its switcher is the row) groups by status until something else is picked.
-        #expect(GroupPill.make(pillRow: true, smart: .agents, chosen: nil)?.title == "By agent status")
+        #expect(GroupPill.make(pillRow: true, smart: .agents, chosen: nil)?.accessibilityLabel == "Grouped by agent status")
     }
 }

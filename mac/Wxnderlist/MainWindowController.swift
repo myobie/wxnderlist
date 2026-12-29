@@ -6,10 +6,14 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     let toast = ToastView()
 
     let model: AppModel
-    let split = NSSplitViewController()
+    let split = MainSplitViewController()
     let sidebar: SidebarViewController
     let tasks: TaskListViewController
     let detail: TaskDetailViewController
+    /// The middle: the open list, or several side by side.
+    let pages: ListPagesViewController
+    var activeTasks: TaskListViewController { pages.activeTasks }
+    private let detailRoom = NSViewController()
     /// The sync status: an icon (syncing, offline, a limit), its words the tooltip.
     let statusIcon = SyncStatusIcon()
     var detailItem: NSSplitViewItem!
@@ -21,6 +25,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         sidebar.headerAccessory = statusIcon
         tasks = TaskListViewController(model: model)
         detail = TaskDetailViewController(model: model)
+        pages = ListPagesViewController(model: model, tasks: tasks, detail: detail)
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
@@ -49,16 +54,21 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         sidebarItem.maximumThickness = 248
         self.sidebarItem = sidebarItem
         sidebarItem.holdingPriority = .init(260)
-        let tasksItem = NSSplitViewItem(viewController: tasks)
+        let tasksItem = NSSplitViewItem(viewController: pages)
         tasksItem.minimumThickness = 360
         // A plain item (an inspector item draws its own hairline); it slides in via the animator.
-        detailItem = NSSplitViewItem(viewController: detail)
+        // The details are in this pane, or a page beside several open lists (`placeDetail`).
+        detailRoom.view = NSView()
+        detailRoom.addChild(detail)
+        detailItem = NSSplitViewItem(viewController: detailRoom)
         detailItem.canCollapse = true
         detailItem.minimumThickness = 320
         // Narrow enough that the to-dos keep most of the window when it opens.
         detailItem.maximumThickness = 460
         detailItem.holdingPriority = .init(260)
         detailItem.isCollapsed = true
+        split.sidebarItem = sidebarItem
+        split.keysWithoutSidebar = { [weak self] in self?.activeTasks.table }
         split.addSplitViewItem(sidebarItem)
         split.addSplitViewItem(tasksItem)
         split.addSplitViewItem(detailItem)
@@ -88,23 +98,32 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         NotificationCenter.default.addObserver(self, selector: #selector(applyTheme), name: .storeDidChange, object: model)
 
         syncStatusChanged()
-        tasks.onSidebarShown = { [weak self] shown in self?.placeNavigation(sidebarShown: shown) }
+        putDetailInPane()
+        pages.onDetail = { [weak self] in self?.placeDetail(inPages: $0) }
+        pages.paneCard = { [weak self] in
+            guard let self, !detailItem.isCollapsed, detail.view.window != nil else { return nil }
+            return detail.card.convert(detail.card.bounds, to: nil)
+        }
+        pages.paneWidth = { [weak self] in self?.lastPaneWidth ?? 380 }
+        pages.onSidebarShown = { [weak self] shown in self?.placeNavigation(sidebarShown: shown) }
 
         NotificationCenter.default.addObserver(self, selector: #selector(taskSelectionChanged), name: .taskSelectionDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(syncStatusChanged), name: .syncStatusDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .selectionDidChange, object: model)
+        NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .openListsDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(updateActivityBadge), name: .storeDidChange, object: model)
         // The subtitle names the selection: a rename shows at once.
         NotificationCenter.default.addObserver(self, selector: #selector(drawSubtitle), name: .storeDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(showToast(_:)), name: .showToast, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(searchFor(_:)), name: .searchFor, object: model)
         // The toast floats over the bottom of the to-do list.
-        toast.undoButton.target = self
+        toast.target = self
         toast.translatesAutoresizingMaskIntoConstraints = false
-        tasks.view.addSubview(toast)
+        pages.view.addSubview(toast)
         NSLayoutConstraint.activate([
-            toast.centerXAnchor.constraint(equalTo: tasks.view.centerXAnchor),
-            toast.bottomAnchor.constraint(equalTo: tasks.view.bottomAnchor, constant: -18),
+            toast.centerXAnchor.constraint(equalTo: pages.view.centerXAnchor),
+            toast.bottomAnchor.constraint(equalTo: pages.view.bottomAnchor, constant: -14),
+            toast.leadingAnchor.constraint(greaterThanOrEqualTo: pages.view.leadingAnchor, constant: 16),
         ])
         activityButton.bezelStyle = .texturedRounded
         activityButton.isBordered = false
@@ -120,8 +139,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         // A new account starts where its to-dos are (AppModel.startsNewAccount), not where an earlier account was.
         if model.startsNewAccount { model.repairSelection() }
         if model.selection == nil, !snapshot, !model.startsNewAccount, let saved = UserDefaults.standard.string(forKey: "lastSelection") {
-            if saved.hasPrefix("list:"), let list = model.list(String(saved.dropFirst(5))) { model.selection = .list(list.id) }
-            else if saved.hasPrefix("smart:"), let kind = Store.SmartList(rawValue: String(saved.dropFirst(6))) { model.selection = .smart(kind) }
+            model.openAgain([saved] + (UserDefaults.standard.stringArray(forKey: "lastBeside") ?? []))
         }
         if model.selection == nil, !model.startsNewAccount, let inbox = (try? model.store.lists())?.first(where: \.isInbox) { model.selection = .list(inbox.id) }
     }
@@ -172,10 +190,45 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         // It slides in (and out); in snapshots and with Reduce Motion it just appears.
         detailPane.follow(animated: window?.isKeyWindow == true && !Motion.reduced && !Checks.running)
     }
-    private lazy var detailPane = DetailPane(item: detailItem) { [weak self] in self?.model.selectedTaskIDs.count == 1 }
+    private lazy var detailPane = DetailPane(item: detailItem) { [weak self] in
+        guard let self else { return false }
+        return model.selectedTaskIDs.count == 1 && !pages.detailInPages
+    }
+    private var lastPaneWidth: CGFloat?
+
+    /// Beside several lists the details are a page; beside one they're in the window's pane.
+    private func placeDetail(inPages: Bool) {
+        if inPages {
+            if !detailItem.isCollapsed { lastPaneWidth = detailRoom.view.frame.width }
+        } else {
+            pages.releaseDetail()
+            putDetailInPane()
+        }
+        // At once: the lists move in the room that's left.
+        detailPane.follow(animated: false)
+        split.splitView.layoutSubtreeIfNeeded()
+        if !inPages, !detailItem.isCollapsed, let lastPaneWidth {
+            split.splitView.setPosition(split.splitView.bounds.width - lastPaneWidth - split.splitView.dividerThickness, ofDividerAt: 1)
+            split.splitView.layoutSubtreeIfNeeded()
+        }
+    }
+
+    private func putDetailInPane() {
+        let host = detailRoom.view
+        detail.view.removeFromSuperview()
+        detail.view.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(detail.view)
+        NSLayoutConstraint.activate([
+            detail.view.topAnchor.constraint(equalTo: host.topAnchor),
+            detail.view.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+            detail.view.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            detail.view.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+        ])
+    }
 
     @objc func drawSubtitle() {
-        if window?.subtitle != model.title { window?.subtitle = model.title }
+        let title = model.activePage.title
+        if window?.subtitle != title { window?.subtitle = title }
     }
 
     @objc func selectionChanged() {
@@ -253,7 +306,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     @objc func newSharedFolder(_ sender: Any?) { sidebar.newSharedFolder(sender) }
     @objc func shareList(_ sender: Any?) { sidebar.shareList(sender) }
     @objc func goToSmartList(_ sender: NSMenuItem) { sidebar.goToSmartList(sender) }
-    @objc func newTask(_ sender: Any?) { tasks.newTask(sender) }
+    @objc func newTask(_ sender: Any?) { activeTasks.newTask(sender) }
     @objc func showSettings(_ sender: Any?) { SettingsWindowController.show(model: model) }
     @objc func exportData(_ sender: Any?) { Exporter.run(model: model) }
     @objc func importData(_ sender: Any?) { Importer.importFiles(model: model) }
@@ -372,7 +425,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     @objc func focusSearch(_ sender: Any?) { CommandBarPanel.toggle(self) }
 
     @objc func showToast(_ note: Notification) {
-        toast.show(note.userInfo?["message"] as? String ?? "", undo: note.userInfo?["undo"] as? Bool ?? false)
+        if let new = note.userInfo?["toast"] as? Toast { toast.show(new, palette: model.palette) } else if toast.toast?.kind == .working { toast.dismiss() }
     }
 
     @objc func undoFromToast(_ sender: Any?) {
@@ -513,9 +566,25 @@ extension MainWindowController: NSMenuItemValidation {
         switch item.action {
         case #selector(goBack(_:)): model.canGoBack
         case #selector(goForward(_:)): model.canGoForward
-        case #selector(showMoveTo(_:)): model.selectedTaskIDs.count == 1
+        case #selector(showMoveTo(_:)): model.activePage.selectedTaskIDs.count == 1
         default: true
         }
+    }
+}
+
+/// The window's sidebar, to-dos and details.
+final class MainSplitViewController: NSSplitViewController {
+    weak var sidebarItem: NSSplitViewItem?
+    /// What takes the keys when the sidebar hides with them.
+    var keysWithoutSidebar: (() -> NSView?)?
+
+    /// The keys leave the sidebar before it hides: AppKit would give them to the next field, and typing would change it.
+    override func toggleSidebar(_ sender: Any?) {
+        if let sidebarItem, !sidebarItem.isCollapsed, let window = view.window,
+           let focused = window.firstResponder as? NSView, focused.isDescendant(of: sidebarItem.viewController.view) {
+            window.makeFirstResponder(keysWithoutSidebar?())
+        }
+        super.toggleSidebar(sender)
     }
 }
 

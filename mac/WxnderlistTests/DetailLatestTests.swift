@@ -57,8 +57,8 @@ import WxCore
 
     @Test func compositorGetsAFullSequenceAtDisplayResolution() throws {
         guard !Motion.reduced else { return }
-        let button = HoverImageButton(frame: NSRect(origin: .zero, size: StarImage.rowColumn))
-        button.set(StarImage.ribbon(.red, star: .white), hover: nil)
+        let button = StarButton(frame: NSRect(origin: .zero, size: StarImage.rowColumn))
+        button.image = StarImage.ribbon(.red, star: .white)
         let start = Date()
         button.animate(from: start, now: start) { StarImage.ribbon(.red, star: .white, motion: $0) }
         let animation = try #require(button.layer?.animation(forKey: "ribbon") as? CAKeyframeAnimation)
@@ -81,13 +81,13 @@ import WxCore
 
     @Test func reusingARowCancelsThePreviousItemsMotion() async throws {
         let title = TaskTitleLabel(labelWithString: "")
-        let star = HoverImageButton(frame: .zero)
+        let star = StarButton(frame: .zero)
         let plain = StarImage.plain(.gray)
         let start = Date()
         title.setTitle(NSAttributedString(string: "Done", attributes: [.strikethroughStyle: 1]), start: start)
         star.animate(from: start) { StarImage.ribbon(.red, star: .white, motion: $0) }
         title.setTitle(NSAttributedString(string: "Next"), start: nil)
-        star.set(plain, hover: nil)
+        star.image = plain
         star.animate(from: nil) { StarImage.ribbon(.red, star: .white, motion: $0) }
         try await Task.sleep(for: .seconds(ActionMotion.duration + 0.05))
         #expect(title.stringValue == "Next")
@@ -95,7 +95,7 @@ import WxCore
         #expect(star.layer?.animation(forKey: "ribbon") == nil)
     }
 
-    @Test func hoveringOnlyTintsAnEmptyCheckbox() throws {
+    @Test func theCheckboxLooksTheSameUnderThePointer() throws {
         for side in [18.0, 20.0] {
             let box = ThemeCheckbox(frame: NSRect(x: 0, y: 0, width: 44, height: 44))
             box.side = side
@@ -114,14 +114,11 @@ import WxCore
                 box.draw(box.bounds)
                 return bitmap
             }
+            let empty = try pixels()
             box.mouseEntered(with: event)
             let hovered = try pixels()
-            let tint = try #require(hovered.colorAt(x: 22, y: 22))
-            #expect(tint.redComponent > 0 && tint.redComponent < 1)
-            for x in 16...27 {
-                for y in 16...27 {
-                    #expect(hovered.colorAt(x: x, y: y) == tint)
-                }
+            for x in 0..<44 {
+                for y in 0..<44 { #expect(hovered.colorAt(x: x, y: y) == empty.colorAt(x: x, y: y)) }
             }
             box.state = .on
             let checked = try pixels()

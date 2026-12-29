@@ -949,13 +949,13 @@ def list_menu():
     expect(r["list_menu"] == group_items(LIST_CHOICES, "None") + ["Sort By", "Sort By>Manual order ✓", "Sort By>Alphabetically", "Sort By>Newest first", "Sort By>Due date",
                                                                   "-", "Copy Link", "Copy as Text", "Share as Text…"], f"the Inbox's ⋯ menu: {r['list_menu']}")
     expect(r["pill_row"] and r["row_lines"] == ["Call Sam", "Fence #home", "Milk #shop"], f"tags: a pill row, not grouped: {r['pill_row']} {r['row_lines']}")
-    # With the row, the Group by pill at its end: quiet while nothing's grouped, its menu the ⋯'s Group By.
-    expect(r["group_pill"] == {"title": "Group by", "label": "Group by", "on": False, "choices": ["None ✓"] + LIST_CHOICES[1:]}, f"the Group by pill: {r['group_pill']}")
+    # With the row, the Group by button at its end: quiet while nothing's grouped, its menu the ⋯'s Group By.
+    expect(r["group_pill"] == {"label": "Group by", "on": False, "choices": ["None ✓"] + LIST_CHOICES[1:]}, f"the Group by pill: {r['group_pill']}")
     # Grouping from the menu (what its Group By writes) sections the rows, ticked in the submenu.
     r = launch("list-menu-group-tag", route="list:Inbox", actions="group:Inbox=tag; wait:500; route:list:Inbox; wait:300", email=email)
     expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
     expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"], f"by tag: {r['row_lines']}")
-    expect(r["group_pill"]["title"] == "By tag" and r["group_pill"]["label"] == "Grouped by tag" and r["group_pill"]["on"] and "Tag ✓" in r["group_pill"]["choices"], f"the pill, grouped: {r['group_pill']}")
+    expect(r["group_pill"]["label"] == "Grouped by tag" and r["group_pill"]["on"] and "Tag ✓" in r["group_pill"]["choices"], f"the pill, grouped: {r['group_pill']}")
     # By date added: all made today, under Today, in their order (the sections are WxCore's, fixtures/grouping.json).
     r = launch("list-menu-group-added", route="list:Inbox", actions="group:Inbox=added; wait:500; route:list:Inbox; wait:300", email=email)
     expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
@@ -1111,7 +1111,7 @@ def grouping_is_kept():
            actions="add:Milk #shop; add:Fence #home; add:Call Sam; wait:1500; star:Milk #shop; group:Inbox=tag; group:smart:starred=none; wait:2500")
     for name, fresh in [("relaunched", False), ("another-device", True)]:
         r = launch(f"group-kept-{name}", route="list:Inbox", actions="wait:2500; route:list:Inbox; wait:300", email=email, fresh=fresh)
-        expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"] and r["group_pill"].get("title") == "By tag",
+        expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"] and r["group_pill"].get("label") == "Grouped by tag",
                f"the Inbox, {name}: {r['row_lines']} {r['group_pill']}")
         r = launch(f"group-kept-{name}-starred", route="smart:starred", actions="wait:1000; route:smart:starred; wait:300", email=email)
         expect(r["row_lines"] == ["Milk #shop"] and "Group By>None ✓" in r["list_menu"], f"Starred, {name}: {r['row_lines']} {r['list_menu']}")
@@ -1249,10 +1249,10 @@ def smart_list_pills():
     # the row's end, a pick narrows the rows. Without tags: no row. Added in Today, each is due today.
     email = f"ioscheck-today-pills-{TAG}@example.com"
     r = launch("today-pills", route="smart:today", actions="add:Milk #shop; add:Fence #home; add:Call Sam; wait:1500; route:smart:today; wait:300", email=email, fresh=True)
-    expect(r["pill_row"] and r["filter_pills"] == ["All  3", "#home  1", "#shop  1"] and r["filter_on"] == "all", f"Today's pills: {r['filter_pills']} {r['filter_on']}")
-    expect(r["group_pill"].get("title") == "Group by", f"Today's Group by pill: {r['group_pill']}")
+    expect(r["pill_row"] and r["filter_pills"] == ["#home", "#shop"] and r["filter_on"] == "all", f"Today's pills: {r['filter_pills']} {r['filter_on']}")
+    expect(r["group_pill"].get("label") == "Group by", f"Today's Group by pill: {r['group_pill']}")
     r = launch("today-pills-shop", route="smart:today", actions="filter:smart:today=tag:shop; wait:300; route:smart:today; wait:300", email=email)
-    expect(r["filter_on"] == "tag:shop" and r["row_lines"] == ["Milk #shop"], f"#shop picked in Today: {r['filter_on']} {r['row_lines']}")
+    expect(r["filter_pills"] == ["×", "#shop*"] and r["filter_on"] == "tag:shop" and r["row_lines"] == ["Milk #shop"], f"#shop picked in Today: {r['filter_on']} {r['row_lines']}")
     dark = f"ioscheck-today-pills-dark-{TAG}@example.com"
     me = cli_as(dark, "todaypillsdark")
     me("set", "appearance", "dark")
@@ -1265,7 +1265,7 @@ def smart_list_pills():
     expect(not r["pill_row"] and r["group_pill"] == {}, f"a pill row in Today without tags: {r['pill_row']} {r['group_pill']}")
     # Starred: its tags as pills, by list until something else is picked; #home picked narrows it.
     r = launch("starred-pills", route="smart:starred", actions="star:Milk #shop; star:Fence #home; star:Call Sam; wait:1500; route:smart:starred; wait:300", email=email)
-    expect(r["filter_pills"] == ["All  3", "#home  1", "#shop  1"] and r["group_pill"].get("title") == "By list", f"Starred's pills: {r['filter_pills']} {r['group_pill']}")
+    expect(r["filter_pills"] == ["#home", "#shop"] and r["group_pill"].get("label") == "Grouped by list", f"Starred's pills: {r['filter_pills']} {r['group_pill']}")
     r = launch("starred-pills-home", route="smart:starred", actions="filter:smart:starred=tag:home; wait:300; route:smart:starred; wait:300", email=email)
     expect(r["filter_on"] == "tag:home" and r["row_lines"] == ["# Inbox", "Fence #home"], f"#home picked in Starred: {r['filter_on']} {r['row_lines']}")
 

@@ -56,21 +56,7 @@ final class ThemeCheckbox: NSButton {
         x.fill()
     }
 
-    /// Hover tints the empty box. Only a checked box shows the X.
-    private(set) var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        hovering = false
-    }
+    override func resetCursorRects() { if isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -91,8 +77,7 @@ final class ThemeCheckbox: NSButton {
         let radius = side * 7 / 24
         let on = state == .on
         if on { return Self.drawChecked(in: box, fill: fill, tick: tick, flipped: isFlipped, motion: motion) }
-        let preview = hovering && isEnabled
-        (preview ? (empty.blended(withFraction: 0.3, of: fill) ?? empty) : empty).setFill()
+        empty.setFill()
         NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
     }
 
@@ -141,9 +126,8 @@ extension NSBezierPath {
     }
 }
 
-/// An image button that shows another image while the pointer is over it
-/// (the row's star). Both are set together from the state, never kept.
-final class HoverImageButton: NSButton {
+/// The star of a row or an open item: its image is set from the state, and the ribbon unfurls.
+final class StarButton: NSButton {
     // AppKit can spend most of the unfurl updating the table. Give the
     // compositor the whole sequence in one transaction, at native pixel size.
     private static let animationKey = "ribbon"
@@ -181,28 +165,6 @@ final class HoverImageButton: NSButton {
         layer?.add(animation, forKey: Self.animationKey)
     }
 
-    private var rest: NSImage?
-    private var hover: NSImage?
-    private var hovering = false { didSet { if hovering != oldValue { image = hovering ? hover ?? rest : rest } } }
-
-    func set(_ rest: NSImage, hover: NSImage?) {
-        self.rest = rest
-        self.hover = hover
-        image = hovering ? hover ?? rest : rest
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        hovering = false
-    }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 }
 
@@ -568,100 +530,6 @@ final class CountChip: NSView {
         let baseline = isFlipped ? mid + font.capHeight / 2 : mid - font.capHeight / 2
         let origin = NSPoint(x: x, y: isFlipped ? baseline - font.ascender : baseline + font.descender)
         (shownText as NSString).draw(at: NSPoint(x: origin.x, y: origin.y.rounded()), withAttributes: [.font: font, .foregroundColor: textInk ?? ink])
-    }
-}
-
-/// A filter pill: a rounded button filled with its colour.
-final class PillButton: NSButton {
-    var fill: NSColor = .controlBackgroundColor { didSet { needsDisplay = true } }
-    /// The filter pills above a list: 26 high, 10 either side of the words, 12 point.
-    static let height: CGFloat = 26
-    static let sidePadding: CGFloat = 10
-    static let fontSize: CGFloat = 12
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        isBordered = false
-        focusRingType = .none
-        heightAnchor.constraint(equalToConstant: Self.height).isActive = true
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var intrinsicContentSize: NSSize {
-        let size = super.intrinsicContentSize
-        return NSSize(width: size.width + 2 * Self.sidePadding, height: Self.height)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        fill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
-        super.draw(dirtyRect)
-    }
-}
-
-/// The All pill in a list with tags and kinds: a split button. The words ("All tags  25") pick
-/// All; the ▾ at the end, past a hairline, opens the menu (All tags, All types).
-final class SplitPillButton: NSButton {
-    var fill: NSColor = .controlBackgroundColor { didSet { needsDisplay = true } }
-    /// What the ▾ does: show the menu under the pill.
-    var showMenu: ((SplitPillButton) -> Void)?
-    /// The ▾'s part: 26 wide, so the menu is easy to hit beside the words.
-    static let menuWidth: CGFloat = 26
-
-    enum Part { case main, menu }
-
-    /// Which part a click at x lands in, in a pill this wide: the ▾ is the last `menuWidth`.
-    static func part(at x: CGFloat, width: CGFloat) -> Part {
-        x >= width - menuWidth ? .menu : .main
-    }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        isBordered = false
-        focusRingType = .none
-        setButtonType(.momentaryChange)
-        heightAnchor.constraint(equalToConstant: PillButton.height).isActive = true
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var intrinsicContentSize: NSSize {
-        let words = attributedTitle.size()
-        return NSSize(width: ceil(words.width) + 2 * PillButton.sidePadding + Self.menuWidth, height: PillButton.height)
-    }
-
-    var ink: NSColor {
-        (attributedTitle.length > 0 ? attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil) ?? .secondaryLabelColor
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let x = convert(event.locationInWindow, from: nil).x
-        if Self.part(at: x, width: bounds.width) == .menu {
-            showMenu?(self)
-        } else {
-            super.mouseDown(with: event)
-        }
-    }
-
-    override func accessibilityPerformShowMenu() -> Bool {
-        showMenu?(self)
-        return true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        fill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
-        let words = attributedTitle.size()
-        attributedTitle.draw(at: NSPoint(x: PillButton.sidePadding, y: ((bounds.height - words.height) / 2).rounded()))
-        // The hairline between the parts, 7 short of the top and bottom.
-        let split = bounds.maxX - Self.menuWidth
-        let scale = window?.backingScaleFactor ?? 2
-        ink.withAlphaComponent(0.35).setFill()
-        NSRect(x: split, y: 7, width: 1 / scale, height: bounds.height - 14).fill()
-        // The ▾: 16, in the middle of its part (a little left of it: the pill's round end).
-        let box = NSRect(x: (split + Self.menuWidth / 2 - 1).rounded() - 8, y: bounds.midY - 8, width: 16, height: 16)
-        NSImage.icon("chevron.down", color: ink, side: 16)?.draw(in: box, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 }
 

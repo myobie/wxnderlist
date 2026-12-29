@@ -1,8 +1,8 @@
 import Testing
 @testable import WxCore
 
-/// The filter pills above a list: tags when its items have them, the kinds otherwise, and
-/// a menu on All to switch when there are both. The same cases as the web
+/// The filter pills above a list: its tags, then its kinds; a picked one alone, narrowed
+/// once more by one of the other sort. The same cases as the web
 /// (fixtures/item_filters.json).
 struct ItemFilterBarTests {
     struct Cases: Decodable {
@@ -17,9 +17,8 @@ struct ItemFilterBarTests {
             let items: [Item]
             let chosen: String
             let pills: [[Pill]]
+            let on: [String]
             let selected: String
-            let switchable: Bool
-            let tags: Bool
         }
         enum Pill: Decodable, Equatable {
             case text(String), number(Int)
@@ -49,11 +48,11 @@ struct ItemFilterBarTests {
                 ItemFilter.Item(kind: TaskRecord.Kind(rawValue: $0.kind) ?? .todo, title: $0.title, fileType: $0.file, completed: $0.completed ?? false)
             }
             let bar = ItemFilter.bar(for: items, chosen: ItemFilter(id: c.chosen))
-            let pills = bar.pills.map { [Cases.Pill.text($0.filter.id), .text($0.label), .number($0.count)] }
+            let pills = bar.pills.map { [Cases.Pill.text($0.filter.id), .text($0.label), .number($0.count), .text($0.pick.id)] }
             #expect(pills == c.pills, "\(c.name)")
             #expect(bar.selected.id == c.selected, "\(c.name)")
-            #expect(bar.switchable == c.switchable, "\(c.name)")
-            #expect(bar.tags == c.tags, "\(c.name)")
+            #expect(bar.pills.filter(\.on).map(\.filter.id) == c.on, "\(c.name)")
+            #expect(bar.clears == !c.on.isEmpty && bar.joined == (c.on.count == 2), "\(c.name)")
         }
     }
 
@@ -78,11 +77,12 @@ struct ItemFilterBarTests {
         let items = [ItemFilter.Item(kind: .todo, title: "Milk #shop"), ItemFilter.Item(kind: .todo, title: "Call Sam"),
                      ItemFilter.Item(kind: .page, title: "List #Shop")]
         #expect(items.filter(ItemFilter.tag("shop").matches).map(\.title) == ["Milk #shop", "List #Shop"])
-        #expect(items.filter(ItemFilter.allTypes.matches).count == 3)
+        #expect(items.filter(ItemFilter.both(tag: "shop", kind: .pages).matches).map(\.title) == ["List #Shop"])
+        #expect(items.filter(ItemFilter.all.matches).count == 3)
     }
 
     @Test func idsRoundTrip() {
-        for f in [ItemFilter.all, .allTypes, .todos, .pages, .links, .files("PDF"), .tag("home")] {
+        for f in [ItemFilter.all, .todos, .pages, .links, .files("PDF"), .tag("home"), .both(tag: "home", kind: .links), .both(tag: "home", kind: .files("PDF")), .both(tag: "home", kind: .links, kindFirst: true)] {
             #expect(ItemFilter(id: f.id) == f)
         }
         #expect(ItemFilter(id: "notes") == .pages)
@@ -99,7 +99,7 @@ struct ItemFilterBarTests {
     @Test func smartListsToDosShowTheirTagsAndNothingWithoutTags() {
         // Smart lists hold only to-dos: one kind, so their row is their tags, or no row at all.
         let tagged = [ItemFilter.Item(kind: .todo, title: "Milk #shop"), .init(kind: .todo, title: "Fence #home"), .init(kind: .todo, title: "Call Sam")]
-        #expect(ItemFilter.bar(for: tagged, chosen: .all).pills.map(\.label) == ["All", "#home", "#shop"])
+        #expect(ItemFilter.bar(for: tagged, chosen: .all).pills.map(\.label) == ["#home", "#shop"])
         let plain = [ItemFilter.Item(kind: .todo, title: "Pay rent"), .init(kind: .todo, title: "Call mom")]
         #expect(ItemFilter.bar(for: plain, chosen: .all).pills.isEmpty)
     }

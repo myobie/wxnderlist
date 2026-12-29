@@ -456,37 +456,39 @@ def check_add_field_link_card():
 
 
 def check_filter_pills_scroll_sideways():
-    # More tags than fit: the strip runs to the Group by pill at the add field's end, and the
-    # pills scroll inside it, fading out before the Group by pill.
+    # More tags than fit: the strip runs to the Group by button at the add field's end, and the
+    # pills scroll inside it, fading out before it.
     tags = "; ".join(f"add:Errand {i} #somewhere-quite-far-{i}" for i in range(12))
     r, _ = launch("pills-sideways", tags + "; wait:1500")
     bar, pill = r["filter_bar"], r["group_pill"]
-    expect(len(bar["pills"]) == 13, f"the tag pills: {bar['pills']}")
+    expect(len(bar["pills"]) == 12, f"the tag pills: {bar['pills']}")
     expect(abs(bar["strip"] + 8 + pill["width"] - bar["well"]) <= 0.5 and bar["pills_width"] > bar["strip"], f"the strip and its pills: {bar} {pill}")
     expect(pill["fades"] and abs(pill["pills_end_gap"] - 8) <= 0.5, f"the pills don't fade out before Group by: {pill}")
+    # One picked further along: the row is seen from its start again, the × at its left.
+    r, _ = launch("pills-sideways-pick", tags + "; wait:1500; scrollPills:5000; pressPill:tag:somewhere-quite-far-9; wait:500")
+    expect(r["filter_bar"]["pills"] == ["×", "#somewhere-quite-far-9"] and r["filter_bar"]["scrolled"] == 0, f"picked further along: {r['filter_bar']}")
 
 
 def check_filter_pills_tags():
-    # A list whose to-dos have tags: All, then a pill per tag; one picked shows only its to-dos.
-    # With a page too: still the tags, and All is a split button whose ▾ opens a menu (All tags, All types) that switches to the kinds.
+    # A list whose to-dos have tags: a pill per tag; one picked stands alone after a × and shows only its to-dos.
+    # With a page and a link too: the kinds after the tags, and a tag's own kinds narrow it once more.
     r, _ = launch("pills-tags", "add:Bread #shop; add:Fence #home; add:Call Sam; wait:1500; filter:tag:shop; wait:300")
     bar = r["filter_bar"]
-    expect(bar["pills"] == ["All  3", "#home  1", "#shop  1"] and bar["on"] == "#shop  1", f"the tag pills: {bar}")
+    expect(bar["pills"] == ["×", "#shop"] and bar["on"] == "#shop", f"the tag pills: {bar}")
     # 26 high, 12 point.
     expect(bar["height"] == 26 and bar["font"] == 12, f"the pills' size: {bar}")
     expect("Call Sam" not in str(r["rows"]) and "Bread" in str(r["rows"]), f"#shop picked, the rows: {r['rows']}")
     # Added with #shop picked: it gets the tag, so it's in view under the pill.
     r, _ = launch("pills-tags-add", "add:Bread #shop; add:Call Sam; wait:1500; filter:tag:shop; wait:300; add:Eggs; wait:1500")
     expect("Eggs #shop" in str(r["rows"]) and "Call Sam" not in str(r["rows"]), f"added with #shop picked, the rows: {r['rows']}")
-    page = lambda cli: f"add:Bread #shop; add:Call Sam; wait:1500; {cli('item', 'add', 'Inbox', 'Measurements' + BS + 'nWall: 3.2 m')}; wait:2500"
-    r, _ = launch("pills-tags-menu", page)
-    expect(r["filter_bar"]["pills"] == ["All tags  3 ▾", "#shop  1"], f"tags and kinds: {r['filter_bar']}")
-    r, _ = launch("pills-tags-types", lambda cli: page(cli) + "; filter:types; wait:300")
-    expect(r["filter_bar"]["pills"] == ["All types  3 ▾", "To-dos  2", "Pages  1"] and r["filter_bar"]["on"] == "All types  3 ▾",
-           f"All types picked: {r['filter_bar']}")
-    # All is a split button: its words pick All (its ▾ opens the menu), so a tag goes back to all of them in one click.
-    r, _ = launch("pills-tags-split", lambda cli: page(cli) + "; filter:tag:shop; wait:300; pressPill:all; wait:300")
-    expect(r["filter_bar"]["on"] == "All tags  3 ▾" and "Call Sam" in str(r["rows"]), f"All tags clicked after #shop: {r['filter_bar']}")
+    page = lambda cli: f"add:Bread #shop; add:Call Sam; add:Tiles #shop https://example.com/tiles; wait:1500; {cli('item', 'add', 'Inbox', 'Measurements' + BS + 'nWall: 3.2 m')}; wait:2500"
+    r, _ = launch("pills-tags-kinds", page)
+    expect(r["filter_bar"]["pills"] == ["#shop", "To-dos", "Pages", "Links"] and r["filter_bar"]["on"] == "", f"tags and kinds: {r['filter_bar']}")
+    r, _ = launch("pills-tags-both", lambda cli: page(cli) + "; pressPill:tag:shop; wait:300; pressPill:links; wait:300")
+    expect(r["filter_bar"]["pills"] == ["×", "#shop", "Links"] and r["filter_bar"]["on"] == "#shop, Links" and "Bread" not in str(r["rows"]), f"#shop's links: {r['filter_bar']} {r['rows']}")
+    # The × shows everything again.
+    r, _ = launch("pills-tags-clear", lambda cli: page(cli) + "; pressPill:tag:shop; wait:300; pressPill:links; wait:300; pressPill:clear; wait:300")
+    expect(r["filter_bar"]["pills"][0] == "#shop" and r["filter_bar"]["on"] == "" and "Call Sam" in str(r["rows"]), f"after the ×: {r['filter_bar']}")
 
 
 def day(offset):
@@ -502,26 +504,25 @@ def group_items(choices, on):
 
 
 def check_group_pill():
-    # With the pill row, Group by is pinned at its end: "Group by" and quiet while nothing's grouped;
-    # its menu is the ⋯'s Group By, and a pick from it sections the rows and turns it on, saying
-    # what it groups by. The ⋯ keeps Group By. No pill row (nothing to filter): no pill.
+    # With the pill row, Group by is pinned at its end: round, and quiet while nothing's grouped;
+    # its menu is the ⋯'s Group By, and a pick from it sections the rows and turns it on. The ⋯ keeps Group By. No pill row (nothing to filter): no pill.
     tags = "add:Milk #shop; add:Fence #home; add:Call Sam; wait:1500"
     for theme in ["Classic/light", "Everforest/dark"]:
         suffix = "-" + theme.partition("/")[2]
         r, _ = launch("group-pill-unset" + suffix, theme_actions(theme) + tags)
         pill = r["group_pill"]
-        expect(pill["pill"] == "Group by" and pill["chevron"] and not pill["on"] and pill["label"] == "Group by", f"unset: {pill}")
+        expect(pill["pill"] == "Group by" and not pill["on"] and pill["width"] == 26, f"unset: {pill}")
         expect(pill["choices"] == ["None ✓"] + LIST_CHOICES[1:], f"its menu: {pill['choices']}")
         expect(abs(pill["right_gap"]) <= 0.5 and pill["mid_y_gap"] <= 0.5 and pill["height"] == 26, f"pinned at the row's end: {pill}")
         expect(not pill["fades"], f"three pills fit, yet they fade: {pill}")
         r, _ = launch("group-pill-date" + suffix, theme_actions(theme) + tags + "; groupPill:date; wait:300")
         pill = r["group_pill"]
-        expect(pill["pill"] == "By date" and pill["on"] and pill["label"] == "Grouped by date", f"set: {pill}")
+        expect(pill["pill"] == "Grouped by date" and pill["on"], f"set: {pill}")
         expect(r["row_lines"] == ["# No date", "Call Sam", "Fence #home", "Milk #shop"], f"by date from the pill: {r['row_lines']}")
         expect("Group By>Date ✓" in r["list_menu"] and "Date ✓" in pill["choices"], f"the ⋯ and the pill agree: {r['list_menu']} {pill['choices']}")
     # Picked in the ⋯, the pill says it too (one pick).
     r, _ = launch("group-pill-from-menu", tags + "; group:added; wait:300")
-    expect(r["group_pill"]["pill"] == "By date added" and r["group_pill"]["on"], f"the pill after the ⋯'s Date added: {r['group_pill']}")
+    expect(r["group_pill"]["pill"] == "Grouped by date added" and r["group_pill"]["on"], f"the pill after the ⋯'s Date added: {r['group_pill']}")
     # No tags, one kind: no row, no pill; the ⋯ still has Group By.
     r, _ = launch("group-pill-none", theme_actions("Classic/light") + "add:Pay rent; add:Call mom; wait:1500")
     expect(r["group_pill"]["pill"] == "" and r["filter_bar"]["row_height"] == 0, f"a pill with nothing to filter: {r['group_pill']} {r['filter_bar']}")
@@ -529,19 +530,19 @@ def check_group_pill():
 
 
 def check_smart_list_pills():
-    # Smart lists have the filter pills too (Today here, Starred below): their to-dos' tags (All first),
+    # Smart lists have the filter pills too (Today here, Starred below): their to-dos' tags,
     # Group by at the row's end, a pill picked narrows the rows. Without tags in Today: no row at all.
     tagged = lambda theme: lambda cli: theme_actions(theme) + "; ".join([
         cli("list", "add", "Home"), cli("add", "Inbox", "Milk #shop", "--due", "today"), cli("add", "Home", "Fence #home", "--due", "today"),
         cli("add", "Inbox", "Call Sam", "--due", "today"), cli("add", "Inbox", "Someday #shop"), "wait:2500", "show:today", "wait:600"])
     r, _ = launch("today-pills", tagged("Classic/light"))
     bar = r["filter_bar"]
-    expect(bar["pills"] == ["All  3", "#home  1", "#shop  1"] and bar["on"] == "All  3" and bar["row_height"] == 26, f"Today's pills: {bar}")
+    expect(bar["pills"] == ["#home", "#shop"] and bar["on"] == "" and bar["row_height"] == 26, f"Today's pills: {bar}")
     expect(r["group_pill"]["pill"] == "Group by", f"Today's Group by pill: {r['group_pill']}")
     r, _ = launch("today-pills-shop", lambda cli: tagged("Classic/light")(cli) + "; pressPill:tag:shop; wait:300")
-    expect(r["filter_bar"]["on"] == "#shop  1" and r["row_lines"] == ["Milk #shop"], f"#shop picked in Today: {r['filter_bar']} {r['row_lines']}")
+    expect(r["filter_bar"]["on"] == "#shop" and r["row_lines"] == ["Milk #shop"], f"#shop picked in Today: {r['filter_bar']} {r['row_lines']}")
     r, _ = launch("today-pills-dark", lambda cli: tagged("Everforest/dark")(cli) + "; pressPill:tag:home; wait:300")
-    expect(r["filter_bar"]["on"] == "#home  1" and r["row_lines"] == ["Fence #home"], f"#home picked in Today: {r['filter_bar']} {r['row_lines']}")
+    expect(r["filter_bar"]["on"] == "#home" and r["row_lines"] == ["Fence #home"], f"#home picked in Today: {r['filter_bar']} {r['row_lines']}")
     # Untagged to-dos in Today: one kind, nothing to filter, no row.
     r, _ = launch("today-no-pills", lambda cli: theme_actions("Classic/light") + "; ".join([cli("add", "Inbox", "Pay rent", "--due", "today"), "wait:2500", "show:today", "wait:600"]))
     expect(r["filter_bar"]["pills"] == [] and r["filter_bar"]["row_height"] == 0 and r["group_pill"]["pill"] == "", f"a pill row in Today without tags: {r['filter_bar']} {r['group_pill']}")
@@ -550,9 +551,9 @@ def check_smart_list_pills():
         cli("list", "add", "Home"), cli("add", "Inbox", "Milk #shop", "--star"), cli("add", "Home", "Fence #home", "--star"),
         cli("add", "Home", "Paint #home", "--star"), cli("add", "Inbox", "Call Sam", "--star"), "wait:2500", "show:starred", "wait:600"])
     r, _ = launch("starred-pills", starred)
-    expect(r["filter_bar"]["pills"] == ["All  4", "#home  2", "#shop  1"] and r["group_pill"]["pill"] == "By list" and r["group_pill"]["on"], f"Starred's pills: {r['filter_bar']} {r['group_pill']}")
+    expect(r["filter_bar"]["pills"] == ["#home", "#shop"] and r["group_pill"]["pill"] == "Grouped by list" and r["group_pill"]["on"], f"Starred's pills: {r['filter_bar']} {r['group_pill']}")
     r, _ = launch("starred-pills-home", lambda cli: starred(cli) + "; pressPill:tag:home; wait:300")
-    expect(r["filter_bar"]["on"] == "#home  2" and r["row_lines"] == ["# Home", "Paint #home", "Fence #home"], f"#home picked in Starred: {r['filter_bar']} {r['row_lines']}")
+    expect(r["filter_bar"]["on"] == "#home" and r["row_lines"] == ["# Home", "Paint #home", "Fence #home"], f"#home picked in Starred: {r['filter_bar']} {r['row_lines']}")
 
 
 def check_list_menu():
@@ -566,7 +567,7 @@ def check_list_menu():
     expect(m == group_items(LIST_CHOICES, "None") + ["Sort By", "Sort By>Manual Order ✓", "Sort By>Alphabetically", "Sort By>Newest First", "Sort By>Due Date",
                                                      "-", "Copy Link", "Copy as Text", "Share as Text…"], f"the Inbox's ⋯ menu: {m}")
     # The tag pills, then Group by pinned at the field's end.
-    expect(bar["pills"] == ["All  3", "#home  1", "#shop  1"] and bar["row_height"] == 26 and r["group_pill"]["pill"] == "Group by", f"the tag pills: {bar} {r['group_pill']}")
+    expect(bar["pills"] == ["#home", "#shop"] and bar["row_height"] == 26 and r["group_pill"]["pill"] == "Group by", f"the tag pills: {bar} {r['group_pill']}")
     expect(r["row_lines"] == ["Call Sam", "Fence #home", "Milk #shop"], f"not grouped: {r['row_lines']}")
 
     # Grouping from the menu sections the rows, and its pick is ticked in Group By.
@@ -842,7 +843,7 @@ def state_grouped_in_two_windows():
     # Two windows on one list, grouped by tag in one: both are, as after a fresh launch.
     oracle("group-windows", "add:Milk #shop; add:Fence #home; wait:1500", "newWindow:Inbox; wait:1200; group:tag; wait:800")
     live = open(os.path.join(OUT, "group-windows.live.txt")).read()
-    expect(live.count("By tag") >= 2, f"grouped in {live.count('By tag')} of two windows")
+    expect(live.count("Grouped by tag") >= 2, f"grouped in {live.count('Grouped by tag')} of two windows")
 
 
 def check_grouping_is_kept():
@@ -853,7 +854,7 @@ def check_grouping_is_kept():
             homes[0], email)
     for name, home in [("relaunched", homes[0]), ("another-device", homes[1])]:
         r = run_app(f"group-kept-{name}", "wait:2500", home, email)
-        expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"] and r["group_pill"]["pill"] == "By tag",
+        expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"] and r["group_pill"]["pill"] == "Grouped by tag",
                f"the Inbox, {name}: {r['row_lines']} {r['group_pill']}")
         r = run_app(f"group-kept-{name}-starred", "show:starred; wait:1500", home, email)
         expect(r["row_lines"] == ["Milk #shop"] and "Group By>None ✓" in r["list_menu"], f"Starred, {name}: {r['row_lines']} {r['list_menu']}")
@@ -897,6 +898,62 @@ def check_tomorrow_smart_list():
     r, _ = launch("tomorrow-done", "add:Milk; wait:1200; select:Milk; dropOn:tomorrow; wait:1500; show:Inbox; wait:600; "
                   "showCompleted; tap:Milk; wait:2500")
     expect("Tomorrow" not in r["sidebar"], f"Tomorrow stayed after its last to-do was done: {r['sidebar']}")
+
+
+SIDE_BY_SIDE = "newList; wait:1200; nameInPlace:Home; wait:1200; add:Laundry; add:Dishes; newList; wait:1200; nameInPlace:Trip; wait:1200; add:Pack; wait:800; show:Home; beside:Trip; wait:900"
+
+
+def check_lists_side_by_side():
+    # A Shift-click in the sidebar opens a list beside the one that's open; its to-do's details are a page beside it.
+    r, _ = launch("beside", SIDE_BY_SIDE + "; windowWidth:1400; besideSelect:Trip|Pack; wait:900")
+    p = r["pages"]
+    expect(p["lists"] == ["Home", "Trip"] and p["active"] == "Trip" and p["detail"], f"open: {p}")
+    left, detail = [int(x) for x in p["frames"][1].split("+")], int(p["detail"].split("+")[0])
+    expect(sum(left) + 16 == detail, f"the details aren't right after Trip: {p}")
+    expect(not r["detail_open"], "the window's detail pane is open too")
+    # Esc closes the details, then the last list; the one left fills the window.
+    r, _ = launch("beside-esc", SIDE_BY_SIDE + "; besideSelect:Trip|Pack; wait:900; esc; wait:900; esc; wait:900")
+    expect(r["pages"]["lists"] == ["Home"] and r["pages"]["frames"][0].startswith("0+") and not r["pages"]["detail"], f"after Esc twice: {r['pages']}")
+    # Four lists opened from their folder, the keys never put in one: the item, then a list each time.
+    r, _ = launch("columns-esc", lambda cli: FOLDER(cli) + "; windowWidth:1400; openFolder:Family; wait:1200; besideSelect:Shop|Shop first; wait:900; esc; wait:900; esc; wait:900; esc; wait:900")
+    expect(r["pages"]["lists"] == ["Home", "Trip"] and not r["pages"]["detail"], f"after Esc three times: {r['pages']}")
+    # Dropped in the other list, it's at its place there, on the server too.
+    r, email = launch("beside-drop", SIDE_BY_SIDE + "; besideSelect:Trip|Pack; wait:900; besideDrop:Home|Laundry; wait:1500")
+    expect(r["pages"]["rows"] == [["Dishes", "Pack", "Laundry"], []], f"after the drop: {r['pages']}")
+    where = mine(email, "max((select l.title from lists l where l.id = t.list_id)) filter (where t.title = 'Pack')")
+    expect(where == "Home", f"the server has it in {where}")
+    # The right-click menu does both, and a list that's open can be shown alone.
+    r, _ = launch("beside-menu", SIDE_BY_SIDE + "; sidebarMenu:Trip|Show Only This; wait:900; sidebarMenu:Home|Open Beside; wait:900; sidebarMenu:Trip")
+    expect(r["pages"]["lists"] == ["Trip", "Home"], f"from the menu: {r['pages']}")
+    expect(r["sidebar_menu"][:2] == ["Show Only This", "Close"], f"an open list's menu: {r['sidebar_menu']}")
+
+
+FOLDER = lambda cli: "; ".join([cli("folder", "add", "Family")] + [c for l in ("Home", "Trip", "Shop", "Work") for c in (cli("list", "add", "--folder", "Family", l), cli("add", l, l + " first"))] + ["wait:3000"])
+
+
+def check_a_column_from_the_command_bar():
+    # ⌥Return on a to-do in ⌘K opens its list beside the one that's open, with the to-do.
+    r, _ = launch("column-from-command", lambda cli: FOLDER(cli) + "; windowWidth:1400; show:Home; wait:600; openCommand:Shop first; wait:600; commandKey:optreturn; wait:1200")
+    p = r["pages"]
+    expect(p["lists"] == ["Home", "Shop"] and p["active"] == "Shop" and p["detail"], f"open: {p}")
+
+
+def check_a_folders_lists_as_columns():
+    # An Option click on a folder opens its lists side by side; more than fit scroll, and rest with one at the left edge.
+    r, _ = launch("folder-columns", lambda cli: FOLDER(cli) + "; windowWidth:1100; openFolder:Family; wait:1200")
+    p = r["pages"]
+    expect(p["lists"] == ["Home", "Trip", "Shop", "Work"] and p["active"] == "Home", f"open: {p}")
+    at = [[int(x) for x in f.split("+")] for f in p["frames"] if f != "hidden"]
+    expect(at[0][0] == 16 and all(w >= 280 for _, w in at) and len(at) < 4, f"the columns: {p}")
+    r, _ = launch("folder-columns-scrolled", lambda cli: FOLDER(cli) + f"; windowWidth:1100; openFolder:Family; wait:1200; scrollLists:{at[0][1]}; wait:1200")
+    p = r["pages"]
+    expect(p["frames"][0] == "hidden" and p["frames"][1].startswith("16+") and p["active"] == "Trip", f"after scrolling one on: {p}")
+
+
+def state_lists_side_by_side():
+    # Another device adds to one of them and renames the other: as a fresh launch with both open draws them.
+    oracle("beside-remote", lambda cli: "; ".join([SIDE_BY_SIDE, cli("add", "Trip", "Tickets"), cli("list", "rename", "Home", "House"), "wait:2500", "show:Trip"]),
+           "windowWidth:1400; show:House; beside:Trip; wait:900; besideSelect:Trip|Tickets; wait:900")
 
 
 def state_tomorrow_comes_and_goes():
@@ -2766,11 +2823,11 @@ def check_detail_page_subtasks_added_elsewhere():
 
 
 def check_detail_page_subtask_box_pointer():
-    # Over a subtask's box on the page the pointer is the arrow (a click
+    # Over a subtask's box on the page the pointer is the hand (a click
     # there ticks it); over its title, typed in, the text cursor.
     r, _ = launch("page-subtask-pointer", f"{PAGE}; add:Trip; wait:1200; select:Trip; wait:800; pageType:[]\\sTaxi\\nNotes; pageLeave; wait:1500; "
                   "pagePointer:Taxi|box; pagePointer:Taxi|title; pagePointer:Taxi|box")
-    expect(r["pointers"] == ["arrow", "iBeam", "arrow"], f"the pointer over the box, the title, the box: {r['pointers']}")
+    expect(r["pointers"] == ["hand", "iBeam", "hand"], f"the pointer over the box, the title, the box: {r['pointers']}")
 
 
 def check_detail_page_subtask_title_keeps_its_space():
@@ -3539,7 +3596,7 @@ def check_use_another_server():
 SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu, check_drag_within_a_group, check_use_another_server, check_restored_server, check_add_a_device, check_sign_in_window, check_sign_in_window_follows_the_server, check_sign_in_link, check_invitation_is_a_list, check_a_closed_folder_stays_closed, check_scroller_at_the_window_edge, check_folder_invitation_in_the_window, check_leave_a_list_in_a_shared_folder, check_sort_lists_a_to_z, state_folder_closed_while_scrolled, state_todo_moved_away_from_a_short_list, state_todo_moved_away_while_scrolled, check_switch_to_an_empty_list, check_switching_lists_fades, check_new_list_starts_empty, complete_then_reopen, undo_a_checkbox_complete, undo_a_star_click, starring_moves_the_row_at_once, critical_flows, invite_an_address_with_no_account, quitting_keeps_the_last_words, complete_shows_done, cancelled_tick_writes_nothing, keyboard_complete_then_reopen,
              state_comment_here, state_comment_from_another_device, state_page_from_another_device, state_link_from_another_device,
              state_edits_from_another_device, state_complete_from_another_device, state_complete_from_another_device_while_typing, state_delete_open_todo_from_another_device,
-             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device,
+             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_lists_side_by_side, check_a_folders_lists_as_columns, check_a_column_from_the_command_bar, state_lists_side_by_side, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device,
              state_sharing_from_another_device, state_history_window_open, check_history_draws_like_activity, state_selected_list_renamed_from_another_device,
              state_selected_list_deleted_from_another_device, state_show_completed_toggle, state_title_focus_keeps_a_remote_rename, state_title_rename_with_return,
              state_activity_open_while_others_comment, state_sharing_panel_follows_a_rename, state_theme_from_another_device, state_settings_from_another_device, state_account_and_agents_settings_from_another_device,

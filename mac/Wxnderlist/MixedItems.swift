@@ -136,10 +136,9 @@ final class RelatedView: NSStackView {
     /// Opens it: in this list, selects it; in another, goes to that list first.
     @objc func openItem(_ sender: NSButton) {
         guard let id = sender.identifier?.rawValue else { return }
-        if let task = model.task(id), task.listID != openListID {
-            model.selection = .list(task.listID)
-        }
-        model.selectedTaskIDs = [id]
+        var page = model
+        if let task = model.task(id), task.listID != openListID { page = model.go(to: .list(task.listID)) }
+        page.selectedTaskIDs = [id]
     }
 
     @objc func unlink(_ sender: NSButton) {

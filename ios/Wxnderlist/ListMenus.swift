@@ -25,7 +25,7 @@ struct ListTextButtons: View {
         let item = ListText(listID: list.id, store: session.store)
         Button {
             UIPasteboard.general.string = item.text
-            session.showToast("Copied “\(list.displayName)”")
+            session.showToast(.done("Copied", message: "Copied “\(list.displayName)”"))
         } label: { Label("Copy as Text", icon: "doc.on.doc") }
         ShareLink(item: item, preview: SharePreview(list.displayName)) {
             Label("Share as Text…", icon: "square.and.arrow.up")

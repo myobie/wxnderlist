@@ -152,10 +152,27 @@ enum Place: Hashable {
         } else if url.scheme == "wxnderlist", url.host == "share" {
             // Shared from another app (Main.kt's sharedAsLink): to the Inbox.
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            session?.addShared(text: query.first { $0.name == "text" }?.value, subject: query.first { $0.name == "subject" }?.value)
+            let (text, subject) = (query.first { $0.name == "text" }?.value, query.first { $0.name == "subject" }?.value)
+            if let session { session.addShared(text: text, subject: subject) } else { waiting.append { $0.addShared(text: text, subject: subject) } }
         } else if let id = TaskLink.id(from: url.absoluteString) {
-            session?.path.append(TaskRoute(id: id))
+            session?.openTodo(id)
+        } else if let id = WxCore.ListLink.id(from: url.absoluteString) {
+            session?.openList(id)
         }
+    }
+
+    /// What was shared to the app while nobody was signed in: added once someone is.
+    @ObservationIgnored private var waiting: [(Session) -> Void] = []
+
+    /// Files picked in the app, photographed, scanned, or shared from another app (FilePick.kt).
+    func picked(_ files: [PickedFile], for target: String) {
+        if let session { session.addPicked(files, for: target) } else { waiting.append { $0.addPicked(files, for: "inbox") } }
+    }
+
+    func addWaiting(to session: Session) {
+        let all = waiting
+        waiting = []
+        for add in all { add(session) }
     }
 
     /// The yes: uses the link, after sending this account's changes; leaves it only once the link worked.
@@ -181,7 +198,11 @@ enum Place: Hashable {
         }
     }
 
-    func signOut() {
+    /// Signing out to sign in to another server: its address is asked for first.
+    var anotherServer = false
+
+    func signOut(toAnotherServer: Bool = false) {
+        anotherServer = toAnotherServer
         guard let old = session else { return }
         session = nil
         Task {
@@ -211,6 +232,14 @@ enum Place: Hashable {
     /// What's open above the lists (home's NavigationStack). A link to a to-do (the widget's, a
     /// wx:// link) goes on top of whatever is showing.
     var path = NavigationPath()
+    /// The small message at the bottom (`ToastBar`).
+    private(set) var toast: Toast?
+    @ObservationIgnored private var toastHide: Task<Void, Never>?
+    /// What a row's menu asks for in a sheet (home presents it).
+    var asking: RowAsk?
+    /// The list a list's ⋯ asked to share, or rename (home presents these too).
+    var sharingList: String?
+    var renamingList: String?
     /// Activity events opened to show all their lines ("Show 3 more").
     var activityExpanded: Set<String> = []
     /// The signed-in session, for the widget's tick (WxnderlistAppAppDelegate.completeFromWidget).
@@ -362,7 +391,12 @@ enum Place: Hashable {
     }
 
     func setCompleted(_ id: String, _ completed: Bool) {
-        if completed { playCompletionSound() }
+        if completed {
+            playCompletionSound()
+            showToast(.completed([Toast.Item(id: id, title: task(id)?.title ?? "")]))
+        } else {
+            toast = toast?.without(id)
+        }
         perform { try await $0.completeTask(id, completed) }
     }
 
@@ -372,13 +406,12 @@ enum Place: Hashable {
         if look.soundOn { CompletionSound.shared.play(look.sound) }
     }
 
-    /// A new item, as the iPhone adds one (WxCore's addItem): dates and #tags read from the
-    /// words (unless smart dates are off), a bare address becomes a link; in a smart list it
+    /// A new item, as the iPhone adds one (WxCore's addItem): with the date, star and person chosen
+    /// over the add field (AddChoices); #tags are read from the words, a bare address becomes a link; in a smart list it
     /// goes to the Inbox with what puts it there (today in Today, a star in Starred).
-    func add(_ text: String, to place: Place) {
+    func add(_ text: String, to place: Place, dates: QuickAdd.Dates = .read, starred: Bool = false, assigneeID: String? = nil) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let inbox = inbox?.id else { return }
-        let dates: QuickAdd.Dates = (try? store.setting("smart_dates")) == "false" ? .tapped(nil) : .read
         var listID = inbox
         var smart: Store.SmartList? = nil
         switch place {
@@ -389,7 +422,7 @@ enum Place: Hashable {
         // A tag pill picked: the new item gets the tag, so it stays in view.
         let filter = appliedFilter(place, all: unfiltered(place))
         perform { engine in
-            let item = try await engine.addItem(text, toList: target, dates: dates, smart: kind, filter: filter)
+            let item = try await engine.addItem(text, toList: target, dates: dates, starred: starred, assigneeID: assigneeID, smart: kind, filter: filter)
             Task { await engine.titleLinkItemFromPage(item.id) }
         }
     }
@@ -451,23 +484,6 @@ enum Place: Hashable {
         }
     }
 
-    func attach(_ url: URL, name: String?, type: String?, to taskID: String) {
-        let type = (type?.isEmpty == false ? type : nil) ?? "application/octet-stream"
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let copy = folder.appendingPathComponent(name?.isEmpty == false ? name! : url.lastPathComponent)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: url, to: copy)
-            try? FileManager.default.removeItem(at: url)
-        } catch {
-            logger.error("couldn't read the picked file: \(error)")
-            return
-        }
-        perform { engine in
-            defer { try? FileManager.default.removeItem(at: folder) }
-            _ = try await engine.attachFile(to: taskID, path: copy.path, contentType: type)
-        }
-    }
 
     /// Download and Download All in an item's ⋯: its files, in the phone's Downloads folder (FileShare.kt).
     func download(_ files: [FileRecord]) {
@@ -580,7 +596,7 @@ enum Place: Hashable {
     func markRead(_ taskID: String) {
         perform {
             try await Task.sleep(nanoseconds: 500_000_000)
-            try await $0.markRead(task: taskID)
+            try? await $0.markRead(task: taskID)
         }
     }
 
@@ -588,7 +604,112 @@ enum Place: Hashable {
     func open(_ route: TaskRoute) {
         guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
         openedAt = Date()
-        path.append(route)
+        openTodo(route.id)
+    }
+
+    /// A to-do on its own screen: over the lists, or in the right half where there is one.
+    func openTodo(_ id: String) {
+        if beside { openBeside(id) } else { path.append(TaskRoute(id: id)) }
+    }
+
+    // MARK: Side by side (WxCore SideBySide)
+
+    /// The lists and the open to-do are beside each other.
+    private(set) var beside = false
+    /// The to-do in the right half, and what's opened over it there.
+    private(set) var rightTask: String?
+    var rightPath = NavigationPath()
+
+    func openBeside(_ id: String?) {
+        rightTask = id
+        rightPath = NavigationPath()
+    }
+
+    /// Opened or folded. Folded with a to-do open: it shows over its list, with Back to it.
+    func setBeside(_ now: Bool) {
+        guard now != beside else { return }
+        beside = now
+        guard !now, let id = rightTask else { return }
+        openBeside(nil)
+        path.append(TaskRoute(id: id))
+    }
+
+    func push<Route: Hashable>(_ route: Route, beside: Bool) {
+        if beside { rightPath.append(route) } else { path.append(route) }
+    }
+
+    // MARK: Shared folders
+
+    /// A list on its way into or out of a shared folder, with who gains and loses access, waiting for a yes.
+    struct SharedMove { let listID: String; let folderID: String?; let message: String }
+    var sharedMove: SharedMove?
+
+    func sharedFolders() -> [SharedFolderRecord] {
+        sidebar().compactMap { if case .sharedFolder(let f, _, _) = $0 { f } else { nil } }
+    }
+
+    /// Owners of the list, or of the shared folder it's in, when there's somewhere to move it.
+    func canMoveToSharedFolder(_ list: ListRecord) -> Bool {
+        guard !list.isInbox, list.sharedFolderID != nil || !sharedFolders().isEmpty else { return false }
+        if ((try? store.memberships(ofList: list.id)) ?? []).contains(where: { $0.userID == me && $0.role == "owner" }) { return true }
+        return list.sharedFolderID.map { id in ((try? store.memberships(ofFolder: id)) ?? []).contains { $0.userID == me && $0.role == "owner" } } ?? false
+    }
+
+    /// Asks the server who'd gain and lose access, then asks you.
+    func askSharedMove(_ listID: String, to folderID: String?) {
+        Task {
+            do {
+                let change = try await engine.accessChange(list: listID, toSharedFolder: folderID)
+                var lines: [String] = []
+                if !change.gains.isEmpty { lines.append("Gains access: " + change.gains.map(\.name).joined(separator: ", ")) }
+                if !change.loses.isEmpty { lines.append("Loses access: " + change.loses.map(\.name).joined(separator: ", ")) }
+                sharedMove = SharedMove(listID: listID, folderID: folderID, message: lines.isEmpty ? "Nobody's access changes." : lines.joined(separator: "\n"))
+            } catch {
+                showToast(.problem(UserFacingError.words(for: error)))
+            }
+        }
+    }
+
+    func moveToSharedFolder(_ move: SharedMove) {
+        sharedMove = nil
+        perform { try await $0.moveList(move.listID, toSharedFolder: move.folderID) }
+    }
+
+    func unblock(_ id: String) {
+        guard let block = ((try? store.blocks()) ?? []).first(where: { $0.id == id }) else { return }
+        perform { try await $0.unblock(block) }
+    }
+
+    /// What the search field offers for a query: commands, lists, items, and adding it (WxCore CommandSearch).
+    func commandResults(_ query: String) -> [CommandSearch.Result] {
+        _ = version
+        let context = CommandBar.Context(selected: nil, lists: lists(), groups: (try? store.listGroups()) ?? [], soundOn: appearance.soundOn, here: nil,
+                                         appearance: appearance.mode.rawValue, font: appearance.fontChoice)
+        // Not on a phone, as on the iPhone; and the font is the phone's own here.
+        let not: Set<String> = ["quicklook", "sidebar", "help", "rename", "link", "indent", "due-pick", "new-todo", "add-link", "add-link-clipboard", "add-file", "new-list"]
+        let commands = CommandBar.commands(context).filter { !not.contains($0.id) && !$0.id.hasPrefix("font:") }
+        let hits = CommandSearch.searchWords(query) == nil ? [] : store.commandHits(query)
+        return CommandSearch.results(query, commands: commands, defaults: [], lists: lists().map { (id: $0.id, title: $0.displayName) }, hits: hits)
+    }
+
+    func runCommand(_ id: String) {
+        func rest(_ prefix: String) -> String? { id.hasPrefix(prefix) ? String(id.dropFirst(prefix.count)) : nil }
+        if id == "go:inbox" {
+            if let inbox { path.append(Place.list(inbox.id)) }
+        } else if let kind = rest("go:list:") {
+            openList(kind)
+        } else if let kind = rest("go:"), Store.SmartList(rawValue: kind) != nil {
+            path.append(Place.smart(kind))
+        } else if id == "new-page" {
+            guard let inbox else { return }
+            add("/page Untitled page", to: .list(inbox.id))
+        } else if id == "sound" {
+            setSetting("sounds", appearance.soundOn ? "false" : "true")
+        } else if let theme = rest("theme:") {
+            chooseTheme(theme)
+        } else if let mode = rest("appearance:") {
+            setSetting("appearance", mode)
+        }
     }
     @ObservationIgnored private var openedAt = Date.distantPast
     /// A row is held (to drag it, or for its menu): letting go isn't a tap on it.
@@ -730,6 +851,10 @@ enum Place: Hashable {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         perform { try await $0.editComment(id, text: text) }
+    }
+
+    func deleteComment(_ id: String) {
+        perform { try await $0.deleteComment(id) }
     }
 
     func renameLink(_ id: String, _ title: String) {
@@ -1032,15 +1157,6 @@ enum Place: Hashable {
         return (try? store.memberships(ofList: listID)) ?? []
     }
 
-    func invite(_ email: String, to target: InviteTarget, role: String = "editor") async throws {
-        let email = email.trimmingCharacters(in: .whitespaces)
-        switch target {
-        case .list(let id): _ = try await engine.invite(email: email, toList: id, role: role)
-        case .folder(let id): _ = try await engine.inviteToFolder(email: email, folderID: id, role: role)
-        }
-        await coordinator.nudge()
-    }
-
     /// The list's or shared folder's title for the sheet; nil once it's gone.
     func sharingTitle(_ target: InviteTarget) -> String? {
         _ = version
@@ -1052,7 +1168,7 @@ enum Place: Hashable {
 
     /// What the sharing sheet shows (WxCore SharingSheet, the same rule as every client).
     /// A list in a shared folder shows the folder's people, read-only.
-    func sharingSheet(_ target: InviteTarget, hasLink: Bool) -> SharingSheet {
+    func sharingSheet(_ target: InviteTarget, hasLink: Bool, hasAgentsToAdd: Bool = false) -> SharingSheet {
         _ = version
         var members = target
         var throughFolder = false
@@ -1061,7 +1177,7 @@ enum Place: Hashable {
             throughFolder = true
         }
         return SharingSheet.make(me: me, subject: target.isFolder ? .folder : .list,
-                                 members: (try? store.sharingMembers(members)) ?? [], hasLink: hasLink, throughFolder: throughFolder)
+                                 members: (try? store.sharingMembers(members)) ?? [], hasAgentsToAdd: hasAgentsToAdd, hasLink: hasLink, throughFolder: throughFolder)
     }
 
     func setRole(_ membershipID: String, _ role: String, folder: Bool) {
@@ -1075,11 +1191,6 @@ enum Place: Hashable {
     func stopSharing(_ target: InviteTarget) async throws {
         try await engine.stopSharing(target)
         await coordinator.nudge()
-    }
-
-    func inviteLink(_ target: InviteTarget) async throws -> InviteLink? {
-        if let link = try await engine.inviteLink(target) { return link }
-        return try await engine.makeInviteLink(target)
     }
 
     func removeMember(_ id: String, folder: Bool) {
@@ -1139,7 +1250,7 @@ enum Place: Hashable {
     }
 
     func deleteAccount(code: String) async throws {
-        try await engine.deleteAccount(code: code)
+        if isGuest { try await engine.deleteGuestAccount() } else { try await engine.deleteAccount(code: code) }
     }
 
     // MARK: Search, tags, activity
@@ -1179,17 +1290,73 @@ enum Place: Hashable {
         setSetting("activity_read_at", ISO8601DateFormatter().string(from: Date()))
     }
 
-    /// Deleted to-dos can come back (the last 20, WxCore's undo log).
-    var canUndo = false
-
     func delete(_ id: String) {
-        canUndo = true
+        showToast(.deleted([Toast.Item(id: id, title: task(id)?.title ?? "")]))
         perform { try await $0.deleteTask(id) }
     }
 
-    func undoDelete() {
-        perform { try await $0.undoDelete() }
-        canUndo = false
+    func showToast(_ new: Toast) {
+        let shown = toast?.followed(by: new) ?? new
+        toast = shown
+        toastHide?.cancel()
+        guard let seconds = shown.seconds else { return }
+        toastHide = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if !Task.isCancelled { self?.toast = nil }
+        }
+    }
+
+    /// The message tapped: Undo opens the completed to-dos again, or brings the deleted ones back.
+    func undoToast() {
+        guard let undone = toast else { return }
+        toast = nil
+        guard undone.undoes else { return }
+        let ids = undone.items.map(\.id)
+        if undone.kind == .completed {
+            perform { for id in ids { try await $0.completeTask(id, false) } }
+        } else {
+            perform { for _ in ids { try await $0.undoDelete() } }
+        }
+    }
+
+    func copy(_ text: String) {
+        UIPasteboard.general.string = text
+        showToast(.done("Copied"))
+    }
+
+    /// An address tapped in a comment, a title ("tag:…") or a page: the app's own opens here, others in the browser.
+    func openAddress(_ address: String) {
+        if address.hasPrefix("tag:") {
+            path.append(TagRoute(tag: String(address.dropFirst(4))))
+        } else if TaskLink.id(from: address) != nil || WxCore.ListLink.id(from: address) != nil, let url = URL(string: address) {
+            AppModel.shared.open(url)
+        } else if let url = URL(string: address) {
+            opener?(url)
+        }
+    }
+
+    func openList(_ id: String) {
+        guard list(id) != nil else { return showToast(.problem("That list isn’t here")) }
+        path.append(Place.list(id))
+    }
+
+    /// Files for a to-do ("task:<id>"), a list ("list:<id>", each an item of its own) or the Inbox.
+    func addPicked(_ files: [PickedFile], for target: String) {
+        guard !files.isEmpty else { return }
+        let id = String(target.drop { $0 != ":" }.dropFirst())
+        let toTask = target.hasPrefix("task:")
+        guard let listID = toTask ? id : (target.hasPrefix("list:") && list(id) != nil ? id : inbox?.id) else { return }
+        if target == "inbox" { showToast(.done(files.count == 1 ? "Added to Inbox" : "Added \(files.count) to Inbox")) }
+        perform { engine in
+            defer { for file in files { try? FileManager.default.removeItem(at: URL(fileURLWithPath: file.path).deletingLastPathComponent()) } }
+            for file in files {
+                if toTask {
+                    _ = try await engine.attachFile(to: listID, path: file.path, contentType: file.type)
+                } else {
+                    _ = try await engine.addFileItem(toList: listID, path: file.path, contentType: file.type)
+                }
+            }
+        }
     }
 
     /// What the sync line says: nothing while all is well.
@@ -1323,12 +1490,6 @@ enum Place: Hashable {
 
     var isGuest: Bool { account.email.hasSuffix(".invalid") }
 
-    func devices() async -> [Device]? { (try? await engine.devices()).map(Device.listed) }
-
-    func revokeDevice(_ id: String) async { try? await engine.revokeDevice(id) }
-
-    func addDevice() async throws -> NewDevice { try await engine.addDevice() }
-
     func requestEmailCode(_ email: String) async throws -> String? { try await engine.requestEmailCode(email).devCode }
 
     /// Keeps the account with this email: everything in it stays.
@@ -1342,11 +1503,16 @@ enum Place: Hashable {
         perform { try await $0.updateTask(id) { $0.starred = starred } }
     }
 
-    /// A change: written to the store, then synced.
-    private func perform(_ edit: @escaping @Sendable (SyncEngine) async throws -> Void) {
+    /// A change: written to the store, then synced. What didn't work is said at the bottom.
+    func perform(_ edit: @escaping @Sendable (SyncEngine) async throws -> Void) {
         let engine = engine, coordinator = coordinator
         Task {
-            try? await edit(engine)
+            do { try await edit(engine) } catch {
+                DiagnosticLog.shared.record("edit", error: error)
+                showToast(.problem(UserFacingError.words(for: error)))
+                // Nothing changed in the store, but a control may show what was tapped.
+                version += 1
+            }
             await coordinator.nudge()
         }
     }

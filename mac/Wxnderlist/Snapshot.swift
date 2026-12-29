@@ -147,7 +147,7 @@ enum Snapshot {
     nonisolated(unsafe) static var rowsSeen: [[String]] = []
     /// The page each `pageNow` step saw, with the step's name ("pages_seen").
     nonisolated(unsafe) static var pagesSeen: [[String: Any]] = []
-    /// The pointer each "pagePointer" step saw ("arrow", "iBeam" or "other").
+    /// The pointer each "pagePointer" step saw ("hand", "arrow", "iBeam" or "other").
     nonisolated(unsafe) static var pointers: [String] = []
     /// The last "show" step: how the list it left went (the fade's seconds, the rows moving by themselves).
     nonisolated(unsafe) static var listSwitch: [String: Any] = [:]
@@ -350,7 +350,7 @@ enum Snapshot {
                     // In the open bar: esc, backspace, down, or optreturn (⌥↩ on the chosen row).
                     if let bar = CommandBarPanel.current, let editor = bar.field.currentEditor() as? NSTextView {
                         switch arg {
-                        case "optreturn": bar.otherList(bar.chosen)
+                        case "optreturn": bar.optionReturn(bar.chosen)
                         case "esc": _ = bar.control(bar.field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
                         case "backspace": _ = bar.control(bar.field, textView: editor, doCommandBy: #selector(NSResponder.deleteBackward(_:)))
                         case "down": _ = bar.control(bar.field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:)))
@@ -368,7 +368,7 @@ enum Snapshot {
                 case "clickScrim":
                     CommandBarPanel.current?.scrim?.onClick?()
                 case "filter":
-                    // A list's filter pill (all, types, todos, pages, links, file:PDF, tag:home).
+                    // A list's filter pill (all, todos, pages, links, file:PDF, tag:home, tag:home|links).
                     model.itemFilter = ItemFilter(id: arg)
                 case "agentsScope":
                     // The Agents smart list's switcher (mine, everyone).
@@ -378,7 +378,7 @@ enum Snapshot {
                     let label = Grouping(rawValue: arg)?.label ?? arg
                     if !Self.chooseFromListMenu(controller, path: ["Group By", label]) { Snapshot.unhandled.append(step) }
                 case "groupPill":
-                    // Group by, picked from the pill's menu as a click would (none, tag, date, added…): unhandled with no pill.
+                    // Group by, picked from the round button's menu as a click would (none, tag, date, added…): unhandled with no pill.
                     let tasks = controller.tasks
                     let label = Grouping(rawValue: arg)?.label ?? arg
                     let chosen = tasks.groupPill.isHidden ? nil : tasks.groupingMenu(title: "").items.first { $0.title == label }
@@ -392,8 +392,14 @@ enum Snapshot {
                     Prompt.automatedAnswer = nil
                     if !done { Snapshot.unhandled.append(step) }
                 case "pressPill":
-                    // Clicks a filter pill as the mouse does (a split pill: its words, not its ▾).
+                    // Clicks a filter pill as the mouse does, by its tag or kind (tag:home, links), or the × (clear).
                     controller.tasks.filterBar.views.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == arg }?.performClick(nil)
+                case "scrollPills":
+                    // Scrolls the filter pills this far along (as far as they go), as a trackpad does.
+                    let strip = controller.tasks.filterScroll
+                    let end = max(0, (strip.documentView?.frame.width ?? 0) - strip.contentView.bounds.width)
+                    strip.contentView.scroll(to: NSPoint(x: min(Double(arg) ?? 0, end), y: 0))
+                    strip.reflectScrolledClipView(strip.contentView)
                 case "tap", "tapTwice":
                     // Clicks a visible to-do's checkbox, as the mouse does: the button
                     // toggles itself, then its action runs (TaskCell.toggleCompleted).
@@ -484,6 +490,33 @@ enum Snapshot {
                     if let window = controller.window, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                                                     windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
                         window.sendEvent(event)
+                    }
+                case "scrollLists":
+                    // Two fingers sideways over the open lists: "300" pulls them that far and lets go.
+                    controller.pages.grab()
+                    controller.pages.pull(by: Double(arg) ?? 0)
+                    controller.pages.letGo(speed: 0)
+                case "beside", "openFolder":
+                    // A Shift-click on a row in the sidebar: that list opens beside the others, or closes.
+                    // openFolder: an Option click on a folder: its lists open side by side.
+                    let outline = controller.sidebar.outline
+                    if let window = controller.window, let row = (0..<outline.numberOfRows).first(where: { (outline.item(atRow: $0) as? SidebarNode)?.title == arg }) {
+                        outline.scrollRowToVisible(row)
+                        let rect = outline.rect(ofRow: row)
+                        // (To the outline itself: a window in the background, as in the checks, keeps clicks to itself.)
+                        if let event = NSEvent.mouseEvent(with: .leftMouseDown, location: outline.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), modifierFlags: verb == "beside" ? .shift : .option, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { outline.mouseDown(with: event) }
+                    }
+                case "besideSelect", "besideDrop":
+                    // "Groceries|Milk" selects a to-do in one of the open lists; besideDrop drops the selected there, above that one.
+                    let parts = arg.components(separatedBy: "|")
+                    if let page = controller.pages.pages.first(where: { $0.titleLabel.stringValue == parts[0] }) {
+                        let row = page.rows.firstIndex { if case .task(let t) = $0 { t.title == parts.dropFirst().first } else { false } }
+                        if verb == "besideDrop" { page.take(controller.activeTasks.model.selectedTaskIDs, above: row ?? -1) }
+                        else if let row {
+                            controller.window?.makeFirstResponder(page.table)
+                            page.table.selectRowIndexes([row], byExtendingSelection: false)
+                        }
                     }
                 case "sidebarMenu":
                     // A sidebar row's right-click menu: "Groceries" lists its items (sidebar_menu);
@@ -1171,7 +1204,7 @@ enum Snapshot {
                         window.makeKeyAndOrderFront(nil)
                         page.textView.mouseMoved(with: moved)
                         let cursor = NSCursor.current
-                        Snapshot.pointers.append(cursor == .arrow ? "arrow" : cursor == .iBeam ? "iBeam" : "other")
+                        Snapshot.pointers.append(cursor == .pointingHand ? "hand" : cursor == .arrow ? "arrow" : cursor == .iBeam ? "iBeam" : "other")
                     } else {
                         Snapshot.unhandled.append(step)
                     }
@@ -1602,7 +1635,7 @@ enum Snapshot {
             _ = controller.tasks.validateMenuItem(item)
             return item.isHidden ? nil : item.title + (item.state == .on ? " ✓" : "")
         }
-        if let data = try? JSONSerialization.data(withJSONObject: Self.more(controller).merging(["rows": rows, "filter_bar": controller.tasks.filterReport, "list_menu": controller.tasks.listMenuReport, "group_pill": controller.tasks.groupReport, "list_history_shown": controller.tasks.listHistoryShown, "row_lines": controller.tasks.rowLines, "selected_rows": controller.tasks.selectedRowLines, "detail_axis": axis, "detail_writing": controller.detail.writingAxis(), "row_menu": rowMenu, "sidebar": sidebar, "sidebar_rows": (0..<controller.sidebar.outline.numberOfRows).compactMap { (controller.sidebar.outline.item(atRow: $0) as? SidebarNode)?.title },
+        if let data = try? JSONSerialization.data(withJSONObject: Self.more(controller).merging(["rows": rows, "pages": controller.pages.report, "filter_bar": controller.tasks.filterReport, "list_menu": controller.tasks.listMenuReport, "group_pill": controller.tasks.groupReport, "list_history_shown": controller.tasks.listHistoryShown, "row_lines": controller.tasks.rowLines, "selected_rows": controller.tasks.selectedRowLines, "detail_axis": axis, "detail_writing": controller.detail.writingAxis(), "row_menu": rowMenu, "sidebar": sidebar, "sidebar_rows": (0..<controller.sidebar.outline.numberOfRows).compactMap { (controller.sidebar.outline.item(atRow: $0) as? SidebarNode)?.title },
             // Each row's icon: a list's emoji, else its symbol's name.
             "sidebar_icons": Dictionary((0..<controller.sidebar.outline.numberOfRows).compactMap { controller.sidebar.outline.item(atRow: $0) as? SidebarNode }.map { ($0.title, $0.emoji ?? $0.symbol) }, uniquingKeysWith: { a, _ in a }),
                                                                    "sort_menu": sortItems,
@@ -1951,7 +1984,7 @@ extension Snapshot {
                 "url": TaskLinks.pasteboard.string(forType: .URL) ?? "",
                 "url_name": TaskLinks.pasteboard.string(forType: TaskLinks.urlName) ?? "",
             ],
-            "toast": controller.toast.isHidden ? "" : controller.toast.label.stringValue,
+            "toast": controller.toast.isHidden ? "" : controller.toast.toast?.message ?? "",
             "ids": Dictionary(((try? controller.model.store.fetchAll(TaskRecord.self)) ?? []).map { ($0.title, $0.id) }, uniquingKeysWith: { a, _ in a }),
         ]
     }

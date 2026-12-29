@@ -51,6 +51,32 @@ public enum PageFlat {
         return PageKeys.Caret(line: lines.count - 1, offset: length(of: lines[lines.count - 1]))
     }
 
+    /// Where the run is bold, italic, code or underlined, and the addresses written in it (UTF-16),
+    /// as "b:3-8,l:12-30": what Android's page field draws, and opens on a tap ("l").
+    public static func looks(_ lines: [PageKeys.Line]) -> String {
+        var out: [String] = []
+        for (line, start) in zip(lines, starts(lines)) where line.isWriting || line.kind == .subtask {
+            let scalars = line.text.unicodeScalars
+            func utf16(_ at: Int) -> Int { scalars.prefix(max(0, at)).reduce(0) { $0 + ($1.value > 0xFFFF ? 2 : 1) } }
+            for mark in line.marks {
+                let letter = switch mark.name { case .bold: "b"; case .italic: "i"; case .code: "c"; case .underline: "u" }
+                out.append("\(letter):\(start + utf16(mark.start))-\(start + utf16(mark.end))")
+            }
+            for link in TextLinks.find(in: line.text) {
+                out.append("l:\(start + link.range.location)-\(start + NSMaxRange(link.range))")
+            }
+        }
+        return out.joined(separator: ",")
+    }
+
+    /// The address written at a place in the run.
+    public static func address(at index: Int, in lines: [PageKeys.Line]) -> URL? {
+        for (line, start) in zip(lines, starts(lines)) where index >= start && index <= start + length(of: line) {
+            return line.isObject ? nil : TextLinks.find(in: line.text).first { NSLocationInRange(index - start, $0.range) }?.url
+        }
+        return nil
+    }
+
     /// A change to the run.
     public struct Edit: Equatable, Sendable {
         /// The page after it, the caret where it leaves it.

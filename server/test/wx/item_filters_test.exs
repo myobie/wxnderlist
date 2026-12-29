@@ -1,7 +1,7 @@
 defmodule Wx.ItemFiltersTest do
   @moduledoc """
-  The filter pills above a list: tags when its items have them, the kinds otherwise, and a
-  menu on All to switch when there are both. The same cases as WxCore (fixtures/item_filters.json).
+  The filter pills above a list: its tags, then its kinds; a picked one alone, narrowed
+  once more by one of the other sort. The same cases as WxCore (fixtures/item_filters.json).
   """
   use ExUnit.Case, async: true
 
@@ -13,10 +13,9 @@ defmodule Wx.ItemFiltersTest do
       open = for i <- items, !i["completed"], do: %{id: i["id"], kind: i["kind"], title: i["title"]}
       types = for i <- items, i["file"], into: %{}, do: {i["id"], i["file"]}
       bar = Wx.Web.item_bar(open, types, c["chosen"])
-      assert Enum.map(bar.pills, &Tuple.to_list/1) == c["pills"], c["name"]
+      assert Enum.map(bar.pills, &[&1.id, &1.label, &1.count, &1.pick]) == c["pills"], c["name"]
+      assert for(p <- bar.pills, p.on, do: p.id) == c["on"], c["name"]
       assert bar.selected == c["selected"], c["name"]
-      assert bar.switchable == c["switchable"], c["name"]
-      assert bar.tags == c["tags"], c["name"]
     end
   end
 
@@ -29,7 +28,8 @@ defmodule Wx.ItemFiltersTest do
   test "a tag picked shows only its items" do
     items = [%{id: "1", kind: "todo", title: "Milk #shop"}, %{id: "2", kind: "todo", title: "Call Sam"}, %{id: "3", kind: "page", title: "List #Shop"}]
     assert Enum.filter(items, &Wx.Web.item_matches?(&1, "tag:shop", %{})) |> Enum.map(& &1.id) == ["1", "3"]
-    assert Enum.count(items, &Wx.Web.item_matches?(&1, "types", %{})) == 3
+    assert Enum.filter(items, &Wx.Web.item_matches?(&1, "tag:shop|pages", %{})) |> Enum.map(& &1.id) == ["3"]
+    assert Enum.count(items, &Wx.Web.item_matches?(&1, "all", %{})) == 3
   end
 
   test "lists and smart lists have pills, but Agents and Completed (as WxCore's ItemFilter.filters)" do
