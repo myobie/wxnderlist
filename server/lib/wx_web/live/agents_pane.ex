@@ -12,28 +12,25 @@ defmodule WxWeb.AgentsPane do
   alias WxWeb.{AppLogo, ConnectApp, SettingsPage}
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, shown: %{}, confirm: nil, errors: %{}, connecting: "claude", epoch: 0, page: nil)}
+  def mount(socket), do: {:ok, assign(socket, shown: %{}, confirm: nil, errors: %{}, connecting: "claude", epoch: 0, page: nil, ask: nil)}
 
   # Another page of it (`at.page`: :index, :new, :connect, {:app, id} or {:agent, id}), or something
   # changed (AppLive's `loads`): read it again. Something deleted elsewhere shows the groups.
   @impl true
   def update(%{at: at} = assigns, socket) do
-    socket = if at.page == socket.assigns.page, do: socket, else: assign(socket, page: at.page, confirm: nil)
-    {:ok, socket |> assign(current_user: assigns.current_user, origin: Wx.Agents.server_address(assigns.origin), selected: at.page) |> load() |> drop_gone()}
+    socket = if at.page == socket.assigns.page, do: socket, else: assign(socket, page: at.page, confirm: socket.assigns.ask, ask: nil)
+    {:ok, socket |> assign(current_user: assigns.current_user, origin: Wx.Agents.server_address(assigns.origin), selected: at.page, to: at.params["to"]) |> load() |> drop_gone()}
   end
 
   defp load(socket) do
     user = socket.assigns.current_user
     agents = Enum.map(Wx.Agents.list(user), &Wx.Agents.json(&1, socket.assigns.origin))
-    places = Map.new(OAuth.agents_with_access(user), &{&1.id, &1})
     connections = OAuth.connections(user)
 
     assign(socket,
       agents: agents,
-      places: places,
       apps: Enum.filter(connections, &(&1.mode == "self")),
-      agent_connections: Enum.group_by(Enum.reject(connections, &(&1.mode == "self")), & &1.actor_id),
-      folders: OAuth.folders(user)
+      agent_connections: Enum.group_by(Enum.reject(connections, &(&1.mode == "self")), & &1.actor_id)
     )
   end
 
@@ -53,14 +50,13 @@ defmodule WxWeb.AgentsPane do
   @impl true
   def handle_event("connecting", %{"app" => app}, socket), do: {:noreply, assign(socket, connecting: ConnectApp.app(app).id)}
 
+  # From a list's Share sheet (`?to=list:<id>`), its page asks to add it there.
   def handle_event("make_agent", %{"name" => name} = params, socket) do
     user = socket.assigns.current_user
 
     case Wx.Agents.create_identity(user, name, nil) do
       {:ok, agent} ->
-        folders = Enum.filter(List.wrap(params["folders"]), fn id -> Enum.any?(socket.assigns.folders, &(&1.id == id)) end)
-        for folder <- folders, do: Wx.Repo.transaction(fn -> Wx.Folders.add_agent_in_transaction(user, agent.id, folder) end)
-        {:noreply, socket |> error(:add, nil) |> shown(agent.id, :setup, true) |> push_patch(to: "/app/settings/agents/#{agent.id}")}
+        {:noreply, socket |> error(:add, nil) |> assign(ask: ask(user, agent.id, params["to"])) |> push_patch(to: "/app/settings/agents/#{agent.id}")}
 
       {:error, {:invalid, message}} ->
         {:noreply, error(socket, :add, message)}
@@ -128,25 +124,28 @@ defmodule WxWeb.AgentsPane do
     {:noreply, load(socket)}
   end
 
-  # A folder's checkbox: ticked adds the agent to it, unticked takes it out.
-  def handle_event("agent_folder", %{"agent" => id, "folder" => folder} = params, socket) do
-    user = socket.assigns.current_user
-
-    socket =
-      with {:ok, _} <- Wx.Agents.owned(user, id),
-           true <- Enum.any?(socket.assigns.folders, &(&1.id == folder)),
-           {:ok, _} <- if(params["on"] == "true", do: join_folder(user, id, folder), else: leave_folder(user, id, folder)) do
-        Wx.Api.Broadcast.user_changed(user.id)
-        error(socket, {id, :folder}, nil)
-      else
-        _ -> error(socket, {id, :folder}, "Couldn't change that. Try again.")
-      end
-
-    {:noreply, socket |> redraw() |> load()}
+  # Lists and folders: one picked to add, or an ×. Both ask in place first ("list:<id>", "folder:<id>").
+  def handle_event("ask_place", %{"agent" => id, "place" => place}, socket) do
+    %{on: on, free: free} = Wx.Agents.places(socket.assigns.current_user, id)
+    found = Enum.find(on ++ free, &(place_id(&1) == place))
+    {:noreply, socket |> assign(confirm: found && {:place, id, found}) |> error({id, :folder}, nil) |> redraw()}
   end
 
-  def handle_event("toggle", %{"id" => id, "what" => "setup"}, socket) do
-    {:noreply, shown(socket, id, :setup, !get_in(socket.assigns.shown, [id, :setup]))}
+  def handle_event("change_place", %{"agent" => id, "place" => place}, socket) do
+    user = socket.assigns.current_user
+    %{on: on, free: free} = Wx.Agents.places(user, id)
+
+    done =
+      with {:ok, _} <- Wx.Agents.owned(user, id) do
+        cond do
+          p = Enum.find(on, &(place_id(&1) == place)) -> take_off(user, p)
+          p = Enum.find(free, &(place_id(&1) == place)) -> add_to(user, id, p)
+          true -> :gone
+        end
+      end
+
+    socket = if match?({:ok, _}, done), do: error(socket, {id, :folder}, nil), else: error(socket, {id, :folder}, words(done))
+    {:noreply, socket |> assign(confirm: nil) |> redraw() |> load()}
   end
 
   def handle_event("agent_token", %{"id" => id}, socket) do
@@ -190,16 +189,40 @@ defmodule WxWeb.AgentsPane do
   # A refused change: the fields go back to what's stored.
   defp redraw(socket), do: assign(socket, epoch: socket.assigns.epoch + 1)
 
-  defp join_folder(user, agent_id, folder), do: Wx.Repo.transaction(fn -> Wx.Folders.add_agent_in_transaction(user, agent_id, folder) end)
-
-  defp leave_folder(user, agent_id, folder) do
-    import Ecto.Query
-
-    case Wx.Repo.one(from m in Wx.FolderMembership, where: m.user_id == ^agent_id and m.shared_folder_id == ^folder and is_nil(m.deleted_at)) do
-      nil -> {:ok, :gone}
-      m -> Wx.Folders.delete_membership(user, m.id, %{"revision" => m.revision})
-    end
+  defp add_to(user, agent_id, place) do
+    {path, key} = if place.kind == "folder", do: {"folder_memberships", "shared_folder_id"}, else: {"list_memberships", "list_id"}
+    Wx.Web.api(user, "POST", path, %{"id" => Wx.UUIDv7.generate(), key => place.id, "agent_id" => agent_id, "role" => "editor"})
   end
+
+  defp take_off(user, %{kind: "folder", membership: m}), do: Wx.Web.delete(user, Wx.FolderMembership, "folder_memberships", m.id)
+  defp take_off(user, %{membership: m}), do: Wx.Web.delete(user, Wx.ListMembership, "list_memberships", m.id)
+
+  defp words({:error, message}) when is_binary(message), do: message
+  defp words(_), do: "Couldn't change that. Try again."
+
+  defp ask(user, agent_id, to) do
+    place = Enum.find(Wx.Agents.places(user, agent_id).free, &(place_id(&1) == to))
+    place && {:place, agent_id, place}
+  end
+
+  defp asking({:place, id, place}, id), do: [place]
+  defp asking(_, _), do: []
+
+  defp place_id(place), do: "#{place.kind}:#{place.id}"
+
+  @doc "The words on an agent's page, the same in the apps (fixtures/agent-page.json)."
+  def words_for(:title, name), do: "Set up #{name}"
+  def words_for(:add, name, %{kind: "folder"} = place), do: "Add #{name} to “#{place.title}”? It can see and edit every list in this folder."
+  def words_for(:add, name, place), do: "Add #{name} to “#{place.title}”? It can see and edit everything in this list."
+  def words_for(:take_off, name, place), do: "Remove #{name} from “#{place.title}”? It can't see it any more."
+  def words_for(:next), do: "Next you get a prompt that sets it up, and choose the lists it works on."
+  def words_for(:note), do: "Copy this prompt and paste it into your coding agent (Claude Code, Codex, or any agent that can run commands). It sets itself up and asks you to allow it in your browser."
+  def words_for(:copy), do: "Copy Setup Prompt"
+  def words_for(:places), do: "Lists and folders"
+  def words_for(:places_note), do: "It sees only the lists and folders you add it to. Then assign it a to-do, or mention it in a comment."
+  def words_for(:nowhere), do: "Not on any lists yet. Add it to one so it has something to work on."
+  def words_for(:add_place), do: "Add to a List or Folder"
+  def words_for(:nothing_to_add), do: "It's on every list you can add it to"
 
   # "Used today", "Last used Dec 13" (as on the Mac and the iPhone).
   defp used(nil), do: "Not used yet"
@@ -214,9 +237,6 @@ defmodule WxWeb.AgentsPane do
 
   defp writes?(app), do: "wx:write" in app.scopes
   defp access(app), do: if(writes?(app), do: "Read and write", else: "Read only")
-
-  defp in_folder?(agent, places, folder), do: Enum.any?((places[agent.id] || %{folders: []}).folders, &(&1.id == folder))
-  defp lists_only(agent, places), do: (places[agent.id] || %{lists: []}).lists
 
   @impl true
   def render(assigns) do
@@ -244,12 +264,12 @@ defmodule WxWeb.AgentsPane do
         <% :connect -> %>
           <section class="wx-agents-detail" id="agents-detail"><.connect app={ConnectApp.app(@connecting)} /></section>
         <% :new -> %>
-          <section class="wx-agents-detail" id="agents-detail"><.add errors={@errors} folders={@folders} /></section>
+          <section class="wx-agents-detail" id="agents-detail"><.add errors={@errors} to={@to} /></section>
         <% {:app, id} -> %>
           <section class="wx-agents-detail" id="agents-detail"><.app app={Enum.find(@apps, &(&1.id == id))} confirm={@confirm} errors={@errors} /></section>
         <% {:agent, id} -> %>
           <section class="wx-agents-detail" id="agents-detail">
-            <.agent agent={Enum.find(@agents, &(&1.id == id))} places={@places} folders={@folders} connections={@agent_connections[id] || []}
+            <.agent agent={Enum.find(@agents, &(&1.id == id))} places={Wx.Agents.places(@current_user, id)} connections={@agent_connections[id] || []}
               shown={@shown[id] || %{}} confirm={@confirm} errors={@errors} />
           </section>
       <% end %>
@@ -296,11 +316,9 @@ defmodule WxWeb.AgentsPane do
     <div id="add-agent" class="wx-agent">
       <h2 class="wx-agents-title">Add an agent</h2>
       <form phx-submit="make_agent" phx-target="#settings-pane" id="add-agent-form">
+        <input :if={@to} type="hidden" name="to" value={@to} />
         <input name="name" maxlength="96" required autofocus placeholder="Name (like Claude)" aria-label="Name" class="wx-agent-new-name" />
-        <SettingsPage.heading :if={@folders != []} title="Folder access" />
-        <label :for={f <- @folders} class="wx-setting">
-          <.icon name="icon-folder" class="wx-nav-icon" /><span class="wx-setting-words"><bdi>{f.title}</bdi></span><input type="checkbox" class="wx-switch" name="folders[]" value={f.id} />
-        </label>
+        <p>{words_for(:next)}</p>
         <p :if={@errors[:add]} class="wx-error" id="agent-add-error">{@errors[:add]}</p>
         <button class="wx-primary">Add Agent</button>
       </form>
@@ -355,6 +373,51 @@ defmodule WxWeb.AgentsPane do
       </div>
       <p :if={@errors[{@agent.id, :name}]} class="wx-error">{@errors[{@agent.id, :name}]}</p>
 
+      <%!-- What a new agent needs, first: its prompt, then the lists it works on. --%>
+      <div class="wx-agent-setup" id={"agent-setup-" <> @agent.id}>
+        <SettingsPage.heading title={words_for(:title, @agent.name)} />
+        <p>{words_for(:note)}</p>
+        <button type="button" class="wx-primary wx-agent-copy" id={"agent-copy-" <> @agent.id} phx-click={JS.dispatch("wx:copy", to: "#agent-watch-prompt-" <> @agent.id)}><.icon name="icon-doc-on-doc" /> {words_for(:copy)}</button>
+        <textarea readonly rows="6" id={"agent-watch-prompt-" <> @agent.id} aria-label="Setup prompt" data-copied="Copied" onclick="this.select()">{@agent.prompts.watch}</textarea>
+        <div :if={@shown[:token]} class="wx-created-url" id={"agent-token-" <> @agent.id}>
+          <div class="wx-row">
+            <input readonly value={@shown.token} id={"agent-token-value-" <> @agent.id} data-copied="Copied" class="wx-grow" onclick="this.select()" />
+            <button type="button" phx-click={JS.dispatch("wx:copy", to: "#agent-token-value-" <> @agent.id)}>Copy</button>
+          </div>
+          <p class="wx-hint">Shown only now: it goes when you leave this page. Anyone with it can act as {@agent.name} in its lists.</p>
+        </div>
+        <button :if={!@shown[:token]} phx-click="agent_token" phx-target="#settings-pane" phx-value-id={@agent.id} id={"agent-new-token-" <> @agent.id} class="wx-link">It can't sign in? Make a token instead</button>
+        <p :if={@errors[{@agent.id, :token}]} class="wx-error">{@errors[{@agent.id, :token}]}</p>
+      </div>
+
+      <SettingsPage.heading title={words_for(:places)} hint={words_for(:places_note)} />
+      <p :if={@places.on == []} id={"agent-nowhere-" <> @agent.id}>{words_for(:nowhere)}</p>
+      <div :for={p <- @places.on} class="wx-setting wx-agent-place" id={"agent-place-#{@agent.id}-#{p.id}"}>
+        <% {emoji, name} = Wx.ListTitle.split(p.title) %>
+        <span :if={emoji} class="wx-nav-icon wx-agent-place-emoji" aria-hidden="true">{emoji}</span><.icon :if={!emoji} name={if p.kind == "folder", do: "icon-folder", else: "icon-list-bullet"} class="wx-nav-icon" />
+        <span class="wx-setting-words"><bdi>{name}</bdi></span>
+        <button type="button" class="wx-agent-take-off" phx-click="ask_place" phx-target="#settings-pane" phx-value-agent={@agent.id} phx-value-place={place_id(p)}
+          aria-label={"Remove #{@agent.name} from #{p.title}"} title={"Remove #{@agent.name} from #{p.title}"}><.icon name="icon-xmark" /></button>
+      </div>
+      <form phx-change="ask_place" phx-target="#settings-pane" id={"agent-add-place-" <> @agent.id} class="wx-setting">
+        <input type="hidden" name="agent" value={@agent.id} />
+        <.icon name="icon-plus" class="wx-nav-icon" />
+        <select name="place" aria-label={words_for(:add_place)} disabled={@places.free == []} class="wx-grow">
+          <option value="">{if @places.free == [], do: words_for(:nothing_to_add), else: words_for(:add_place) <> "…"}</option>
+          <optgroup :for={{kind, label} <- [{"folder", "Folders"}, {"list", "Lists"}]} :if={Enum.any?(@places.free, &(&1.kind == kind))} label={label}>
+            <option :for={p <- @places.free} :if={p.kind == kind} value={place_id(p)}>{p.title}</option>
+          </optgroup>
+        </select>
+      </form>
+      <%!-- The one asked about (one at most). Its button takes the focus, so the page scrolls to it. --%>
+      <div :for={p <- asking(@confirm, @agent.id)} class="wx-row wx-confirm" id={"agent-confirm-place-" <> @agent.id}>
+        <span class="wx-grow">{words_for(if(p.membership, do: :take_off, else: :add), @agent.name, p)}</span>
+        <button type="button" phx-click="cancel" phx-target="#settings-pane">Cancel</button>
+        <button type="button" phx-mounted={Phoenix.LiveView.JS.focus()} phx-click="change_place" phx-target="#settings-pane" phx-value-agent={@agent.id} phx-value-place={place_id(p)}
+          class={if p.membership, do: "wx-danger", else: "wx-agent-add"}>{if p.membership, do: "Remove", else: "Add"}</button>
+      </div>
+      <p :if={@errors[{@agent.id, :folder}]} class="wx-error">{@errors[{@agent.id, :folder}]}</p>
+
       <SettingsPage.heading title="Assignments" />
       <form phx-change="agent_pickup" phx-target="#settings-pane">
         <input type="hidden" name="agent" value={@agent.id} />
@@ -379,17 +442,6 @@ defmodule WxWeb.AgentsPane do
       </form>
       <p :if={@errors[{@agent.id, :color}]} class="wx-error">{@errors[{@agent.id, :color}]}</p>
 
-      <SettingsPage.heading title="Folder access" />
-      <% lists = lists_only(@agent, @places) %>
-      <p :if={@folders == [] and lists == []} class="wx-quiet" id={"agent-nowhere-" <> @agent.id}>No lists yet. Share a list with it, or add it to a shared folder.</p>
-      <label :for={f <- @folders} class="wx-setting" id={"agent-folder-#{@agent.id}-#{f.id}"}>
-        <.icon name="icon-folder" class="wx-nav-icon" /><span class="wx-setting-words"><bdi>{f.title}</bdi></span>
-        <input type="checkbox" class="wx-switch" checked={in_folder?(@agent, @places, f.id)} phx-click="agent_folder" phx-target="#settings-pane" phx-value-agent={@agent.id} phx-value-folder={f.id}
-          phx-value-on={to_string(!in_folder?(@agent, @places, f.id))} />
-      </label>
-      <p :if={lists != []} class="wx-quiet" id={"agent-lists-" <> @agent.id}>Also shared directly: {and_list(Enum.map(lists, & &1.title))}.</p>
-      <p :if={@errors[{@agent.id, :folder}]} class="wx-error">{@errors[{@agent.id, :folder}]}</p>
-
       <SettingsPage.heading title="Sign-in methods" />
       <p :if={@agent.sign_ins == [] and @connections == []} class="wx-quiet" id={"agent-no-sign-ins-" <> @agent.id}>Nothing yet.</p>
       <.method :for={d <- @agent.sign_ins} id={"agent-sign-in-" <> d.id} icon="icon-key" method={d} title="Revoke" confirm={@confirm}
@@ -397,24 +449,6 @@ defmodule WxWeb.AgentsPane do
       <.method :for={c <- @connections} id={"agent-connection-" <> c.id} icon="icon-link" method={c} title="Disconnect" confirm={@confirm}
         ask={"Disconnect #{c.name}? It stops working until you connect it again."} event="agent_disconnect" phx-value-id={@agent.id} phx-value-connection={c.id} />
       <p :if={@errors[{@agent.id, :sign_in}]} class="wx-error">{@errors[{@agent.id, :sign_in}]}</p>
-
-      <details open={@shown[:setup] == true or @shown[:token] != nil} id={"agent-setup-" <> @agent.id}>
-        <summary onclick="event.preventDefault()" phx-click="toggle" phx-target="#settings-pane" phx-value-id={@agent.id} phx-value-what="setup"><.icon name="icon-terminal" class="wx-nav-icon" /> Setup prompt</summary>
-        <p class="wx-quiet">Paste this into the agent (Claude Code, or any agent that can run commands). It sets itself up with wx, and asks you to allow it in your browser. A chat that can't run commands adds the MCP address instead.</p>
-        <div class="wx-copy-card">
-          <button type="button" phx-click={JS.dispatch("wx:copy", to: "#agent-watch-prompt-" <> @agent.id)}>Copy</button>
-          <textarea readonly rows="8" id={"agent-watch-prompt-" <> @agent.id} aria-label="Setup prompt" data-copied="Copied" onclick="this.select()">{@agent.prompts.watch}</textarea>
-        </div>
-        <div :if={@shown[:token]} class="wx-created-url" id={"agent-token-" <> @agent.id}>
-          <div class="wx-row">
-            <input readonly value={@shown.token} id={"agent-token-value-" <> @agent.id} data-copied="Copied" class="wx-grow" onclick="this.select()" />
-            <button type="button" phx-click={JS.dispatch("wx:copy", to: "#agent-token-value-" <> @agent.id)}>Copy</button>
-          </div>
-          <p class="wx-hint">Shown only now: it goes when you leave this page. Anyone with it can act as {@agent.name} in its lists.</p>
-        </div>
-        <button :if={!@shown[:token]} phx-click="agent_token" phx-target="#settings-pane" phx-value-id={@agent.id} id={"agent-new-token-" <> @agent.id} class="wx-link">It can't sign in? Make a token instead</button>
-        <p :if={@errors[{@agent.id, :token}]} class="wx-error">{@errors[{@agent.id, :token}]}</p>
-      </details>
 
       <button :if={@confirm != {:delete, @agent.id}} phx-click="delete_agent" phx-target="#settings-pane" phx-value-id={@agent.id} class="wx-link-danger" id={"agent-delete-" <> @agent.id}>Delete Agent…</button>
       <div :if={@confirm == {:delete, @agent.id}} class="wx-row wx-confirm" id={"agent-confirm-delete-" <> @agent.id}>
@@ -452,8 +486,4 @@ defmodule WxWeb.AgentsPane do
     </div>
     """
   end
-
-  # "Groceries, Home and Trip planning".
-  defp and_list([one]), do: one
-  defp and_list(several), do: Enum.join(Enum.drop(several, -1), ", ") <> " and " <> List.last(several)
 end

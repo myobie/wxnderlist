@@ -29,6 +29,8 @@ public struct OpenListsLayout: Equatable, Sendable {
 
     /// Between the pages and around them.
     public static let gap = 16.0
+    /// Between a list and its open to-do: the two read as one thing, cut in two.
+    public static let joint = 2.0
     /// A list is never narrower, unless the room itself is.
     public static let listMinimum = 280.0
     public static let detail = (least: 300.0, most: 520.0)
@@ -38,7 +40,7 @@ public struct OpenListsLayout: Equatable, Sendable {
     /// `detailAfter`: the list the open to-do is in.
     public static func make(width: Double, lists count: Int, detailAfter: Int? = nil) -> OpenListsLayout {
         let details = detailAfter == nil ? 0 : 1
-        func room(_ n: Int, _ peek: Double = 0) -> Double { width - gap * Double(n + 1 + details) - peek }
+        func room(_ n: Int, _ peek: Double = 0) -> Double { width - gap * Double(n + 1) - joint * Double(details) - peek }
         func fits(_ n: Int, _ peek: Double = 0) -> Bool { room(n, peek) >= Double(n) * listMinimum + (detailAfter == nil ? 0 : detail.least) }
         // How many are whole at once, and how much of the next one shows.
         var shown = count, peek = 0.0
@@ -62,8 +64,8 @@ public struct OpenListsLayout: Equatable, Sendable {
                 if covers {
                     detailPlace = Place(x: x + edge, width: detailWidth)
                 } else {
-                    detailPlace = Place(x: x + mine + gap, width: detailWidth)
-                    x += detailWidth + gap
+                    detailPlace = Place(x: x + mine + joint, width: detailWidth)
+                    x += detailWidth + joint
                 }
             }
             x += mine + gap

@@ -82,8 +82,8 @@ defmodule WxWeb.AppLive do
       at ->
         cond do
           # Stripe sends people back to /app/settings?thanks=1 (docs/tip-jar.md).
-          at.screen == "list" and params["thanks"] == "1" and SettingsPage.has?(nav, :tip_jar) ->
-            {:noreply, push_patch(socket, to: SettingsPage.path(:tip_jar) <> "?thanks=1", replace: true)}
+          at.screen == "list" and params["thanks"] == "1" and Wx.TipJar.web?() ->
+            {:noreply, push_patch(socket, to: SettingsPage.path(:support) <> "?thanks=1", replace: true)}
 
           not SettingsPage.has?(nav, at.section) ->
             {:noreply, push_patch(socket, to: "/app/settings", replace: true)}
@@ -3543,9 +3543,9 @@ defmodule WxWeb.AppLive do
     on = MapSet.new(memberships, & &1.user_id)
     agents_to_add = user |> Wx.Agents.list() |> Enum.reject(&MapSet.member?(on, &1.id))
     members = Enum.map(memberships, &Wx.SharingSheet.member(&1, users))
-    sheet0 = Wx.SharingSheet.make(user.id, kind, members, has_agents_to_add: agents_to_add != [])
+    sheet0 = Wx.SharingSheet.make(user.id, kind, members)
     link = if sheet0.manages_link, do: invite_link(user, %{key => id}), else: :none
-    sheet = if is_map(link), do: Wx.SharingSheet.make(user.id, kind, members, has_agents_to_add: agents_to_add != [], has_link: true), else: sheet0
+    sheet = if is_map(link), do: Wx.SharingSheet.make(user.id, kind, members, has_link: true), else: sheet0
 
     # Invitations emailed to people with no account, not used yet (for those who can invite).
     waiting = with(true <- sheet.adding == :people, {:ok, list} <- Wx.InviteLinks.emailed(user, %{key => id}), do: list, else: (_ -> []))
@@ -5313,13 +5313,16 @@ defmodule WxWeb.AppLive do
           <span class="wx-share-plus" aria-hidden="true"><.icon name="icon-plus" /></span>Invite people
         </button>
       </li>
-      <li :if={@share.sheet.adding == :agents} class="wx-share-row">
-        <form phx-submit="invite_agent" class="wx-share-add-agent wx-grow">
-          <span class="wx-share-plus" aria-hidden="true"><.icon name="icon-plus" /></span>
-          <select name="agent_id" aria-label="Agent" class="wx-grow"><option :for={a <- @share.agents_to_add} value={a.id}>{a.name}</option></select>
-          <input type="hidden" name="role" value="editor" /><input type="hidden" name="kind" value={@kind} />
-          <button>Add agent</button>
-        </form>
+      <%!-- Your agents that aren't on it, and a new one (made in Settings ▸ Agents). --%>
+      <li :if={@share.sheet.agents} class="wx-share-row">
+        <.link :if={@share.agents_to_add == []} patch={"/app/settings/agents/new?to=#{@kind}:#{@share.id}"} class="wx-share-add" id={"new-agent-#{@kind}"}><span class="wx-share-plus" aria-hidden="true"><.icon name="icon-agents-outline" /></span>Add an agent</.link>
+        <details :if={@share.agents_to_add != []} class="wx-more wx-share-more wx-share-agents" id={"add-agent-#{@kind}"}>
+          <summary class="wx-share-add"><span class="wx-share-plus" aria-hidden="true"><.icon name="icon-agents-outline" /></span>Add an agent</summary>
+          <div class="wx-menu" role="menu">
+            <button :for={a <- @share.agents_to_add} type="button" role="menuitem" phx-click="invite_agent" phx-value-agent_id={a.id} phx-value-role="editor" phx-value-kind={@kind}>{a.name}</button>
+            <.link patch={"/app/settings/agents/new?to=#{@kind}:#{@share.id}"} role="menuitem">New agent…</.link>
+          </div>
+        </details>
       </li>
     </ul>
     <p :if={@share.sheet.note} class="wx-share-note">{@share.sheet.note}</p>

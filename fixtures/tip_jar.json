@@ -7,6 +7,16 @@
     { "id": "thanks", "label": "A big thank-you", "symbol": "💚", "usd": "20" }
   ],
   "product_suffix": ".tip.",
+  "words": {
+    "page": "Support Us",
+    "page_without_tips": "Other Devices",
+    "title": "Thanks for using Wxnderlist",
+    "intro": "We want to make this the best list app for everyone. You can support us with a small contribution.",
+    "thanks_title": "Thank you!",
+    "thanks": "Your tip helps us make Wxnderlist better for everyone.",
+    "note": "A one-time tip. It unlocks nothing: everything stays free for everyone.",
+    "stripe_note": "A one-time tip, paid on Stripe’s page; we never see your card. It unlocks nothing: everything stays free for everyone."
+  },
   "config_cases": [
     { "env": {}, "enabled": false, "web_tiers": [] },
     { "env": { "TIP_JAR": "on" }, "enabled": true, "web_tiers": [] },

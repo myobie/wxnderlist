@@ -14,7 +14,7 @@ primary_region = "ams"
   # deleted_at sweeping: permanently delete what was deleted 30 days ago (docs/deleted-at-sweeping.md).
   SWEEP_DELETED_AT = "on"
   TRY_WITHOUT_ACCOUNT = "on"
-  # Settings ▸ Tip Jar in the apps (docs/tip-jar.md); production once the App Store sells the tips.
+  # Tips in Settings ▸ Support Us (docs/tip-jar.md); production once the App Store sells the tips.
   TIP_JAR = "on"
   # Reports of invitations, comments and people go here (Wx.Reports, docs/features.md, Report and block).
   SUPPORT_EMAIL = "support@wxnderlist.app"

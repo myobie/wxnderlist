@@ -3,7 +3,7 @@ import WxCore
 
 /// A page of Settings. `Session.settingsPath` has the ones open, so a fresh launch can draw any of them.
 enum SettingsPage: Hashable {
-    case general, lists, appearance, notifications, agents, account, tipJar
+    case general, lists, appearance, notifications, agents, account, support
     /// Under Agents: adding one, and a connected app's or an agent's page (by its id).
     case connectApp, addAgent, app(String), agent(String)
 
@@ -16,7 +16,7 @@ enum SettingsPage: Hashable {
         case .notifications: "notifications"
         case .agents: "agents"
         case .account: "account"
-        case .tipJar: "tip-jar"
+        case .support: "support"
         case .connectApp: "connect-app"
         case .addAgent: "add-agent"
         case .app: "app"
@@ -24,9 +24,9 @@ enum SettingsPage: Hashable {
         }
     }
 
-    static let named: [SettingsPage] = sections + [.tipJar, .connectApp, .addAgent]
+    static let named: [SettingsPage] = sections + [.support, .connectApp, .addAgent]
 
-    /// The root's first six rows; the tip jar is under Support.
+    /// The root's first six rows; Support Us has a card of its own under them.
     static let sections: [SettingsPage] = [.general, .lists, .appearance, .notifications, .agents, .account]
 
     var title: LocalizedStringKey {
@@ -37,7 +37,7 @@ enum SettingsPage: Hashable {
         case .notifications: "Notifications"
         case .agents: "Agents"
         case .account: "Account"
-        case .tipJar: "Tip Jar"
+        case .support: "Support Us"
         case .connectApp: "Connect App"
         case .addAgent: "Add Agent"
         case .app: "App"
@@ -53,7 +53,7 @@ enum SettingsPage: Hashable {
         case .notifications: "bell"
         case .agents, .connectApp, .addAgent, .app, .agent: "hexagon"
         case .account: "person.crop.circle"
-        case .tipJar: "heart"
+        case .support: "heart"
         }
     }
 }
@@ -63,7 +63,9 @@ struct SettingsView: View {
     var app: AppState { .instance }
     @CurrentSession var session
     @Environment(\.dismiss) var dismiss
-    @State private var tipJar: TipJarStore?
+    /// The tips to show, as long as Settings is open. Known once the server and the App Store answered.
+    @State private var tips: TipJarStore?
+    @State private var tipsKnown = false
 
     var body: some View {
         let _ = session.version
@@ -75,15 +77,27 @@ struct SettingsView: View {
                             .accessibilityIdentifier("settings-\(page.name)")
                     }
                 }
+                if tipsKnown {
+                    SettingsCard {
+                        NavigationLink(value: SettingsPage.support) {
+                            Label { Text(TipJar.page(tips: tips != nil)) } icon: { WxImage(TipJar.symbol(tips: tips != nil)).foregroundStyle(session.swatch.navIcon) }
+                        }
+                        .accessibilityIdentifier("settings-support")
+                    }
+                }
                 SettingsCard("Support") {
-                    if tipJar != nil { NavigationLink("Tip Jar", value: SettingsPage.tipJar).accessibilityIdentifier("settings-tip-jar") }
                     Button("Share Diagnostic Report") { Task { await session.openDiagnosticReport() } }
                         .accessibilityIdentifier("diagnostic-report")
                     Link(SignInText.privacy, destination: URL(string: SignInText.privacyURL)!).accessibilityIdentifier("privacy-policy")
                     Link(SignInText.terms, destination: URL(string: SignInText.termsURL)!).accessibilityIdentifier("terms")
                 }
             }
-            .task { tipJar = await TipJarStore.open(session.engine) }
+            .task {
+                // Once: a tip's thank-you stays when you go back and forth.
+                guard !tipsKnown else { return }
+                tips = await TipJarStore.open(session.engine)
+                tipsKnown = true
+            }
             .navigationTitle("Settings")
             .toolbar { ToolbarItem { Button("Done") { dismiss() } } }
             .navigationDestination(for: SettingsPage.self) { page in
@@ -95,14 +109,14 @@ struct SettingsView: View {
                     case .notifications: NotificationSettings()
                     case .agents: AgentsView()
                     case .account: AccountSettings()
-                    case .tipJar: Form { if let tipJar { TipJarSection(store: tipJar) } }
+                    case .support: SupportPage(tips: tips)
                     case .connectApp: ConnectAppView()
                     case .addAgent: AddAgentView()
                     case .app(let id): AgentAppView(appID: id)
                     case .agent(let id): AgentView(agentID: id)
                     }
                 }
-                .navigationTitle(page.title)
+                .navigationTitle(page == .support ? Text(TipJar.page(tips: tips != nil)) : Text(page.title))
                 .navigationBarTitleDisplayMode(.inline)
             }
         }

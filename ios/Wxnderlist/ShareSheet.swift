@@ -10,14 +10,17 @@ struct ShareSheetView: View {
     @Environment(\.dismiss) var dismiss
     @CurrentSession var session
     let target: InviteTarget
+    @State private var detent: PresentationDetent = .medium
 
     var body: some View {
         NavigationStack {
-            ShareForm(target: target)
+            ShareForm(target: target, grow: { detent = .large })
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .reportSheet(session, host: .sharing)
-        .presentationDetents([.medium, .large])
+        // An agent made here: what its page showed once (a token) goes with the sheet, as it does with Settings.
+        .onDisappear { if !session.showSettings { session.agentsPane = AgentsPaneModel() } }
+        .presentationDetents([.medium, .large], selection: $detent)
         // Opaque: at half height the system's glass shows the list behind it as a
         // blurry smudge behind the title and the rows.
         .presentationBackground(Color(uiColor: .systemGroupedBackground))
@@ -29,11 +32,15 @@ struct ShareForm: View {
     @CurrentSession var session
     @Environment(\.dismiss) var dismiss
     let target: InviteTarget
+    /// Full height, for a new agent's page.
+    var grow: () -> Void = {}
     /// The invite link: nil while unknown, `.some(nil)` when there's none (server data, not synced).
     @State private var link: InviteLink??
     @State private var linkProblem: String?
     @State private var linkBusy = false
-    /// Your agents (server data), for Add Agent and Invite People's suggestions.
+    /// New Agent… opened Add Agent, in this sheet.
+    @State private var makingAgent = false
+    /// Your agents (server data), for Add an Agent and Invite People's suggestions.
     @State private var agents: [Agent] = []
     @State private var confirming: ShareConfirmation?
     /// Who was just emailed an invitation (they had no account), said under the people (session state, like a toast).
@@ -48,7 +55,7 @@ struct ShareForm: View {
         Form {
             if sheet.throughFolder, let folder = context.folder {
                 Section {
-                    NavigationLink { ShareForm(target: .folder(folder.id)) } label: {
+                    NavigationLink { ShareForm(target: .folder(folder.id), grow: grow) } label: {
                         LabeledContent("Shared through the folder", value: folder.title)
                     }
                 }
@@ -71,17 +78,32 @@ struct ShareForm: View {
                 case .people:
                     NavigationLink { InvitePeopleForm(target: target, agents: agents, emailed: { emailed = $0 }) } label: { ShareAddLabel(title: "Invite People") }
                         .accessibilityIdentifier("invitePeople")
-                case .agents:
-                    Menu {
-                        ForEach(context.agentsToAdd) { a in
-                            Button(a.name) {
-                                let target = target
-                                session.perform { engine in try await ShareContext.addAgent(a.id, to: target, role: "editor", engine: engine) }
-                            }
-                        }
-                    } label: { ShareAddLabel(title: "Add Agent") }
                 case .none:
                     EmptyView()
+                }
+                // Your agents that aren't on it, and a new one (made in Settings ▸ Agents).
+                if sheet.addsAgents {
+                    let new = {
+                        session.agentsPane.session.add(to: AgentPlace(target: target, title: context.title))
+                        makingAgent = true
+                        grow()
+                    }
+                    if context.agentsToAdd.isEmpty {
+                        Button(action: new) { ShareAddLabel(title: "Add an Agent", icon: "hexagon") }
+                            .accessibilityIdentifier("addAgent")
+                    } else {
+                        Menu {
+                            ForEach(context.agentsToAdd) { a in
+                                Button(a.name) {
+                                    let target = target
+                                    session.perform { engine in try await ShareContext.addAgent(a.id, to: target, role: "editor", engine: engine) }
+                                }
+                            }
+                            Divider()
+                            Button("New Agent…", action: new)
+                        } label: { ShareAddLabel(title: "Add an Agent", icon: "hexagon") }
+                            .accessibilityIdentifier("addAgent")
+                    }
                 }
             } header: {
                 Heading(sheet.heading)
@@ -115,6 +137,7 @@ struct ShareForm: View {
             }
         }
         .navigationTitle(sheet.title)
+        .navigationDestination(isPresented: $makingAgent) { AddAgentView(from: AgentPlace(target: target, title: context.title)).tint(Color(uiColor: .systemBlue)) }
         .navigationSubtitle(context.title)
         .navigationBarTitleDisplayMode(.inline)
         // The list or folder went away (deleted, or you were removed): nothing to show.
@@ -330,7 +353,7 @@ struct ShareContext {
         let members = (try? session.store.sharingMembers(folder.map { .folder($0.id) } ?? target)) ?? []
         let on = Set(members.map(\.userID))
         agentsToAdd = agents.filter { !on.contains($0.id) }
-        sheet = SharingSheet.make(me: session.me, subject: subject, members: members, hasAgentsToAdd: !agentsToAdd.isEmpty,
+        sheet = SharingSheet.make(me: session.me, subject: subject, members: members,
                                   hasLink: hasLink, throughFolder: folder != nil)
     }
 
@@ -368,15 +391,19 @@ struct SharePersonLabel: View {
 /// The + row after the people: a + where the pictures are.
 struct ShareAddLabel: View {
     let title: LocalizedStringKey
+    var icon = "plus"
 
     var body: some View {
         HStack(spacing: 12) {
-            WxImage("plus", size: .iconSmall)
+            WxImage(icon, size: .iconSmall)
                 .foregroundStyle(.tint)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Color(.tertiarySystemFill)))
-            Text(title).foregroundStyle(.primary)
+            // Not .primary: in a menu or a button that's a shade of its tint.
+            Text(title).foregroundStyle(Color.primary)
         }
+        // The whole row takes the tap (a menu is only as wide as its label).
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
     }
 }
 

@@ -46,16 +46,17 @@ function picture(page, rect) {
   }
   copy.inert = true
   copy.setAttribute("aria-hidden", "true")
-  Object.assign(copy.style, {position: "fixed", left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, margin: 0})
+  Object.assign(copy.style, {position: "fixed", left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, margin: 0, borderRadius: getComputedStyle(page).borderRadius})
   return {copy, scroll: page.scrollTop}
 }
 
 // How wide the lists are, and the open to-do, in a room this wide (WxCore's OpenListsLayout): all as
 // wide as each other while they fit, else as many whole ones as fit and a bit of the next.
-const GAP = 16, LIST = 280, EDGE = 32, DETAIL = [300, 520]
+// (JOINT: between a list and its open to-do.)
+const GAP = 16, JOINT = 2, LIST = 280, EDGE = 32, DETAIL = [300, 520]
 export function widths(width, count, open) {
   const details = open ? 1 : 0, least = open ? DETAIL[0] : 0
-  const room = (n, peek) => width - GAP * (n + 1 + details) - peek
+  const room = (n, peek) => width - GAP * (n + 1) - JOINT * details - peek
   const fits = (n, peek) => room(n, peek) >= n * LIST + least
   let shown = count, peek = 0
   if (!fits(count, 0)) {
@@ -64,7 +65,7 @@ export function widths(width, count, open) {
     if (open && !fits(shown, peek)) peek = 0
   }
   // No room beside the list: the to-do has nearly all of it, and the list's edge shows.
-  if (open && !fits(shown, peek)) return {list: Math.max(0, width - 2 * GAP), detail: Math.max(0, width - 2 * GAP - EDGE)}
+  if (open && !fits(shown, peek)) return {list: Math.max(0, width - 2 * GAP), detail: Math.max(0, width - GAP - JOINT - EDGE)}
   const detail = open ? Math.min(DETAIL[1], Math.max(DETAIL[0], Math.round(room(shown, peek) / (shown + 1)))) : 0
   return {list: Math.max(0, Math.floor((room(shown, peek) - detail) / shown)), detail}
 }

@@ -54,6 +54,15 @@ defmodule Wx.AgentsWithTheirPersonTest do
         assert live(unquote(schema), c.id) == %{c.ann.id => "owner", anns.id => "editor"}
       end
 
+      test "your own agent is yours to take off, whatever your role; someone else's isn't", c do
+        anns = agent!(c.ann, "Ann's")
+        {:ok, %{object: theirs}} = add(unquote(path), unquote(key), c.id, anns, c.ann)
+        assert {:error, 403, _} = remove(unquote(path), unquote(schema), theirs.id, c.bob)
+        # An editor's own.
+        {:ok, _} = remove(unquote(path), unquote(schema), c.am, c.bob)
+        assert live(unquote(schema), c.id) == %{c.ann.id => "owner", c.bob.id => "editor", anns.id => "editor"}
+      end
+
       test "each row moves once, and everyone hears of it once", c do
         cat = user!("cat")
         on!(unquote(path), unquote(key), c.id, c.ann, cat, "viewer")

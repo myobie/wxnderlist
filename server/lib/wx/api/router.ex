@@ -328,8 +328,9 @@ defmodule Wx.Api.Router do
     end
   end
 
-  # The tip jar (docs/tip-jar.md): whether the apps show it, and its tiers. The apps pay through Apple.
-  defp route("GET", ["tip_jar"], _params, _user), do: {:ok, Map.delete(Wx.TipJar.config(), :web)}
+  # The tip jar (docs/tip-jar.md): whether the apps show it, its tiers, and the Stripe links (`web`).
+  # The App Store's apps pay through Apple; the Mac app from the website opens the links.
+  defp route("GET", ["tip_jar"], _params, _user), do: {:ok, Wx.TipJar.config()}
 
   # Devices (signed-in apps and CLI profiles) and the security log.
   defp route("GET", ["devices"], _params, user) do

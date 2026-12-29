@@ -31,6 +31,8 @@ struct ShareForm: View {
     /// Who was just emailed an invitation.
     @State var emailed: String?
     @State var confirming: Confirming?
+    /// New Agent… opened Add Agent, in this sheet.
+    @State var makingAgent = false
 
     enum Confirming: Equatable { case remove(SharingSheet.Row), stop, leave(String), resetLink }
 
@@ -44,7 +46,7 @@ struct ShareForm: View {
         let _ = session.version
         let on = Set(((try? session.store.sharingMembers(membersTarget)) ?? []).map(\.userID))
         let toAdd = agents.filter { !on.contains($0.id) }
-        let sheet = session.sharingSheet(target, hasLink: link != nil, hasAgentsToAdd: !toAdd.isEmpty)
+        let sheet = session.sharingSheet(target, hasLink: link != nil)
         let title = session.sharingTitle(target)
         Form {
             Section {
@@ -58,10 +60,16 @@ struct ShareForm: View {
                 if sheet.adding == .people {
                     NavigationLink { InvitePeopleScreen(session: session, target: target, agents: agents, emailed: { emailed = $0 }) } label: { adding("Invite People") }
                 }
-                if sheet.adding == .agents {
-                    Menu {
-                        ForEach(toAdd) { agent in Button(agent.name) { add(agent.id) } }
-                    } label: { adding("Add Agent") }
+                // Your agents that aren't on it, and a new one.
+                if sheet.addsAgents {
+                    if toAdd.isEmpty {
+                        NavigationLink { AddAgentScreen(session: session, addingTo: AgentPlace(target: target, title: title ?? "")) } label: { adding("Add an Agent") }
+                    } else {
+                        Menu {
+                            ForEach(toAdd) { agent in Button(agent.name) { add(agent.id) } }
+                            Button("New Agent…") { makingAgent = true }
+                        } label: { adding("Add an Agent") }
+                    }
                 }
             } header: {
                 Text(sheet.heading)
@@ -95,6 +103,7 @@ struct ShareForm: View {
             }
         }
         .settingsPage(session)
+        .navigationDestination(isPresented: $makingAgent) { AddAgentScreen(session: session, addingTo: AgentPlace(target: target, title: title ?? "")) }
         .navigationTitle(title ?? sheet.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { done() }.settingsButton(session).fontWeight(.semibold) } }

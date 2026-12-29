@@ -622,9 +622,9 @@ final class TouchTests: XCTestCase {
         XCTAssert(element(app, "listTitleField").exists, "Copy Link opened the to-do:\n\(app.debugDescription)")
     }
 
-    /// Settings ▸ Tip Jar, with a pretend App Store that sells the three tips (the test server has the
-    /// tip jar on): the store's prices, and a thank-you once one is bought. With no tips to buy
-    /// (every other build outside the App Store), it isn't there.
+    /// Settings ▸ Support Us, with a pretend App Store that sells the tips (the test server has them
+    /// on): the store's prices, and a thank-you once one is bought. With no tips to buy (every other
+    /// build outside the App Store), it's Other Devices.
     @MainActor func testTippingSaysThankYou() throws {
         let bundleID = try XCTUnwrap(Bundle(for: Self.self).bundleIdentifier).replacingOccurrences(of: ".uitests", with: "")
         let tips = [("cookie", "A cookie", "0.99"), ("coffee", "A coffee", "2.99"), ("lunch", "A lunch", "7.99"), ("thanks", "A big thank-you", "19.99")]
@@ -649,18 +649,17 @@ final class TouchTests: XCTestCase {
             return app
         }
         let app = settings()
-        let row = element(app, "settings-tip-jar")
-        XCTAssert(row.waitForExistence(timeout: 30), "no Tip Jar in Settings:\n\(app.debugDescription)")
+        let row = element(app, "settings-support")
+        XCTAssert(row.waitForExistence(timeout: 30), "no Support Us in Settings:\n\(app.debugDescription)")
         row.tap()
         let coffee = element(app, "tip-coffee")
         XCTAssert(coffee.waitForExistence(timeout: 10), "no tips:\n\(app.debugDescription)")
         XCTAssert(element(app, "tip-cookie").label.contains("0.99") && coffee.label.contains("2.99") && element(app, "tip-lunch").label.contains("7.99") && element(app, "tip-thanks").label.contains("19.99"), "not the store's prices:\n\(app.debugDescription)")
-        keep(app, "tip-jar")
-        keepPicture(app, "tip-jar")
+        keep(app, "support-us")
+        keepPicture(app, "support-us")
         coffee.tap()
-        let thanks = element(app, "tip-message")
-        XCTAssert(thanks.waitForExistence(timeout: 15), "nothing said after a tip:\n\(app.debugDescription)")
-        XCTAssertEqual(thanks.label, "Thank you! That means a lot.")
+        XCTAssert(app.staticTexts["Thank you!"].firstMatch.waitForExistence(timeout: 15), "nothing said after a tip:\n\(app.debugDescription)")
+        keepPicture(app, "support-us-thanks")
         XCTAssertEqual(store.allTransactions().map(\.productIdentifier), ["\(bundleID).tip.coffee"])
     }
 
@@ -2084,7 +2083,7 @@ final class TouchTests: XCTestCase {
         open("Helper")
         rename(to: "Scout")
 
-        // Its page: where it's connected (nothing yet), then the setup prompt, closed and opened by taps.
+        // Its page: the setup prompt, its lists and folders, and where it's connected (nothing yet).
         func shows(_ label: String) -> Bool {
             let found = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
             for _ in 0..<4 { guard !found.exists else { break }; form.swipeUp() }
@@ -2096,26 +2095,63 @@ final class TouchTests: XCTestCase {
             }
         }
         shot("agent")
-        XCTAssert(shows("Nothing yet."), "it doesn't say it's connected nowhere yet:\n\(app.debugDescription)")
-        // Made a moment ago, its Setup prompt is open; a tap closes it, another opens it again.
-        let setup = app.buttons["Setup prompt"].firstMatch
-        for _ in 0..<4 { guard !(setup.exists && setup.isHittable) else { break }; form.swipeUp() }
-        XCTAssertEqual(setup.value as? String, "open", "a new agent's Setup prompt isn't open:\n\(app.debugDescription)")
-        setup.tap()
-        XCTAssertEqual(setup.value as? String, "closed", "a tap didn't close the Setup prompt:\n\(app.debugDescription)")
-        XCTAssertFalse(app.buttons["agent-copy-watch-prompt"].exists, "Copy shows with the Setup prompt closed:\n\(app.debugDescription)")
-        for _ in 0..<4 { guard !setup.isHittable else { break }; form.swipeUp() }
-        setup.tap()
-        XCTAssertEqual(setup.value as? String, "open", "a tap didn't open the Setup prompt again:\n\(app.debugDescription)")
         // Copy is above the prompt.
         let copy = app.buttons["agent-copy-watch-prompt"].firstMatch, prompt = app.staticTexts["agent-watch-prompt"].firstMatch
         for _ in 0..<4 { guard !(copy.exists && copy.isHittable && prompt.exists) else { break }; form.swipeUp() }
-        XCTAssertEqual(copy.label, "Copy", "no Copy under Setup prompt:\n\(app.debugDescription)")
+        XCTAssertEqual(copy.label, "Copy Setup Prompt", "no Copy Setup Prompt:\n\(app.debugDescription)")
         // (Its tap area is larger than the button.)
         XCTAssertLessThan(copy.frame.midY, prompt.frame.minY, "Copy isn't above the prompt")
         shot("agent-setup")
         XCTAssert(shows("It can't sign in? Make a token instead"), "no way to make a token instead:\n\(app.debugDescription)")
+        XCTAssert(shows("Add to a List or Folder") || shows("It's on every list you can add it to"), "nothing adds it to a list:\n\(app.debugDescription)")
+        XCTAssert(shows("Nothing yet."), "it doesn't say it's connected nowhere yet:\n\(app.debugDescription)")
         XCTAssertEqual(app.state, .runningForeground, "the app quit")
+    }
+
+    /// Share ▸ Add an Agent ▸ New Agent…: a name, then its page asks to add it to that list; Add, and it's on it.
+    @MainActor func testANewAgentFromAListsShareSheet() {
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "WX_SERVER_URL": Self.server,
+            "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+            "WX_ACTIONS": "new-list:Harbour; make-agent:Helper; wait:500; route:list:Harbour",
+            "WX_NO_ANIMATIONS": "1",
+        ]
+        app.launch()
+        waitForAutomation(app)
+        func shot(_ name: String) {
+            if let dir = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {
+                try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+            }
+        }
+        let share = app.buttons["Share"].firstMatch
+        if !share.waitForExistence(timeout: 5) { app.buttons["List options"].firstMatch.tap(); app.buttons["Share…"].firstMatch.tap() } else { share.tap() }
+        let add = app.descendants(matching: .any)["addAgent"].firstMatch
+        XCTAssert(add.waitForExistence(timeout: 15), "no Add an Agent in the Share sheet:\n\(app.debugDescription)")
+        shot("share")
+        add.tap()
+        let new = app.buttons["New Agent…"].firstMatch
+        XCTAssert(new.waitForExistence(timeout: 10), "Add an Agent didn't open its menu:\n\(app.debugDescription)")
+        XCTAssert(app.buttons["Helper"].exists, "the menu doesn't have your agent:\n\(app.debugDescription)")
+        shot("share-menu")
+        new.tap()
+        let name = app.textFields["new-agent-name"].firstMatch
+        XCTAssert(name.waitForExistence(timeout: 15), "New Agent… didn't open Add Agent:\n\(app.debugDescription)")
+        name.tap()
+        name.typeText("Robin")
+        app.buttons["Add Agent"].firstMatch.tap()
+        let copy = app.buttons["agent-copy-watch-prompt"].firstMatch
+        XCTAssert(copy.waitForExistence(timeout: 20), "no setup prompt on the new agent's page:\n\(app.debugDescription)")
+        shot("new-agent")
+        let asked = app.staticTexts["agent-confirm-place"].firstMatch, yes = app.buttons["Add"].firstMatch
+        // At the top of its page: no scrolling to find it.
+        XCTAssert(yes.isHittable && asked.label.contains("Harbour"), "it doesn't ask to add it to Harbour:\n\(app.debugDescription)")
+        shot("new-agent-asks")
+        yes.tap()
+        let on = app.buttons["Remove Robin from Harbour"].firstMatch
+        for _ in 0..<4 { guard !on.waitForExistence(timeout: 5) else { break }; app.swipeUp() }
+        XCTAssert(on.exists, "it isn't on Harbour:\n\(app.debugDescription)")
+        shot("new-agent-on")
     }
 
     // MARK: - The page's blocks

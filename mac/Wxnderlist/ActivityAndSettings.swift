@@ -858,6 +858,8 @@ final class SettingsWindowController: NSWindowController {
     lazy var appIcons = AppIconRow(model: model)
     // Settings ▸ Agents: its own pane (AgentsPaneController), drawn from Agents' state and this window's session.
     lazy var agentsPane = AgentsPaneController(model: model)
+    /// Settings ▸ Support Us, or Other Devices without tips (SupportPane.swift).
+    lazy var supportPane = SupportPaneController(server: model.account.server) { [weak self] in self?.isGuest == true }
     /// Notifications ▸ Push notifications: this Mac's state and the one thing to do about it (PushSetting).
     let pushStatus = NSTextField(labelWithString: "")
     let pushButton = NSButton(title: "", target: nil, action: nil)
@@ -867,12 +869,19 @@ final class SettingsWindowController: NSWindowController {
         if shared?.model !== model { shared = SettingsWindowController(model: model) }
         shared?.showWindow(nil)
         shared?.window?.makeKeyAndOrderFront(nil)
+        shared?.loadSupport()
     }
 
     /// Opens the pane named so.
     func choose(pane: String) {
         guard let tabs = window?.contentViewController as? NSTabViewController, let i = tabs.tabViewItems.firstIndex(where: { $0.label == pane }) else { return }
         tabs.selectedTabViewItemIndex = i
+    }
+
+    /// Settings ▸ Agents ▸ Add Agent, for this list or folder (New Agent… in its Share sheet).
+    func addAgent(to place: AgentPlace) {
+        choose(pane: "Agents")
+        agentsPane.add(to: place)
     }
 
     init(model: AppModel) {
@@ -914,7 +923,7 @@ final class SettingsWindowController: NSWindowController {
             tabs.addTabViewItem(item)
         }
         add(accountPane(), String(localized: "Account"), "person.crop.circle")
-        addTipJarPaneIfEnabled(to: tabs)
+        supportPane.resized = { [weak self] in self?.refitPane(of: $0) }
         window.center()
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .storeDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(agentsReload), name: Agents.didChange, object: nil)
@@ -945,6 +954,7 @@ final class SettingsWindowController: NSWindowController {
     /// Closing Settings ends what it showed once: reopened, it starts afresh.
     @objc func settingsWillClose(_ note: Notification) {
         agentsPane.reset()
+        supportPane.reset()
         closeSheet()
     }
 

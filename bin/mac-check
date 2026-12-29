@@ -909,11 +909,14 @@ def check_lists_side_by_side():
     p = r["pages"]
     expect(p["lists"] == ["Home", "Trip"] and p["active"] == "Trip" and p["detail"], f"open: {p}")
     left, detail = [int(x) for x in p["frames"][1].split("+")], int(p["detail"].split("+")[0])
-    expect(sum(left) + 16 == detail, f"the details aren't right after Trip: {p}")
+    expect(sum(left) + 2 == detail, f"the details aren't right after Trip: {p}")
     expect(not r["detail_open"], "the window's detail pane is open too")
     # Esc closes the details, then the last list; the one left fills the window.
     r, _ = launch("beside-esc", SIDE_BY_SIDE + "; besideSelect:Trip|Pack; wait:900; esc; wait:900; esc; wait:900")
     expect(r["pages"]["lists"] == ["Home"] and r["pages"]["frames"][0].startswith("0+") and not r["pages"]["detail"], f"after Esc twice: {r['pages']}")
+    # Four lists opened from their folder, the keys never put in one: the item, then a list each time.
+    r, _ = launch("columns-esc", lambda cli: FOLDER(cli) + "; windowWidth:1400; openFolder:Family; wait:1200; besideSelect:Shop|Shop first; wait:900; esc; wait:900; esc; wait:900; esc; wait:900")
+    expect(r["pages"]["lists"] == ["Home", "Trip"] and not r["pages"]["detail"], f"after Esc three times: {r['pages']}")
     # Dropped in the other list, it's at its place there, on the server too.
     r, email = launch("beside-drop", SIDE_BY_SIDE + "; besideSelect:Trip|Pack; wait:900; besideDrop:Home|Laundry; wait:1500")
     expect(r["pages"]["rows"] == [["Dishes", "Pack", "Laundry"], []], f"after the drop: {r['pages']}")
@@ -1088,7 +1091,7 @@ def state_account_and_agents_settings_from_another_device():
     expect(dump.count('"Sign Out…"') == 3 and 'field "Check"' in dump, f"the device signed in elsewhere, or your name, isn't in Account:\n{dump}")
     oracle("settings-agents", lambda cli: "; ".join([
         "settings:Agents", "wait:1200", cli("agent", "create", "Claude"), cli("agent", "token", "Claude", "--save", "made"),
-        cli.sh('"$WX" agent queue -p made'), cli("agent", "token", "Claude", "--save", "made"), "wait:2500"]), "settings:Agents; wait:1500")
+        cli.sh('"$WX" agent queue -p made'), cli("agent", "token", "Claude", "--save", "made"), "wait:2500", "agentsEnd"]), "settings:Agents; wait:1500; agentsEnd")
     dump = open(os.path.join(OUT, "settings-agents.live.txt")).read()
     expect("Claude" in dump and "A token" in dump, f"the agent made elsewhere isn't shown:\n{dump}")
 
@@ -1989,11 +1992,11 @@ def check_agents_settings_inline():
         expect(pane["address"] == f"{SERVER}/mcp" and r["clipboard"] == f"{SERVER}/mcp", f"the address: {pane} {r['clipboard']}")
         expect(len(pane["steps"]) == 3 and pane["vendors"] == page, f"{app}'s steps: {pane['steps']} {pane['vendors']}")
         expect(r["settings_fits"] is True, "Connect App doesn't fit its window")
-    # Add Agent: its page, its Setup prompt open (wx, nothing secret in it).
+    # Add Agent: its page, its setup prompt first (wx, nothing secret in it).
     r, _ = launch("agents-made", "settings:Agents; agentAdd:claude; agentCopyPrompt:code; wait:800", env={"WX_SNAPSHOT_WINDOW": "settings"})
     pane = r["agents_pane"]
     no_dialogs(r, "Make")
-    expect(pane["showing"] == "agent" and pane["agent"] == "Claude" and pane["setup_open"], f"made: {pane}")
+    expect(pane["showing"] == "agent" and pane["agent"] == "Claude" and "paste it into your coding agent" in pane["setup_note"], f"made: {pane}")
     expect(pane["signed_in"] == [] and pane["copied"] == "Copied the prompt." and pane["errors"] == [], f"the new agent: {pane}")
     clip = r["clipboard"]
     expect(pane["copy_above_prompt"], "Copy isn't above the prompt")
@@ -2001,6 +2004,19 @@ def check_agents_settings_inline():
         expect(part in clip, f"the copied prompt lacks {part!r}: {clip}")
     expect("--token" not in clip and clip == pane["prompt"], "the prompt holds a token, or isn't the one shown")
     expect(r["settings_fits"] is True, "Settings ▸ Agents on a new agent doesn't fit its window")
+    # Its lists and folders: one from + asks in place, then it's on it; its × asks, then it's off. (Never the Inbox.)
+    for n, (step, places, asks, free) in enumerate([
+        ("wait:100", [], "", ["Trip"]),
+        ("agentPlace:Trip; wait:300", [], "add Trip", ["Trip"]),
+        ("agentPlace:Trip; agentConfirm:place; wait:800", ["Trip"], "", ["It's on every list you can add it to"]),
+        ("agentPlace:Trip; agentConfirm:place; wait:800; agentPlace:Trip; wait:300", ["Trip"], "remove Trip", ["It's on every list you can add it to"]),
+        ("agentPlace:Trip; agentConfirm:place; wait:800; agentPlace:Trip; agentConfirm:place; wait:800", [], "", ["Trip"]),
+    ]):
+        r, _ = launch(f"agents-places-{n}", lambda cli: "; ".join([cli("list", "add", "Trip"), "wait:1200", "settings:Agents", "agentAdd:claude", "wait:600", step]), env={"WX_SNAPSHOT_WINDOW": "settings"})
+        pane = r["agents_pane"]
+        no_dialogs(r, "Lists and folders")
+        expect(pane["places"] == places and pane["confirm_place"] == asks and pane["places_to_add"] == free and pane["errors"] == [], f"{step}: {pane}")
+        expect(r["settings_fits"] is True, "Settings ▸ Agents with its lists doesn't fit its window")
     # Make with no name says so in place.
     r, _ = launch("agents-no-name", "settings:Agents; agentAdd:; wait:400", env={"WX_SNAPSHOT_WINDOW": "settings"})
     expect(r["agents_pane"]["errors"] == ["Give the agent a name."] and r["agents_pane"]["showing"] == "add", f"no name: {r['agents_pane']}")
@@ -2024,7 +2040,7 @@ def check_agents_settings_inline():
         env={"WX_SNAPSHOT_WINDOW": "settings"})
     pane = r["agents_pane"]
     no_dialogs(r, "New Token")
-    expect(pane["pane"] == "Agents" and pane["window_open"] and pane["setup_open"], f"not back on Agents with the token under Setup prompt: {pane}")
+    expect(pane["pane"] == "Agents" and pane["window_open"] and pane["prompt"], f"not back on Agents with the token under its prompt: {pane}")
     expect(pane["token_shown"] and r["clipboard"] == "<token>" and pane["errors"] == [], f"the token isn't shown after switching panes: {pane}")
     expect(r["settings_fits"] is True, "Settings ▸ Agents with a token doesn't fit its window")
     # Closing Settings forgets the token (shown once); it opens again on the agent.
@@ -2820,11 +2836,11 @@ def check_detail_page_subtasks_added_elsewhere():
 
 
 def check_detail_page_subtask_box_pointer():
-    # Over a subtask's box on the page the pointer is the arrow (a click
+    # Over a subtask's box on the page the pointer is the hand (a click
     # there ticks it); over its title, typed in, the text cursor.
     r, _ = launch("page-subtask-pointer", f"{PAGE}; add:Trip; wait:1200; select:Trip; wait:800; pageType:[]\\sTaxi\\nNotes; pageLeave; wait:1500; "
                   "pagePointer:Taxi|box; pagePointer:Taxi|title; pagePointer:Taxi|box")
-    expect(r["pointers"] == ["arrow", "iBeam", "arrow"], f"the pointer over the box, the title, the box: {r['pointers']}")
+    expect(r["pointers"] == ["hand", "iBeam", "hand"], f"the pointer over the box, the title, the box: {r['pointers']}")
 
 
 def check_detail_page_subtask_title_keeps_its_space():

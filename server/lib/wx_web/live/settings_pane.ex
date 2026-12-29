@@ -533,15 +533,47 @@ defmodule WxWeb.SettingsPane do
     """
   end
 
-  defp section(:tip_jar, assigns) do
+  defp section(:support, assigns) do
+    assigns = assign(assigns, tips: Wx.TipJar.web?(assigns.tip_jar), iphone: Wx.OtherDevices.get("iphone"), guest: Wx.Guests.guest?(assigns.user))
+
     ~H"""
-    <section id="tip-jar">
-      <p :if={@thanks} class="wx-thanks" role="status">Thank you! That means a lot.</p>
-      <p>Wxnderlist is free, with no ads. If it helps you, you can leave a tip. It unlocks nothing: everything stays free for everyone.</p>
-      <p class="wx-row wx-tips">
-        <a :for={t <- @tip_jar.web} href={t.url} target="_blank" rel="noopener" class="wx-button">{t.symbol} {t.label} · ${t.usd}</a>
+    <section :if={@tips} id="tip-jar">
+      <p :if={@thanks} role="status"><strong>{Wx.TipJar.words("thanks_title")}</strong> {Wx.TipJar.words("thanks")}</p>
+      <p :if={!@thanks}>{Wx.TipJar.words("title")}. {Wx.TipJar.words("intro")}</p>
+      <div class="wx-tips">
+        <a :for={t <- @tip_jar.web} id={"tip-" <> t.id} href={t.url} target="_blank" rel="noopener" class="wx-tip">
+          <span class="wx-tip-symbol" aria-hidden="true">{t.symbol}</span><span class="wx-tip-name">{t.label}</span><span class="wx-tip-price">${t.usd}</span>
+        </a>
+      </div>
+      <p class="wx-quiet">{Wx.TipJar.words("stripe_note")}</p>
+    </section>
+    <section id="other-devices">
+      <SettingsPage.heading title={if @tips, do: Wx.OtherDevices.heading(), else: "Get Wxnderlist"} />
+      <div class="wx-setting" id="device-iphone">
+        <.icon name="icon-iphone" class="wx-nav-icon" />
+        <div class="wx-setting-words">
+          <span>{@iphone["name"]}</span>
+          <small class="wx-wide-only">Scan with the camera, or open the <a class="wx-link" href={@iphone["url"]} target="_blank" rel="noopener">App Store</a></small>
+          <small class="wx-phone-only">{@iphone["note"]}</small>
+        </div>
+        <%!-- Made by Wx.QRCode from our own link: safe unescaped. --%>
+        <div class="wx-qr wx-device-qr wx-wide-only" role="img" aria-label="QR code of the App Store page">{Phoenix.HTML.raw(Wx.QRCode.svg(@iphone["url"]))}</div>
+        <a class="wx-button wx-phone-only" href={@iphone["url"]} target="_blank" rel="noopener">App Store</a>
+      </div>
+      <div :for={d <- Enum.reject(Wx.OtherDevices.all(), &(&1["id"] == "iphone"))} class="wx-setting" id={"device-" <> d["id"]}>
+        <.icon name={if d["id"] == "mac", do: "icon-hero-computer-desktop-micro", else: "icon-iphone"} class="wx-nav-icon" />
+        <div class="wx-setting-words"><span>{d["name"]}</span><small>{d["note"]}</small></div>
+        <a class="wx-button" href={d["url"]} target="_blank" rel="noopener" aria-label={"Download for " <> d["name"]}>Download</a>
+      </div>
+      <p class="wx-quiet" id="other-devices-sign-in">{Wx.OtherDevices.sign_in(WxWeb.Endpoint.url(), @guest)}</p>
+    </section>
+    <section id="makers">
+      <p class="wx-makers">
+        <span>{Wx.OtherDevices.makers()["line"]}</span>
+        <a :for={p <- Wx.OtherDevices.makers()["people"]} href={p["url"]} target="_blank" rel="noopener" title={p["handle"]}>
+          <img src={~p"/images/people/#{p["id"] <> ".jpg"}"} alt="" width="22" height="22" />{p["name"]}
+        </a>
       </p>
-      <p class="wx-quiet">You pay on Stripe's page; we never see your card.</p>
     </section>
     """
   end

@@ -68,23 +68,22 @@ final class Agents {
         await refresh()
     }
 
-    /// Add ▸ An agent: makes one with this name, in these shared folders.
-    func makeAgent(name: String, folders: [String]) async throws -> Agent {
+    /// Add ▸ An agent: makes one with this name.
+    func makeAgent(name: String) async throws -> Agent {
         let made = try await model.engine.createAgent(name: name, assistant: nil).agent
-        for folder in folders { try await model.engine.inviteAgent(made.id, toFolder: folder) }
         await model.coordinator.nudge()
         await refresh()
         return made
     }
 
-    func join(_ agent: Agent, folder: String) async throws {
-        try await model.engine.inviteAgent(agent.id, toFolder: folder)
+    func add(_ agent: Agent, to place: AgentPlace) async throws {
+        try await model.engine.addAgent(agent.id, to: place.target)
         await model.coordinator.nudge()
         await refresh()
     }
 
-    func leave(_ agent: Agent, folder: String) async throws {
-        try await model.engine.removeAgent(agent.id, fromFolder: folder)
+    func takeOff(_ place: AgentPlace) async throws {
+        try await model.engine.removeAgent(from: place)
         await model.coordinator.nudge()
         await refresh()
     }

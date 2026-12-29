@@ -9,7 +9,7 @@ The page asks how it should connect:
 * One **Name** field, under the choice, for both: what the connection is called in your settings (As me), or the new agent's name (As an agent).
 * **Signing in again as an agent you already have** is a separate screen, “Sign in as <Name>”: the app names the agent (`agent_hint`, as `wx login --agent <name>` does on its own page), and if it's one of yours, the page says what it signs in as and where, “Nothing new is made”, and asks only for permissions. It needs no name. A name that matches none of your agents opens the normal page on As an agent with that name filled in.
 
-A chat app can't name an agent, so in a chat **As an agent** makes a new one; an agent you made in Settings signs in with `wx` (its **Setup prompt**).
+A chat app can't name an agent, so in a chat **As an agent** makes a new one; an agent you made in Settings signs in with `wx` (its setup prompt).
 
 The assistant is told to ask for all three permissions (Claude asks for exactly what the server's 401 names), so you can allow Sharing here. It starts unticked.
 

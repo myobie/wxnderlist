@@ -71,12 +71,12 @@ struct OpenListsLayoutTests {
         }
     }
 
-    @Test func pagesLieSideBySideWithOneGapBetween() {
+    @Test func pagesLieSideBySideWithOneGapBetweenAndAnOpenToDoCloseToItsList() {
         every { l in
             guard !l.detailCovers else { return }
             let row = pages(l)
             #expect(row.first?.x == gap)
-            for (a, b) in zip(row, row.dropFirst()) { #expect(b.x - a.end == gap) }
+            for (a, b) in zip(row, row.dropFirst()) { #expect(b.x - a.end == (b == l.detail ? OpenListsLayout.joint : gap)) }
             // They fill the room when they all fit; else the row goes on past it.
             #expect(row.last!.end == l.rowWidth - gap)
             #expect(l.scrolls || l.rowWidth == l.width)
@@ -107,7 +107,7 @@ struct OpenListsLayoutTests {
 
     @Test func theDetailsAreRightAfterTheirList() {
         let layout = OpenListsLayout.make(width: 1400, lists: 3, detailAfter: 1)
-        #expect(layout.detail!.x == layout.lists[1].end + 16)
+        #expect(layout.detail!.x == layout.lists[1].end + 2)
         #expect(layout.lists[2].x == layout.detail!.end + 16)
     }
 

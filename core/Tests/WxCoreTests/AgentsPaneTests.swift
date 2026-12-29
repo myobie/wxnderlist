@@ -127,10 +127,62 @@ import Testing
                            "works_in": [["kind": "folder", "id": "f1", "title": "Work"], ["kind": "list", "title": "Trip"]],
                            "works_in_hidden": 2])
         #expect(AgentsDirectory.lines(a) == ["Folder · Work", "List · Trip", "2 more you can't open"])
-        #expect(AgentsDirectory.lists(a) == ["Trip"])
-        #expect(AgentsDirectory.worksIn(a, folder: "f1") && !AgentsDirectory.worksIn(a, folder: "f2"))
         // From an older server: nothing said, not "nowhere".
         #expect(try agent().worksIn == nil && AgentsDirectory.lines(try agent()).isEmpty)
+    }
+
+    /// New Agent… in a list's Share sheet: once made, its page asks to add it there. Choosing something else first forgets it.
+    @Test func aNewAgentFromAShareSheetIsAskedAboutThatList() {
+        let trip = AgentPlace(target: .list("l"), title: "Trip")
+        var s = AgentsPaneSession()
+        s.add(to: trip)
+        #expect(s.chosen == .add)
+        s.made("a1")
+        #expect(s.chosen == .agent("a1") && s.confirming("a1") == .addTo(trip) && s.addingTo == nil)
+        s.made("a2")
+        #expect(s.confirming("a2") == nil)
+        s.add(to: trip)
+        s.choose(.connect)
+        s.made("a3")
+        #expect(s.confirming("a3") == nil)
+    }
+
+    /// The words on an agent's page are the web's too (fixtures/agent-page.json).
+    @Test func anAgentsPageSaysTheSameEverywhere() throws {
+        let w = try Fixtures.load("agent-page.json", as: [String: String].self)
+        let list = AgentPlace(target: .list("l"), title: "Trip"), folder = AgentPlace(target: .folder("f"), title: "Work")
+        #expect(w == ["title": AgentSetup.title("Claude"), "note": AgentSetup.note, "copy": AgentSetup.copy, "places": AgentSetup.places,
+                      "places_note": AgentSetup.placesNote, "nowhere": AgentSetup.nowhere, "add_place": AgentSetup.addPlace, "nothing_to_add": AgentSetup.nothingToAdd,
+                      "add_to_list": AgentsDirectory.question(add: "Claude", to: list), "add_to_folder": AgentsDirectory.question(add: "Claude", to: folder),
+                      "take_off": AgentsDirectory.question(takeOff: "Claude", list), "next": AgentSetup.next])
+    }
+
+    /// Its shared folders, then its lists, by name; and where it could be added. A shared folder's lists are the
+    /// folder's, the Inbox is only yours, and where you can only look you can't add it.
+    @Test func theListsAndFoldersItsOnAndCouldBeOn() async throws {
+        let store = try Store()
+        try store.setMeta("user_id", "me")
+        try store.write { db in
+            func list(_ id: String, _ title: String, folder: String? = nil, inbox: Bool = false, role: String = "owner", agent: String? = nil) throws {
+                try db.execute(sql: "INSERT INTO lists (id, revision, title, is_inbox, shared_folder_id, position) VALUES (?, 1, ?, ?, ?, 'a0')", arguments: [id, title, inbox, folder])
+                try db.execute(sql: "INSERT INTO list_memberships (id, revision, list_id, user_id, role, can_invite, status, sidebar_position) VALUES (?, 1, ?, 'me', ?, 0, 'accepted', 'a0')", arguments: ["m-" + id, id, role])
+                if let agent { try db.execute(sql: "INSERT INTO list_memberships (id, revision, list_id, user_id, role, can_invite, status, sidebar_position) VALUES (?, 1, ?, 'bot', ?, 0, 'accepted', 'a0')", arguments: ["a-" + id, id, agent]) }
+            }
+            try db.execute(sql: "INSERT INTO shared_folders (id, revision, title) VALUES ('work', 1, '💪 Work'), ('club', 1, 'Club')")
+            try db.execute(sql: "INSERT INTO folder_memberships (id, revision, shared_folder_id, user_id, role, can_invite, status, sidebar_position) VALUES ('fm1', 1, 'work', 'me', 'owner', 1, 'accepted', 'a0'), ('fm2', 1, 'club', 'me', 'editor', 0, 'accepted', 'a0'), ('fa1', 1, 'work', 'bot', 'editor', 0, 'accepted', 'a0')")
+            try list("inbox", "Inbox", inbox: true)
+            try list("plans", "Plans", folder: "work", agent: "editor")
+            try list("trip", "✈️ Trip", agent: "editor")
+            try list("home", "Home")
+            try list("sams", "Ann's gifts", role: "editor", agent: "editor")
+            try list("look", "Only looking", role: "viewer")
+        }
+        let on = try store.places(ofAgent: "bot", me: "me")
+        #expect(on.map(\.title) == ["💪 Work", "Ann's gifts", "✈️ Trip"])
+        #expect(on.map(\.membershipID) == ["fa1", "a-sams", "a-trip"])
+        #expect(on[0].isFolder && on[0].name == "Work" && on[2].emoji == "✈️")
+        #expect(try store.placesToAdd(agent: "bot", me: "me").map(\.title) == ["Club", "Home"])
+        #expect(AgentsDirectory.question(add: "Claude", to: on[0]).contains("every list in this folder"))
     }
 
     @Test func connectAppSaysTheSameEverywhere() throws {
@@ -181,7 +233,7 @@ import Testing
         s.failed(.add, "Give the agent a name.")
         s.made("a9")
         #expect(s.chosen == .agent("a9") && s.error(.add) == nil)
-        #expect(s.isOpen(.setup, "a9") && !s.isOpen(.cantSignIn, "a9"))
+        #expect(!s.isOpen(.cantSignIn, "a9"))
         // Leaving Add forgets what failed there.
         s.choose(.add); s.failed(.add, "No."); s.choose(.app("c1"))
         #expect(s.error(.add) == nil)
@@ -197,10 +249,10 @@ import Testing
 
     @Test func disclosuresOpenAndCloseAndANewTokenOpensItsOwn() {
         var s = AgentsPaneSession()
-        s.toggle(.setup, "a1")
-        #expect(s.isOpen(.setup, "a1") && !s.isOpen(.setup, "a2"))
-        s.toggle(.setup, "a1")
-        #expect(!s.isOpen(.setup, "a1"))
+        s.toggle(.cantSignIn, "a1")
+        #expect(s.isOpen(.cantSignIn, "a1") && !s.isOpen(.cantSignIn, "a2"))
+        s.toggle(.cantSignIn, "a1")
+        #expect(!s.isOpen(.cantSignIn, "a1"))
         s.madeToken("T", "a1")
         #expect(s.isOpen(.cantSignIn, "a1"))
         s.choose(.agent("a1"))
@@ -210,18 +262,14 @@ import Testing
 
     @Test func setOpensOrClosesWhateverItWas() {
         var s = AgentsPaneSession()
-        s.set(.setup, "a1", open: true)
-        s.set(.setup, "a1", open: true)
-        #expect(s.isOpen(.setup, "a1") && !s.isOpen(.cantSignIn, "a1") && !s.isOpen(.setup, "a2"))
-        s.set(.setup, "a1", open: false)
-        s.set(.setup, "a1", open: false)
-        #expect(!s.isOpen(.setup, "a1"))
+        s.set(.cantSignIn, "a1", open: true)
+        s.set(.cantSignIn, "a1", open: true)
+        #expect(s.isOpen(.cantSignIn, "a1") && !s.isOpen(.cantSignIn, "a2"))
+        s.set(.cantSignIn, "a1", open: false)
+        s.set(.cantSignIn, "a1", open: false)
+        #expect(!s.isOpen(.cantSignIn, "a1"))
         // Closing what was never opened leaves nothing behind.
         s.set(.cantSignIn, "a2", open: false)
         #expect(s == AgentsPaneSession())
-        // A new agent's page starts with its Setup prompt open: a tap on the row closes it.
-        s.made("a3")
-        s.set(.setup, "a3", open: !s.isOpen(.setup, "a3"))
-        #expect(!s.isOpen(.setup, "a3"))
     }
 }

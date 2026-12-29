@@ -39,6 +39,7 @@ struct SharingSheetFixture: Decodable {
         let title: String
         let heading: String
         let adding: String
+        let agents: Bool
         let note: String?
         let manages_link: Bool
         let ending: Ending?
@@ -49,7 +50,6 @@ struct SharingSheetFixture: Decodable {
         let name: String
         let me: String
         let subject: String
-        let has_agents_to_add: Bool?
         let has_link: Bool?
         let through_folder: Bool?
         let members: [Member]
@@ -58,7 +58,7 @@ struct SharingSheetFixture: Decodable {
 
         var sheet: SharingSheet {
             SharingSheet.make(me: me, subject: SharingSheet.Subject(rawValue: subject)!, members: members.map(\.member),
-                              hasAgentsToAdd: has_agents_to_add ?? false, hasLink: has_link ?? false, throughFolder: through_folder ?? false)
+                              hasLink: has_link ?? false, throughFolder: through_folder ?? false)
         }
     }
     let cases: [Case]
@@ -74,6 +74,7 @@ struct SharingSheetFixture: Decodable {
             #expect(sheet.title == e.title, "\(c.name)")
             #expect(sheet.heading == e.heading, "\(c.name)")
             #expect(sheet.adding.rawValue == e.adding, "\(c.name)")
+            #expect(sheet.addsAgents == e.agents, "\(c.name)")
             #expect(sheet.note == e.note, "\(c.name)")
             #expect(sheet.managesLink == e.manages_link, "\(c.name)")
             #expect(sheet.throughFolder == e.through_folder, "\(c.name)")

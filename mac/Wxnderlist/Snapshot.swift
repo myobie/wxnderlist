@@ -147,7 +147,7 @@ enum Snapshot {
     nonisolated(unsafe) static var rowsSeen: [[String]] = []
     /// The page each `pageNow` step saw, with the step's name ("pages_seen").
     nonisolated(unsafe) static var pagesSeen: [[String: Any]] = []
-    /// The pointer each "pagePointer" step saw ("arrow", "iBeam" or "other").
+    /// The pointer each "pagePointer" step saw ("hand", "arrow", "iBeam" or "other").
     nonisolated(unsafe) static var pointers: [String] = []
     /// The last "show" step: how the list it left went (the fade's seconds, the rows moving by themselves).
     nonisolated(unsafe) static var listSwitch: [String: Any] = [:]
@@ -1012,8 +1012,16 @@ enum Snapshot {
                     case "delete": await pane?.deleteNow()
                     case "disconnect": await pane?.disconnectNow()
                     case "signIn": await pane?.signOutNow()
+                    case "place": await pane?.placeNow()
                     default: pane?.cancelConfirm()
                     }
+                case "agentPlace":
+                    // Its lists and folders: one it's on (its ×) or one from + (agentPlace:Trip); agentConfirm:place answers.
+                    if let pane = SettingsWindowController.shared?.agentsPane, let id = pane.chosenAgent?.id,
+                       let place = (pane.places(id) + pane.placesToAdd(id)).first(where: { $0.title == arg }) { pane.ask(place: place.id) }
+                case "agentsEnd":
+                    // Scrolls the agent's page to its end.
+                    if let pane = SettingsWindowController.shared?.agentsPane, let last = pane.detail.arrangedSubviews.last { last.scrollToVisible(last.bounds) }
                 case "agentNewToken":
                     await SettingsWindowController.shared?.agentsPane.newToken()
                 case "agentRevoke":
@@ -1031,10 +1039,9 @@ enum Snapshot {
                         _ = before
                     }
                 case "agentCopyPrompt":
-                    // Copy Prompt (the Setup prompt, opened first), or with url: Connect App's Copy.
+                    // Copy Setup Prompt, or with url: Connect App's Copy.
                     let pane = SettingsWindowController.shared?.agentsPane
                     if arg == "url" { pane?.copyAddress() } else {
-                        if let id = pane?.chosenAgent?.id, pane?.session.isOpen(.setup, id) == false { pane?.toggle(.setup) }
                         pane?.copyPrompt()
                     }
                 case "settingsClick":
@@ -1204,7 +1211,7 @@ enum Snapshot {
                         window.makeKeyAndOrderFront(nil)
                         page.textView.mouseMoved(with: moved)
                         let cursor = NSCursor.current
-                        Snapshot.pointers.append(cursor == .arrow ? "arrow" : cursor == .iBeam ? "iBeam" : "other")
+                        Snapshot.pointers.append(cursor == .pointingHand ? "hand" : cursor == .arrow ? "arrow" : cursor == .iBeam ? "iBeam" : "other")
                     } else {
                         Snapshot.unhandled.append(step)
                     }

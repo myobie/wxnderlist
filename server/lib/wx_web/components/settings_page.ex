@@ -22,7 +22,7 @@ defmodule WxWeb.SettingsPage do
        {:notifications, :settings, "/notifications", "Notifications", "icon-bell"},
        {:agents, :agents, "/agents", "Agents", "icon-agents-outline"},
        {:account, :settings, "/account", "Account", "icon-person-crop-circle"},
-       {:tip_jar, :settings, "/tip-jar", "Tip Jar", "icon-heart"}
+       {:support, :settings, "/support", "Support Us", "icon-heart"}
      ]},
     {"Admin",
      [
@@ -34,7 +34,7 @@ defmodule WxWeb.SettingsPage do
   @sections for {_, sections} <- @groups, {key, view, path, name, _} <- sections, do: {key, view, "/app/settings" <> path, name}
 
   # Where sections that were here before went (old links, bookmarks).
-  @moved %{"/smart-lists" => :lists, "/calendar" => :notifications, "/devices" => :account, "/import" => :account, "/blocked" => :account}
+  @moved %{"/smart-lists" => :lists, "/calendar" => :notifications, "/devices" => :account, "/import" => :account, "/blocked" => :account, "/tip-jar" => :support}
 
   # People is for a server's admins only, on a page of its own (router.ex): going there loads it.
   @panes %{settings: WxWeb.SettingsPane, agents: WxWeb.AgentsPane, people: WxWeb.PeoplePane}
@@ -76,27 +76,30 @@ defmodule WxWeb.SettingsPage do
   defp view(section), do: @sections |> List.keyfind(section, 0) |> elem(1)
 
   def path(section), do: @sections |> List.keyfind(section, 0) |> elem(2)
+  # What it's about: tips, or without any only your other devices.
+  def name(:support), do: Wx.TipJar.words(if(Wx.TipJar.web?(), do: "page", else: "page_without_tips"))
   def name(section), do: @sections |> List.keyfind(section, 0) |> elem(3)
 
   @doc """
-  The sections `user` (as the database has them now) has, for `dialog/1`: the tip jar only where it's
-  on, people and the server only for an admin of a self-hosted server.
+  The sections `user` (as the database has them now) has, for `dialog/1`: people and the
+  server only for an admin of a self-hosted server.
   """
   def nav(user) do
     admin = Wx.People.admin?(user)
-    jar = Wx.TipJar.config()
     backup = if admin, do: Wx.LastBackup.state()
 
-    for {heading, sections} <- @groups, sections = Enum.filter(sections, &here?(&1, admin, jar)), sections != [] do
-      {heading, for({key, _, path, name, icon} <- sections, do: %{key: key, path: "/app/settings" <> path, name: name, icon: icon, note: note(key, backup)})}
+    for {heading, sections} <- @groups, sections = Enum.filter(sections, &here?(&1, admin)), sections != [] do
+      {heading, for({key, _, path, name, icon} <- sections, do: %{key: key, path: "/app/settings" <> path, name: if(key == :support, do: name(key), else: name), icon: icon(key, icon), note: note(key, backup)})}
     end
   end
 
   def has?(nav, section), do: Enum.any?(nav, fn {_, sections} -> Enum.any?(sections, &(&1.key == section)) end)
 
-  defp here?({_, :people, _, _, _}, admin, _), do: admin
-  defp here?({:tip_jar, _, _, _, _}, _, jar), do: jar.enabled and jar.web != []
-  defp here?(_, _, _), do: true
+  defp here?({_, :people, _, _, _}, admin), do: admin
+  defp here?(_, _), do: true
+
+  defp icon(:support, icon), do: if(Wx.TipJar.web?(), do: icon, else: "icon-hero-computer-desktop-micro")
+  defp icon(_, icon), do: icon
 
   defp note(:server, :never), do: "No backup yet"
   defp note(:server, :old), do: "The last backup is old"

@@ -56,21 +56,7 @@ final class ThemeCheckbox: NSButton {
         x.fill()
     }
 
-    /// Hover tints the empty box. Only a checked box shows the X.
-    private(set) var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        hovering = false
-    }
+    override func resetCursorRects() { if isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -91,8 +77,7 @@ final class ThemeCheckbox: NSButton {
         let radius = side * 7 / 24
         let on = state == .on
         if on { return Self.drawChecked(in: box, fill: fill, tick: tick, flipped: isFlipped, motion: motion) }
-        let preview = hovering && isEnabled
-        (preview ? (empty.blended(withFraction: 0.3, of: fill) ?? empty) : empty).setFill()
+        empty.setFill()
         NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
     }
 
@@ -141,9 +126,8 @@ extension NSBezierPath {
     }
 }
 
-/// An image button that shows another image while the pointer is over it
-/// (the row's star). Both are set together from the state, never kept.
-final class HoverImageButton: NSButton {
+/// The star of a row or an open item: its image is set from the state, and the ribbon unfurls.
+final class StarButton: NSButton {
     // AppKit can spend most of the unfurl updating the table. Give the
     // compositor the whole sequence in one transaction, at native pixel size.
     private static let animationKey = "ribbon"
@@ -181,28 +165,6 @@ final class HoverImageButton: NSButton {
         layer?.add(animation, forKey: Self.animationKey)
     }
 
-    private var rest: NSImage?
-    private var hover: NSImage?
-    private var hovering = false { didSet { if hovering != oldValue { image = hovering ? hover ?? rest : rest } } }
-
-    func set(_ rest: NSImage, hover: NSImage?) {
-        self.rest = rest
-        self.hover = hover
-        image = hovering ? hover ?? rest : rest
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        hovering = false
-    }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 }
 

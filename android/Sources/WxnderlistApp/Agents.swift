@@ -122,40 +122,32 @@ struct AgentDot: View {
     }
 }
 
-/// Add Agent: its name, and the shared folders it works in.
+/// Add Agent: its name. Its page then has the prompt that sets it up, and the lists it works on.
 struct AddAgentScreen: View {
     let session: Session
+    /// From a list's Share sheet: once made, its page asks to add it there.
+    var addingTo: AgentPlace? = nil
     @State var name = ""
-    @State var ticked: Set<String> = []
     @State var problem: String?
     /// The agent just made: this screen becomes its page, so back goes to Agents, as on the iPhone.
     @State var made: String?
 
     var body: some View {
         if let made {
-            AgentScreen(session: session, agentID: made)
+            AgentScreen(session: session, agentID: made, changing: addingTo)
         } else {
             form
         }
     }
 
     var form: some View {
-        let folders = (try? session.store.foldersForAgents(me: session.me)) ?? []
-        return Form {
+        Form {
             Section {
                 TextField("Name (like Claude)", text: $name)
             } footer: {
-                if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }
+                if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) } else { Text(AgentSetup.next) }
             }
             .themedRow(session)
-            if !folders.isEmpty {
-                Section("Folder access") {
-                    ForEach(folders, id: \.id) { f in
-                        Toggle(f.title, isOn: Binding(get: { ticked.contains(f.id) }, set: { if $0 { ticked.insert(f.id) } else { ticked.remove(f.id) } }))
-                    }
-                }
-                .themedRow(session)
-            }
             Section {
                 Button(AgentsDirectory.add) { add() }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -169,11 +161,9 @@ struct AddAgentScreen: View {
     func add() {
         problem = nil
         let name = name.trimmingCharacters(in: .whitespaces)
-        let folders = Array(ticked)
         Task {
             do {
                 let agent = try await session.engine.createAgent(name: name, assistant: nil).agent
-                for folder in folders { try await session.engine.inviteAgent(agent.id, toFolder: folder) }
                 await session.coordinator.nudge()
                 made = agent.id
             } catch {
@@ -197,8 +187,42 @@ struct AgentScreen: View {
     @State var token: String?
     @State var problem: String?
     @State var deleting = false
+    /// The prompt was copied on this visit.
+    @State var copied = false
+    /// The list or folder asked about: adding it there, or taking it off.
+    @State var changing: AgentPlace?
     @State var revoking: Agent.SignIn?
     @Environment(\.dismiss) var dismiss
+
+    /// Its lists and folders, each with an ×, then + and a menu of where it could be. Both ask first.
+    @ViewBuilder func places(_ agent: Agent) -> some View {
+        let on = (try? session.store.places(ofAgent: agent.id, me: session.me)) ?? []
+        let free = (try? session.store.placesToAdd(agent: agent.id, me: session.me)) ?? []
+        Section {
+            if on.isEmpty { Text(AgentSetup.nowhere) }
+            ForEach(on) { place in
+                HStack(spacing: 12) {
+                    Text(place.title).lineLimit(1)
+                    Spacer()
+                    Button { changing = place } label: { Image(systemName: "xmark").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Remove \(agent.name) from \(place.title)"))
+                }
+            }
+            if free.isEmpty {
+                Text(AgentSetup.nothingToAdd).foregroundStyle(.secondary)
+            } else {
+                Menu {
+                    ForEach(free) { place in Button(place.title) { changing = place } }
+                } label: { Text(AgentSetup.addPlace + "…") }
+            }
+        } header: {
+            Text(AgentSetup.places)
+        } footer: {
+            Text(AgentSetup.placesNote)
+        }
+        .themedRow(session)
+    }
 
     var body: some View {
         let _ = session.version
@@ -215,6 +239,29 @@ struct AgentScreen: View {
                     }
                 }
                 .themedRow(session)
+                Section {
+                    Text(AgentSetup.note)
+                    if let prompt = agent.codePrompt {
+                        Button { UIPasteboard.general.string = prompt; copied = true } label: {
+                            Text(copied ? "Copied" : AgentSetup.copy).fontWeight(.semibold).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Text(prompt).font(.caption).monospaced().lineLimit(8)
+                    }
+                    if let token {
+                        Text(token).font(.footnote).monospaced()
+                        Button("Copy the Token") { UIPasteboard.general.string = token }
+                        Text("Shown only now: it goes when you leave this page. Anyone with it can act as \(agent.name).").font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Button("It can't sign in? Make a token instead") {
+                            act { token = try await session.engine.agentToken(agent.id).token }
+                        }
+                    }
+                } header: {
+                    Text(AgentSetup.title(agent.name))
+                }
+                .themedRow(session)
+                places(agent)
                 Section("Assignments") {
                     Picker("Accept tasks from", selection: Binding(get: { agent.pickupFrom }, set: { from in
                         act { try await session.engine.setAgentPickup(agent.id, from: from) }
@@ -237,23 +284,6 @@ struct AgentScreen: View {
                     }
                 }
                 .themedRow(session)
-                Section {
-                    let folders = (try? session.store.foldersForAgents(me: session.me)) ?? []
-                    if folders.isEmpty && AgentsDirectory.lists(agent).isEmpty { Text(AgentsDirectory.nowhere).foregroundStyle(.secondary) }
-                    ForEach(folders, id: \.id) { f in
-                        Toggle(f.title, isOn: Binding(get: { AgentsDirectory.worksIn(agent, folder: f.id) }, set: { on in
-                            act {
-                                if on { try await session.engine.inviteAgent(agent.id, toFolder: f.id) } else { try await session.engine.removeAgent(agent.id, fromFolder: f.id) }
-                            }
-                        }))
-                    }
-                } header: {
-                    Text("Folder access")
-                } footer: {
-                    let lists = AgentsDirectory.lists(agent)
-                    if !lists.isEmpty { Text("Also shared directly: \(lists.joined(separator: ", ")).") }
-                }
-                .themedRow(session)
                 Section("Sign-in methods") {
                     let apps = d.connections(signedInAs: agent.id)
                     if agent.signIns.isEmpty && apps.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary) }
@@ -271,25 +301,6 @@ struct AgentScreen: View {
                         }
                         .contextMenu { Button("Disconnect", role: .destructive) { act { try await session.engine.disconnectMCP(c.id) } } }
                     }
-                }
-                .themedRow(session)
-                Section {
-                    Text(AgentSetup.note).font(.footnote).foregroundStyle(.secondary)
-                    if let prompt = agent.codePrompt {
-                        Text(prompt).font(.caption).monospaced().lineLimit(8)
-                        Button("Copy the Prompt") { UIPasteboard.general.string = prompt }
-                    }
-                    if let token {
-                        Text(token).font(.footnote).monospaced()
-                        Button("Copy the Token") { UIPasteboard.general.string = token }
-                        Text("Shown only now: it goes when you leave this page. Anyone with it can act as \(agent.name).").font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        Button("It can't sign in? Make a token instead") {
-                            act { token = try await session.engine.agentToken(agent.id).token }
-                        }
-                    }
-                } header: {
-                    Text(AgentSetup.title)
                 }
                 .themedRow(session)
                 Section {
@@ -317,6 +328,19 @@ struct AgentScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("It leaves every list it's on, and everything signed in as it stops working. Its comments stay.")
+        }
+        .alert(changing?.membershipID == nil ? "Add \(agent?.name ?? "")?" : "Remove \(agent?.name ?? "")?", isPresented: Binding(get: { changing != nil }, set: { if !$0 { changing = nil } })) {
+            // Taken before the tap, as below.
+            let place = changing
+            Button(place?.membershipID == nil ? "Add" : "Remove", role: place?.membershipID == nil ? nil : .destructive) {
+                guard let place else { return }
+                act { if place.membershipID == nil { try await session.engine.addAgent(agentID, to: place.target) } else { try await session.engine.removeAgent(from: place) } }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let place = changing {
+                Text(place.membershipID == nil ? AgentsDirectory.question(add: agent?.name ?? "", to: place) : AgentsDirectory.question(takeOff: agent?.name ?? "", place))
+            }
         }
         .alert("Revoke “\(revoking?.name ?? "")”?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } })) {
             // Taken before the tap: Skip closes the question (which clears it) before it runs the button.

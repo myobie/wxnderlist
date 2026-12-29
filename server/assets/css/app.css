@@ -314,7 +314,13 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-import { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; align-items: center; } .wx-import button { grid-column: 2; justify-self: start; }
 .wx-import input[type=file] { max-width: 100%; } .wx-settings ::file-selector-button { background: var(--btn); color: var(--on-btn); border: 0; border-radius: 8px; padding: 4px 10px; margin-right: 10px; cursor: pointer; }
 .wx-settings .wx-hidden-input { display: block; position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
-.wx-settings .wx-qr { background: white; padding: 14px; border-radius: 8px; width: 216px; max-width: 100%; } .wx-tips { flex-wrap: wrap; }
+.wx-settings .wx-qr { background: white; padding: 14px; border-radius: 8px; width: 216px; max-width: 100%; }
+/* Settings ▸ Support Us: the tips as cards, four across, two on a phone. */
+.wx-settings .wx-tips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.wx-settings .wx-tip { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 112px; box-sizing: border-box; padding: 8px 2px; border-radius: 12px; background: var(--well); color: inherit; text-align: center; text-decoration: none; font-size: 13.5px; line-height: 20px; } .wx-settings .wx-tip:hover { background: var(--well-hover); }
+.wx-tip-symbol { font-size: 30px; line-height: 36px; margin-bottom: 4px; } .wx-tip-name { font-weight: 500; } .wx-tip-price { color: var(--quiet); }
+.wx-settings .wx-device-qr { width: 80px; padding: 7px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1); } .wx-settings .wx-button.wx-phone-only { display: none; }
+.wx-makers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; color: var(--quiet); } .wx-makers a { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-primary); text-decoration: none; } .wx-makers a:hover { text-decoration: underline; } .wx-makers img { border-radius: 50%; }
 .wx-row { display: flex; gap: 8px; align-items: center; } .wx-row input:not([type=hidden]) { flex: 1; border: 1px solid #ddd; border-radius: 6px; padding: 5px 8px; }
 .wx-settings .wx-row input:not([type=hidden]) { background-color: transparent; color: inherit; border: 1px solid var(--field-line); border-radius: 8px; padding: 6px 10px; } .wx-settings option { background: var(--bg-raised); }
 .wx-settings :is(button, .wx-button, select) { border: 0; border-radius: 8px; padding: 4px 10px; font-size: 14px; font-weight: 400; line-height: 20px; } .wx-settings :is(button, .wx-button, select):hover { background-color: var(--btn-hover); }
@@ -327,9 +333,17 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-agent-of { display: block; font-size: 11px; }
 .wx-agent textarea, .wx-pickup > input { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; border: 1px solid #ddd; border-radius: 6px; padding: 5px 8px; }
 /* Text to copy (an agent's Setup prompt): a card with Copy at its top right. */
-.wx-copy-card { display: flex; flex-direction: column; border: 1px solid var(--field-line); border-radius: 10px; padding: 8px; }
-.wx-copy-card button { align-self: flex-end; padding: 3px 10px; font-size: 13px; }
-.wx-agent .wx-copy-card textarea { border: 0; padding: 6px 4px 0; background: none; color: inherit; resize: vertical; }
+/* An agent's setup: what to do, one plain button, then the prompt it copies. */
+.wx-agent-setup { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.wx-agent-setup > * { margin: 0; }
+.wx-agent-setup textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--field-line); border-radius: 10px; padding: 10px; background: none; color: inherit; resize: vertical; }
+.wx-agent-setup > .wx-heading { width: 100%; }
+.wx-settings button.wx-agent-copy { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 18px; font-weight: 600; }
+.wx-settings button:is(.wx-agent-copy, .wx-agent-add) { background: var(--solid-base); color: var(--on-solid); } .wx-settings button:is(.wx-agent-copy, .wx-agent-add):hover { background: var(--solid-hover); }
+.wx-app button.wx-agent-copy > span { background-color: currentColor; }
+.wx-agent-place-emoji { display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
+.wx-app .wx-agent-take-off { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--quiet); }
+.wx-app .wx-agent-take-off:hover { color: var(--fg-primary); background: var(--bg-raised, rgba(0,0,0,.06)); }
 /* Settings ▸ Agents and People: a row for each, and its page. */
 .wx-agents-item { min-height: 56px; box-sizing: border-box; padding: 8px 0; color: inherit; text-decoration: none; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .wx-agents-item > span:last-of-type { display: flex; flex-direction: column; min-width: 0; }
@@ -415,12 +429,11 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 4px; border-radius: 6px; background: rgba(0,0,0,.05); text-decoration: none; color: inherit; cursor: pointer; }
 .wx-icon-button:hover { background: rgba(0,0,0,.12); }
 .wx-star { border-radius: 6px; background: rgba(0,0,0,.04); min-width: 26px; height: 24px; }
-.wx-star:hover { background: rgba(0,0,0,.1); }
 .wx-task input[type=checkbox] { cursor: pointer; }
 .wx-tag:hover { text-decoration: underline; }
 @media (prefers-color-scheme: dark) {
   .wx-icon-button, .wx-star { background: rgba(255,255,255,.06); }
-  .wx-icon-button:hover, .wx-star:hover { background: rgba(255,255,255,.14); }
+  .wx-icon-button:hover { background: rgba(255,255,255,.14); }
 }
 
 .wx-inline-check { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 13px; }
@@ -508,9 +521,8 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-task input[type=checkbox]:checked { background: var(--solid-base) var(--tick) center / 100% no-repeat; }
 /* The star: a soft star, or the ribbon hanging from the top of the row. */
 .wx-app .wx-star { color: var(--fill-base); background: none; width: 38px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 0; }
-.wx-app .wx-star:hover { background: none; color: var(--fill-hover); }
 /* On a selected row an empty checkbox and star are a little stronger, to stand out as much. */
-.wx-app .wx-task:is(.wx-selected, .wx-multi) :is(input[type=checkbox], .wx-star) { --fill-base: var(--fill-on-selected); --fill-hover: var(--fill-hover-on-selected); }
+.wx-app .wx-task:is(.wx-selected, .wx-multi) :is(input[type=checkbox], .wx-star) { --fill-base: var(--fill-on-selected); }
 .wx-app .wx-task .wx-star.wx-on { align-self: flex-start; position: relative; }
 .wx-app .wx-star .wx-ribbon { position: absolute; left: auto; right: 2px; width: 24px; height: 39px; overflow: visible; }
 .wx-app .wx-star .wx-ribbon-star { stroke-width: .9885; }
@@ -895,7 +907,6 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-detail-star { position: sticky; top: 0; z-index: 4; flex: none; align-self: flex-end; display: block; width: 24px; height: 51px; margin: -12px 4px -39px 0; padding: 0; border: none; background: none; cursor: pointer; }
 .wx-app .wx-detail-star svg { position: absolute; display: block; overflow: visible; }
 .wx-app .wx-star-plain { top: 16px; left: 0; width: 24px; height: 24px; fill: var(--fill-base); stroke: var(--fill-base); stroke-width: 1.5; stroke-linejoin: round; transition: fill .12s, stroke .12s; }
-.wx-app .wx-detail-star:hover .wx-star-plain { fill: var(--fill-hover); stroke: var(--fill-hover); }
 .wx-app .wx-ribbon { top: 0; left: -2px; width: 26px; height: 51px; transform-origin: 50% 0; }
 .wx-app .wx-ribbon-cloth { fill: var(--ribbon); }
 .wx-app .wx-ribbon-star { fill: var(--on-ribbon); stroke: var(--on-ribbon); stroke-width: .9885; stroke-linejoin: round; transform-box: fill-box; transform-origin: center; }
@@ -957,7 +968,6 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-detail-head { position: relative; display: block; padding: 4px 40px 4px 38px; }
 .wx-app .wx-detail-head input[type=checkbox] { position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; margin: 0; border-radius: 5.83px; }
 .wx-app .wx-detail-head input[type=checkbox] { appearance: none; -webkit-appearance: none; border: none; background: var(--fill-base); cursor: pointer; }
-.wx-app .wx-detail-head input[type=checkbox]:hover { filter: brightness(.97); }
 .wx-app .wx-detail-head input[type=checkbox]:checked { background: var(--solid-base) var(--tick) center / 100% no-repeat; }
 .wx-app .wx-title-form { margin: 0; }
 .wx-app .wx-title-input { display: block; width: 100%; margin: 0; padding: 0; border: none; outline: none; resize: none; overflow: hidden; background: transparent; color: var(--fg-primary); font: inherit; font-size: 18px; line-height: 24px; font-weight: 700; caret-color: var(--link); }
@@ -1271,13 +1281,15 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-share-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wx-share-name .wx-quiet { font-size: 11px; margin-left: 4px; }
 .wx-share-note { margin: 6px 4px 0; font-size: 12px; color: var(--fg-secondary); }
-.wx-share-add, .wx-share-add-agent { display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; color: var(--fg-primary); font: inherit; cursor: pointer; flex: 1; text-align: left; }
+.wx-share-add { text-decoration: none; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; color: var(--fg-primary); font: inherit; cursor: pointer; flex: 1; text-align: left; }
 .wx-share-plus { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--bg-raised, rgba(0,0,0,.06)); color: var(--accent, var(--solid-base)); font-weight: 600; flex: none; }
 .wx-share-more { position: relative; }
 .wx-app .wx-share-more summary { height: 24px; min-width: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--fg-secondary); font-size: 16px; font-weight: 600; line-height: 1; }
 .wx-share-more summary::-webkit-details-marker { display: none; }
 .wx-app .wx-share-more summary:hover, .wx-app .wx-share-more[open] summary { background: var(--bg-raised, rgba(0,0,0,.06)); }
 .wx-share-more .wx-menu { position: absolute; right: 0; top: 28px; z-index: 6; min-width: 200px; padding: 6px; border-radius: 12px; background: var(--bg-raised, #fff); border: .5px solid var(--border-subtle, #ddd); box-shadow: 0 16px 40px rgba(0,0,0,.22); display: flex; flex-direction: column; }
+.wx-share-more .wx-menu a { display: flex; align-items: center; padding: 6px 8px; border-radius: 6px; color: var(--fg-primary); text-decoration: none; } .wx-share-more .wx-menu a:hover { background: var(--accent, #2a6df4); color: #fff; }
+.wx-share-agents { flex: 1; } .wx-app .wx-share-agents summary.wx-share-add { height: auto; padding: 0; font-size: inherit; font-weight: inherit; color: var(--fg-primary); list-style: none; } .wx-app .wx-share-agents summary.wx-share-add:hover, .wx-app .wx-share-agents[open] summary.wx-share-add { background: none; } .wx-share-agents .wx-menu { right: auto; left: 36px; }
 .wx-share-more .wx-menu button { display: flex; gap: 6px; align-items: center; background: none; border: 0; text-align: left; padding: 6px 8px; border-radius: 6px; font: inherit; color: var(--fg-primary); cursor: pointer; }
 .wx-share-more .wx-menu button:hover { background: var(--accent, #2a6df4); color: #fff; }
 .wx-share-more .wx-menu .wx-menu-danger { border-top: .5px solid var(--border-subtle, #ddd); border-radius: 0 0 6px 6px; margin-top: 4px; color: var(--fg-danger, #c62828); }
@@ -1452,6 +1464,22 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-pages[data-lists] > .wx-detail { flex: 0 0 var(--detail, 300px); scroll-snap-align: start; width: auto; height: auto; min-height: 0; padding: 0; background: none; }
 /* The pages that close, drawn where they were while they fade. */
 .wx-pages.wx-leaving { position: fixed; top: 0; left: 0; width: 0; height: 0; padding: 0; background: none; overflow: visible; pointer-events: none; }
+/* A list and its open to-do are 2 apart, with smaller corners where they face each other. */
+.wx-pages[data-at] > .wx-detail { margin-left: -14px; }
+.wx-pages[data-at] > .wx-detail .wx-card { border-radius: 8px 16px 16px 8px; }
+.wx-pages[data-at="0"] > main,
+.wx-pages[data-at="1"] > .wx-pane:nth-of-type(1),
+.wx-pages[data-at="2"] > .wx-pane:nth-of-type(2),
+.wx-pages[data-at="3"] > .wx-pane:nth-of-type(3),
+.wx-pages[data-at="4"] > .wx-pane:nth-of-type(4),
+.wx-pages[data-at="5"] > .wx-pane:nth-of-type(5),
+.wx-pages[data-at="6"] > .wx-pane:nth-of-type(6),
+.wx-pages[data-at="7"] > .wx-pane:nth-of-type(7),
+.wx-pages[data-at="8"] > .wx-pane:nth-of-type(8),
+.wx-pages[data-at="9"] > .wx-pane:nth-of-type(9),
+.wx-pages[data-at="10"] > .wx-pane:nth-of-type(10),
+.wx-pages[data-at="11"] > .wx-pane:nth-of-type(11) { border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+@media (prefers-reduced-motion: no-preference) { .wx-pages[data-lists] > .wx-main { transition: border-radius .3s; } }
 /* The open to-do goes after its list: the panes further on go after it. */
 .wx-pages[data-at] > .wx-detail { order: 1; }
 .wx-pages[data-at="0"] > .wx-pane:nth-of-type(n+1),
@@ -1597,7 +1625,6 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-row-meta:not(:has(> *)) { display: none; }
   .wx-app .wx-task > .wx-star { grid-column: 4; grid-row: 1 / span 2; width: 44px; height: 100%; min-height: 52px; }
   .wx-app .wx-star .wx-ribbon { right: 8px; top: 0; }
-  .wx-app .wx-star:hover { color: var(--fill-base); }
   /* The box is 20, its room 44 (what's round it is the padding, not painted). */
   .wx-app .wx-task > input[type=checkbox], .wx-app .wx-task > input[type=checkbox]:checked { width: 48px; height: 52px; padding: 16px 14px; border-radius: 22px; background-clip: content-box; background-origin: content-box; }
   .wx-app .wx-detail-head input[type=checkbox], .wx-app .wx-detail-head input[type=checkbox]:checked { left: -6px; top: -6px; width: 44px; height: 44px; padding: 12px; border-radius: 18px; background-clip: content-box; background-origin: content-box; }
@@ -1690,7 +1717,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-dialog .wx-dialog-close::after { content: ""; position: absolute; inset: -5px; }
   .wx-share-sheet .wx-dialog-close { position: absolute; }
   .wx-dialog button:not(.wx-dialog-close, .wx-act-link), .wx-share-sheet .wx-invite-link button, .wx-share-sheet .wx-share-foot button { min-height: 44px; }
-  .wx-app .wx-share-more summary { width: 44px; height: 44px; margin-right: -8px; }
+  .wx-app .wx-share-more:not(.wx-share-agents) summary { width: 44px; height: 44px; margin-right: -8px; }
+  .wx-app .wx-share-agents summary.wx-share-add { min-height: 44px; }
   .wx-share-more .wx-menu { top: 42px; }
   .wx-share-more .wx-menu button { font-size: 16px; }
   .wx-share-group > .wx-share-row { min-height: 52px; }
@@ -1741,6 +1769,9 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-settings :is(.wx-row, .wx-field) input:not([type=hidden], [type=checkbox], [type=radio], [type=file]) { flex: 1 1 150px; min-width: 0; }
   .wx-setting { flex-wrap: wrap; } .wx-setting-words { flex: 1 1 130px; } :root dialog.wx-settings select[name] { min-width: 0; height: 44px; } .wx-setting > select { max-width: 60%; }
   #your-data .wx-setting-words { flex-basis: 220px; } #activity .wx-row { min-height: 0; flex-wrap: nowrap; align-items: baseline; } .wx-import { grid-template-columns: minmax(0, 1fr); } .wx-import button { grid-column: 1; }
+  .wx-settings .wx-button.wx-phone-only { display: inline-flex; }
+  .wx-makers > span { flex-basis: 100%; }
+  .wx-settings .wx-tips { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wx-settings .wx-tip { font-size: 15px; }
   .wx-settings .wx-check { width: auto; min-height: 44px; }
   .wx-settings :is(input[type=checkbox], input[type=radio]):not(.wx-segmented input, .wx-agent-swatch input, .wx-switch) { width: 20px; height: 20px; }
   .wx-agent-swatch { padding: 8px; }

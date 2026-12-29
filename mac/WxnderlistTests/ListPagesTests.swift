@@ -135,6 +135,20 @@ import WxCore
         expectFresh("one left")
     }
 
+    /// How round a page's left and right corners are, by what they leave out at the top.
+    private func corners(_ view: NSView) throws -> [Int] {
+        let layer = try #require(view.layer)
+        guard let path = (layer.mask as? CAShapeLayer)?.path else { return [Int(layer.cornerRadius), Int(layer.cornerRadius)] }
+        #expect(path.boundingBox.size == view.frame.size)
+        // The first point along the diagonal that's inside: 0.293 of the radius in.
+        func radius(_ x: (CGFloat) -> CGFloat) -> Int {
+            let d = stride(from: CGFloat(0), to: 20, by: 0.05).first { path.contains(CGPoint(x: x($0), y: $0)) } ?? 20
+            return Int((d / 0.293).rounded())
+        }
+        let sides = [radius { $0 }, radius { view.frame.width - $0 }]
+        return sides.map { r in [5, 8, 16].min { abs($0 - r) < abs($1 - r) }! }
+    }
+
     @Test func detailsAreAPageBesideTheirList() async throws {
         let f = try await Fixture(width: 1400)
         defer { f.close() }
@@ -143,13 +157,15 @@ import WxCore
         #expect(f.pages.detailHost.isHidden)
         try await f.select("Pack", in: "Trip")
         var trip = try f.page("Trip").view.frame, home = try f.page("Home").view.frame, detail = f.pages.detailHost.frame
-        #expect(!f.pages.detailHost.isHidden && detail.minX == trip.maxX + 16 && home.minX == detail.maxX + 16)
+        #expect(!f.pages.detailHost.isHidden && detail.minX == trip.maxX + 2 && home.minX == detail.maxX + 16)
+        #expect(try corners(f.page("Trip").view) == [16, 8] && corners(f.pages.detailHost) == [8, 16] && corners(f.page("Home").view) == [16, 16])
         #expect(f.pages.activeDetail.titleField.stringValue == "Pack")
         // Another list's to-do: the first's isn't selected any more, and the page is beside that list.
         try await f.select("Dishes", in: "Home")
         #expect(f.model.selectedTaskIDs.isEmpty)
         trip = try f.page("Trip").view.frame; home = try f.page("Home").view.frame; detail = f.pages.detailHost.frame
-        #expect(home.minX == trip.maxX + 16 && detail.minX == home.maxX + 16)
+        #expect(home.minX == trip.maxX + 16 && detail.minX == home.maxX + 2)
+        #expect(try corners(f.page("Trip").view) == [16, 16] && corners(f.pages.detailHost) == [8, 16] && corners(f.page("Home").view) == [16, 8])
         #expect(f.pages.activeDetail.titleField.stringValue == "Dishes")
         #expect(f.pages.detailHost.subviews == [f.pages.activeDetail.view])
         // With its list the first and only one, they're in the window's pane.
@@ -327,7 +343,7 @@ import WxCore
         try await f.select("Milk", in: "Shop")
         f.pages.view.layoutSubtreeIfNeeded()
         let shop = try f.page("Shop").view.frame, detail = f.pages.detailHost.frame
-        #expect(shop.minX >= 16 && detail.minX == shop.maxX + 16 && detail.maxX <= 640 - 16)
+        #expect(shop.minX >= 16 && detail.minX == shop.maxX + 2 && detail.maxX <= 640 - 16)
     }
 
     @Test func aFolderOpensItsLists() async throws {
@@ -344,6 +360,27 @@ import WxCore
         #expect(f.pages.activeTasks === f.pages.tasks)
         f.model.goBack()
         #expect(f.open == ["Trip"])
+    }
+
+    /// Esc as the keyboard sends it: the open item, then a list each time, from the right, until there's one.
+    @Test func escClosesTheItemThenAListEachTime() async throws {
+        let f = try await Fixture()
+        defer { f.close() }
+        f.model.openAll(["Trip", "Home", "Shop", "Work"].map(f.place))
+        try await f.select("Milk", in: "Shop")
+        f.window.makeFirstResponder(try f.page("Work").table)
+        func esc() throws {
+            let keys = try #require(f.window.firstResponder as? TaskTableView, "the keys are nobody's")
+            keys.keyDown(with: try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: f.window.windowNumber, context: nil,
+                                                             characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)))
+        }
+        try esc()
+        #expect(f.open == ["Trip", "Home", "Shop", "Work"] && f.model.pages.allSatisfy(\.selectedTaskIDs.isEmpty))
+        for left in [["Trip", "Home", "Shop"], ["Trip", "Home"], ["Trip"], ["Trip"]] {
+            try esc()
+            #expect(f.open == left)
+            #expect(f.window.firstResponder === f.pages.activeTasks.table)
+        }
     }
 
     /// Option-Return in the command bar: a list, or an item with its list.

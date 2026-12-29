@@ -13,6 +13,8 @@ enum DetailLayout {
     /// Around the card: 12 top, right and bottom; 0 left (it follows the list).
     static let paneInset: CGFloat = 12
     static let cardRadius: CGFloat = 16
+    /// The corners where a list and its open to-do face each other (lists side by side): half as round.
+    static let cutRadius: CGFloat = cardRadius / 2
     /// Inside the card, all round.
     static let cardPadding: CGFloat = 12
 

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WxCore
 
 /// The window's middle: the open list filling it, or several lists side by side as cards (AppModel.pages),
@@ -67,6 +68,8 @@ final class ListPagesViewController: NSViewController {
         view = canvas
         canvas.controller = self
         detailHost.wantsLayer = true
+        detailHost.layer?.cornerCurve = .continuous
+        detailHost.layer?.masksToBounds = true
         detailHost.isHidden = true
         canvas.addSubview(detailHost)
         add(tasks)
@@ -110,9 +113,13 @@ final class ListPagesViewController: NSViewController {
         var frame: NSRect
         var card: CGFloat
         var alpha: CGFloat = 1
+        /// How much of a cut side each is (0 or 1, in between on the way): a list's right, its open to-do's left.
+        var cutLeft: CGFloat = 0
+        var cutRight: CGFloat = 0
 
         func toward(_ to: Pose, _ p: CGFloat) -> Pose {
-            Pose(frame: Self.mix(frame, to.frame, p), card: Self.mix(card, to.card, p), alpha: Self.mix(alpha, to.alpha, p))
+            Pose(frame: Self.mix(frame, to.frame, p), card: Self.mix(card, to.card, p), alpha: Self.mix(alpha, to.alpha, p),
+                 cutLeft: Self.mix(cutLeft, to.cutLeft, p), cutRight: Self.mix(cutRight, to.cutRight, p))
         }
         static func mix(_ a: CGFloat, _ b: CGFloat, _ p: CGFloat) -> CGFloat { p >= 1 ? b : a + (b - a) * p }
         static func mix(_ a: NSRect, _ b: NSRect, _ p: CGFloat) -> NSRect {
@@ -392,7 +399,12 @@ final class ListPagesViewController: NSViewController {
         let height = max(0, size.height - top - gap)
         let layout = layout(), scrolled = offset(layout)
         func pose(_ place: OpenListsLayout.Place) -> Pose { Pose(frame: NSRect(x: place.x - scrolled, y: top, width: max(0, place.width), height: height), card: 1) }
-        return (layout.lists.map(pose), layout.detail.map(pose), layout.detailCovers)
+        var pages = layout.lists.map(pose), detail = layout.detail.map(pose)
+        if let at = layout.detailAfter, !layout.detailCovers {
+            pages[at].cutRight = 1
+            detail?.cutLeft = 1
+        }
+        return (pages, detail, layout.detailCovers)
     }
 
     /// Puts everything where it is at this point of the move. Every step is laid out for its own width,
@@ -430,15 +442,38 @@ final class ListPagesViewController: NSViewController {
         let aligned = NSRect(x: x, y: y, width: frame.maxX.onPixel(scale) - x, height: frame.maxY.onPixel(scale) - y)
         if view.frame != aligned { view.frame = aligned }
         view.alphaValue = pose.alpha
-        view.layer?.cornerRadius = DetailLayout.cardRadius * pose.card
+        cuts[ObjectIdentifier(view)] = (pose.cutLeft, pose.cutRight)
+        let round = DetailLayout.cardRadius * pose.card, less = (DetailLayout.cardRadius - DetailLayout.cutRadius) * pose.card
+        guard let layer = view.layer else { return }
+        guard pose.cutLeft > 0 || pose.cutRight > 0 else {
+            layer.mask = nil
+            layer.cornerRadius = round
+            return
+        }
+        // A layer has one radius: with a cut side, a shape rounds the corners.
+        let left = round - less * pose.cutLeft, right = round - less * pose.cutRight
+        let mask = layer.mask as? CAShapeLayer ?? CAShapeLayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.path = UnevenRoundedRectangle(topLeadingRadius: left, bottomLeadingRadius: left, bottomTrailingRadius: right, topTrailingRadius: right, style: .continuous)
+            .path(in: CGRect(origin: .zero, size: aligned.size)).cgPath
+        if layer.mask !== mask { layer.mask = mask }
+        layer.cornerRadius = 0
+        CATransaction.commit()
     }
+    /// How cut each page is drawn now (where the next move starts from).
+    private var cuts: [ObjectIdentifier: (left: CGFloat, right: CGFloat)] = [:]
 
     private func pose(of page: TaskListViewController) -> Pose {
-        Pose(frame: page.view.frame, card: page.card, alpha: page.view.isHidden ? 0 : page.view.alphaValue)
+        let cut = cuts[ObjectIdentifier(page.view)] ?? (0, 0)
+        return Pose(frame: page.view.frame, card: page.card, alpha: page.view.isHidden ? 0 : page.view.alphaValue, cutLeft: cut.left, cutRight: cut.right)
     }
 
     private func detailPose() -> Pose? {
-        if detailInPages { return detailHost.isHidden ? nil : Pose(frame: detailHost.frame, card: 1, alpha: detailHost.alphaValue) }
+        if detailInPages {
+            let cut = cuts[ObjectIdentifier(detailHost)] ?? (0, 0)
+            return detailHost.isHidden ? nil : Pose(frame: detailHost.frame, card: 1, alpha: detailHost.alphaValue, cutLeft: cut.left, cutRight: cut.right)
+        }
         return paneCard?().map { Pose(frame: canvas.convert($0, from: nil), card: 1) }
     }
 
@@ -467,6 +502,11 @@ final class ListPagesViewController: NSViewController {
 
     @objc private func openListsChanged() {
         let open = Set(model.beside.map(ObjectIdentifier.init))
+        // The keys were in a list that closes, or in its open to-do: they go to the one in use.
+        let keys = view.window?.firstResponder as? NSView
+        let lost = beside.contains { id, page in
+            !open.contains(id) && [page.tasks.view, page.detail?.view].contains { $0.map { keys?.isDescendant(of: $0) == true } ?? false }
+        }
         for (id, closed) in beside where !open.contains(id) {
             beside[id] = nil
             if let detail = closed.detail {
@@ -493,6 +533,7 @@ final class ListPagesViewController: NSViewController {
         }
         for page in pages { page.drawChrome() }
         move()
+        if lost { view.window?.makeFirstResponder(activeTasks.table) }
     }
 
     @objc private func taskSelectionChanged(_ note: Notification) {
