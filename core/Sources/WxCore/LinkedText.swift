@@ -82,6 +82,18 @@ public struct LinkedText: Equatable, Sendable {
         return range.lowerBound + words.count + 1
     }
 
+    /// Puts "@Name " in place of what was typed to find it. Where the caret goes.
+    public mutating func write(_ name: String, at typing: Mention.Typing) -> Int {
+        let done = Mention.write(name, in: text, at: typing)
+        edit(to: done.text, caret: done.caret)
+        return done.caret
+    }
+
+    /// Puts a to-do in place of the "@…" typed to find it. Where the caret goes.
+    public mutating func put(_ taskID: String, title: String, at typing: Mention.Typing) -> Int {
+        put(taskID, title: title, at: typing.start..<(typing.start + 1 + typing.query.count))
+    }
+
     /// Turns the to-dos' links that stand there as an address (pasted) into their titles; one `title` doesn't know
     /// stays. Copied together, to-dos are "Title — address": those become the title once. The caret after it.
     @discardableResult

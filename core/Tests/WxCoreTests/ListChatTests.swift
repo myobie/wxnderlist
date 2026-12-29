@@ -300,12 +300,26 @@ struct ChatPaneTests {
             }
         }
         for c in try #require(bubbles["corners"]?.arrayValue) {
-            let corners = ChatBubbles.corners(width: number(c["width"]) ?? 0, above: number(c["above"]), below: number(c["below"]))
-            #expect([corners.nearTop, corners.nearBottom, corners.farTop, corners.farBottom] == (c["corners"]?.arrayValue ?? []).compactMap(number), "\(c["name"]?.stringValue ?? "")")
+            let wanted = (c["corners"]?.arrayValue ?? []).compactMap(number)
+            // The same corners are tight on every device, each in its own size (the cases are the Mac's).
+            for sizes in [ChatBubbles.mac, ChatBubbles.phone] {
+                let corners = ChatBubbles.corners(width: number(c["width"]) ?? 0, above: number(c["above"]), below: number(c["below"]), sizes)
+                #expect([corners.nearTop, corners.nearBottom, corners.farTop, corners.farBottom]
+                    == wanted.map { $0 == ChatBubbles.mac.corner ? sizes.corner : sizes.joinedCorner }, "\(c["name"]?.stringValue ?? "")")
+            }
         }
         for c in try #require(bubbles["max_width"]?.arrayValue).compactMap(\.arrayValue) {
             #expect(ChatBubbles.maxWidth(chat: number(c[0]) ?? 0) == number(c[1]))
         }
+    }
+
+    @Test func whereAChatScrollsByItself() throws {
+        for c in try #require(file["scroll"]?.arrayValue) {
+            let n = try #require(c["now"]?.arrayValue).compactMap { $0.intValue.map(Double.init) }
+            let now = ChatScroll(end: n[0], bottom: n[1], height: n[2])
+            #expect(now.move(follows: c["follows"]?.boolValue == true)?.rawValue == c["goes"]?.stringValue, "\(c["name"]?.stringValue ?? "")")
+        }
+        #expect(ChatScroll(end: 1000, bottom: 980, height: 600).isAtEnd && !ChatScroll(end: 1000, bottom: 940, height: 600).isAtEnd)
     }
 
     @Test func whoAndWhenAMessageWasWritten() {

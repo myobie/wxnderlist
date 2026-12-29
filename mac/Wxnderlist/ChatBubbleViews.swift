@@ -14,7 +14,7 @@ class ChatBubbleView: NSView {
     var fill: NSColor = .clear { didSet { needsDisplay = true } }
     /// The card's colour, around a face that's over the bubble.
     var ground: NSColor = .clear { didSet { needsDisplay = true } }
-    var corners = ChatBubbles.corners(width: 0, above: nil, below: nil) { didSet { if corners != oldValue { needsDisplay = true } } }
+    var corners = ChatBubbles.corners(width: 0, above: nil, below: nil, ChatBubbles.mac) { didSet { if corners != oldValue { needsDisplay = true } } }
     private(set) var face = ChatBubbles.face
     private var place: ChatBubbles.Place?
     /// What shows below it while its run is pointed at (nil: nothing does).
@@ -27,12 +27,12 @@ class ChatBubbleView: NSView {
 
     init(model: AppModel, isMine: Bool) {
         self.isMine = isMine
-        avatar = AvatarView(model: model, size: ChatBubbles.faceSize)
+        avatar = AvatarView(model: model, size: ChatBubbles.mac.faceSize)
         super.init(frame: .zero)
         addLayoutGuide(bubble)
         addSubview(avatar)
         bubbleWidth = bubble.widthAnchor.constraint(equalToConstant: 0)
-        bubbleSide = isMine ? bubble.trailingAnchor.constraint(equalTo: trailingAnchor) : bubble.leadingAnchor.constraint(equalTo: leadingAnchor, constant: face.indent)
+        bubbleSide = isMine ? bubble.trailingAnchor.constraint(equalTo: trailingAnchor) : bubble.leadingAnchor.constraint(equalTo: leadingAnchor, constant: face.indent(ChatBubbles.mac))
         NSLayoutConstraint.activate([
             bubbleWidth, bubbleSide,
             bubble.topAnchor.constraint(equalTo: topAnchor),
@@ -59,11 +59,11 @@ class ChatBubbleView: NSView {
         guard place != self.place || face != self.face else { return }
         self.place = place
         self.face = face
-        if !isMine { bubbleSide.constant = face.indent }
+        if !isMine { bubbleSide.constant = face.indent(ChatBubbles.mac) }
         avatar.isHidden = isMine || !face.isOn(place)
         NSLayoutConstraint.deactivate(faceY)
         faceY = [face == .beside ? avatar.bottomAnchor.constraint(equalTo: bottomAnchor)
-            : avatar.centerYAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.padY + DetailLayout.commentLine / 2)]
+            : avatar.centerYAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.mac.padY + DetailLayout.commentLine / 2)]
         NSLayoutConstraint.activate(faceY)
         needsDisplay = true
     }
@@ -165,9 +165,9 @@ final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
         textWidth = text.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             textWidth,
-            text.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: ChatBubbles.padX - Self.cellInset + inset.left),
-            text.topAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.padY),
-            text.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatBubbles.padY),
+            text.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: ChatBubbles.mac.padX - Self.cellInset + inset.left),
+            text.topAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.mac.padY),
+            text.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatBubbles.mac.padY),
         ])
     }
 
@@ -182,12 +182,12 @@ final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
     /// As wide as its longest line.
     override func fit(_ most: CGFloat) -> CGFloat {
         if let fitted, fitted.most == most { return fitted.width }
-        let room = most - 2 * ChatBubbles.padX
+        let room = most - 2 * ChatBubbles.mac.padX
         let longest = min(room, ceil(text.attributedStringValue.boundingRect(with: NSSize(width: room, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).width))
         let inset = text.alignmentRectInsets, frame = longest + 2 * Self.cellInset
         text.preferredMaxLayoutWidth = frame
         textWidth.constant = frame - inset.left - inset.right
-        let width = longest + 2 * ChatBubbles.padX
+        let width = longest + 2 * ChatBubbles.mac.padX
         fitted = (most, width)
         return width
     }
@@ -225,9 +225,9 @@ final class ChatStatusView: ChatBubbleView {
         stackWidth = stack.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             stackWidth,
-            stack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: ChatBubbles.padX),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.padY),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatBubbles.padY),
+            stack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: ChatBubbles.mac.padX),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.mac.padY),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatBubbles.mac.padY),
         ])
     }
 
@@ -269,7 +269,7 @@ final class ChatStatusView: ChatBubbleView {
     }
 
     override func fit(_ most: CGFloat) -> CGFloat {
-        let room = most - 2 * ChatBubbles.padX
+        let room = most - 2 * ChatBubbles.mac.padX
         var width = isWorking ? ChatDots.size.width : 0
         for l in [line, detail] where l.superview != nil {
             width = max(width, ceil(l.attributedStringValue.boundingRect(with: NSSize(width: room, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).width))
@@ -277,7 +277,7 @@ final class ChatStatusView: ChatBubbleView {
         width = min(room, max(width, start?.intrinsicContentSize.width ?? 0))
         for l in [line, detail] { l.preferredMaxLayoutWidth = width + 4 }
         stackWidth.constant = width
-        return width + 2 * ChatBubbles.padX
+        return width + 2 * ChatBubbles.mac.padX
     }
 }
 

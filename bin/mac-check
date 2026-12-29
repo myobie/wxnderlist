@@ -3216,6 +3216,18 @@ def detail_shots(prefix):
     return reports
 
 
+def check_comment_bubble_takes_its_click():
+    # The newest comment's bubble, over a page of pictures: a click on it goes to the comments. The picture
+    # scrolled under it doesn't open, and the page doesn't start writing (design feedback, Dec 29).
+    png = a_png(os.path.join(tempfile.mkdtemp(prefix="wx-bubble-"), "Swatch.png"), 320, 400)
+    r, _ = launch("bubble-click", lambda cli: "; ".join(["add:Paint", "wait:1500"] + [cli("attach", "Paint", png)] * 10 +
+                  [cli("comment", "add", "Paint", "The green one"), "wait:2500", "select:Paint", "wait:2500", "clickLatestComment", "wait:1200"]))
+    page = page_of(r)
+    expect(page["quick_look"] is None, f"a click on the bubble opened what's under it: {page['quick_look']}")
+    expect(r["detail_latest"]["bubble"] == [], "a click on the bubble didn't go to the comments")
+    expect(not page["page_writing"], "a click on the bubble started writing on the page")
+
+
 def check_detail_matches_latest():
     # The detail is where the design puts each piece (the card's coordinates, y down from its top;
     # the measures are DetailLayout's, the design's spec): the card 12 from the pane's top, right
@@ -3762,7 +3774,7 @@ SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu,
              check_click_to_deselect, check_comment_box_grows, check_comment_links,
              check_detail_page_empty, check_file_item_page, check_drag_picture_shows, check_drag_look_follows_the_place, check_list_holds_still_while_dragging, state_group_titles_stay_after_a_drag, check_list_drag_only_reorders, check_detail_page_format_bar, state_format_bar_here, check_detail_page_file_quick_look, check_detail_page_drops_fit, check_tiles_two_to_a_row, check_detail_page_writes_in_order, check_detail_page_saves_once_while_typing, check_detail_page_delete_and_undo,
              check_detail_page_backspace_selects_then_deletes, check_detail_page_paste_markdown, check_detail_page_edit_address, check_detail_page_right_click_delete, check_detail_page_typing_makes_blocks, check_detail_page_hint_on_the_caret_line, check_detail_page_empty_line_marks, check_detail_page_return_spacing, check_detail_page_subtask_at_once, check_detail_page_untitled_subtask_draws_at_once, check_detail_page_subtask_rows_drawn_whole, check_detail_page_subtasks_added_elsewhere, check_detail_page_subtask_box_pointer, check_detail_page_subtask_title_keeps_its_space, check_detail_page_slash_on_an_empty_page, check_detail_page_blank_line_before_a_list, check_detail_page_move_a_block, check_detail_page_end_places_what_is_above,
-             check_detail_page_leftovers, check_detail_page_write_around_an_attachment, check_file_download, check_undo_after_the_save, check_page_editing_rules, state_detail_page_from_another_device, check_detail_matches_latest,
+             check_detail_page_leftovers, check_detail_page_write_around_an_attachment, check_file_download, check_undo_after_the_save, check_page_editing_rules, state_detail_page_from_another_device, check_comment_bubble_takes_its_click, check_detail_matches_latest,
              check_try_without_an_account, check_new_account_is_asked_its_name,
              check_report_an_invitation, check_block_from_the_sidebar_and_activity, check_report_a_comment_and_a_person, check_report_needs_a_connection, check_diagnostic_report, check_activity_tears_off, check_completed_item_opens_from_elsewhere, check_quick_capture_previews_the_link, check_sent_comment_scrolls_into_view]
 
