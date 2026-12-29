@@ -32,6 +32,13 @@ public struct OpenLists<Place: Equatable & Sendable>: Equatable, Sendable {
         open.append(place)
     }
 
+    /// A new one right after another (nil: last). Does nothing when it's open already, or the row is full.
+    public mutating func insert(_ place: Place, after other: Place?) {
+        guard !open.contains(place), open.count < openListsMost else { return }
+        let at = other.flatMap(open.firstIndex).map { $0 + 1 } ?? open.count
+        open.insert(place, at: at)
+    }
+
     /// The last one open stays.
     public mutating func close(_ place: Place) {
         guard open.count > 1 else { return }
