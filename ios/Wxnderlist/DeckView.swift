@@ -301,7 +301,8 @@ private struct DeckSearch: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                if deck.query == CommandQuery(), deck.layout.searchHeight != height { deck.layout.searchHeight = height }
+                // The overview's: full search is wider, where large text may take fewer lines.
+                if deck.query == CommandQuery(), deck.depth <= 1, deck.layout.searchHeight != height { deck.layout.searchHeight = height }
             }
             if deck.showsResults {
                 CommandResults(sections: deck.query.sections(session, recent: recent), ground: swatch.bgRaised, run: run)
@@ -388,12 +389,12 @@ private struct SearchPlace: ViewModifier {
     func body(content: Content) -> some View {
         let deck = session.deck, layout = deck.layout, place = layout.search(depth: deck.depth)
         content
-            .frame(width: layout.cardWidth, height: place.height, alignment: .top)
+            .frame(width: place.width, height: place.height, alignment: .top)
             .background(session.swatch.bgRaised)
             .clipShape(RoundedRectangle(cornerRadius: ListDeck.radius, style: .continuous))
             .scaleEffect(place.scale)
             .opacity(place.opacity)
-            .offset(x: ListDeck.side - deck.sides.leading, y: layout.searchTop - deck.sides.top)
+            .offset(x: place.x - deck.sides.leading, y: layout.searchTop - deck.sides.top)
     }
 }
 

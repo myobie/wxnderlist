@@ -26,6 +26,8 @@ public struct ListDeck: Equatable, Sendable {
 
     /// At each side of a card.
     public static let side = 28.0
+    /// At each side of full search, as over it.
+    public static let searchSide = 8.0
     /// Between cards, and between Search and the cards.
     public static let gap = 12.0
     public static let radius = 26.0
@@ -78,15 +80,20 @@ public struct ListDeck: Equatable, Sendable {
     func top(_ depth: Double) -> Double { overviewTop + max(0, depth - 1) * (searchedTop - overviewTop) }
 
     public struct Search: Equatable, Sendable {
+        /// Its left edge on the screen. It's in the middle.
+        public var x: Double
+        public var width: Double
         public var height: Double
         public var opacity: Double
         public var scale: Double
     }
 
-    /// The Search card: fading and growing in behind the list, then down to the card as that makes way.
+    /// The Search card: fading and growing in behind the list, then down to the card as that makes way, and
+    /// wider.
     public func search(depth: Double) -> Search {
         let s = Self.shrunk(depth)
-        return Search(height: max(searchHeight, top(depth) - Self.gap - searchTop), opacity: s, scale: 0.94 + 0.06 * s)
+        let side = Self.side - (Self.side - Self.searchSide) * min(1, max(0, depth - 1))
+        return Search(x: side, width: max(1, width - 2 * side), height: max(searchHeight, top(depth) - Self.gap - searchTop), opacity: s, scale: 0.94 + 0.06 * s)
     }
 
     /// The dots' and the +'s, at the bottom: only in the overview.

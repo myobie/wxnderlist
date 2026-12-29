@@ -83,7 +83,7 @@ struct ListDeckTests {
         #expect(abs(card.scale * 402 - 346) < 0.001)
         #expect(card.top == 62 + 8 + 143 + 12)
         #expect(abs(deck.card(offset: 1, depth: 1).x - (28 + 346 + 12)) < 0.001)
-        #expect(deck.search(depth: 1) == .init(height: 143, opacity: 1, scale: 1))
+        #expect(deck.search(depth: 1) == .init(x: 28, width: 346, height: 143, opacity: 1, scale: 1))
         #expect(ListDeck.dots(depth: 1) == 1 && ListDeck.dots(depth: 0) == 0 && ListDeck.dots(depth: 2) == 0)
     }
 
@@ -101,6 +101,12 @@ struct ListDeckTests {
         #expect(deck.card(offset: 0, depth: 2).scale == deck.cardScale)
         let search = deck.search(depth: 2)
         #expect(deck.searchTop + search.height + 12 == 874 - 84)
+    }
+
+    /// It widens with the second pull, and stays in the middle.
+    @Test(arguments: [(0.5, 28.0), (1, 28), (1.5, 18), (2, 8), (2.2, 8)]) func searchWidens(depth: Double, side: Double) {
+        let search = deck.search(depth: depth)
+        #expect(search.x == side && search.x + search.width + side == 402)
     }
 
     /// What's under the finger stays under it, from the list to the overview and from there to search.
