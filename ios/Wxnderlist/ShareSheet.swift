@@ -17,6 +17,8 @@ struct ShareSheetView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .reportSheet(session, host: .sharing)
+        // An agent made here: what its page showed once (a token) goes with the sheet, as it does with Settings.
+        .onDisappear { if !session.showSettings { session.agentsPane = AgentsPaneModel() } }
         .presentationDetents([.medium, .large])
         // Opaque: at half height the system's glass shows the list behind it as a
         // blurry smudge behind the title and the rows.
@@ -33,7 +35,9 @@ struct ShareForm: View {
     @State private var link: InviteLink??
     @State private var linkProblem: String?
     @State private var linkBusy = false
-    /// Your agents (server data), for Add Agent and Invite People's suggestions.
+    /// New Agent… opened Add Agent, in this sheet.
+    @State private var makingAgent = false
+    /// Your agents (server data), for Add an Agent and Invite People's suggestions.
     @State private var agents: [Agent] = []
     @State private var confirming: ShareConfirmation?
     /// Who was just emailed an invitation (they had no account), said under the people (session state, like a toast).
@@ -71,7 +75,11 @@ struct ShareForm: View {
                 case .people:
                     NavigationLink { InvitePeopleForm(target: target, agents: agents, emailed: { emailed = $0 }) } label: { ShareAddLabel(title: "Invite People") }
                         .accessibilityIdentifier("invitePeople")
-                case .agents:
+                case .none:
+                    EmptyView()
+                }
+                // Your agents that aren't on it, and a new one (made in Settings ▸ Agents).
+                if sheet.addsAgents {
                     Menu {
                         ForEach(context.agentsToAdd) { a in
                             Button(a.name) {
@@ -79,9 +87,13 @@ struct ShareForm: View {
                                 session.perform { engine in try await ShareContext.addAgent(a.id, to: target, role: "editor", engine: engine) }
                             }
                         }
-                    } label: { ShareAddLabel(title: "Add Agent") }
-                case .none:
-                    EmptyView()
+                        Divider()
+                        Button("New Agent…") {
+                            session.agentsPane.session.add(to: AgentPlace(target: target, title: context.title))
+                            makingAgent = true
+                        }
+                    } label: { ShareAddLabel(title: "Add an Agent", icon: "hexagon") }
+                        .accessibilityIdentifier("addAgent")
                 }
             } header: {
                 Heading(sheet.heading)
@@ -115,6 +127,7 @@ struct ShareForm: View {
             }
         }
         .navigationTitle(sheet.title)
+        .navigationDestination(isPresented: $makingAgent) { AddAgentView(inSheet: true) }
         .navigationSubtitle(context.title)
         .navigationBarTitleDisplayMode(.inline)
         // The list or folder went away (deleted, or you were removed): nothing to show.
@@ -330,7 +343,7 @@ struct ShareContext {
         let members = (try? session.store.sharingMembers(folder.map { .folder($0.id) } ?? target)) ?? []
         let on = Set(members.map(\.userID))
         agentsToAdd = agents.filter { !on.contains($0.id) }
-        sheet = SharingSheet.make(me: session.me, subject: subject, members: members, hasAgentsToAdd: !agentsToAdd.isEmpty,
+        sheet = SharingSheet.make(me: session.me, subject: subject, members: members,
                                   hasLink: hasLink, throughFolder: folder != nil)
     }
 
@@ -368,10 +381,11 @@ struct SharePersonLabel: View {
 /// The + row after the people: a + where the pictures are.
 struct ShareAddLabel: View {
     let title: LocalizedStringKey
+    var icon = "plus"
 
     var body: some View {
         HStack(spacing: 12) {
-            WxImage("plus", size: .iconSmall)
+            WxImage(icon, size: .iconSmall)
                 .foregroundStyle(.tint)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Color(.tertiarySystemFill)))

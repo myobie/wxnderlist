@@ -13,7 +13,7 @@ defmodule Wx.SharingSheetTest do
       end
 
     Wx.SharingSheet.make(c["me"], String.to_existing_atom(c["subject"]), members,
-      has_agents_to_add: c["has_agents_to_add"] || false, has_link: c["has_link"] || false, through_folder: c["through_folder"] || false)
+      has_link: c["has_link"] || false, through_folder: c["through_folder"] || false)
   end
 
   for c <- @fixture["cases"] do
@@ -24,6 +24,7 @@ defmodule Wx.SharingSheetTest do
       assert s.title == e["title"]
       assert s.heading == e["heading"]
       assert Atom.to_string(s.adding) == e["adding"]
+      assert s.agents == e["agents"]
       assert s.note == e["note"]
       assert s.manages_link == e["manages_link"]
       assert s.through_folder == e["through_folder"]

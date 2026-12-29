@@ -1,0 +1,14 @@
+{
+  "title": "Set up Claude",
+  "note": "Copy this prompt and paste it into your coding agent (Claude Code, Codex, or any agent that can run commands). It sets itself up and asks you to allow it in your browser.",
+  "next": "Next you get a prompt that sets it up, and choose the lists it works on.",
+  "copy": "Copy Setup Prompt",
+  "places": "Lists and folders",
+  "places_note": "It sees only the lists and folders you add it to. Then assign it a to-do, or mention it in a comment.",
+  "nowhere": "Not on any lists yet. Add it to one so it has something to work on.",
+  "add_place": "Add to a List or Folder",
+  "nothing_to_add": "It's on every list you can add it to",
+  "add_to_list": "Add Claude to “Trip”? It can see and edit everything in this list.",
+  "add_to_folder": "Add Claude to “Work”? It can see and edit every list in this folder.",
+  "take_off": "Remove Claude from “Trip”? It can't see it any more."
+}

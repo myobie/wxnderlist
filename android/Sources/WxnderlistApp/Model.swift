@@ -1168,7 +1168,7 @@ enum Place: Hashable {
 
     /// What the sharing sheet shows (WxCore SharingSheet, the same rule as every client).
     /// A list in a shared folder shows the folder's people, read-only.
-    func sharingSheet(_ target: InviteTarget, hasLink: Bool, hasAgentsToAdd: Bool = false) -> SharingSheet {
+    func sharingSheet(_ target: InviteTarget, hasLink: Bool) -> SharingSheet {
         _ = version
         var members = target
         var throughFolder = false
@@ -1177,7 +1177,7 @@ enum Place: Hashable {
             throughFolder = true
         }
         return SharingSheet.make(me: me, subject: target.isFolder ? .folder : .list,
-                                 members: (try? store.sharingMembers(members)) ?? [], hasAgentsToAdd: hasAgentsToAdd, hasLink: hasLink, throughFolder: throughFolder)
+                                 members: (try? store.sharingMembers(members)) ?? [], hasLink: hasLink, throughFolder: throughFolder)
     }
 
     func setRole(_ membershipID: String, _ role: String, folder: Bool) {

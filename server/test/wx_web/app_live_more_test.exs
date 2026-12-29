@@ -391,6 +391,24 @@ defmodule WxWeb.AppLiveMoreTest do
     assert %{"lists" => _, "tasks" => _} = json_response(conn, 200)
   end
 
+  test "agents: the share panel adds one of yours; a new one is made, and its page asks to add it to that list", %{ann: ann, list: list} do
+    {:ok, agent} = Wx.Agents.create_identity(ann, "Helper", nil)
+    {:ok, view, _} = live(sign_in(build_conn(), ann), "/app/lists/#{list.id}")
+    render_click(view, "open_sharing", %{})
+    view |> element("#add-agent-list button", "Helper") |> render_click()
+    assert Repo.get_by!(Wx.ListMembership, list_id: list.id, user_id: agent.id).status == "accepted"
+    refute has_element?(view, "#add-agent-list button", "Helper")
+
+    view |> element("#add-agent-list a", "New agent…") |> render_click()
+    assert_patch(view, "/app/settings/agents/new?to=list:#{list.id}")
+    view |> form("#add-agent-form", %{"name" => "Garden"}) |> render_submit()
+    [garden] = Enum.filter(Wx.Agents.list(ann), &(&1.name == "Garden"))
+    assert_patch(view, "/app/settings/agents/#{garden.id}")
+    refute Repo.get_by(Wx.ListMembership, list_id: list.id, user_id: garden.id)
+    view |> element("#agent-confirm-place-#{garden.id} button", "Add") |> render_click()
+    assert Repo.get_by!(Wx.ListMembership, list_id: list.id, user_id: garden.id).status == "accepted"
+  end
+
   test "agents: an agent made in settings can be added to a list from the share panel", %{conn: conn, ann: ann, list: list} do
     _ = conn
     {:ok, agent} = Wx.Agents.create_identity(ann, "Helper", nil)

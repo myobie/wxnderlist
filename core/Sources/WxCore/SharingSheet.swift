@@ -7,7 +7,7 @@ import GRDB
 /// server's `Wx.SharingSheet` (the web's sheet) passes the same ones.
 ///
 /// The sheet has two groups: the people (everyone on it, agents and waiting
-/// invitations too, then Invite People) and the link (owners and admins only).
+/// invitations too, then Invite People and Add an Agent) and the link (owners and admins only).
 /// Its bottom bar has Stop Sharing… for an owner, Leave… for anyone else.
 public struct SharingSheet: Equatable, Sendable {
     public enum Subject: String, Equatable, Sendable { case list, folder }
@@ -51,9 +51,8 @@ public struct SharingSheet: Equatable, Sendable {
         public var hasMenu: Bool { !roles.isEmpty || removable }
     }
 
-    /// The row after the people: Invite People (by email and your agents), Add Agent
-    /// (only your agents: you may edit but not invite), or nothing.
-    public enum Adding: String, Equatable, Sendable { case people, agents, none }
+    /// The row after the people: Invite People (by email and your agents), or nothing.
+    public enum Adding: String, Equatable, Sendable { case people, none }
 
     /// The bottom bar's red button.
     public enum Ending: Equatable, Sendable {
@@ -68,6 +67,8 @@ public struct SharingSheet: Equatable, Sendable {
     public var heading: String
     public var rows: [Row]
     public var adding: Adding
+    /// Then Add an Agent: anyone who can edit may add their own (its menu has yours that aren't on it, and New Agent…).
+    public var addsAgents: Bool
     /// Under the people, for someone who can't invite: "Only Sam can invite people."
     public var note: String?
     /// The roles I may invite people with, most access first (Invite People's "They Can").
@@ -83,10 +84,9 @@ public struct SharingSheet: Equatable, Sendable {
 
     /// The sheet for `me`, from the list's (or folder's) members.
     ///
-    /// - `hasAgentsToAdd`: I have agents that aren't on it yet (Add Agent needs one).
     /// - `hasLink`: a live invite link (Stop Sharing also turns it off).
     /// - `throughFolder`: a list in a shared folder; `members` are the folder's, shown read-only.
-    public static func make(me: String, subject: Subject, members: [Member], hasAgentsToAdd: Bool = false,
+    public static func make(me: String, subject: Subject, members: [Member],
                             hasLink: Bool = false, throughFolder: Bool = false) -> SharingSheet {
         let live = members
         let mine = live.first { $0.userID == me }
@@ -106,7 +106,9 @@ public struct SharingSheet: Equatable, Sendable {
             // A role I can't give (an admin looking at another admin's agent) still shows checked.
             if !roles.isEmpty && !roles.contains(m.role) { roles.insert(m.role, at: 0) }
             return Row(id: m.id, userID: m.userID, name: m.name, detail: detail(m, me: me), role: m.role, isMe: isMe,
-                       isAgent: m.isAgent, isPending: !m.accepted, roles: roles, removable: mayManage)
+                       isAgent: m.isAgent, isPending: !m.accepted, roles: roles,
+                       // Your own agent is yours to take off, whatever your role.
+                       removable: mayManage || (myRole != nil && !throughFolder && m.isAgent && m.agentOwnerID == me))
         }
 
         let others = live.contains { $0.userID != me }
@@ -116,13 +118,14 @@ public struct SharingSheet: Equatable, Sendable {
             return .leave(membershipID: mine.id)
         }()
 
-        let adding: Adding = canInvite ? .people : (canAddAgent && hasAgentsToAdd ? .agents : .none)
+        let adding: Adding = canInvite ? .people : .none
         return SharingSheet(
             subject: subject,
             title: canInvite || canManage ? "Share" : "Sharing",
             heading: rows.count <= 1 && rows.first?.isMe != false ? "Only You" : "\(rows.count) People",
             rows: rows,
             adding: adding,
+            addsAgents: canAddAgent,
             note: canInvite || throughFolder || myRole == nil ? nil : whoInvites(live, me: me),
             grantable: canInvite ? grantable : [],
             managesLink: canManage,

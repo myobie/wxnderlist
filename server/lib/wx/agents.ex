@@ -249,6 +249,41 @@ defmodule Wx.Agents do
     User |> where([u], u.owner_id == ^owner.id and u.kind == "agent" and is_nil(u.deleted_at)) |> order_by(:id) |> Repo.all()
   end
 
+  @doc """
+  The shared folders and lists one of your agents is on (`on`) and could be added to (`free`), as the
+  apps' `Store.places`: folders first, each by name; a list in a shared folder is the folder's, your
+  Inbox is only yours, and adding takes the right to edit. Only what you can open.
+  """
+  def places(%User{} = owner, agent_id) do
+    folders =
+      Repo.all(
+        from f in Wx.SharedFolder,
+          join: m in Wx.FolderMembership,
+          on: m.shared_folder_id == f.id and m.user_id == ^owner.id and m.status == "accepted" and is_nil(m.deleted_at),
+          left_join: a in Wx.FolderMembership,
+          on: a.shared_folder_id == f.id and a.user_id == ^agent_id and is_nil(a.deleted_at),
+          where: is_nil(f.deleted_at),
+          select: %{kind: "folder", id: f.id, title: f.title, me: m, membership: a}
+      )
+
+    lists =
+      Repo.all(
+        from l in Wx.List,
+          join: m in Wx.ListMembership,
+          on: m.list_id == l.id and m.user_id == ^owner.id and m.status == "accepted" and is_nil(m.deleted_at),
+          left_join: a in Wx.ListMembership,
+          on: a.list_id == l.id and a.user_id == ^agent_id and is_nil(a.deleted_at),
+          where: is_nil(l.deleted_at) and not l.is_inbox and is_nil(l.shared_folder_id),
+          select: %{kind: "list", id: l.id, title: l.title, me: m, membership: a}
+      )
+
+    [folders, lists]
+    |> Enum.flat_map(fn places -> Enum.sort_by(places, &{&1.title |> Wx.ListTitle.split() |> elem(1) |> String.downcase(), &1.id}) end)
+    |> Enum.filter(&(&1.membership || Wx.Permissions.can?(&1.me, :write_tasks)))
+    |> Enum.split_with(& &1.membership)
+    |> then(fn {on, free} -> %{on: on, free: free} end)
+  end
+
   @doc "The person an agent works for, or nil."
   def person(%User{kind: "agent", owner_id: id}) when is_binary(id),
     do: Repo.one(from u in User, where: u.id == ^id and u.kind == "person" and is_nil(u.deleted_at))

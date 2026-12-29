@@ -54,20 +54,33 @@ defmodule WxWeb.SettingsAgentsTest do
     end
   end
 
-  test "Add Agent: a name and where it works, then its page with the setup prompt open", %{conn: conn} do
+  test "an agent's page says the same as in the apps (fixtures/agent-page.json)" do
+    import WxWeb.AgentsPane, only: [words_for: 1, words_for: 2, words_for: 3]
+    w = "../fixtures/agent-page.json" |> File.read!() |> Jason.decode!()
+    {list, folder} = {%{kind: "list", title: "Trip"}, %{kind: "folder", title: "Work"}}
+
+    assert w == %{
+             "title" => words_for(:title, "Claude"), "note" => words_for(:note), "next" => words_for(:next), "copy" => words_for(:copy),
+             "places" => words_for(:places), "places_note" => words_for(:places_note), "nowhere" => words_for(:nowhere),
+             "add_place" => words_for(:add_place), "nothing_to_add" => words_for(:nothing_to_add),
+             "add_to_list" => words_for(:add, "Claude", list), "add_to_folder" => words_for(:add, "Claude", folder),
+             "take_off" => words_for(:take_off, "Claude", list)
+           }
+  end
+
+  test "Add Agent: a name, then its page with the setup prompt first", %{conn: conn} do
     ann = user!("ann")
-    folder = Wx.UUIDv7.generate()
-    {:ok, _} = Wx.Web.api(ann, "POST", "shared_folders", %{"id" => folder, "membership_id" => Wx.UUIDv7.generate(), "title" => "Work"})
     {:ok, view, _} = live(sign_in(conn, ann), "/app/settings/agents/new")
-    view |> form("#add-agent-form", %{"name" => "Garden", "folders" => [folder]}) |> render_submit()
+    view |> form("#add-agent-form", %{"name" => "Garden"}) |> render_submit()
     [agent] = Wx.Agents.list(ann)
     assert agent.name == "Garden"
     assert_patch(view, "/app/settings/agents/#{agent.id}")
-    assert has_element?(view, "#agent-setup-#{agent.id}[open]")
+    assert has_element?(view, "#agent-copy-#{agent.id}", "Copy Setup Prompt")
     prompt = view |> element("#agent-watch-prompt-#{agent.id}") |> render()
     assert prompt =~ "--agent #{agent.id} --server http://www.example.com`" and not (prompt =~ "--token")
     assert has_element?(view, "#nav-agents.wx-on")
-    assert detail(view) =~ "Work"
+    # It's on nothing yet, and there's nothing to add it to.
+    assert has_element?(view, "#agent-nowhere-#{agent.id}") and has_element?(view, "#agent-add-place-#{agent.id} select[disabled]")
   end
 
   test "both groups list what's there; a connected app can go read only, or be disconnected", %{conn: conn} do
@@ -99,7 +112,7 @@ defmodule WxWeb.SettingsAgentsTest do
     assert_patch(view, "/app/settings/agents")
   end
 
-  test "an agent: rename, whose work, its folders ticked and unticked, a token under Setup prompt, revoke, delete", %{conn: conn} do
+  test "an agent: rename, whose work, its lists and folders added and taken off, a token, revoke, delete", %{conn: conn} do
     ann = user!("ann")
     conn = sign_in(conn, ann)
     folder = Wx.UUIDv7.generate()
@@ -109,19 +122,42 @@ defmodule WxWeb.SettingsAgentsTest do
     # The list of agents, open in another window.
     {:ok, list, _} = live(conn, "/app/settings/agents")
     assert has_element?(list, "#nav-agent-#{agent.id}", "Not used yet")
-    refute has_element?(view, "#agent-setup-#{agent.id}[open]")
+    # Its setup prompt is there however old it is.
+    assert has_element?(view, "#agent-copy-#{agent.id}")
 
-    # Its folders are switches: on, it's in Work; off, it's out again.
-    view |> element("#agent-folder-#{agent.id}-#{folder} input") |> render_click()
-    assert has_element?(view, "#agent-folder-#{agent.id}-#{folder} input[checked]")
-    view |> element("#agent-folder-#{agent.id}-#{folder} input") |> render_click()
-    refute has_element?(view, "#agent-folder-#{agent.id}-#{folder} input[checked]")
+    # Its lists and folders: one picked asks in place, then it's on it; its × asks too, then it's off.
+    trip = Wx.Web.new_id()
+    {:ok, _} = Wx.Web.api(ann, "POST", "lists", %{"id" => trip, "membership_id" => Wx.Web.new_id(), "title" => "✈️ Trip"})
+    send(view.pid, {:wx_change, %{}})
 
-    # It can't sign in? A token, shown in place under Setup prompt.
+    for {kind, id, words} <- [{"folder", folder, "every list in this folder"}, {"list", trip, "everything in this list"}] do
+      row = "#agent-place-#{agent.id}-#{id}"
+      refute has_element?(view, row)
+      view |> element("#agent-add-place-#{agent.id}") |> render_change(%{"agent" => agent.id, "place" => "#{kind}:#{id}"})
+      assert has_element?(view, "#agent-confirm-place-#{agent.id}", words)
+      # Cancel changes nothing.
+      view |> element("#agent-confirm-place-#{agent.id} button", "Cancel") |> render_click()
+      refute has_element?(view, row) or has_element?(view, "#agent-confirm-place-#{agent.id}")
+      view |> element("#agent-add-place-#{agent.id}") |> render_change(%{"agent" => agent.id, "place" => "#{kind}:#{id}"})
+      view |> element("#agent-confirm-place-#{agent.id} button", "Add") |> render_click()
+      assert has_element?(view, row) and not has_element?(view, "#agent-add-place-#{agent.id} option[value='#{kind}:#{id}']")
+    end
+
+    assert Enum.map(Wx.Agents.places(ann, agent.id).on, & &1.title) == ["Work", "✈️ Trip"]
+
+    for id <- [folder, trip] do
+      view |> element("#agent-place-#{agent.id}-#{id} button") |> render_click()
+      assert has_element?(view, "#agent-confirm-place-#{agent.id}", "It can't see it any more.")
+      view |> element("#agent-confirm-place-#{agent.id} button", "Remove") |> render_click()
+      refute has_element?(view, "#agent-place-#{agent.id}-#{id}")
+    end
+
+    assert Wx.Agents.places(ann, agent.id).on == []
+
+    # It can't sign in? A token, shown in place under the prompt.
     view |> element("#agent-new-token-#{agent.id}") |> render_click()
     [token] = Regex.run(~r{value="([^"]+)"}, view |> element("#agent-token-value-#{agent.id}") |> render(), capture: :all_but_first)
     assert Wx.Accounts.user_for_token(token).id == agent.id
-    assert has_element?(view, "#agent-setup-#{agent.id}[open]")
     refute detail(view) =~ "agent-new-url"
 
     render_submit(pane(view), "rename_agent", %{"agent" => agent.id, "name" => "Garden"})

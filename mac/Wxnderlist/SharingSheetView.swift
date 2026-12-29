@@ -212,7 +212,7 @@ extension NSHostingView: DumpDescribed, DumpLeaf where Content == SharingSheetVi
         }
         titleChanged(target.windowTitle)
         let members = (try? model.store.sharingMembers(membersTarget)) ?? []
-        let made = SharingSheet.make(me: model.me, subject: target.subject, members: members, hasAgentsToAdd: !agentsToAdd(members).isEmpty,
+        let made = SharingSheet.make(me: model.me, subject: target.subject, members: members,
                                      hasLink: (link ?? nil) != nil, throughFolder: folder != nil && target.subject == .list)
         // Became an owner or admin while open: the link is theirs to see now.
         if made.managesLink && !sheet.managesLink && link == nil { DispatchQueue.main.async { self.loadLink() } }
@@ -361,6 +361,14 @@ extension NSHostingView: DumpDescribed, DumpLeaf where Content == SharingSheetVi
         model.perform { engine in try await engine.stopSharing(target) }
     }
 
+    /// Settings ▸ Agents, ready for a new one's name.
+    func newAgent() {
+        let place = AgentPlace(target: target.inviteTarget, title: target.title)
+        close()
+        SettingsWindowController.show(model: model)
+        SettingsWindowController.shared?.addAgent(to: place)
+    }
+
     func addAgent(_ id: String, role: String = "editor") {
         let target = target.inviteTarget
         model.perform { engine in
@@ -421,9 +429,9 @@ extension NSHostingView: DumpDescribed, DumpLeaf where Content == SharingSheetVi
         }
         switch sheet.adding {
         case .people: lines.append("row \"Invite People\"")
-        case .agents: lines.append("row \"Add Agent\"")
         case .none: break
         }
+        if sheet.addsAgents { lines.append("row \"Add an Agent\"") }
         if let note = sheet.note { lines.append("note \"\(note)\"") }
         if sheet.managesLink {
             switch link {
@@ -536,7 +544,7 @@ struct SharingSheetView: View {
         var h: CGFloat = 56 + 63 + 24  // header, bottom bar, the Form's margins
         if sheet.throughFolder { h += 48 + 16 }
         // A person is 51 points (a 26-point picture with the Form's row insets), a picker row 39.
-        h += 32 + CGFloat(sheet.rows.count + (sheet.adding == .none ? 0 : 1)) * 51 + 16
+        h += 32 + CGFloat(sheet.rows.count + (sheet.adding == .none ? 0 : 1) + (sheet.addsAgents ? 1 : 0)) * 51 + 16
         if sheet.note != nil { h += 22 }
         if state.emailed != nil { h += 36 }
         if !state.waiting.isEmpty { h += 32 + CGFloat(state.waiting.count) * 39 + 16 }
@@ -549,12 +557,16 @@ struct SharingSheetView: View {
         case .people:
             Button { state.inviting = true } label: { AddRowLabel(title: String(localized: "Invite People")) }
                 .buttonStyle(.plain)
-        case .agents:
+        case .none: EmptyView()
+        }
+        // Your agents that aren't on it, and a new one (made in Settings ▸ Agents).
+        if sheet.addsAgents {
             Menu {
                 ForEach(state.agentsToAdd) { a in Button(a.name) { state.addAgent(a.id) } }
-            } label: { AddRowLabel(title: String(localized: "Add Agent")) }
+                if !state.agentsToAdd.isEmpty { Divider() }
+                Button(String(localized: "New Agent…")) { state.newAgent() }
+            } label: { AddRowLabel(title: String(localized: "Add an Agent"), icon: "hexagon") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        case .none: EmptyView()
         }
     }
 
@@ -718,9 +730,10 @@ extension SharingSheet.Row {
 /// The + row after the people (Invite People, Add Agent): a + where the pictures are.
 struct AddRowLabel: View {
     let title: String
+    var icon = "plus"
     var body: some View {
         HStack(spacing: 10) {
-            Image(icon: "plus")
+            Image(icon: icon)
                 .foregroundStyle(.tint)
                 .frame(width: 26, height: 26)
                 .background(Circle().fill(.quaternary))

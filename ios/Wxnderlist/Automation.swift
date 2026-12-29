@@ -315,13 +315,20 @@ enum Automation {
                 }
             case "agents-pane":
                 // Settings ▸ Agents through the pane's own model (what its buttons call):
-                // add=Claude (Add Agent), new-token, copy-watch, delete, confirm-delete, cancel.
+                // add=Claude (Add Agent), new-token, copy-watch, place=Trip, confirm-place, delete, confirm-delete, cancel.
                 let pane = session.agentsPane
                 let current = { (try? await engine.agents(server: session.account.server))?.first { $0.id == pane.lastAgentID } }
                 switch target {
                 case "add": await pane.make(["claude": "Claude", "chatgpt": "ChatGPT"][value] ?? value, session)
                 case "new-token": if let a = await current() { await pane.newToken(a, session) }
                 case "copy-watch": if let a = await current() { pane.copyPrompt(a.codePrompt ?? "", "Copied the prompt.", a.id) }
+                case "place":
+                    // Asks about a list or folder, by its title (its ×, or one from +); confirm-place answers.
+                    if let id = pane.lastAgentID {
+                        if let p = ((try? session.store.places(ofAgent: id, me: session.me)) ?? []).first(where: { $0.title == value }) { pane.session.ask(.takeOff(p), id) }
+                        else if let p = ((try? session.store.placesToAdd(agent: id, me: session.me)) ?? []).first(where: { $0.title == value }) { pane.session.ask(.addTo(p), id) }
+                    }
+                case "confirm-place": if let a = await current() { await pane.changePlace(a, session) }
                 case "delete": if let id = pane.lastAgentID { pane.session.ask(.delete, id) }
                 case "confirm-delete": if let a = await current() { _ = await pane.delete(a, session) }
                 case "cancel": if let id = pane.lastAgentID { pane.session.cancel(id) }
@@ -782,10 +789,17 @@ enum Automation {
                 let id = pane.lastAgentID ?? ""
                 let shown = pane.session.shown(id)
                 return .object([
-                    "setup_open": .bool(pane.session.isOpen(.setup, id)),
+                    "places": .array(((try? session.store.places(ofAgent: id, me: session.me)) ?? []).map { .string($0.title) }),
                     "token_shown": .bool(shown.token?.isEmpty == false),
                     "copied": .string(shown.copied ?? ""),
-                    "confirm": .string(pane.session.confirming(id) == .delete ? "delete" : ""),
+                    "confirm": .string({
+                        switch pane.session.confirming(id) {
+                        case .delete?: "delete"
+                        case .addTo(let p)?: "add " + p.title
+                        case .takeOff(let p)?: "remove " + p.title
+                        default: ""
+                        }
+                    }()),
                     "errors": .array(AgentsPaneSession.Control.allCases.compactMap { pane.session.error($0, $0 == .add ? "" : id) }.map(JSONValue.string)),
                     "clipboard": .string((UIPasteboard.general.string ?? "")
                         .replacing(/--token [^\s`]+/, with: "--token <token>").replacing(/\/mcp\/[A-Za-z0-9_-]+/, with: "/mcp/<secret>")),
