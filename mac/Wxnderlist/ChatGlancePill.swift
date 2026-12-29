@@ -92,8 +92,11 @@ final class ChatGlancePill: NSView {
         var wanted = small
         let opens = glance.words != nil && room >= Self.least
         if let words = glance.words, opens {
+            // (Its own line break, or the words stop without a "…".)
+            let line = NSMutableParagraphStyle()
+            line.lineBreakMode = .byTruncatingTail
             label.attributedStringValue = NSAttributedString(string: words, attributes: [
-                .font: palette.font(13), .foregroundColor: glance.isStatus ? palette.fgSecondary : palette.fgPrimary])
+                .paragraphStyle: line, .font: palette.font(13), .foregroundColor: glance.isStatus ? palette.fgSecondary : palette.fgPrimary])
             // (A text field keeps 2 points either side of its text.)
             let text = ceil(label.attributedStringValue.size().width) + 4
             wanted = min(6 + 20 + 8 + text + (glance.unread > 0 ? 8 + badgeWidth.constant + 6 : 13), Self.most, room)
@@ -222,6 +225,7 @@ extension TaskListViewController {
         addIcon.toolTip = writes ? label : String(localized: "Add a page, photo, scan or file")
         addIcon.action = writes ? #selector(writeToDo(_:)) : #selector(showAddMenu(_:))
         sendButton.isHidden = !writes || addField.isHidden || addField.stringValue.allSatisfy(\.isWhitespace)
+        fieldToSend.isActive = !sendButton.isHidden
         sendButton.attributedTitle = NSAttributedString(string: String(localized: "Send"), attributes: [.foregroundColor: palette.buttons, .font: palette.font(13, .semibold)])
         micButton.isHidden = addField.isHidden || !sendButton.isHidden
         addField.names = writes ? messageList.flatMap { try? model.store.mentionNames(inList: $0, me: model.me) } ?? [] : []

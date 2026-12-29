@@ -390,14 +390,15 @@ import Testing
         let pill = tasks.glancePill
         #expect(!pill.isHidden && pill.glance?.words == "I have the keys and a map" && pill.badge.stringValue == "1")
         let open = pill.width.constant
+        #expect((pill.label.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode == .byTruncatingTail)
         tasks.drawGlance(now: Date().addingTimeInterval(9))
-        #expect(pill.glance?.words == nil && pill.width.constant < open && pill.width.constant == 68)
+        #expect(pill.glance?.words == nil && pill.width.constant < open && pill.width.constant == 60)
         tasks.glancePointed = true
         tasks.drawGlance(now: Date().addingTimeInterval(9))
         #expect(pill.width.constant == open)
         // No room beside a long name: it stays small.
         pill.draw(pill.glance, listID: list, room: 100, palette: model.palette, animated: false)
-        #expect(pill.width.constant == 68)
+        #expect(pill.width.constant == 60)
         pill.onClick?()
         await turn()
         #expect(model.openChat == list && pill.isHidden)
@@ -425,6 +426,8 @@ import Testing
     }
 
     @Test func aNameFirstInTheAddFieldWritesToTheChat() async throws {
+        let mic = tasks.micButton.frame
+        #expect(mic.width == tasks.micButton.intrinsicContentSize.width)
         try typeInAddField("@Cl")
         #expect(tasks.nameList.names.map(\.name) == ["Claude"] && !tasks.writesMessage)
         #expect(tasks.control(tasks.addField, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
@@ -436,6 +439,7 @@ import Testing
         #expect(try await until { try self.model.store.messages(inList: self.list).map(\.text) == ["@Claude what is left tomorrow?"] })
         #expect(try model.store.tasks(inList: list).isEmpty)
         await turn()
+        #expect(tasks.micButton.frame == mic)
         // You stay in the list, and see that it waits for Claude.
         #expect(!model.chatOpen && tasks.glancePill.glance?.words == "Waiting for Claude…" && tasks.glancePill.glance?.unread == 0)
     }
@@ -451,7 +455,7 @@ import Testing
     }
 
     @Test func chatInTheMenuWritesAMessageAndEscGoesBack() async throws {
-        let entries = tasks.addMenu().items
+        let entries = tasks.plusMenu().items
         #expect(entries.first?.title == "Chat" && entries.filter { !$0.isSeparatorItem }.allSatisfy { $0.image != nil })
         tasks.writeToChat(nil)
         #expect(tasks.writesMessage && tasks.addField.placeholderAttributedString?.string == "Message Weekend trip…")

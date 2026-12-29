@@ -78,6 +78,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// The chips drawn, in order (a click finds its chip by the button's tag).
     private(set) var drawnChips: [AddChoices.Chip] = []
     lazy var fieldToMic = addField.trailingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -8)
+    /// Only while Send shows: it would push the mic aside.
+    lazy var fieldToSend = addField.trailingAnchor.constraint(lessThanOrEqualTo: sendButton.leadingAnchor, constant: -8)
     lazy var fieldToChip = addField.trailingAnchor.constraint(equalTo: chipBar.leadingAnchor, constant: -6)
     let addWell = FieldWell()
     /// In a search, where the add field is elsewhere.
@@ -473,7 +475,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             glancePill.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             sendButton.trailingAnchor.constraint(equalTo: addWell.trailingAnchor, constant: -14),
             sendButton.centerYAnchor.constraint(equalTo: addWell.centerYAnchor),
-            addField.trailingAnchor.constraint(lessThanOrEqualTo: sendButton.leadingAnchor, constant: -8),
             nameList.leadingAnchor.constraint(equalTo: addField.leadingAnchor, constant: -4),
             nameList.trailingAnchor.constraint(lessThanOrEqualTo: addWell.trailingAnchor),
             nameList.topAnchor.constraint(equalTo: addWell.bottomAnchor, constant: 4),
@@ -1373,8 +1374,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let chips = addField.isHidden ? [] : addChips
         let more = !addField.isHidden && !addMenu.isEmpty
         chipBar.isHidden = chips.isEmpty && !more
-        fieldToChip.isActive = !chipBar.isHidden
-        fieldToMic.isActive = chipBar.isHidden
+        // (Off before on: both at once contradict each other.)
+        (chipBar.isHidden ? fieldToChip : fieldToMic).isActive = false
+        (chipBar.isHidden ? fieldToMic : fieldToChip).isActive = true
         drawnChips = chips
         chipBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let palette = model.palette
@@ -2560,11 +2562,11 @@ extension TaskListViewController {
 extension TaskListViewController {
     /// The add field's +: what to add. In a to-do list, a to-do or files.
     @objc func showAddMenu(_ sender: NSButton) {
-        addMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
+        plusMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
     }
 
     /// What + offers: a message for the list's chat first, where there is one. Its entries have icons then.
-    func addMenu() -> NSMenu {
+    func plusMenu() -> NSMenu {
         let menu = NSMenu(), chats = messageList != nil
         func add(_ title: String, _ symbol: String, _ action: Selector?) -> NSMenuItem {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
