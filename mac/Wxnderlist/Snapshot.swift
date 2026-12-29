@@ -704,7 +704,7 @@ enum Snapshot {
                     if let row = await settle.until({ controller.tasks.trashView?.rootView.content.rows.first { $0.title == arg } }), let shown = controller.tasks.trashView?.rootView {
                         verb == "trashOpen" ? shown.toggle(row.id) : verb == "trashFold" ? shown.fold(row.id) : verb == "trashPutBack" ? shown.putBack(row) : shown.delete(row)
                     }
-                case "trashEmpty": controller.tasks.trashView?.rootView.empty()
+                case "trashEmpty": controller.tasks.emptyButton.performClick(nil)
                 case "saveSearch": model.saveSearch()
                 case "savedSearch":
                     // Opens a saved search, by its name.
