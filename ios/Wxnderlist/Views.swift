@@ -1068,6 +1068,8 @@ struct Row: View {
     var emoji: String? = nil
     /// Tapping the people icon opens the Share sheet (nil: it's only a mark).
     var share: (() -> Void)? = nil
+    /// Its name and icon quieter (a list that isn't at hand, in All lists).
+    var dimmed = false
 
     var body: some View {
         #if DEBUG
@@ -1076,10 +1078,10 @@ struct Row: View {
         let swatch = session.swatch
         HStack {
             Label {
-                Text(title).foregroundStyle(open ? swatch.navText : swatch.fgPrimary).fontWeight(.medium)
+                Text(title).foregroundStyle(open ? swatch.navText : dimmed ? swatch.fgSecondary : swatch.fgPrimary).fontWeight(.medium)
                     .lineStartsHere()
             } icon: {
-                if let emoji { Text(emoji) } else { HomeIcon(symbol: symbol).foregroundStyle(open ? swatch.navText : swatch.navIcon) }
+                if let emoji { Text(emoji).opacity(dimmed ? 0.5 : 1) } else { HomeIcon(symbol: symbol).foregroundStyle(open ? swatch.navText : dimmed ? swatch.fgSecondary : swatch.navIcon) }
             }
             Spacer()
             if let shared { SharedMark(mark: shared, share: share) }
@@ -1540,7 +1542,7 @@ struct TasksView: View {
             let people = mixedList.flatMap { ListPeople.of($0, session) }.flatMap { $0.count > 1 ? $0 : nil }
             let ink = swatch.title
             TitleRowLayout(titleWidth: TitleRowLayout.width(of: titleDraft ?? title), rowHeight: splitNavigation ? PadPanes.titleRow : 0,
-                           windowButtons: windowButtons) {
+                           windowButtons: windowButtons, corner: inDeck ? DeckCard.closeRoom : 0) {
             SwiftUI.Group {
                 if renamable != nil {
                     // Tap the name to edit it in place; Return or tapping away saves it.
@@ -1562,8 +1564,6 @@ struct TasksView: View {
                 }
             }
             .modifier(DeckAction(on: inDeck))
-            // As a card it has an × here: a long name wraps before it, pulled down or not, so it never wraps anew.
-            .padding(.trailing, inDeck && people == nil ? 28 : 0)
             .font(.largeTitle.bold())
                 .foregroundStyle(ink)
                 .offset(y: splitNavigation ? -PadPanes.titleLift : 0)
@@ -2262,6 +2262,8 @@ struct TitleRowLayout: Layout {
     /// The least height of the row the controls are in.
     var rowHeight: CGFloat = 0
     var windowButtons = PadPanes.WindowButtons()
+    /// Room the title leaves at the row's right end, whether or not there are controls.
+    var corner: CGFloat = 0
     private var gap: CGFloat { windowButtons.width > 0 ? 8 : 12 }
 
     static func width(of title: String) -> CGFloat {
@@ -2283,7 +2285,7 @@ struct TitleRowLayout: Layout {
         let after = subviews.count > 1 ? c.width + gap : 0
         let oneRow = subviews.count < 2 || before + titleWidth + after <= width
         let titleX = oneRow ? before : 0
-        let titleWidth = max(0, oneRow ? width - before - after : width)
+        let titleWidth = max(0, oneRow ? width - before - max(after, corner) : width - corner)
         let t = subviews[0].sizeThatFits(ProposedViewSize(width: titleWidth, height: nil))
         let row = under && !oneRow ? 0 : max(rowHeight, c.height, under ? 0 : l.height, oneRow ? t.height : 0)
         return Measured(oneRow: oneRow, controls: c, leading: l, title: t, titleX: titleX, titleWidth: titleWidth, row: row, top: windowButtons.below)

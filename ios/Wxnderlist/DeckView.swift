@@ -134,8 +134,11 @@ private nonisolated struct CardShape: Shape {
 }
 
 /// A list in the deck. As a card it takes no taps of its own: one opens it, and its × takes it out.
-private struct DeckCard: View {
+struct DeckCard: View {
     @CurrentSession var session
+    /// What a list's name leaves free at its row's end for the ×: a long one wraps before it, as a card and full
+    /// screen, so it never wraps anew on the way.
+    static let closeRoom: CGFloat = 42
     let place: LastPlace
     /// There are others: it has an ×.
     let closes: Bool
@@ -292,7 +295,7 @@ private struct DeckSearch: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                Rectangle().fill(swatch.borderBase).frame(height: 1)
+                Divider()
                 if deck.query == CommandQuery() { buttons(swatch) }
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -472,14 +475,14 @@ private struct AllLists: View {
     private func row(_ place: LastPlace, symbol: String, title: String, count: Int, emoji: String? = nil, _ atHand: Set<LastPlace>,
                      inFolder: Bool = false, first: Bool, last: Bool) -> some View {
         Toggle(isOn: Binding(get: { atHand.contains(place) }, set: { _ in session.changeAtHand { $0.toggle(place) } })) {
-            Row(symbol: symbol, title: title, count: count, emoji: emoji)
+            Row(symbol: symbol, title: title, count: count, emoji: emoji, dimmed: !atHand.contains(place))
         }
         .toggleStyle(CheckedRow(indent: inFolder ? FolderRow.childIndent : 0))
         .modifier(HomeRowBack(pane: false, open: false, lifts: false, first: first, last: last))
     }
 }
 
-/// A row that's on or off, with a check or a + at its end. All of it is the toggle.
+/// A row that's on or off: a filled circle with a check at its end, or an empty one. All of it is the toggle.
 private struct CheckedRow: ToggleStyle {
     @CurrentSession var session
     let indent: CGFloat
@@ -487,8 +490,13 @@ private struct CheckedRow: ToggleStyle {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 12) {
                 configuration.label
-                WxImage(configuration.isOn ? "checkmark" : "plus", size: .iconSmall)
-                    .foregroundStyle(configuration.isOn ? session.swatch.solidBase : session.swatch.fgSecondary)
+                // One circle, filled or not.
+                let on = configuration.isOn, swatch = session.swatch
+                Circle().fill(swatch.solidBase.opacity(on ? 1 : 0))
+                    .overlay { Circle().strokeBorder(on ? swatch.solidBase : swatch.fgTertiary, lineWidth: 1.5) }
+                    .overlay { WxImage("checkmark", size: .iconMeta).foregroundStyle(swatch.onSolid).opacity(on ? 1 : 0) }
+                    .frame(width: 22, height: 22)
+                    .padding(.horizontal, -1)
                     .padding(.vertical, -5)
                     .accessibilityHidden(true)
             }
