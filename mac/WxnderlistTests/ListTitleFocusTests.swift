@@ -40,6 +40,7 @@ import Testing
                 return pane
             }
             let sidebar = NSSplitViewItem(sidebarWithViewController: pane([inSidebar]))
+            table.addTableColumn(NSTableColumn())  // without one it refuses the keys
             split.sidebarItem = sidebar
             split.keysWithoutSidebar = { [table] in table }
             split.addSplitViewItem(sidebar)
