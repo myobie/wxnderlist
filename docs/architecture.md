@@ -245,6 +245,10 @@ A message in a list's chat: a child of the list itself, with no to-do. Everyone 
 | `text` | |
 | `edited_at` | Authors can edit their own messages. |
 
+Turning `LIST_CHAT` on changes no revision. So an app keeps what the server last said, and when that goes from off to on it walks every list once. While it's off, messages an app already has stay on the device and aren't shown.
+
+The rules every client shares (what's unread, when "@Name …" in the add field is a message, what shows of the latest message beside the list) are in `WxCore/ListChat.swift`, with their cases in `fixtures/list_chat.json`.
+
 ### file
 
 | Field | Notes |
@@ -344,7 +348,7 @@ One user's view settings for one list. Only exists once they pick a sort, move s
 | `sort` | `shared` (default), `alpha`, `recent`, `due` (by due date, no date last), `manual`. |
 | `manual_order` | Array of task ids, used when `sort` is `manual`. Only this user's devices edit it, so a plain array is fine. Tasks not in the array (new, or moved in) show after the ordered ones, newest first, until dragged. |
 | `group_by` | What the list is grouped by: `none`, `tag`, `date`, `added`, `person`, `agent`, `status`. Null until something is picked (the list's default). A write that leaves it out keeps it. |
-| `chat_read_through_id` | Last message seen in the list's chat. Unread = messages from others with a greater id. A write that leaves it out keeps it. |
+| `chat_read_through_id` | Last message seen in the list's chat. Unread = messages from others with a greater id, written after this user was invited (their membership's id is smaller). A write that leaves it out keeps it. In a merge the greater id wins, so a chat never becomes unread again. |
 
 ### read_marker
 Unread state for comments.
@@ -580,7 +584,7 @@ Ordering uses fractional indexes. A move is a write of `position` (and `list_id`
   - held exactly one behind: this change is the only one since. Store it with these revisions; **no walk**.
   - held at that revision or newer: already have it (my own write's reply, a walk that got there first, a late message). Leave it.
   - further behind, or not held: something was missed. **Walk**, and store none of its revisions: storing a jumped revision is the one way to hide a missed change.
-  Only plain changes inside a list take this path (to-dos, notes, comments, files, subtasks, links, pages, the list itself). Memberships, folders, people, my own settings, anything gone or deleted, anything with local changes waiting, and updates from an older server get the wet paint below and a walk. Live updates and walks never overlap: updates that arrive during a sync wait for its end.
+  Only plain changes inside a list take this path (to-dos, notes, comments, files, subtasks, links, pages, chat messages, the list itself). Memberships, folders, people, my own settings, anything gone or deleted, anything with local changes waiting, and updates from an older server get the wet paint below and a walk. Live updates and walks never overlap: updates that arrive during a sync wait for its end.
 - **The writer doesn't walk after its own push either.** Its change comes back to it the same way (the reply stored the object; the path is one behind), so a sync after local edits only pushes (`SyncEngine.sync(walk: false)`), unless a walk is owed (a live update that walked, none yet) or the path is wet (the root at -1: a refused write, a command's reply). The coordinator still walks at start, every 10 minutes, after a dropped socket, a network change, a failed sync, coming back to the front, and for any sync in the background (no socket there, so nothing comes back).
 - **"Nothing changed" costs no database.** A walk's first request sends the root revision it holds (`GET /root` with `since`); when that's the latest, the server answers `unchanged` from memory (`Wx.RootRevisions`: every root's latest revision, loaded at boot and raised by each committed write on every machine; a bump outside a write forgets its roots). A deploy is every app reconnecting within 0-10 s and asking this, and almost none has anything new.
 - Otherwise (wet paint) the client applies the object's fields but **does not change its stored revision.** Only the walk writes revisions ("dry paint"), so the next walk confirms or corrects everything.

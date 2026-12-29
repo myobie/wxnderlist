@@ -79,6 +79,9 @@ enum WxSkill {
           add` and `wx list add` take both too.
         - `wx comment <id> "<text>"`, `wx done <id>`, `wx edit <id> …`,
           `wx move <id> <list>`.
+        - `wx chat <list>`: the list's chat (messages to everyone on the list, not
+          about one to-do) and marks it read. `wx chat send <list> "<text>"` writes
+          in it; `wx chat edit <message> "<text>"`, `wx chat rm <message>`.
         - `wx tag add <id> <tag>` puts `#tag` at the end of the title (tags live in
           the text); `wx tag rm <id> <tag>` takes it out. `wx tag` lists the tags in
           use, `wx tag <tag>` what has one.

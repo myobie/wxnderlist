@@ -12,6 +12,9 @@ actor CountingServer: ApiTransport {
     var taskTitle = "Tickets"
     var taskRevision = 1
     var asked: [String] = []
+    /// Whether it has chats in lists (nil: a transport that can't tell), and the ones in the list.
+    var chat: Bool?
+    var messages: [MessageRecord] = []
 
     init(newer: Bool) { self.newer = newer }
 
@@ -20,6 +23,13 @@ actor CountingServer: ApiTransport {
         taskRevision += 1
         rootRevision += 1
     }
+
+    func turnChat(_ on: Bool, with messages: [MessageRecord] = []) {
+        chat = on
+        self.messages = messages
+    }
+
+    func listChat() async throws -> Bool? { chat }
 
     func changePersonal() {
         personal += "'"
@@ -52,11 +62,14 @@ actor CountingServer: ApiTransport {
             return ["object": .object(try me.json())]
         case "/list_memberships": return objects([try membership.json()])
         case "/lists": return objects([try list.json()])
+        case "/messages": return objects(try messages.map { try $0.json() })
         case "/tasks": return objects([try task.json()])
         case "/lists/l1/children":
             guard newer else { throw ApiError(status: 404, body: ["error": "no_route", "message": "GET /lists/l1/children"]) }
-            return ["revisions": ["tasks": revisions([("t1", taskRevision)]), "notes": [], "comments": [], "files": [],
-                                  "subtasks": [], "item_links": [], "links": [], "pages": []],
+            var kinds: [String: JSONValue] = ["tasks": revisions([("t1", taskRevision)]), "notes": [], "comments": [], "files": [],
+                                              "subtasks": [], "item_links": [], "links": [], "pages": []]
+            if chat == true { kinds["messages"] = revisions(messages.map { ($0.id, $0.revision) }) }
+            return ["revisions": .object(kinds),
                     "members": .array([.object(try membership.json())])]
         case "/tasks/revisions": return ["revisions": revisions([("t1", taskRevision)])]
         case _ where path.hasSuffix("/revisions"): return ["revisions": []]

@@ -35,12 +35,12 @@ public func useSystemCertificates() {
     #endif
 }
 
-/// "a, b and c", as ListFormatter writes it. (Android's Foundation has no ListFormatter: English there.)
+/// "a, b and c", as ListFormatter writes it. (Linux's and Android's Foundation have no ListFormatter: English there.)
 public func joinedList(_ items: [String]) -> String {
-    #if canImport(Android)
+    #if canImport(Darwin)
+    return ListFormatter.localizedString(byJoining: items)
+    #else
     guard items.count > 1 else { return items.first ?? "" }
     return items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
-    #else
-    return ListFormatter.localizedString(byJoining: items)
     #endif
 }

@@ -39,7 +39,7 @@ struct BackupCommand: AsyncParsableCommand {
             if common.json {
                 var counts: [String: JSONValue] = [
                     "lists": .number(Double(r.lists)), "tasks": .number(Double(r.tasks)), "subtasks": .number(Double(r.subtasks)),
-                    "notes": .number(Double(r.notes)), "comments": .number(Double(r.comments)), "files": .number(Double(r.files)),
+                    "notes": .number(Double(r.notes)), "comments": .number(Double(r.comments)), "messages": .number(Double(r.messages)), "files": .number(Double(r.files)),
                 ]
                 if let note = r.note { counts["note"] = .string(note) }
                 return printJSON(.object(["restored": .object(counts)]))

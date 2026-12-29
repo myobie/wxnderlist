@@ -613,7 +613,7 @@ public actor SyncEngine {
         case .sharedFolder: try await send(item, as: SharedFolderRecord.self)
         case .folderMembership: try await send(item, as: FolderMembershipRecord.self)
         case .listPreference: try await send(item, as: ListPreferenceRecord.self)
-        case .setting, .note, .comment, .file, .subtask, .itemLink, .link, .page, .reminder, .readMarker:
+        case .setting, .note, .comment, .message, .file, .subtask, .itemLink, .link, .page, .reminder, .readMarker:
             try await sendLater(item)
         case .user: try await send(item, as: UserRecord.self)
         case .root: try store.write { db in try Store.clearPending(db, item.type, item.id) }
@@ -829,6 +829,11 @@ public actor SyncEngine {
             base: base, mine: try mine.json(), theirs: theirsJSON, editable: R.editableFields)
         // The new base carries the server's revision for the retry. Only a
         // leaf's stored (walked) revision may jump forward.
+        // Read on another device since: a chat never becomes unread again.
+        if R.entityType == .listPreference, let read = theirsJSON["chat_read_through_id"]?.stringValue,
+            read > merged["chat_read_through_id"]?.stringValue ?? "" {
+            merged["chat_read_through_id"] = .string(read)
+        }
         merged["revision"] = R.isLeaf ? theirsJSON["revision"] : .number(Double(mine.revision))
         let row = try R.decode(.object(merged))
         try row.update(db)
@@ -893,6 +898,7 @@ public actor SyncEngine {
 
     func walkUnlocked() async throws {
         guard !isOffline else { return }
+        try await noteListChat()
 
         // The root revision held: when it's the latest, the server says `unchanged` without
         // its database (a deploy is every app asking this at once).
@@ -1158,6 +1164,7 @@ public actor SyncEngine {
         async let linksPart = fetchChildren(ItemLinkRecord.self, listID: list.id, combined: revisions)
         async let webLinksPart = fetchChildren(LinkRecord.self, listID: list.id, combined: revisions)
         async let pagesPart = fetchChildren(PageRecord.self, listID: list.id, combined: revisions)
+        async let messagesPart = fetchMessages(listID: list.id, combined: revisions)
         async let membersReply = combined != nil
             ? ["objects": combined?["members"] ?? .array([])]
             : transport.request("GET", "/list_memberships", ["list_id": .string(list.id)])
@@ -1170,6 +1177,7 @@ public actor SyncEngine {
         let links = try await linksPart
         let webLinks = try await webLinksPart
         let pages = try await pagesPart
+        let messages = try await messagesPart
         let members = try MembershipRecord.decodeMany((try await membersReply)["objects"])
         log("walk: list \"\(list.title)\" r\(list.revision): \(tasks.serverRevisions.count) to-dos, \(tasks.fetched.count) fetched")
 
@@ -1183,6 +1191,7 @@ public actor SyncEngine {
             try Self.applyChildren(db, webLinks, listID: list.id)
             try Self.applyChildren(db, pages, listID: list.id)
             try Self.foldLocalPages(db)
+            if let messages { try Self.applyChildren(db, messages, listID: list.id) }
 
             let memberIDs = Set(members.map(\.id))
             for local in try MembershipRecord.filter(Column("list_id") == list.id).fetchAll(db)
@@ -1275,7 +1284,7 @@ public actor SyncEngine {
             case .privateFolder:
                 try db.execute(sql: "UPDATE list_memberships SET private_folder_id = NULL WHERE private_folder_id = ?", arguments: [id])
                 _ = try PrivateFolderRecord.deleteOne(db, key: id)
-            case .listPreference, .setting, .note, .comment, .file, .subtask, .itemLink, .link, .page, .reminder, .readMarker:
+            case .listPreference, .setting, .note, .comment, .message, .file, .subtask, .itemLink, .link, .page, .reminder, .readMarker:
                 try db.execute(sql: "DELETE FROM \(type.table) WHERE id = ?", arguments: [id])
             case .root, .user: break
             }
@@ -1342,7 +1351,7 @@ public actor SyncEngine {
         case .listPreference:
             if object["user_id"]?.stringValue != me { return }
             try save(ListPreferenceRecord.self)
-        case .setting, .note, .comment, .file, .subtask, .itemLink, .link, .page, .reminder, .readMarker:
+        case .setting, .note, .comment, .message, .file, .subtask, .itemLink, .link, .page, .reminder, .readMarker:
             try storeLaterType(db, object, keepRevision: keepRevision, me: me)
         case .sharedFolder:
             if keepRevision, try !anyFolderMembership(id) { return }
@@ -1376,6 +1385,7 @@ public actor SyncEngine {
         try prune("DELETE FROM tasks WHERE list_id NOT IN (\(readable))", .task)
         try prune("DELETE FROM notes WHERE list_id NOT IN (\(readable))", .note)
         try prune("DELETE FROM comments WHERE list_id NOT IN (\(readable))", .comment)
+        try prune("DELETE FROM messages WHERE list_id NOT IN (\(readable))", .message)
         try prune("DELETE FROM files WHERE list_id NOT IN (\(readable))", .file)
         try prune("DELETE FROM pages WHERE list_id NOT IN (\(readable))", .page)
         try prune("DELETE FROM list_memberships WHERE user_id != :me AND list_id NOT IN (\(readable))", .listMembership)
@@ -1494,7 +1504,7 @@ public actor SyncEngine {
                     wetFolders.insert(id)
                 case .folderMembership:
                     if let folderID = object["shared_folder_id"]?.stringValue { wetFolders.insert(folderID) }
-                case .note, .comment, .file, .subtask, .itemLink, .link, .page:
+                case .note, .comment, .message, .file, .subtask, .itemLink, .link, .page:
                     if let old = try String.fetchOne(db, sql: "SELECT list_id FROM \(type.table) WHERE id = ?", arguments: [id]) {
                         wetLists.insert(old)
                     }
