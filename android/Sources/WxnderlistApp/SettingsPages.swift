@@ -104,7 +104,8 @@ struct ListSettings: View {
                 ForEach(Store.SmartList.allCases, id: \.rawValue) { kind in
                     SettingPicker(session: session, title: kind.title, key: "smart_list." + kind.rawValue, options: SettingOptions.smartList)
                 }
-            } header: { Text("Show in sidebar") } footer: { Text("Automatic shows a list only when it has to-dos.") }
+                SettingPicker(session: session, title: TrashWords.title, key: TrashWords.setting, options: SettingOptions.smartList)
+            } header: { Text("Show in sidebar") } footer: { Text("Automatic shows a list only when there's something in it.") }
             .themedRow(session)
         }
         .settingsPage(session)

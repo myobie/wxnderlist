@@ -214,7 +214,11 @@ struct ListSettings: View {
                         SettingPicker(title: LocalizedStringKey(kind.title), key: "smart_list.\(kind.rawValue)", options: SettingOptions.smartList)
                     }
                 }
-            } header: { Text("Show in sidebar") } footer: { Text("Automatic shows a list only when it has to-dos.") }
+                HStack(spacing: 16) {
+                    WxImage(TrashWords.symbol).foregroundStyle(session.swatch.navIcon).accessibilityHidden(true)
+                    SettingPicker(title: LocalizedStringKey(TrashWords.title), key: TrashWords.setting, options: SettingOptions.smartList)
+                }
+            } header: { Text("Show in sidebar") } footer: { Text("Automatic shows a list only when there's something in it.") }
         }
     }
 }

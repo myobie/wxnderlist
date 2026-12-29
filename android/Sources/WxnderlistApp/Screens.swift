@@ -331,6 +331,15 @@ struct ListsScreen: View {
                     Text("Lists").font(.subheadline).fontWeight(.semibold).textCase(nil)
                         .foregroundStyle(Color(css: session.colors.fgSecondary))
                 }
+                // Last, as on the iPhone.
+                if session.showsTrash() {
+                    Section {
+                        NavigationLink(value: TrashRoute()) {
+                            HomeRow(symbol: TrashWords.symbol, title: TrashWords.title, count: 0, tint: Color(css: session.colors.navIcon))
+                        }
+                        .themedRow(session)
+                    }
+                }
                 if let words = session.syncWords {
                     Section { Text(words).font(.footnote).foregroundStyle(.secondary).themedRow(session) }
                 }
@@ -356,6 +365,9 @@ struct ListsScreen: View {
             }
             .navigationDestination(for: Session.HistorySubject.self) { subject in
                 HistoryScreen(session: session, subject: subject)
+            }
+            .navigationDestination(for: TrashRoute.self) { _ in
+                TrashScreen(session: session)
             }
             .navigationDestination(for: ActivityRoute.self) { _ in
                 ActivityScreen(session: session)

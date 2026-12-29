@@ -418,6 +418,7 @@ enum Destination: Hashable {
     case task(String)
     /// A shared folder you're invited to (its folder membership): Accept or Decline.
     case folderInvitation(String)
+    case trash
 
     var isTodo: Bool { if case .task = self { true } else { false } }
 }
@@ -493,6 +494,7 @@ struct HomeView: View {
                                     case .list(let id)?: TasksView(selection: .list(id)).id(id).environment(\.splitNavigation, true)
                                     case .smart(let kind)?: TasksView(selection: .smart(kind)).id(kind.rawValue).environment(\.splitNavigation, true)
                                     case .folderInvitation(let id)?: FolderInvitationView(membershipID: id).id(id)
+                                    case .trash?: TrashView().modifier(TrashPrompt()).environment(\.splitNavigation, true)
                                     default: ContentUnavailableView("Choose a list", icon: "list.bullet")
                                     }
                                 }
@@ -615,6 +617,7 @@ struct HomeView: View {
         // Keyed by the to-do: replacing one detail with another starts fresh.
         case .task(let id): TaskDetailView(taskID: id).id(id)
         case .folderInvitation(let id): FolderInvitationView(membershipID: id).id(id)
+        case .trash: TrashView().modifier(TrashPrompt())
         }
     }
 
@@ -790,6 +793,13 @@ struct HomeView: View {
                 Heading("Lists").padding(.bottom, pane ? 0 : 2.5).padding(.top, pane ? 0 : -9.5)
                     .listRowInsets(.leading, pane ? nil : Heading.leading - 16)
                     .modifier(PaneHeading(pane: pane))
+            }
+            // Last, as on the Mac.
+            if (try? session.store.showsTrash()) == true {
+                Section {
+                    NavigationLink(value: Destination.trash) { Row(symbol: TrashWords.symbol, title: TrashWords.title, count: 0) }
+                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .trash, lifts: false, first: true, last: true))
+                }
             }
         }
     }

@@ -806,7 +806,37 @@ def wx_titles(cli, place):
     return [t["title"] for t in json.loads(out)]
 
 
-CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
+def trash():
+    # Deleted elsewhere, it's in the Trash; read there, put back here, and it's in its list again.
+    def putback():
+        tap("Milk")
+        settled("trash (open)", expect=("Oat", "Delete Now…"))
+        picture("trash-open")
+        tap("Delete Now…")
+        settled("trash (asked)", expect=("Delete “Milk” for good?",))
+        picture("trash-ask")
+        tap("Cancel")
+        tap("Milk")
+        settled("trash (closed)", absent=("Oat",))
+        tap("Put Back")
+    def setup(cli):
+        cli("add", "Inbox", "Milk")
+        cli("subtask", "add", "Milk", "Oat")
+        cli("list", "add", "Trip")
+        cli("list", "rm", "Trip")
+        cli("rm", "Milk")
+    def back(cli):
+        titles = wx_titles(cli, "Inbox")
+        if titles != ["Milk"]: failures.append(f"trash: after Put Back the Inbox has {titles}")
+    oracle("trash", "trash", setup=setup, touch=putback, expect=("Trip",), absent=("Milk",), check=back)
+
+
+def trash_from_another_device():
+    oracle("trash-remote", "trash", setup=lambda cli: (cli("add", "Inbox", "Milk"), cli("add", "Inbox", "Eggs"), cli("rm", "Eggs")),
+           remote=lambda cli: (cli("rm", "Milk"), cli("trash", "restore", "Eggs")), expect=("Milk",), absent=("Eggs",))
+
+
+CASES = [trash, trash_from_another_device, comment_from_another_device, page_from_another_device, rename_from_another_device,
          complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
          row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, new_agent_for_a_list, agent_offered, side_by_side, account_pages, guest_deleted]
 

@@ -96,6 +96,7 @@ enum Automation {
             case "task": if let task = await task(name, session) { path.append(TaskRoute(id: task.id)) }
             case "settings": path.append(SettingsRoute())
             case "activity": path.append(ActivityRoute())
+            case "trash": path.append(TrashRoute())
             default: break
             }
             session.path = path

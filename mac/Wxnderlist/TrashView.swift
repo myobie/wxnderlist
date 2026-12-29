@@ -24,11 +24,7 @@ struct TrashView: DumpedView {
     let empty: () -> Void
 
     var dumpText: String {
-        ((content.rows.isEmpty ? [content.nothing] : [content.emptying == nil ? "" : "Empty Trash"])
-            + content.rows.flatMap { row in
-                ["\(row.title) | \(row.about)\(row.canPutBack ? " | put back" : "")\(row.canDelete ? " | delete" : "")"]
-                    + (row.id == open ? reading.map { "  \($0.kind) \($0.text)" } : [])
-            }).joined(separator: "\n")
+        content.lines(open: open, reading: reading).joined(separator: "\n")
     }
 
     private func color(_ color: NSColor) -> Color { Color(nsColor: color) }

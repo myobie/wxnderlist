@@ -66,6 +66,16 @@ public struct TrashContent: Equatable, Sendable {
     /// The line shown when there's nothing in it.
     public let nothing: String
 
+    public static let none = TrashContent(rows: [], emptying: nil, nothing: TrashWords.nothing(days: nil))
+
+    /// What it shows, as lines: the checks of every app read it.
+    public func lines(open: String?, reading: [TrashReading.Line]) -> [String] {
+        (rows.isEmpty ? [nothing] : [emptying == nil ? "" : "Empty Trash"]) + rows.flatMap { row in
+            ["\(row.title) | \(row.about)\(row.canPutBack ? " | put back" : "")\(row.canDelete ? " | delete" : "")"]
+                + (row.id == open ? reading.map { "  \($0.kind) \($0.text)" } : [])
+        }
+    }
+
     public static func make(_ store: Store, now: Date = Date()) throws -> TrashContent {
         let me = try store.currentUserID(), days = try store.trashDays()
         let items = try store.trash(now: now)

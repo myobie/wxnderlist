@@ -312,6 +312,16 @@ enum Place: Hashable {
     private struct Answer<T> { let value: T }
     @ObservationIgnored private var answers: (version: Int, known: [String: Any]) = (-1, [:])
 
+    func showsTrash() -> Bool {
+        _ = version
+        return once("shows trash") { (try? store.showsTrash()) ?? false }
+    }
+
+    func trash() -> TrashContent {
+        _ = version
+        return once("trash") { (try? TrashContent.make(store)) ?? TrashContent.none }
+    }
+
     func lists() -> [ListRecord] {
         _ = version
         return once("lists") { (try? store.lists()) ?? [] }

@@ -345,6 +345,17 @@ enum Automation {
                 // In Today: filter:smart:today=tag:shop.
                 let key = target.hasPrefix("smart:") ? target : list(named: target, session)?.id
                 if let key { session.itemFilters[key] = ItemFilter(id: value); session.version += 1 }
+            case "trash-open", "trash-put-back", "trash-delete":
+                // The Trash's rows, as TrashView's buttons do them.
+                if let row = (try? TrashContent.make(session.store))?.rows.first(where: { $0.title == arg }) {
+                    switch verb {
+                    case "trash-open": session.openInTrash = row.id
+                    case "trash-put-back": session.perform { try await $0.putBack(row.id) }
+                    default: session.trashAsk = .init(id: row.id, question: row.deleting)
+                    }
+                } else { problems.append("\(step): not in the Trash") }
+            case "trash-empty": session.trashAsk = (try? TrashContent.make(session.store))?.emptying.map { .init(id: nil, question: $0) }
+            case "trash-yes": if let ask = session.trashAsk { session.answerTrash(ask) } else { problems.append("\(step): nothing asked") }
             case "agents-scope":
                 // The Agents smart list's switcher (mine, everyone).
                 session.agentsScope = AgentsList.Scope(rawValue: arg) ?? .mine; session.version += 1
@@ -639,6 +650,7 @@ enum Automation {
                 await Settle.drain()
                 if session.showHistoryFor != t.id { session.showHistoryFor = t.id }
             }
+        case "trash"?: go([.trash])
         case let r? where r.hasPrefix("folder-invitation:"):
             // A shared folder you're invited to, by its title.
             let title = String(r.dropFirst(18))
@@ -741,6 +753,9 @@ enum Automation {
             "lists": .array(((try? store.lists()) ?? []).map { .string($0.displayName) }),
             // The home screen's smart lists, in order, as it draws them.
             "smart_lists": .array(((try? store.visibleSmartLists()) ?? []).map { .string($0.0.title) }),
+            // The Trash as TrashView draws it; nil when it isn't on the home screen.
+            "trash": (try? store.showsTrash()) == true ? .array(trash(session).map(JSONValue.string)) : .null,
+            "trash_ask": session.trashAsk.map { .string($0.question.ask + " " + $0.question.message) } ?? .null,
             "guest": .bool(session.isGuest),
             // The Report or Block sheet's question (null when closed), how the last one ended, and who's blocked.
             "reporting": session.reporting.map { .string($0.intro) } ?? .null,
@@ -812,6 +827,7 @@ enum Automation {
                 switch session.path.first {
                 case .list(let id)?: return session.list(id).map { $0.displayName } ?? ""
                 case .smart(let kind)?: return kind.title
+                case .trash?: return TrashWords.title
                 default: return ""
                 }
             }()),
@@ -918,6 +934,11 @@ enum Automation {
             return Dictionary(groups.flatMap { g in g.rows.map { (g.title + " › " + $0.task.title, words($0)) } }, uniquingKeysWith: { a, _ in a })
         }
         return Dictionary(view.open.map { ($0.title, words(session.rowContent($0, showList: view.smart != nil, smart: view.smart))) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    static func trash(_ session: Session) -> [String] {
+        guard let content = try? TrashContent.make(session.store) else { return [] }
+        return content.lines(open: session.openInTrash, reading: session.openInTrash.flatMap { try? TrashReading.lines($0, session.store) } ?? [])
     }
 
     /// The open view, as the list view has it.
