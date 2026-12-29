@@ -2505,7 +2505,8 @@ struct TitleRowLayout: Layout {
         return ceil((title as NSString).size(withAttributes: [.font: font]).width) + 4
     }
 
-    /// The room for the chat's pill (10 before the controls): it never moves the name to another line.
+    /// The room for the chat's pill (10 before the controls) beside the name. (Under 60, not even its face and
+    /// count fit: the name goes on its own line then, so what's new still shows.)
     static func room(in width: CGFloat, title: CGFloat, controls: CGFloat, leading: CGFloat, windowButtons: PadPanes.WindowButtons) -> CGFloat {
         let under = windowButtons.width > 0, gap: CGFloat = under ? 8 : 12
         let before = leading > 0 && !under ? leading + gap : 0, left = width - before - title - controls - gap
@@ -3312,6 +3313,9 @@ struct SharedMark: View {
 /// Who's on a list, beside its name: a tap opens its chat, or its sharing where it has none.
 struct PeopleButton: View {
     @CurrentSession var session
+    @Environment(\.splitNavigation) private var splitNavigation
+    @Environment(\.opensBeside) private var opensBeside
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let list: String?
     let people: [ListPeople.Person]
     let swatch: Swatch
@@ -3322,7 +3326,18 @@ struct PeopleButton: View {
             guard let list else { return }
             if !chat { session.sharing = .list(list) } else if session.path.contains(.chat(list)) { session.path = [.list(list)] } else { session.openChat(list) }
         } label: {
-            ListPeopleRow(people: people, swatch: swatch, most: 4).fixedSize()
+            // Beside its open chat (an iPad, an open folding iPhone): in a capsule in the add field's colour, with a chat
+            // bubble after the faces, as on the Mac. It ends where the faces did.
+            let open = chat && (splitNavigation || opensBeside) && list.map { session.path.contains(.chat($0)) } == true
+            let rim = 2 * ListPeopleRow.gap   // what the row has on each side of its faces
+            HStack(spacing: 6 - rim) {
+                ListPeopleRow(people: people, swatch: swatch, most: 4).fixedSize()
+                if open { WxImage("bubble.left.fill", size: 16).foregroundStyle(swatch.fgPrimary).transition(.opacity) }
+            }
+            .padding(.trailing, open ? 9 + rim : 0)
+            .background { if open { Capsule().fill(swatch.bgSunken).frame(height: 32).padding(.leading, rim - 2).padding(.trailing, rim).transition(.opacity) } }
+            .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: open)
         }
         .buttonStyle(.plain)
         if chat {
@@ -3330,6 +3345,7 @@ struct PeopleButton: View {
             button.accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Chat with \(others.formatted(.list(type: .and)))")
+                .accessibilityValue(list.map { session.path.contains(.chat($0)) } == true ? "Open" : "")
                 .accessibilityIdentifier("listPeople")
         } else {
             button.accessibilityHint("Shows who it's shared with")

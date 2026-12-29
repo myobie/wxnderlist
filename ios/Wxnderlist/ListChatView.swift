@@ -226,10 +226,8 @@ struct ListChatView: View {
                 if !opened.done, new.height > 0, new.end > 0 {
                     opened.done = true
                     if new.end > new.height, let unread = opened.at ?? pane.firstUnread { DispatchQueue.main.async { proxy.scrollTo(unread, anchor: .top) } }
-                } else if new.follows(old) {
-                    DispatchQueue.main.async { position.scrollTo(edge: .bottom) }
-                } else if new.isPushedDown, !opened.touched {
-                    DispatchQueue.main.async { position.scrollTo(edge: .top) }
+                } else if let move = new.move(from: old), move == .end || !opened.touched {
+                    DispatchQueue.main.async { position.scrollTo(edge: move == .end ? .bottom : .top) }
                 }
             }
             .onScrollPhaseChange { _, phase in opened.touched = phase == .interacting || phase == .decelerating }
@@ -387,21 +385,6 @@ struct ListChatView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-box")
     }
-}
-
-/// Where the chat is scrolled to: its end, the bottom of what shows (above the box), and how much shows.
-nonisolated struct ChatScroll: Equatable {
-    var end: CGFloat, bottom: CGFloat, height: CGFloat
-
-    /// Less than this from the end counts as there.
-    static let near: CGFloat = 24
-    /// It all fits, but is lower than its top: the room for it changed as it opened, or a finger pulls it.
-    var isPushedDown: Bool { end <= height && bottom < height - 0.5 }
-    var isAtEnd: Bool { bottom >= end - Self.near }
-
-    /// It was at the end and that moved away (a new message, the keyboard, a taller box): it goes after it.
-    /// Scrolling up yourself changes neither the end nor how much shows.
-    func follows(_ old: ChatScroll) -> Bool { old.isAtEnd && !isAtEnd && (end > old.end || height < old.height) }
 }
 
 /// Send in the box: a round arrow, filled once there's something to send.

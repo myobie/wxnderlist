@@ -131,5 +131,17 @@
       {"name": "as wide", "width": 100, "above": 100, "below": 99, "corners": [6, 6, 6, 6]}
     ],
     "max_width": [[308, 236], [448, 376], [100, 120]]
-  }
+  },
+  "scroll": [
+    {"name": "a new message at the end", "was": [1000, 1000, 600], "now": [1050, 1000, 600], "goes": "end"},
+    {"name": "nearly at the end counts", "was": [1000, 980, 600], "now": [1050, 980, 600], "goes": "end"},
+    {"name": "a new message, scrolled up", "was": [1000, 700, 600], "now": [1050, 700, 600], "goes": null},
+    {"name": "the keyboard comes up", "was": [1000, 1000, 600], "now": [1000, 700, 300], "goes": "end"},
+    {"name": "the keyboard comes up, scrolled up", "was": [1000, 700, 600], "now": [1000, 400, 300], "goes": null},
+    {"name": "the keyboard goes", "was": [1000, 1000, 300], "now": [1000, 1000, 600], "goes": null},
+    {"name": "scrolling up yourself", "was": [1000, 1000, 600], "now": [1000, 940, 600], "goes": null},
+    {"name": "a short chat at its top", "was": [200, 600, 600], "now": [250, 600, 600], "goes": null},
+    {"name": "a short chat left lower than its top", "was": [200, 600, 600], "now": [200, 594, 600], "goes": "top"},
+    {"name": "a short chat gets longer than what shows", "was": [580, 600, 600], "now": [660, 600, 600], "goes": "end"}
+  ]
 }
