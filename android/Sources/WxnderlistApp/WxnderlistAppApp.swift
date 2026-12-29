@@ -1,6 +1,7 @@
 import Foundation
 import SkipFuse
 import SwiftUI
+import WxCore
 
 /// The app's log (adb logcat).
 let logger: Logger = Logger(subsystem: "wxnderlist.app", category: "WxnderlistApp")
@@ -68,7 +69,23 @@ let logger: Logger = Logger(subsystem: "wxnderlist.app", category: "WxnderlistAp
         if !name.isEmpty { AppModel.device = String(name.prefix(96)) }
     }
 
-    /// The Today widget's circle was tapped (TodayWidget.kt): complete the to-do.
+    /// What a widget shows (TodayWidget.kt draws it): WxCore's WidgetFace as JSON. `show`: the id
+    /// picked ("": the Inbox); `ticked`: ids, "," between them.
+    /* SKIP @bridge */public func widgetFace(_ show: String, _ day: String, _ ticked: String) -> String {
+        TodayWidget.json(WidgetFace(WidgetSnapshot.load(base: TodayWidget.base), show: show, day: day, ticked: ticked.split(separator: ",").map(String.init))) ?? "{}"
+    }
+
+    /// What a widget can be set to show, as JSON (WidgetSetup.kt).
+    /* SKIP @bridge */public func widgetChoices(_ show: String, _ day: String) -> String {
+        TodayWidget.json(WidgetFace.choices(WidgetSnapshot.load(base: TodayWidget.base), show: show, day: day)) ?? "[]"
+    }
+
+    /// How many to-dos fit a widget this high (dp), with the phone's text this much larger, and how
+    /// high each is.
+    /* SKIP @bridge */public func widgetRows(_ height: Double, _ text: Double) -> Int { WidgetFace.room(height: height, text: text).rows }
+    /* SKIP @bridge */public func widgetRowHeight(_ height: Double, _ text: Double) -> Double { WidgetFace.room(height: height, text: text).each }
+
+    /// A to-do's box in a widget was tapped (TodayWidget.kt): complete it.
     /* SKIP @bridge */public func completeFromWidget(_ taskID: String) {
         Task { @MainActor in await TodayWidget.complete(taskID) }
     }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An open to-do's box, as the app's (18 wide, corners 7/24 of that). A vector, so the widget can colour it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="18dp" android:height="18dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@color/widget_box"
+        android:pathData="M7,0H17A7,7 0,0 1,24 7V17A7,7 0,0 1,17 24H7A7,7 0,0 1,0 17V7A7,7 0,0 1,7 0Z" />
+</vector>

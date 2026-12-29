@@ -877,8 +877,8 @@ struct ListScreen: View {
                 if edit != nil { QueryBar(session: session, place: place) } else if !isCompleted { AddTaskField(session: session, place: place) }
             }
         }
-        .onAppear { session.showing(list: listID, task: nil) }
-        .onDisappear { session.closed(list: listID, task: nil) }
+        .onAppear { session.onScreen = place; session.showing(list: listID, task: nil) }
+        .onDisappear { if session.onScreen == place { session.onScreen = nil }; session.closed(list: listID, task: nil) }
         // Deleted here or elsewhere while it's open: back to the lists.
         .onChange(of: session.version) { _, _ in
             if case .saved(let id) = place, session.savedSearch(id) == nil { session.path = NavigationPath() }

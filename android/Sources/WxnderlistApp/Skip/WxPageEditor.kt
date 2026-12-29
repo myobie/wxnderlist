@@ -94,11 +94,11 @@ private const val NEST = 24f
 /// is a subtask's box or a link or file; `tap(line, 1)` its ⋯; `tap(line, 2 + place)` an address in the words. `place(start, end, 0)`: where the selection is now (-1: the keyboard went);
 /// with 1 or -1, Tab or ⇧Tab on it (true: the page took it).
 ///
-/// An item under another starts with a tab for each level (WxCore's PageIndent.swift). They're drawn
-/// as nothing, the paragraph set in that much further, and the caret never goes among them.
+/// `levels`: how deep each line's item is, a digit a line. The tabs that say it on the page aren't in
+/// the field's text (WxCore's PageField.swift); its paragraph is set in that much further.
 @Composable
 fun WxPageEditor(
-    text: String, kinds: String, looks: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
+    text: String, kinds: String, levels: String, looks: String, labels: String, photos: String, drawn: Int, caret: Int, caretEnd: Int, focusAsks: Int, palette: String,
     edit: (Int, Int, String, Boolean) -> String, place: (Int, Int, Int) -> Boolean, tap: (Int, Int) -> Unit, modifier: Modifier
 ) {
     val density = LocalDensity.current
@@ -149,9 +149,9 @@ fun WxPageEditor(
     val measurer = rememberTextMeasurer()
     val fg = color(0)
     val gutter = 30f
-    val transform = remember(kinds, labels, colors, shownLooks) {
+    val transform = remember(kinds, levels, labels, colors, shownLooks) {
         val places = lookPlaces(shownLooks)
-        VisualTransformation { t -> TransformedText(styled(t, kinds, colors, places), OffsetMapping.Identity) }
+        VisualTransformation { t -> TransformedText(styled(t, kinds, levels, colors, places), OffsetMapping.Identity) }
     }
 
     BasicTextField(
@@ -163,8 +163,6 @@ fun WxPageEditor(
                 val t = new.text
                 value = if (new.selection.collapsed && at > 0 && t[at - 1] == '\n' && lineAt(t, at) == tappedLine + 1) {
                     new.copy(selection = TextRange(at - 1))
-                } else if (new.selection.collapsed && kinds.getOrElse(lineAt(t, at)) { 't' }.let { it == 'b' || it == 'n' }) {
-                    new.copy(selection = TextRange(pastTabs(t, at, if (old.selection.collapsed) old.selection.start else -1)))
                 } else new
                 tappedLine = -1
             } else {
@@ -265,7 +263,7 @@ fun WxPageEditor(
                     val bottom = l.getLineBottom(last)
                     val mid = (top + firstBottom) / 2
                     val label = labelList.getOrElse(i) { "" }
-                    val level = if (kind == 'b' || kind == 'n') piece.length - piece.trimStart('\t').length else 0
+                    val level = levelAt(levels, i)
                     val nest = level * NEST * d
                     if (kind == 'n') {
                         // Each level counts by itself, from 1 again under each item above it.
@@ -368,17 +366,8 @@ internal fun change(old: TextFieldValue, b: String): Triple<Int, Int, String> {
     return Triple(p, ea, b.substring(p, eb))
 }
 
-/// Where the caret goes when it's put at `at`, among the tabs before an item's words: to the words, or
-/// (left from the words) to the end of the line above (WxCore's PageFlat.pastTabs).
-internal fun pastTabs(text: String, at: Int, old: Int): Int {
-    if (at !in text.indices || text[at] != '\t') return at
-    var start = at
-    while (start > 0 && text[start - 1] == '\t') start--
-    if (start > 0 && text[start - 1] != '\n') return at
-    var words = at
-    while (words < text.length && text[words] == '\t') words++
-    return if (at == old - 1 && words == old && start > 0) start - 1 else words
-}
+/// How deep line `line`'s item is.
+private fun levelAt(levels: String, line: Int): Int = levels.getOrElse(line) { '0' } - '0'
 
 /// The line (paragraph) a place in the text is on.
 private fun lineAt(text: String, offset: Int): Int {
@@ -393,12 +382,9 @@ private fun lineAt(text: String, offset: Int): Int {
 /// itself, and one with a newline in it gets an empty line after the newline, so the newlines are
 /// drawn as zero-width spaces, each at the end of its line's paragraph: the same length, so places
 /// in the text (the caret, a selection) are the same in both.
-private fun styled(t: AnnotatedString, kinds: String, colors: List<Color>, looks: List<Look>): AnnotatedString {
+private fun styled(t: AnnotatedString, kinds: String, levels: String, colors: List<Color>, looks: List<Look>): AnnotatedString {
     val text = t.text
-    val b = AnnotatedString.Builder(text.split('\n').withIndex().joinToString("\u200B") { (i, line) ->
-        val words = if (kinds.getOrElse(i) { 't' }.let { it == 'b' || it == 'n' }) line.trimStart('\t') else line
-        "\u200B".repeat(line.length - words.length) + words
-    })
+    val b = AnnotatedString.Builder(text.replace('\n', '\u200B'))
     var start = 0
     for ((i, piece) in text.split('\n').withIndex()) {
         val end = start + piece.length
@@ -415,7 +401,7 @@ private fun styled(t: AnnotatedString, kinds: String, colors: List<Color>, looks
         when (kind) {
             'h' -> { span(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)); para(height(38f)) }
             'H' -> { span(SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)); para(height(32f)) }
-            'b', 'n' -> (piece.length - piece.trimStart('\t').length).let { para(indented(30f, 30f + it * NEST)) }
+            'b', 'n' -> para(indented(30f, 30f + levelAt(levels, i) * NEST))
             's' -> para(indented(38f, 30f))
             'S' -> {
                 para(indented(38f, 30f))
