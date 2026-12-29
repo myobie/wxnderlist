@@ -459,6 +459,7 @@ import Testing
         #expect(entries.first?.title == "Chat" && entries.filter { !$0.isSeparatorItem }.allSatisfy { $0.image != nil })
         tasks.writeToChat(nil)
         #expect(tasks.writesMessage && tasks.addField.placeholderAttributedString?.string == "Message Weekend trip…")
+        #expect(tasks.addIcon.contentTintColor == model.palette.link)
         try typeInAddField("Who drives?")
         #expect(tasks.control(tasks.addField, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:))))
         #expect(!tasks.writesMessage && tasks.addField.stringValue == "Who drives?")

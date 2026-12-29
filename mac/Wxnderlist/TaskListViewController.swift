@@ -529,7 +529,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let focused = addField.currentEditor() != nil
         addWell.fill = focused ? palette.bgRaised : palette.bgSunken
         addWell.ring = focused ? palette.borderSelected : nil
-        addIcon.contentTintColor = focused ? palette.buttons : palette.fgSecondary
+        addIcon.contentTintColor = writesMessage ? palette.link : focused ? palette.buttons : palette.fgSecondary
     }
 
     override func viewDidLoad() {
