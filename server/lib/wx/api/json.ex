@@ -9,7 +9,7 @@ defmodule Wx.Api.Json do
   def encode(%Root{} = r), do: base("root", r)
 
   def encode(%User{} = u) do
-    base("user", u) |> Map.merge(%{root_id: u.root_id, name: u.name, email: u.email, avatar_key: u.avatar_key, kind: u.kind, owner_id: u.owner_id, agent_color: u.agent_color})
+    base("user", u) |> Map.merge(%{root_id: u.root_id, name: u.name, email: u.email, avatar_key: u.avatar_key, kind: u.kind, owner_id: u.owner_id, agent_color: u.agent_color, pickup_from: if(u.kind == "agent", do: u.pickup_from)})
   end
 
   def encode(%Wx.List{} = l) do
@@ -125,7 +125,7 @@ defmodule Wx.Api.Json do
 
   def encode(%Wx.Message{} = m) do
     base("message", m)
-    |> Map.merge(%{list_id: m.list_id, author_id: m.author_id, created_via: m.created_via, text: m.text, edited_at: datetime(m.edited_at)})
+    |> Map.merge(%{list_id: m.list_id, author_id: m.author_id, created_via: m.created_via, text: m.text, edited_at: datetime(m.edited_at), picked_up: m.picked_up, answers_id: m.answers_id})
   end
 
   def encode(%Wx.ItemLink{} = l) do

@@ -30,7 +30,7 @@ An agent following its instructions says in a comment that it's on it, plans in 
 
 ## How it picks work up
 
-The server keeps a work queue for each agent: to-dos assigned to it, and comments that mention it, that it hasn't answered (`wx agent queue`, the `work_queue` tool). The agent claims an item before starting, so the same one is never started twice. The server can't start a conversation, so one of these has to look at the queue:
+The server keeps a work queue for each agent: to-dos assigned to it, comments that mention it, and messages in a list's chat that mention it (on a server with `LIST_CHAT=on`), that it hasn't answered (`wx agent queue`, the `work_queue` tool). The agent claims an item before starting, so the same one is never started twice. The server can't start a conversation, so one of these has to look at the queue:
 
 ### A chat
 
@@ -46,7 +46,7 @@ The setup prompt does this for you. `wx watch` prints a line for each thing that
 
     wx watch -p claude --only assigned,comment,mentioned --assignee me --others --exit-on-event --json
 
-That wakes it for a to-do assigned to it, a comment on one of its to-dos, and an @mention of it in a comment on any to-do it can see (`mentioned`: `--assignee` never leaves a mention out).
+That wakes it for a to-do assigned to it, a comment on one of its to-dos, and an @mention of it in a comment on any to-do it can see (`mentioned`: `--assignee` never leaves a mention out). A message in a list's chat that mentions it wakes it too.
 
 Claude starts it again, then works through `wx agent queue`.
 
@@ -57,6 +57,15 @@ Claude starts it again, then works through `wx agent queue`.
 - Without `--exit-on-event` it runs until stopped. To filter its lines in Claude Code, use `command grep`: Claude Code's own `grep` holds back the last line until another arrives.
 
 The events and filters are WxCore's `WatchEvent` and `WatchFilter`. `wx skill install` puts a Claude Code skill in `~/.claude/skills/wx` that explains `wx`.
+
+### Answering in a list's chat
+
+    wx chat claim <message>
+    wx chat send <list> "<text>" --answers <message>
+
+Claiming shows everyone in the chat that the agent is working on it. Over MCP these are the `claim` tool with `message`, and the `message` tool with `answers`. An agent only takes messages from the people it takes to-dos from (Settings ▸ Agents).
+
+`GET /agents` tells an agent's owner whether it is connected (`online`) and when it last was (`last_seen_at`).
 
 ## Signing in with `wx`
 

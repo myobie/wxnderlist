@@ -140,11 +140,13 @@ public enum ClaimResult: Equatable, Sendable {
 
 extension SyncEngine {
     /// What's waiting for one of your agents (or for you, signed in as the agent: "me").
-    public func agentWorkQueue(_ agentID: String) async throws -> [AgentWorkItem] {
+    /// To-dos, and messages in lists' chats (nil from a server without them).
+    public func agentWorkQueue(_ agentID: String) async throws -> (tasks: [AgentWorkItem], chat: [ChatWorkItem]?) {
         guard !isOffline else { throw EngineError.offline }
         return try await withNetworkLock {
             // The work queue's older name, which every server answers to.
-            (try await transport.request("GET", "/agents/\(agentID)/inbox", [:])["waiting"]?.arrayValue ?? []).map(AgentWorkItem.init)
+            let reply = try await transport.request("GET", "/agents/\(agentID)/inbox", [:])
+            return ((reply["waiting"]?.arrayValue ?? []).map(AgentWorkItem.init), reply["chat"]?.arrayValue?.map(ChatWorkItem.init))
         }
     }
 

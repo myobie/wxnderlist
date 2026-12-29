@@ -81,7 +81,7 @@ enum WxSkill {
           `wx move <id> <list>`.
         - `wx chat <list>`: the list's chat (messages to everyone on the list, not
           about one to-do) and marks it read. `wx chat send <list> "<text>"` writes
-          in it; `wx chat edit <message> "<text>"`, `wx chat rm <message>`.
+          in it (`--answers <message>` when you answer one); `wx chat edit <message> "<text>"`, `wx chat rm <message>`.
         - `wx tag add <id> <tag>` puts `#tag` at the end of the title (tags live in
           the text); `wx tag rm <id> <tag>` takes it out. `wx tag` lists the tags in
           use, `wx tag <tag>` what has one.
@@ -114,7 +114,8 @@ enum WxSkill {
             wx watch --only assigned,comment,mentioned --assignee me --others --exit-on-event --json
 
         That wakes you for work assigned to you, comments on your to-dos, and
-        any comment that @mentions you, on any to-do you can see.
+        any @mention of you: in a comment on any to-do you can see, or in a list's
+        chat.
 
         It waits (the server pushes over a socket; nothing polls, and waiting
         costs nothing), prints a line for each thing that happened, and exits,
@@ -146,7 +147,7 @@ enum WxSkill {
         (`| command grep --line-buffered …` doesn't).
 
         - Events: new-task, new-page, new-link, new-file, completed, assigned,
-          comment, renamed, invited. `--only` takes several, comma-separated.
+          comment, mentioned, message (in a list's chat), renamed, invited. `--only` takes several, comma-separated.
         - `invited`: someone invited you to a list or a shared folder (waiting
           for a list to be shared: `wx watch --only invited --exit-on-event --json`). Its
           JSON has invitation_id (`wx accept` takes it), kind (list or folder),
@@ -157,13 +158,28 @@ enum WxSkill {
           comments and ticks don't wake you).
         - `--json` lines carry event, task_id, title, list, list_id, by, by_id,
           assignee, assignee_id, and for comments comment_id and text. With
-          `--json` every line is one of these (no "Watching …" line).
+          `--json` every line is one of these (no "Watching …" line). An event from
+          a chat has message_id, list, list_id, text, by and by_id, and no task_id.
         - Signed in as an agent, `wx agent queue --json` is what's waiting for
-          you and why (assigned, or a comment that mentions you).
+          you and why (assigned, or a comment or chat message that mentions you).
+          A to-do has task_id, a chat message message_id.
         - `--once` exits after the first event (for a one-off wait).
 
         When an event arrives, read the to-do (`wx task <task_id>`) and work it as
         below. Leave to-dos you weren't asked to do alone.
+
+        ## Answering in a list's chat
+
+        A queue item with message_id is a message to you in a list's chat:
+
+        1. `wx chat claim <message_id>` first. Everyone in the chat then sees that
+           you're working on it, so don't write that you're on it. If it says
+           someone already is, leave it.
+        2. Read what it's about: `wx chat <list>`, `wx tasks <list>`. Do what was
+           asked.
+        3. Answer once: `wx chat send <list> "<text>" --answers <message_id>`, in a
+           sentence or two, with to-dos by their titles (people never see ids).
+           Work that takes longer belongs in a to-do: add one, and say so.
 
         ## Working a to-do you were given
 

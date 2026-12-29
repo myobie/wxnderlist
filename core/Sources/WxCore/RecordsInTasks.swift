@@ -106,6 +106,10 @@ public struct MessageRecord: SyncRecord {
     public var authorID: String
     public var text: String
     public var editedAt: String? = nil
+    /// The agents that have picked it up, and when (`ChatWork`). The server's.
+    public var pickedUp: [String: String]? = nil
+    /// On an agent's message: the one it answers.
+    public var answersID: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case createdAt = "created_at"
@@ -115,6 +119,8 @@ public struct MessageRecord: SyncRecord {
         case createdVia = "created_via"
         case authorID = "author_id"
         case editedAt = "edited_at"
+        case pickedUp = "picked_up"
+        case answersID = "answers_id"
     }
 }
 

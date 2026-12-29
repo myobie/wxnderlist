@@ -106,6 +106,8 @@ public struct UserRecord: SyncRecord {
     public var ownerID: String?
     /// An agent's colour key (AgentColor): its owner picks it; nil until then.
     public var agentColor: String? = nil
+    /// Whose work an agent takes: "owner" or "anyone" in its lists.
+    public var pickupFrom: String? = nil
 
     public var isAgent: Bool { kind == "agent" }
 
@@ -115,6 +117,7 @@ public struct UserRecord: SyncRecord {
         case avatarKey = "avatar_key"
         case ownerID = "owner_id"
         case agentColor = "agent_color"
+        case pickupFrom = "pickup_from"
     }
 }
 

@@ -77,14 +77,14 @@ extension SyncEngine {
         return try await fetchChildren(MessageRecord.self, listID: listID, combined: combined)
     }
 
-    /// Writes in a list's chat.
+    /// Writes in a list's chat. `answers`: the message an agent's own one answers.
     @discardableResult
-    public func addMessage(toList listID: String, text: String) throws -> MessageRecord {
+    public func addMessage(toList listID: String, text: String, answers: String? = nil) throws -> MessageRecord {
         guard try store.listChatOn() else { throw EngineError.invalid("This server has no chats in lists.") }
         guard try store.fetch(ListRecord.self, id: listID) != nil else { throw EngineError.notFound(listID) }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw EngineError.invalid("A message needs some words.") }
-        let message = MessageRecord(id: UUIDv7.generate(), revision: 0, listID: listID, authorID: userID, text: text)
+        let message = MessageRecord(id: UUIDv7.generate(), revision: 0, listID: listID, authorID: userID, text: text, answersID: answers)
         try insertNew(message)
         return message
     }

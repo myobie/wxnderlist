@@ -10,6 +10,11 @@ public struct WatchSnapshot: Sendable {
     public var invitations: [String: Invitation]
     /// The comments that @mention me (Mention.inComment, as Activity's "mentioned you"), by id.
     public var mentioningMe: Set<String>
+    /// Messages in lists' chats, by id, and the ones that mention me.
+    public var messages: [String: MessageRecord]
+    public var messagesToMe: Set<String>
+    /// The lists' titles: a message has no to-do to name it by.
+    public var listTitles: [String: String]
 
     /// A list or shared folder someone invited me to (my pending membership).
     public struct Invitation: Sendable, Equatable {
@@ -29,7 +34,11 @@ public struct WatchSnapshot: Sendable {
         }
     }
 
-    public init(tasks: [TaskRecord], comments: [CommentRecord], invitations: [Invitation] = [], mentioningMe: Set<String> = []) {
+    public init(tasks: [TaskRecord], comments: [CommentRecord], invitations: [Invitation] = [], mentioningMe: Set<String> = [],
+                messages: [MessageRecord] = [], messagesToMe: Set<String> = [], listTitles: [String: String] = [:]) {
+        self.messages = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        self.messagesToMe = messagesToMe
+        self.listTitles = listTitles
         self.mentioningMe = mentioningMe
         self.tasks = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
         self.comments = Dictionary(comments.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
@@ -49,11 +58,14 @@ public struct WatchMark: Codable, Sendable, Equatable {
     public var tasks: [String: Item]
     public var comments: Set<String>
     public var invitations: Set<String>
+    /// Nil in one saved before there were chats: what's in them then isn't new.
+    public var messages: Set<String>?
 
     public init(_ snapshot: WatchSnapshot) {
         tasks = snapshot.tasks.mapValues { Item(title: $0.title, assigneeID: $0.assigneeID, completed: $0.completed) }
         comments = Set(snapshot.comments.keys)
         invitations = Set(snapshot.invitations.keys)
+        messages = Set(snapshot.messages.keys)
     }
 }
 
@@ -77,7 +89,17 @@ extension Store {
         // Someone else's comment with "@<my name>" (Activity's rule): a mention of me.
         let myName = try me.flatMap { try fetch(UserRecord.self, id: $0)?.name } ?? ""
         let mentioningMe = myName.isEmpty ? [] : Set(comments.filter { $0.authorID != me && !Mention.inComment($0.text, names: [myName]).isEmpty }.map(\.id))
-        return WatchSnapshot(tasks: try fetchAll(TaskRecord.self), comments: comments, invitations: invitations, mentioningMe: mentioningMe)
+        // The same in lists' chats, by the rule of the agents' queue (ChatWork.asks).
+        let messages = try listChatOn() ? fetchAll(MessageRecord.self) : []
+        var names: [String: [String]] = [:]
+        var messagesToMe: Set<String> = []
+        for m in messages where m.authorID != me && !myName.isEmpty && m.text.contains("@") {
+            if names[m.listID] == nil { names[m.listID] = try mentionNames(inList: m.listID, me: me ?? "") }
+            if ChatWork.asks(m.text, name: myName, names: names[m.listID] ?? []) { messagesToMe.insert(m.id) }
+        }
+        let titles = messages.isEmpty ? [:] : Dictionary(try fetchAll(ListRecord.self).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        return WatchSnapshot(tasks: try fetchAll(TaskRecord.self), comments: comments, invitations: invitations, mentioningMe: mentioningMe,
+                             messages: messages, messagesToMe: messagesToMe, listTitles: titles)
     }
 }
 
@@ -88,8 +110,11 @@ public struct WatchEvent: Sendable, Equatable {
     public enum Kind: String, CaseIterable, Sendable {
         case newTask = "new-task", newPage = "new-page", newLink = "new-link", newFile = "new-file"
         case completed, assigned, comment, renamed
-        /// Someone @mentioned me in a comment, on any to-do in my lists (it's a comment event too).
+        /// Someone @mentioned me: in a comment on any to-do in my lists (it's a comment event too), or in
+        /// a list's chat (a message event too).
         case mentioned
+        /// A message in a list's chat.
+        case message
         /// Someone invited me to a list or a shared folder (see `wx invites`, `wx accept`).
         case invited
 
@@ -109,7 +134,9 @@ public struct WatchEvent: Sendable, Equatable {
     /// Who the to-do is assigned to now.
     public var assigneeID: String?
     public var commentID: String?
-    /// A comment's text.
+    /// A chat message's id. It has no to-do: taskID is empty, title the list's.
+    public var messageID: String?
+    /// A comment's text, or a message's.
     public var text: String?
     /// An invitation's id (my membership; `wx accept` takes it), and whether it's to a shared folder.
     public var invitationID: String?
@@ -166,6 +193,13 @@ public struct WatchEvent: Sendable, Equatable {
             for kind in new.mentioningMe.contains(id) ? [Kind.comment, .mentioned] : [.comment] {
                 events.append(WatchEvent(kind: kind, taskID: comment.taskID, listID: comment.listID, title: task?.title ?? "",
                                          byID: comment.authorID, assigneeID: task?.assigneeID, commentID: id, text: comment.text))
+            }
+        }
+        for (id, message) in new.messages.sorted(by: { $0.key < $1.key }) where old.messages.map({ !$0.contains(id) }) ?? false {
+            for kind in new.messagesToMe.contains(id) ? [Kind.message, .mentioned] : [.message] {
+                var event = WatchEvent(kind: kind, taskID: "", listID: message.listID, title: new.listTitles[message.listID] ?? "", byID: message.authorID, text: message.text)
+                event.messageID = id
+                events.append(event)
             }
         }
         return events

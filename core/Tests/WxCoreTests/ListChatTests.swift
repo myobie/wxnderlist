@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import WxCore
 
@@ -192,6 +193,69 @@ struct ListChatTests {
     }
 }
 
+/// An agent asked in a chat: the shared rule (fixtures/list_chat.json, `agent_state`).
+struct ChatWorkTests {
+    @Test func whereAnAgentIsWithAMessage() throws {
+        let all = try #require(try Fixtures.load("list_chat.json", as: JSONValue.self)["agent_state"])
+        let time = { (v: JSONValue?) in v?.stringValue.flatMap(Store.parseServerTime) }
+        let id = try #require(all["agent"]?["id"]?.stringValue), name = try #require(all["agent"]?["name"]?.stringValue)
+        let cases = try #require(all["cases"]?.arrayValue)
+        for c in cases {
+            let agent = ChatWork.Agent(id: id, name: name, ownerID: all["agent"]?["owner"]?.stringValue, takesFromAnyone: c["pickup_from"] == "anyone", mayWrite: c["may_write"] == true)
+            var message = MessageRecord(id: "m1", revision: 1, createdAt: all["message"]?["at"]?.stringValue, listID: "l1", authorID: c["author"]?.stringValue ?? "", text: c["text"]?.stringValue ?? "")
+            message.pickedUp = c["picked_up"]?.stringValue.map { [id: $0] }
+            let said = (c["said"]?.arrayValue ?? []).enumerated().map { i, s in
+                MessageRecord(id: "s\(i)", revision: 1, createdAt: s["at"]?.stringValue, listID: "l1", authorID: id, text: "…", answersID: s["answers"]?.stringValue)
+            }
+            let state = ChatWork.of(message, agent: agent, names: all["names"]?.arrayValue?.compactMap(\.stringValue) ?? [], said: said, now: try #require(time(c["now"])))
+            let expected: ChatWork = switch c["state"]?.stringValue {
+            case "none": .none
+            case "not_taken": .notTaken
+            case "waiting": .waiting
+            case "working": .working(liveUntil: try #require(time(c["live_until"])))
+            default: .answered
+            }
+            #expect(state == expected, "\(c["name"]?.stringValue ?? "?")")
+        }
+        #expect(cases.count > 10)
+    }
+
+    /// An app from before this knew the messages, not who picked them up: the next sync fetches
+    /// them again though no revision moved.
+    @Test func anOlderStoreFetchesWhoPickedUp() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wx-chat-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let db = try DatabaseQueue(path: url.path)
+        try Store.migrator.migrate(db, upTo: "v31 list chat")
+        try await db.write { db in
+            try db.execute(sql: """
+                INSERT INTO meta (key, value) VALUES ('user_id', 'me'), ('list_chat', 'on');
+                INSERT INTO roots (id, revision) VALUES ('r1', 1);
+                INSERT INTO lists (id, revision, title, position, is_inbox) VALUES ('l1', 1, 'Trip', 'a0', 0);
+                INSERT INTO list_memberships (id, revision, user_id, list_id, role, can_invite, status, sidebar_position) VALUES ('m1', 1, 'me', 'l1', 'owner', 1, 'accepted', 'a0');
+                INSERT INTO messages (id, revision, list_id, author_id, text) VALUES ('n01', 1, 'l1', 'me', '@Claude hi');
+                """)
+        }
+        try db.close()
+
+        let store = try Store(path: url.path)
+        let server = CountingServer(newer: true)
+        var message = ListChatTests.message("n01", by: "me", text: "@Claude hi")
+        message.pickedUp = ["claude": "2026-12-29T10:01:00.000Z"]
+        await server.turnChat(true, with: [message])
+        try await SyncEngine(store: store, transport: server, userID: "me").sync()
+        #expect(try store.fetch(MessageRecord.self, id: "n01")?.pickedUp == message.pickedUp)
+    }
+
+    @Test func whoPickedItUpIsKept() throws {
+        let store = try Store()
+        var message = ListChatTests.message("n01", by: "ann")
+        message.pickedUp = ["claude": "2026-12-29T10:01:00.000Z"]
+        try store.write { [message] db in try message.insert(db) }
+        #expect(try store.fetch(MessageRecord.self, id: "n01") == message)
+    }
+}
+
 /// Against a running server with `LIST_CHAT=on` (skipped on one without).
 @Suite(.enabled(if: serverURL != nil), .serialized)
 struct ListChatIntegrationTests {
@@ -251,6 +315,45 @@ struct ListChatIntegrationTests {
         try await ann.engine.sync()
         try await bob.engine.sync()
         #expect(try bob.store.messages(inList: list).map(\.text) == ["Before Bob"])
+    }
+
+    /// Ann asks her agent; Bob sees it waiting, at work, then answered.
+    @Test func anAgentPicksUpAMessageAndAnswers() async throws {
+        guard let (ann, bob, list) = try await shared() else { return }
+        let (agent, token, _) = try await ann.engine.createAgent(name: "Claude", assistant: nil)
+        try await ann.engine.inviteAgent(agent.id, toList: list, role: "editor")
+        let asked = try await ann.engine.addMessage(toList: list, text: "@Claude plan the snacks")
+        try await ann.engine.sync()
+        func state(_ d: Device) async throws -> ChatWork? {
+            try await d.engine.sync()
+            return try d.store.chatWork(inList: list)[asked.id]?.first?.state
+        }
+        #expect(try await state(bob) == .waiting)
+
+        let transport = SocketTransport(baseURL: serverURL!, token: token, userID: agent.id)
+        let store = try Store()
+        let claude = try SyncEngine(store: store, transport: transport, userID: agent.id)
+        try await claude.sync()
+        let queue = try await claude.agentWorkQueue("me")
+        #expect(queue.tasks.isEmpty && queue.chat?.map(\.messageID) == [asked.id])
+        #expect(try await claude.pickUp(message: asked.id) == .claimed(id: asked.id))
+        #expect(try await claude.pickUp(message: asked.id) == .taken)
+        guard case .working = try await state(bob) else { Issue.record("not working"); return }
+
+        try await claude.sync()
+        try await claude.addMessage(toList: list, text: "Bagels and fruit.", answers: asked.id)
+        try await claude.sync()
+        #expect(try await state(bob) == .answered)
+        #expect(try await state(ann) == .answered)
+        #expect(try bob.store.messages(inList: list).last?.answersID == asked.id)
+
+        // Bob can ask it only when it takes anyone's work, which Bob can tell.
+        let bobs = try await bob.engine.addMessage(toList: list, text: "@Claude who drives?")
+        try await bob.engine.sync()
+        #expect(try bob.store.chatWork(inList: list)[bobs.id]?.first?.state == .notTaken)
+        try await ann.engine.setAgentPickup(agent.id, from: .anyone)
+        try await bob.engine.sync()
+        #expect(try bob.store.chatWork(inList: list)[bobs.id]?.first?.state == .waiting)
     }
 
     @Test func aMessageArrivesLiveWithoutAWalk() async throws {

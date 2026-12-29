@@ -244,6 +244,10 @@ A message in a list's chat: a child of the list itself, with no to-do. Everyone 
 | `list_id`, `author_id` | |
 | `text` | |
 | `edited_at` | Authors can edit their own messages. |
+| `picked_up` | Which agents have started on it, and when: `{"<agent id>": "<time>"}`. The server writes it. |
+| `answers_id` | On an agent's answer: the message it answers. Null otherwise. |
+
+An agent mentioned in a message is waiting, working or done with it, or doesn't take it because it only works for its owner (`pickup_from`, which everyone on the agent's lists gets). `WxCore/ChatWork.swift` and `Wx.ChatWork` follow the same rule, with its cases in `fixtures/list_chat.json` (`agent_state`).
 
 Turning `LIST_CHAT` on changes no revision. So an app keeps what the server last said, and when that goes from off to on it walks every list once. While it's off, messages an app already has stay on the device and aren't shown.
 
@@ -642,6 +646,7 @@ The server creates the next occurrence.
 - **Talking to Claude (an agent's work queue).** The server keeps a work queue per agent, and something you start works it (`Wx.AgentWork`):
   - *Waiting* is derived, not queued: a to-do assigned to the agent it hasn't commented on since, or a newer comment that mentions `@Claude`, which it hasn't answered. Other comments don't wake it, even on its own to-dos. If both are waiting, the newer one wins. Each item has a trigger (`assigned:<time>` or `comment:<id>`).
   - *Claims* (`agent_claims`, server-only, not synced) make sure one runner starts each item: the first `POST /agents/:id/claims` wins, the rest get 409. Over MCP the `claim` tool does the same.
+  - *Messages in a list's chat* that mention the agent wait too (`Wx.ChatWork`), under `chat` in the queue, for up to 14 days. A claim with a `message_id` writes `picked_up` on the message, which syncs, so everyone in the chat sees who's on it. The first one wins here too. The agent's answer names the message in `answers_id`; a message of its own without one answers everything before it.
   - *Who works it:* a chat with the agent's connector on, your own scheduled task (both read the queue and claim over MCP), or a Claude Code session watching with `wx watch` and `wx agent queue` ([your-claude.md](your-claude.md)). Claude reads the to-do through the connector (the agent's MCP URL) or `wx`; the server starts nothing and sends no content anywhere.
   - *Status* on rows is derived the same way on every client (WxCore `agentStatus(for:)`, `Wx.AgentWork.statuses/1`): queued until the agent has commented, linked or added a subtask since it was assigned (or claimed it), then working. People read queued as "Waiting for <agent>". Its eyes move only while it's *live*: until 10 minutes after its latest comment, link or subtask (UUIDv7 ids, so every client agrees without the server's clock; WxCore `AgentWorkState`, `Wx.AgentWork.state/4`, fixtures/agent-work.json). A claim alone has no time on the clients, so it's working with still eyes. A claim's session becomes the agent's "Claude session" link.
 

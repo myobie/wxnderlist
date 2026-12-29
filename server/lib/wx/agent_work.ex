@@ -1,6 +1,7 @@
 defmodule Wx.AgentWork do
   @moduledoc """
-  An agent's work queue: what's waiting for it, and claims on that work.
+  An agent's work queue: what's waiting for it, and claims on that work. Messages
+  in lists' chats that mention it are `Wx.ChatWork`.
 
   Waiting is worked out from data everyone already has (no queue to keep in
   step):
@@ -57,7 +58,7 @@ defmodule Wx.AgentWork do
 
     mention_query =
       from c in Comment,
-        where: c.list_id in ^list_ids and c.author_id != ^agent.id and is_nil(c.deleted_at) and c.created_at > ^since and ilike(c.text, ^"%#{like_escape(handle)}%"),
+        where: c.list_id in ^list_ids and c.author_id != ^agent.id and is_nil(c.deleted_at) and c.created_at > ^since and ilike(c.text, ^mentions_like(agent.name)),
         select: c.task_id,
         distinct: true
 
@@ -131,6 +132,9 @@ defmodule Wx.AgentWork do
 
   @doc "The agent's handle's first word, lowercased: \"Claude (Ann)\" is mentioned as @claude."
   def first_word(name), do: (name || "") |> String.downcase() |> String.split(" ", trim: true) |> List.first() || ""
+
+  @doc "An ilike pattern every text that mentions `name` matches (a first pass: other texts may too)."
+  def mentions_like(name), do: "%@#{like_escape(first_word(name))}%"
 
   defp like_escape(s), do: String.replace(s, ~r/([\\%_])/, "\\\\\\1")
 
