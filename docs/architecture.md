@@ -561,6 +561,17 @@ sequenceDiagram
 
 Ordering uses fractional indexes. A move is a write of `position` (and `list_id` for cross-list moves) on one task.
 
+## The Trash
+
+`deleted_at` is the mark: a deleted to-do is in the Trash until sweeping takes it ([deleted-at-sweeping.md](deleted-at-sweeping.md)). `deleted_by_id` says who deleted it.
+
+- **Only an app that asks is sent it.** With `trash: true`, `GET /lists/:id/children` also answers `trash`: the ids and revisions of the list's deleted to-dos (at most 500, the newest), and those to-dos' subtasks, comments and files with the others'. `GET /tasks` takes `trash: true` too. An app that doesn't ask sees them as deleted.
+- **It syncs like the rest.** Deleting and putting back bump the to-do and its parents, so the walk finds both. On the client a to-do in the Trash is in a table of its own (`trash`, `Trash.swift`), so nothing that lists to-dos can show it. What's in it stays where it was, by `task_id`.
+- **Putting back** is `POST /tasks/:id/restore`, a pending change like any other (`restore`): it works offline, and changes made since are sent after it.
+- **Lists and shared folders** go in their owner's Trash as one row: `GET /trash` answers them, and how many days things stay. They come back whole (`POST /trash/lists/:id/restore`), with the people whose memberships were deleted at the same moment. Private folders don't go in the Trash.
+- **Deleting for good** (`DELETE /trash/tasks/:id`, `DELETE /trash`) is for the owner of the list or its shared folder. The id is kept in `swept_ids`, so a device that was offline can't bring it back.
+- **The words** and what each row can do are the same in every client: `TrashContent` in WxCore, `Wx.TrashContent` on the server, with `fixtures/trash.json`.
+
 ## Realtime ("wet paint")
 
 - Each signed-in client joins **one Phoenix topic per user**: `user:<id>`. The same channel carries sync requests and their replies.

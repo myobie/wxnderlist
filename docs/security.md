@@ -76,7 +76,7 @@ Sign-ins, invitations, comments, uploads and more are [rate limited](limits.md#r
 
 ## Deleting
 
-Deleted things are hidden at once and can be deleted permanently later ([deleted-at-sweeping.md](deleted-at-sweeping.md)).
+Deleted things are hidden at once and can be deleted permanently later ([deleted-at-sweeping.md](deleted-at-sweeping.md)). Until then they're in the Trash, for the people who could see them before; a deleted list or folder only for its owner. Only an owner can delete for good, and assistants can't.
 
 ## The project's own systems
 

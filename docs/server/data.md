@@ -181,7 +181,7 @@ erDiagram
   }
 ```
 
-Every synced table (all of the above except `api_tokens` and `invite_links`) also has `revision bigint NOT NULL DEFAULT 1`, `deleted_at`, `created_at`, `updated_at`, and most have `created_by_id` (no FK).
+Every synced table (all of the above except `api_tokens` and `invite_links`) also has `revision bigint NOT NULL DEFAULT 1`, `deleted_at`, `created_at`, `updated_at`, and most have `created_by_id` (no FK). `tasks`, `lists` and `shared_folders` also have `deleted_by_id`: who deleted it, for the Trash.
 
 ### Tables outside the tree (no revision, never walked)
 

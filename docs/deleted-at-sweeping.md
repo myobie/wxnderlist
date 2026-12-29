@@ -14,6 +14,8 @@ Deleting something hides it everywhere at once. The row stays in the database wi
 | A `wx login --agent` request (`agent_sign_ins`), 15 minutes after it was made. What it signed in stays | the next night, even with sweeping off |
 | A phone's or Mac's push token (`push_devices`) | never swept: deleted at once with the sign-in that registered it (signing out, revoking the device, deleting the account), or when Apple says it's gone |
 
+Until then a to-do, list or shared folder is in the Trash ([architecture.md](architecture.md#the-trash)), where its owner can also delete it for good at once: the same delete, done early (`Wx.Trash`). With sweeping off, the Trash keeps things and shows no days.
+
 Sweeping takes the rows, their history, files' bytes and reminders. Only ids are kept, for a year, so a device that was offline can't bring something back.
 
 **Files' bytes** can't go in the same transaction as their row, so their keys are written to `storage_deletions` in it, and a key goes once storage says the bytes are gone. What storage refused (or a restart interrupted) is tried again every night, even with sweeping off; the log says how many failed, and `Wx.Storage.Deletions.waiting()` how many wait and since when. A deleted account's picture goes the same way.

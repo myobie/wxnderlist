@@ -167,6 +167,7 @@ With several lists open (`/app/lists/<id>?beside=<id>,today`), `AppLive` is the 
 | `Wx.Presence` | `lib/wx/presence.ex` | Who has a list open |
 | `Wx.Storage` | `lib/wx/storage.ex` | Signed URLs; adapters `Wx.Storage.S3`, `Wx.Storage.Folder` (`FILES_DIR`; its addresses are `WxWeb.StoredFiles`, `/stored/<token>`) and `Wx.Storage.Memory` |
 | `Wx.Storage.Deletions`, `Wx.UploadSweeper`, `Wx.DeletedAtSweeper` | `lib/wx/storage/deletions.ex`, `upload_sweeper.ex`, `deleted_at_sweeper.ex` | Deleting files' bytes, unfinished uploads and old deleted rows ([deleted-at-sweeping.md](../deleted-at-sweeping.md)) |
+| `Wx.Trash`, `Wx.TrashContent`, `Wx.TrashWords` | `lib/wx/trash.ex`, `trash_content.ex`, `trash_words.ex` | The Trash: what's in it, putting back, deleting for good ([architecture.md](../architecture.md#the-trash)); its rows and words for the web and assistants |
 | `Wx.Notes` | `lib/wx/notes.ex` | Server-side note writes (409 → Automerge merge → retry), for old note rows |
 | `Wx.Automerge` | `lib/wx/automerge.ex` | Rustler NIF around the automerge crate (`server/native/wx_automerge`) |
 | `Wx.Web` | `lib/wx/web.ex` | Reads and writes for LiveView (sidebar, smart lists, row metadata, activity) |
