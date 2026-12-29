@@ -132,6 +132,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// each in a layer of its own until then, by to-do.
     var dragBeganAt: CFTimeInterval = 0
     var liftLayers: [String: CALayer] = [:]
+    var systemPlacesPictures = DragLook.systemPlacesPictures
     /// The drag's own pictures have taken over from those layers.
     var lifted = false
     /// How far the pointer had moved at the last tick of the drag.

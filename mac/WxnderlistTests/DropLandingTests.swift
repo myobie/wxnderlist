@@ -60,6 +60,29 @@ import WxCore
         }
     }
 
+    /// Dragged quickly: the window's rows step aside for the drag's own pictures, except on macOS 26, where
+    /// they're all there is and stay with the pointer.
+    @Test(arguments: [true, false]) func aQuickDragIsDrawnOnce(systemPlaces: Bool) async throws {
+        let f = try await Fixture()
+        defer { f.close() }
+        guard case .task(let task) = try #require(f.list.rows.dropFirst(2).first) else { return }
+        let frame = f.list.table.rect(ofRow: 2), picture = NSImage(size: frame.size)
+        f.list.dragMorphs = [task.id: DragLook.Morph(rowFrame: frame, rowImage: picture, cardFrame: frame, cardImage: picture)]
+        f.list.systemPlacesPictures = systemPlaces
+        f.list.showUnderneath(moved: CGVector(dx: 0, dy: -0.5), elapsed: 1.0 / 120)
+        let slow = try #require(f.list.liftLayers[task.id]?.frame)
+        f.list.showUnderneath(moved: CGVector(dx: 40, dy: -60.5), elapsed: 1.0 / 120)
+        let quick = f.list.liftLayers[task.id]?.frame
+        if systemPlaces {
+            #expect(quick == nil)
+        } else {
+            let at = try #require(quick)
+            #expect(at.minX - slow.minX == 40 && abs(at.minY - slow.minY) == 60 && at.size == slow.size)
+        }
+        f.list.dragMorphs = [:]
+        f.list.endLift()
+    }
+
     /// Nothing unseen, nothing over the list, nothing still ticking.
     func expectOver(_ f: Fixture, sourceLocation: SourceLocation = #_sourceLocation) {
         #expect(f.list.landing == nil && f.list.heldPictures.isEmpty, sourceLocation: sourceLocation)

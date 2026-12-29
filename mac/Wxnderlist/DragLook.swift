@@ -51,6 +51,25 @@ enum DragLook {
         step > 1 && step / CGFloat(max(elapsed, 1.0 / 240)) > 240
     }
 
+    /// Whether AppKit draws a drag's pictures where they're put. macOS 26 hangs them from the pointer by
+    /// their left edge instead, so the rows would show twice: there, the window draws them the whole way.
+    /// (WX_DRAG_IN_WINDOW=1 tries that on a newer macOS.)
+    static let systemPlacesPictures: Bool = {
+        if ProcessInfo.processInfo.environment["WX_DRAG_IN_WINDOW"] == "1" { return false }
+        if #available(macOS 27, *) { return true }
+        return false
+    }()
+
+    /// Who draws the dragged rows, `elapsed` seconds after the drag began: the drag's own pictures
+    /// (empty otherwise), the list's window, or both. Lifting, the window; then the drag, with the
+    /// window's right under them unless the pointer is `quick`. Where AppKit doesn't put its pictures
+    /// where they belong (`systemPlaces`), always and only the window.
+    static func drawnBy(elapsed: TimeInterval, quick: Bool, systemPlaces: Bool) -> (drag: Bool, window: Bool) {
+        guard systemPlaces else { return (false, true) }
+        if elapsed < liftDuration { return (false, true) }
+        return (true, elapsed < liftDuration + liftOverlap || !quick)
+    }
+
     /// How long dropped rows take from where they were let go to their place in the list.
     static let landDuration: TimeInterval = 0.16
     /// With Reduce Motion they're at their place at once, and there this long: until the list has drawn its rows.

@@ -202,6 +202,25 @@ import WxCore
         #expect(!DragLook.isQuick(step: 3, elapsed: 1.0 / 60) && DragLook.isQuick(step: 3, elapsed: 0))
     }
 
+    /// On macOS 26 the drag's own pictures hang from the pointer by their left edge: they stay empty the whole
+    /// way, however quick the pointer, and the window draws the rows. Never both, or a row shows twice.
+    @Test func onlyTheWindowDrawsTheRowsWhereAppKitMisplacesThem() {
+        for elapsed in [0, 0.1, DragLook.liftDuration, 1, 60] {
+            for quick in [false, true] {
+                #expect(DragLook.drawnBy(elapsed: elapsed, quick: quick, systemPlaces: false) == (false, true))
+            }
+        }
+    }
+
+    /// Elsewhere the window lifts them, then the drag has them; never neither.
+    @Test func theDragTakesOverOnceTheRowsAreLifted() {
+        let lift = DragLook.liftDuration
+        #expect(DragLook.drawnBy(elapsed: 0, quick: true, systemPlaces: true) == (false, true))
+        #expect(DragLook.drawnBy(elapsed: lift, quick: true, systemPlaces: true) == (true, true))
+        #expect(DragLook.drawnBy(elapsed: lift + 1, quick: false, systemPlaces: true) == (true, true))
+        #expect(DragLook.drawnBy(elapsed: lift + 1, quick: true, systemPlaces: true) == (true, false))
+    }
+
     /// The picture's colour at a point (in the frame's flipped coordinates, top left first).
     func pixels(_ image: NSImage) throws -> (NSPoint) -> NSColor {
         let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(image.size.width), pixelsHigh: Int(image.size.height),
