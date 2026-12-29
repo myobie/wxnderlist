@@ -371,7 +371,7 @@ defmodule WxWeb.StateOracleTest do
         api!(ann, "PUT", "tasks/#{task.id}", %{"revision" => Repo.get!(Wx.Task, task.id).revision, "completed" => true})
       end
 
-      change = &({:ok, _} = Router.call("POST", "settings", %{"id" => Wx.UUIDv7.generate(), "key" => "smart_query.completed", "value" => &1}, ann))
+      change = &({:ok, _} = Wx.Web.set_setting(ann, "smart_query.completed", &1))
       {:ok, view, _} = live(conn, path)
       change.("?is:completed tag:home")
       replay(view, [{"group", %{"by" => "tag"}}])

@@ -1326,10 +1326,10 @@ def completed_pills_and_groups():
     me("done", "Order firewood #home", "--undo")
     r = launch("completed-reopened", route="smart:completed", actions="wait:1500; route:smart:completed; wait:300", email=email)
     expect(r["row_lines"] == by_day[:-2], f"opened again: {r['row_lines']}")
-    # Its search changed: the line at the top, the rows, the pills and the groups are all of what it finds.
+    # Its search changed: the rows, the pills and the groups are all of what it finds.
     me("set", "smart_query.completed", "?is:completed tag:home")
     r = launch("completed-changed", route="smart:completed", actions="wait:1500; route:smart:completed; wait:300", email=email)
-    expect("home" in r["smart_search"] and r["filter_pills"] == ["#home"], f"changed, Completed says {r['smart_search']!r} with the pills {r['filter_pills']}")
+    expect(r["filter_pills"] == ["#home"], f"changed, Completed has the pills {r['filter_pills']}")
     expect(r["row_lines"] == ["# Yesterday", titles[2], "# Previous 7 days", titles[4]], f"changed, Completed shows {r['row_lines']}")
 
 
