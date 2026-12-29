@@ -91,7 +91,7 @@ import Testing
             guard let s = v as? ChatStatusView else { return [] }
             return [s.line.stringValue] + (s.detail.superview == nil ? [] : [s.detail.stringValue]) + (s.start.map { [$0.title] } ?? [])
         }) + (chat.empty.isHidden ? [] : chat.empty.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue ?? ($0 as? NSButton)?.title })
-            + (chat.well.isHidden ? [] : ["[\(chat.field.stringValue)]"])
+            + (chat.readOnly.isHidden ? [] : [chat.readOnly.stringValue]) + (chat.well.isHidden ? [] : ["[\(chat.field.stringValue)]"])
     }
 
     // MARK: Opening and closing
@@ -198,7 +198,7 @@ import Testing
             try db.execute(sql: "UPDATE list_memberships SET role = 'viewer' WHERE list_id = ? AND user_id = 'ann'", arguments: [list])
         }
         try await expectFresh("only looking")
-        #expect(chat.well.isHidden)
+        #expect(chat.well.isHidden && shown(chat).last == "You can only view this list.")
     }
 
     @Test func theTimeShowsOnlyUnderThePointer() async throws {
@@ -279,6 +279,71 @@ import Testing
         #expect(try await until { try self.model.store.messages(inList: self.list).map(\.text) == ["Who drives?"] })
         await turn()
         #expect(shown(chat).prefix(3) == ["Weekend trip", "Who drives?", "You"])
+    }
+
+    /// Typed as a person does: into the box's editor, so its delegate hears of it.
+    func type(_ text: String) throws {
+        controller.window?.makeFirstResponder(chat.field)
+        try #require(chat.field.currentEditor() as? NSTextView).insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+
+    /// "@" and a word finds to-dos after the people; the picked one shows as its title and is sent as a link.
+    @Test func aToDoIsPickedWithAt() async throws {
+        let wood = try await model.engine.createTask(listID: list, title: "Buy firewood").id
+        model.chatOpen = true
+        await turn()
+        try type("Take care of @fire")
+        #expect(chat.mentionList.names.map(\.words) == ["Buy firewood"])
+        #expect(chat.control(chat.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(chat.field.stringValue == "Take care of Buy firewood " && chat.mentionList.isHidden)
+        try type("please")
+        #expect(chat.field.stringValue == "Take care of Buy firewood please")
+        #expect(model.chatDraft(list) == "Take care of [Buy firewood](wx://task/\(wood)) please")
+        let storage = try #require((chat.field.currentEditor() as? NSTextView)?.textStorage)
+        #expect(storage.attribute(.foregroundColor, at: 14, effectiveRange: nil) as? NSColor == model.palette.link)
+        #expect(storage.attribute(.foregroundColor, at: 27, effectiveRange: nil) as? NSColor == model.palette.fgPrimary)
+        // Kept as it was while elsewhere.
+        model.selection = .list(home)
+        await turn()
+        model.selection = .list(list)
+        model.chatOpen = true
+        await turn()
+        #expect(chat.field.stringValue == "Take care of Buy firewood please")
+        chat.sendMessage()
+        #expect(try await until { try self.model.store.messages(inList: self.list).map(\.text) == ["Take care of [Buy firewood](wx://task/\(wood)) please"] })
+        await turn()
+        #expect(shown(chat).prefix(2) == ["Weekend trip", "Take care of Buy firewood please"])
+    }
+
+    @Test func aPastedToDoLinkIsItsTitle() async throws {
+        let tent = try await model.engine.createTask(listID: list, title: "Pack the tent").id
+        model.chatOpen = true
+        await turn()
+        try type("Who does wx://task/\(tent)")
+        #expect(chat.field.stringValue == "Who does Pack the tent")
+        try type("?")
+        #expect(model.chatDraft(list) == "Who does [Pack the tent](wx://task/\(tent))?")
+        // Sent bare from somewhere else, it shows as its title too.
+        try says("ben", "wx://task/\(tent) is done", ago: 1)
+        model.storeChanged()
+        await turn()
+        #expect(shown(chat).prefix(2) == ["Weekend trip", "Pack the tent is done"])
+    }
+
+    @Test func commentsTakeToDosToo() async throws {
+        let wood = try await model.engine.createTask(listID: list, title: "Buy firewood").id
+        let tent = try await model.engine.createTask(listID: list, title: "Pack the tent").id
+        model.selectedTaskIDs = [tent]
+        await turn()
+        let field = detail.commentField
+        controller.window?.makeFirstResponder(field)
+        try #require(field.currentEditor() as? NSTextView).insertText("After @fire", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(detail.mentionList.names.map(\.words) == ["Buy firewood"])
+        detail.pickMention(try #require(detail.mentionList.chosenName))
+        #expect(field.stringValue == "After Buy firewood ")
+        detail.addComment()
+        #expect(field.stringValue.isEmpty)
+        #expect(try await until { try self.model.store.comments(forTask: tent).map(\.text) == ["After [Buy firewood](wx://task/\(wood))"] })
     }
 
     @Test func whatTheServerRefusesGoesBackInTheBox() async throws {

@@ -1,0 +1,43 @@
+{
+  "about": "To-dos in what's being written, by their titles (WxCore's LinkedText). sent is what's sent (a link's words, then its address), shown is what the box shows. edits: from sent, the text becomes to with the caret at caret; sent is then after. pasted: addresses become titles (titles are the to-dos known here). put: a to-do takes the place of the characters from start to end. offers: the to-dos \"@…\" could be, by title.",
+  "titles": {"0193f2a0-0000-7000-8000-000000000001": "Buy firewood", "0193f2a0-0000-7000-8000-000000000002": "Pack [warm] socks"},
+  "sent": [
+    {"sent": "Bring [Buy firewood](wx://task/0193f2a0-0000-7000-8000-000000000001) too", "shown": "Bring Buy firewood too", "links": 1},
+    {"sent": "[docs](https://example.com) and `[x](wx://task/0193f2a0-0000-7000-8000-000000000001)`", "shown": "[docs](https://example.com) and `[x](wx://task/0193f2a0-0000-7000-8000-000000000001)`", "links": 0},
+    {"sent": "", "shown": "", "links": 0}
+  ],
+  "edits": [
+    {"name": "typed after it", "sent": "[Milk](wx://task/0193f2a0-0000-7000-8000-000000000001)", "to": "Milkk", "caret": 5, "after": "[Milk](wx://task/0193f2a0-0000-7000-8000-000000000001)k"},
+    {"name": "the same letter typed before it", "sent": "[Milk](wx://task/0193f2a0-0000-7000-8000-000000000001)", "to": "MMilk", "caret": 1, "after": "M[Milk](wx://task/0193f2a0-0000-7000-8000-000000000001)"},
+    {"name": "deleted before it", "sent": "ab [Milk](wx://task/0193f2a0-0000-7000-8000-000000000001)", "to": "a Milk", "caret": 1, "after": "a [Milk](wx://task/0193f2a0-0000-7000-8000-000000000001)"},
+    {"name": "a letter of the title deleted", "sent": "a [Milk](wx://task/0193f2a0-0000-7000-8000-000000000001) b", "to": "a Mil b", "caret": 5, "after": "a Mil b"},
+    {"name": "typed inside it", "sent": "[Milk](wx://task/0193f2a0-0000-7000-8000-000000000001)", "to": "Mixlk", "caret": 3, "after": "Mixlk"},
+    {"name": "all replaced", "sent": "[Milk](wx://task/0193f2a0-0000-7000-8000-000000000001)", "to": "No", "caret": 2, "after": "No"},
+    {"name": "undone, the caret elsewhere", "sent": "[Milk](wx://task/0193f2a0-0000-7000-8000-000000000001) x", "to": "Milk xy", "caret": 0, "after": "[Milk](wx://task/0193f2a0-0000-7000-8000-000000000001) xy"}
+  ],
+  "pasted": [
+    {"text": "See wx://task/0193f2a0-0000-7000-8000-000000000001, please", "caret": 50, "shown": "See Buy firewood, please", "after": "See [Buy firewood](wx://task/0193f2a0-0000-7000-8000-000000000001), please", "caret_after": 16},
+    {"text": "<wxnderlist://task/0193f2a0-0000-7000-8000-000000000001>", "caret": 0, "shown": "Buy firewood", "after": "[Buy firewood](wx://task/0193f2a0-0000-7000-8000-000000000001)", "caret_after": 0},
+    {"text": "Buy firewood — wx://task/0193f2a0-0000-7000-8000-000000000001\nPack [warm] socks — wx://task/0193f2a0-0000-7000-8000-000000000002", "caret": 0, "shown": "Buy firewood\nPack [warm] socks", "after": "[Buy firewood](wx://task/0193f2a0-0000-7000-8000-000000000001)\n[Pack (warm) socks](wx://task/0193f2a0-0000-7000-8000-000000000002)", "caret_after": 0},
+    {"text": "wx://task/0193f2a0-0000-7000-8000-000000000009 isn't here", "caret": 3, "shown": "wx://task/0193f2a0-0000-7000-8000-000000000009 isn't here", "after": "wx://task/0193f2a0-0000-7000-8000-000000000009 isn't here", "caret_after": 3},
+    {"text": "[car](wx://task/0193f2a0-0000-7000-8000-000000000001", "caret": 0, "shown": "[car](wx://task/0193f2a0-0000-7000-8000-000000000001", "after": "[car](wx://task/0193f2a0-0000-7000-8000-000000000001", "caret_after": 0},
+    {"text": "`wx://task/0193f2a0-0000-7000-8000-000000000001`", "caret": 0, "shown": "`wx://task/0193f2a0-0000-7000-8000-000000000001`", "after": "`wx://task/0193f2a0-0000-7000-8000-000000000001`", "caret_after": 0}
+  ],
+  "put": [
+    {"sent": "Take @fire", "start": 5, "end": 10, "title": "Buy firewood", "after": "Take [Buy firewood](wx://task/0193f2a0-0000-7000-8000-000000000001) ", "caret": 18},
+    {"sent": "@fire and [Milk](wx://task/0193f2a0-0000-7000-8000-000000000002)", "start": 0, "end": 5, "title": "Buy firewood", "after": "[Buy firewood](wx://task/0193f2a0-0000-7000-8000-000000000001) and [Milk](wx://task/0193f2a0-0000-7000-8000-000000000002)", "caret": 13}
+  ],
+  "offers": {
+    "titles": ["Buy firewood", "Fire up the grill", "Claude account", "Wood for the fire", "Pack the tent"],
+    "names": ["Ben Okafor", "Claude"],
+    "cases": [
+      {"typed": "fire", "titles": ["Fire up the grill", "Buy firewood", "Wood for the fire"]},
+      {"typed": "the t", "titles": ["Pack the tent"]},
+      {"typed": "claude", "titles": ["Claude account"]},
+      {"typed": "claude a", "titles": []},
+      {"typed": "irewood", "titles": []},
+      {"typed": "", "titles": []},
+      {"typed": " fire", "titles": []}
+    ]
+  }
+}
