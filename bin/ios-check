@@ -330,7 +330,7 @@ def pixels(png):
 # far more (text is ~100+): count a pixel as different past this.
 TOLERANCE = 48
 # The status bar isn't the app's: iOS picks its colour by sampling what's under it.
-STATUS_BAR_ROWS = 150
+STATUS_BAR_ROWS = 156  # The camera cutout ends at row 152; the simulator leaves it out of some pictures.
 # Nor is the home indicator: iOS shows it for a while after switching apps (a check that
 # opened Safari) and hides it otherwise. It sits 25 to 39 pixels above the bottom edge;
 # the app draws nothing there but its background.

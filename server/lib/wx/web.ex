@@ -281,10 +281,7 @@ defmodule Wx.Web do
   defp readable_list_ids(user), do: user |> readable_lists() |> Enum.map(& &1.id)
 
   # What a smart list looks for: its own search, or the one its person made of it (`smart_query.<kind>`).
-  defp smart_query(user, kind) do
-    key = "smart_query.#{kind}"
-    ItemQuery.smart(kind, kept_settings(user, [key])[key])
-  end
+  defp smart_query(user, kind), do: ItemQuery.smart(kind, setting(user, "smart_query.#{kind}", "auto"))
 
   defp kept_settings(user, keys),
     do: Map.new(Repo.all(from s in Wx.Setting, where: s.user_id == ^user.id and s.key in ^keys and is_nil(s.deleted_at), select: {s.key, s.value}))

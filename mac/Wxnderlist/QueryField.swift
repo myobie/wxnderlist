@@ -65,7 +65,7 @@ final class QueryField: NSView, NSTextFieldDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     var isTyping: Bool { field.currentEditor() != nil }
 
     /// Draws a query. What's being typed stays as it's typed when it says the same.
@@ -301,7 +301,7 @@ final class QueryPill: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize {
         NSSize(width: ceil(text.intrinsicContentSize.width) + 10 + (stays ? 10 : 26), height: QueryField.lineHeight)
     }
@@ -345,7 +345,7 @@ final class QueryOffers: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     func show(_ offers: [QueryWords.Suggestion], palette: Palette, under field: NSView) {
         if offers != self.offers || isHidden { chosen = offers.first?.sure == true ? 0 : nil }
@@ -431,7 +431,7 @@ final class QueryOffers: NSView {
         }
 
         required init?(coder: NSCoder) { fatalError() }
-        override var isFlipped: Bool { true }
+        nonisolated override var isFlipped: Bool { true }
 
         override func layout() {
             super.layout()
