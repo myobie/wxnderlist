@@ -52,6 +52,7 @@ struct SetSetting: AsyncParsableCommand {
 
     /// The value to store (theme names match case-insensitively), or an error.
     static func validate(_ key: String, _ value: String) throws -> String {
+        if let search = SavedSearch(key: key, value: value), !search.query.isEmpty, !search.name.isEmpty { return value }
         guard Store.settingDefaults[key] != nil else { throw CLIError("Unknown setting \(key). See `wx set --help`.") }
         if key.hasPrefix("smart_list."), !["show", "hide", "auto"].contains(value) { throw CLIError("Use show, hide or auto") }
         if key == "theme" {

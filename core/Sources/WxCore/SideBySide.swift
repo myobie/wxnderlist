@@ -138,26 +138,31 @@ public enum PadPanes {
 public enum LastPlace: Hashable, Sendable {
     case list(String)
     case smart(Store.SmartList)
+    /// A saved search, by its id.
+    case saved(String)
 
-    /// How it's kept ("list:…", "smart:today").
+    /// How it's kept ("list:…", "smart:today", "saved:…").
     public var saved: String {
         switch self {
         case .list(let id): "list:" + id
         case .smart(let kind): "smart:" + kind.rawValue
+        case .saved(let id): "saved:" + id
         }
     }
 
     public init?(saved: String) {
         if saved.hasPrefix("list:") { self = .list(String(saved.dropFirst(5))) }
         else if saved.hasPrefix("smart:"), let kind = Store.SmartList(rawValue: String(saved.dropFirst(6))) { self = .smart(kind) }
+        else if saved.hasPrefix("saved:") { self = .saved(String(saved.dropFirst(6))) }
         else { return nil }
     }
 
     /// Nil while there's nothing to open yet (a first sign-in, before its lists are here).
-    public static func opening(saved: String?, inbox: String?, exists: (String) -> Bool) -> LastPlace? {
+    public static func opening(saved: String?, inbox: String?, exists: (String) -> Bool, searchExists: (String) -> Bool = { _ in false }) -> LastPlace? {
         switch saved.flatMap(LastPlace.init(saved:)) {
         case .smart(let kind)?: .smart(kind)
         case .list(let id)? where exists(id): .list(id)
+        case .saved(let id)? where searchExists(id): .saved(id)
         default: inbox.map { .list($0) }
         }
     }

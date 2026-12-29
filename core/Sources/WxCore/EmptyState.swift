@@ -4,6 +4,9 @@ import Foundation
 /// and how something gets there. The same words on every client (fixtures/empty_states.json,
 /// which the web's Wx.EmptyState reads). Ordinary lists show the ruled lines alone.
 public enum EmptyState {
+    /// A new search, and one that finds nothing.
+    public static let search = "Look for words, or for what's due, starred, tagged or someone's."
+    public static let nothingFound = "Nothing found."
     public static let inbox = "To-dos without a list land here. Type one in the box to add it."
 
     public static func text(for smart: Store.SmartList) -> String {

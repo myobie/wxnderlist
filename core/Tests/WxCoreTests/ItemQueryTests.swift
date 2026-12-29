@@ -43,41 +43,65 @@ struct ItemQueryTests {
 
     static let words = QueryWords(lists: [("l1", "Home"), ("l2", "Paris trip")], people: [("u1", "Ben Brooks")], tags: ["home", "shop"])
 
-    func offered(_ typed: String, in query: ItemQuery = ItemQuery()) -> [String] { Self.words.suggestions(typed, in: query).map(\.label) }
+    struct Typing: Decodable {
+        struct Names: Decodable { let lists: [[String]]; let people: [[String]]; let tags: [String] }
+        struct Says: Decodable { let pill: String; let label: String; let note: String?; let symbol: String }
+        struct Offers: Decodable { let typed: String; let has: String; let offers: [String]; let sure: Bool; let rest: String }
+        struct Types: Decodable { let has: String; let text: String; let looks_for: String; let left: String; let took: Bool? }
+        let names: Names
+        let says: [Says]
+        let offers: [Offers]
+        let types: [Types]
+        let enters: [Types]
+
+        var words: QueryWords {
+            QueryWords(lists: names.lists.map { ($0[0], $0[1]) }, people: names.people.map { ($0[0], $0[1]) }, tags: names.tags)
+        }
+    }
 
     @Test func typingOffersPills() throws {
-        #expect(offered("").first == "Me")
-        #expect(offered("me").first == "Me")
-        #expect(offered("due").prefix(2) == ["Due today", "Due tomorrow"])
-        #expect(offered("due:to").prefix(2) == ["Due today", "Due tomorrow"])
-        #expect(offered("today") == ["Due today"])
-        #expect(offered("ben") == ["Assigned to Ben Brooks", "Added by Ben Brooks"])
-        #expect(offered("assigned:be") == ["Assigned to Ben Brooks"])
-        #expect(offered("paris") == ["In Paris trip"])
-        #expect(offered("#sh") == ["#shop"])
-        #expect(offered("zebra").isEmpty)
-        #expect(offered("milk ").isEmpty)
-        // One that's there already isn't offered again.
-        #expect(!offered("due", in: ItemQuery("due:today")).contains("Due today"))
+        let spec = try Fixtures.load("query_typing.json", as: Typing.self)
+        for c in spec.says {
+            let pill = try #require(ItemQuery.Pill(token: c.pill))
+            #expect(spec.words.label(pill) == c.label && spec.words.note(pill) == c.note && spec.words.symbol(pill) == c.symbol, "\(c.pill)")
+        }
+        #expect(spec.offers.count >= 24)
+        for c in spec.offers {
+            let offers = spec.words.suggestions(c.typed, in: ItemQuery(c.has))
+            #expect(offers.map(\.pill.token) == c.offers, "\(c.typed)")
+            #expect((offers.first?.sure ?? false) == c.sure, "\(c.typed)")
+            #expect((offers.first?.rest ?? "") == c.rest, "\(c.typed)")
+        }
     }
 
-    /// Return takes only what was surely meant: a word that's also a list's name is still a word.
-    @Test func returnTakesWhatWasSurelyMeant() throws {
-        func sure(_ typed: String) -> String? { Self.words.suggestions(typed, in: ItemQuery()).first.flatMap { $0.sure ? $0.label : nil } }
-        #expect(sure("me") == "Me")
-        #expect(sure("today") == "Due today")
-        #expect(sure("due to") == "Due today")
-        #expect(sure("list:pa") == "In Paris trip")
-        #expect(sure("home") == nil)
-        #expect(sure("ben") == nil)
-        #expect(sure("mi") == nil)
-        #expect(sure("b") == nil && sure("in") == nil && sure("assigned to b") == "Assigned to Ben Brooks")
-        #expect(sure("") == nil)
+    @Test func whatTheFieldDoesWithWhatsTyped() throws {
+        let spec = try Fixtures.load("query_typing.json", as: Typing.self)
+        for c in spec.types {
+            var typing = QueryTyping(ItemQuery(c.has))
+            typing.type(c.text)
+            #expect(typing.query.text == c.looks_for && typing.text == c.left, "\(c.has) + \(c.text)")
+        }
+        for c in spec.enters {
+            var typing = QueryTyping(ItemQuery(c.has))
+            typing.type(c.text)
+            #expect(typing.enter(spec.words) == c.took, "\(c.text)")
+            #expect(typing.query.text == c.looks_for && typing.text == c.left, "\(c.has) + \(c.text)")
+        }
     }
 
-    @Test func whatWasTypedBeforeStays() throws {
-        #expect(Self.words.suggestions("oat milk me", in: ItemQuery()).first?.rest == "oat milk")
-        #expect(Self.words.suggestions("oat milk due to", in: ItemQuery()).first?.rest == "oat milk")
+    @Test func pillsAreTakenOffUnlessTheyStay() throws {
+        var typing = QueryTyping(ItemQuery("is:completed who:me milk"), fixed: [.completed])
+        #expect(typing.text == "milk")
+        typing.removeLast()
+        typing.removeLast()
+        typing.remove(.completed)
+        #expect(typing.query.text == "is:completed milk")
+        // Saved or changed elsewhere: what's typed stays when it says the same.
+        typing.type("milk due:to")
+        typing.show(ItemQuery("is:completed who:me milk"))
+        #expect(typing.text == "milk due:to" && typing.query.pills == [.completed, .me])
+        typing.show(ItemQuery("bread"))
+        #expect(typing.text == "bread")
     }
 
     @Test func aQueryInWords() throws {

@@ -10,7 +10,7 @@ import WxCore
 ///   WX_SERVER_URL=http://localhost:<port>   WX_SIGN_IN_EMAIL=ann@example.com   WX_SIGN_IN_NAME="Ann Avery"
 ///   a development server's sign-in (DevAuth), as the iPhone's
 ///   WX_ACTIONS="new-list:Trip; add-to:Trip=Pack; complete:Pack; star:Pack; wait:500"
-///   WX_ROUTE=home | list:Trip | smart:today | task:Pack | settings | activity
+///   WX_ROUTE=home | list:Trip | smart:today | saved:Garden | task:Pack | settings | activity
 ///
 /// Actions run in order once the first sync has brought the Inbox, through the same session calls
 /// the screens use; then the route opens.
@@ -93,6 +93,7 @@ enum Automation {
             switch kind {
             case "list": if let list = await list(name, session) { path.append(Place.list(list.id)) }
             case "smart": path.append(Place.smart(name))
+            case "saved": if let search = session.savedSearches().first(where: { $0.search.title == name })?.search { path.append(Place.saved(search.id)) }
             case "task": if let task = await task(name, session) { path.append(TaskRoute(id: task.id)) }
             case "settings": path.append(SettingsRoute())
             case "activity": path.append(ActivityRoute())

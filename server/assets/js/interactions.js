@@ -246,9 +246,11 @@ export const Sidebar = {
       this.pushEvent("toggle_beside", {place: place(e)})
     })
     this.el.addEventListener("contextmenu", e => {
-      if (!place(e)) return
+      // A saved search has a menu too, and isn't opened beside others.
+      const saved = !matchMedia(PHONE).matches && e.target.closest("a[data-saved]")?.dataset.saved
+      if (!place(e) && !saved) return
       e.preventDefault()
-      this.pushEvent("nav_menu", {place: place(e), x: e.clientX, y: e.clientY})
+      this.pushEvent("nav_menu", {place: saved ? "saved:" + saved : place(e), x: e.clientX, y: e.clientY})
     })
     const TASK = "application/x-wx-task", ITEM = "application/x-wx-sidebar"
     const marks = ["wx-drop-target", "wx-drop-before", "wx-drop-after", "wx-drop-into"]

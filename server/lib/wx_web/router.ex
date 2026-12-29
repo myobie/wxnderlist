@@ -56,6 +56,9 @@ defmodule WxWeb.Router do
       # A to-do's own address (Copy Link): opens it in whichever list it's in.
       live "/app/tasks/:task_id", AppLive
       live "/app/smart/:kind", AppLive
+      # A search (?q=, as Wx.ItemQuery writes it), and one the person saved.
+      live "/app/search", AppLive, :search
+      live "/app/saved/:saved_id", AppLive
       # Settings, a dialog over the lists: WxWeb.SettingsPage.at/2 reads which page of it.
       for path <- WxWeb.SettingsPage.addresses(), do: live(path, AppLive, :settings)
     end

@@ -255,20 +255,111 @@ defmodule Wx.Web do
   def tasks(user, view, today \\ Date.utc_today())
 
   def tasks(%User{} = user, {:list, list_id}, _today), do: tasks_in_list(user, list_id)
-  def tasks(%User{} = user, {:search, q}, _today), do: search_tasks(user, q)
+  def tasks(%User{} = user, {:search, q}, today), do: found(user, ItemQuery.parse(q), today)
 
   # Today and Tomorrow are relative to the user's day (the page passes its local date): Today holds
   # what is due that day or before, Tomorrow what is due the day after (WxCore's Store.holds, fixtures/smart_days.json).
-  def tasks(%User{} = user, {:smart, kind}, today) when kind in @smart do
-    query = smart_tasks(user, readable_list_ids(user), smart_query(user, kind), today)
+  def tasks(%User{} = user, {:smart, kind}, today) when kind in @smart, do: smart_found(user, kind, smart_query(user, kind), today)
+
+  @doc "What a smart list shows when it looks for `query`: its own rows, in its own order."
+  def smart_found(%User{} = user, kind, query, today) do
+    query = smart_tasks(user, readable_list_ids(user), query, today)
 
     # As WxCore's Store.smartLists.
     case kind do
       # By position alone: a drag there sets it, moving it in its list too.
       k when k in ~w(today tomorrow) -> query |> order_by([t], [t.position, t.id]) |> Repo.all()
-      "completed" -> query |> order_by([t], desc: coalesce(t.completed_at, t.updated_at), desc: t.id) |> limit(200) |> Repo.all()
+      "completed" -> query |> newest_completed() |> Repo.all()
       _ -> query |> Repo.all() |> by_list(user)
     end
+  end
+
+  defp newest_completed(tasks), do: tasks |> order_by([t], desc: coalesce(t.completed_at, t.updated_at), desc: t.id) |> limit(200)
+
+  @doc """
+  What a search finds, by list and position, as WxCore's `Store.items`. With words, completed ones too (the
+  page keeps them folded), the newest 200. An empty search finds nothing.
+  """
+  def found(%User{} = user, %ItemQuery{} = query, today) do
+    if ItemQuery.empty?(query) do
+      []
+    else
+      list_ids = readable_list_ids(user)
+      completed = {:is, "completed"}
+      open = if completed in query.pills, do: [], else: user |> smart_tasks(list_ids, query, today) |> Repo.all() |> by_list(user)
+      done = if completed in query.pills or query.words != "", do: user |> smart_tasks(list_ids, ItemQuery.add(query, completed), today) |> newest_completed() |> Repo.all(), else: []
+      open ++ done
+    end
+  end
+
+  # MARK: Saved searches: a setting each, `saved_search.<id>` (WxCore's SavedSearch)
+
+  @doc "The searches the person keeps, in their order: `%{id, title, emoji, name, query, position}`."
+  def saved_searches(%User{} = user) do
+    from(s in Wx.Setting, where: s.user_id == ^user.id and is_nil(s.deleted_at) and like(s.key, "saved\\_search.%"), select: {s.key, s.value})
+    |> Repo.all()
+    |> Enum.flat_map(fn {"saved_search." <> id, value} ->
+      case Jason.decode(value) do
+        {:ok, %{"title" => title, "query" => query, "position" => position}} ->
+          {emoji, name} = Wx.ListTitle.split(title)
+          [%{id: id, title: title, emoji: emoji, name: name, query: ItemQuery.parse(query), position: position}]
+
+        _ ->
+          []
+      end
+    end)
+    |> Enum.sort_by(&{&1.position, &1.id})
+  end
+
+  @doc "Each saved search with how many open items it finds."
+  def saved_counts(%User{} = user, searches, today) do
+    list_ids = readable_list_ids(user)
+    for s <- searches, do: {s, user |> smart_tasks(list_ids, s.query, today) |> where([t], not t.completed) |> Repo.aggregate(:count)}
+  end
+
+  @doc "Keeps a search, after the others: `{:ok, id}`."
+  def add_saved_search(%User{} = user, title, %ItemQuery{} = query) do
+    id = new_id()
+    last = user |> saved_searches() |> List.last()
+    position = Wx.FractionalIndex.key_between!(last && last.position, nil)
+    with {:ok, _} <- set_setting(user, "saved_search." <> id, saved_value(title, query, position)), do: {:ok, id}
+  end
+
+  @doc "Renames a saved search (`title:`), or changes what it looks for (`query:`)."
+  def update_saved_search(%User{} = user, id, changes) do
+    case Enum.find(saved_searches(user), &(&1.id == id)) do
+      nil -> {:error, "That's gone."}
+      s -> set_setting(user, "saved_search." <> id, saved_value(changes[:title] || s.title, changes[:query] || s.query, s.position))
+    end
+  end
+
+  def delete_saved_search(%User{} = user, id) do
+    case Repo.one(from s in Wx.Setting, where: s.user_id == ^user.id and s.key == ^("saved_search." <> id) and is_nil(s.deleted_at), select: s.id) do
+      nil -> {:error, "That's gone."}
+      row -> delete(user, Wx.Setting, "settings", row)
+    end
+  end
+
+  defp saved_value(title, query, position), do: Jason.encode!(%{"position" => position, "query" => ItemQuery.text(query), "title" => String.trim(title)})
+
+  @doc "Changes what a smart list looks for; its own again when it's the same (WxCore's `setQuery`)."
+  def set_smart_query(%User{} = user, kind, %ItemQuery{} = query) when kind in @smart,
+    do: set_setting(user, "smart_query." <> kind, if(query == ItemQuery.standard(kind), do: "auto", else: "?" <> ItemQuery.text(query)))
+
+  @doc "What there is to look for: my lists, the people (and agents) on them without me, and the tags (`Wx.QueryWords`)."
+  def query_names(%User{} = user) do
+    lists = lists_in_order(user)
+    ids = Enum.map(lists, & &1.id)
+    folders = lists |> Enum.map(& &1.shared_folder_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    on_lists = from m in Wx.ListMembership, where: m.list_id in ^ids and m.status == "accepted" and is_nil(m.deleted_at), select: m.user_id
+    on_folders = from m in Wx.FolderMembership, where: m.shared_folder_id in ^folders and m.status == "accepted" and is_nil(m.deleted_at), select: m.user_id
+    people = Repo.all(from u in User, where: (u.id in subquery(on_lists) or u.id in subquery(on_folders)) and u.id != ^user.id, select: {u.id, u.name})
+
+    %{
+      lists: Enum.map(lists, &{&1.id, if(&1.is_inbox, do: "Inbox", else: &1.title)}),
+      people: Enum.sort_by(people, fn {id, name} -> {String.downcase(name || ""), id} end),
+      tags: tags(ids)
+    }
   end
 
   @doc "How many to-dos each of these smart lists holds, counted in the database: `[{kind, count}]`."
@@ -281,7 +372,7 @@ defmodule Wx.Web do
   defp readable_list_ids(user), do: user |> readable_lists() |> Enum.map(& &1.id)
 
   # What a smart list looks for: its own search, or the one its person made of it (`smart_query.<kind>`).
-  defp smart_query(user, kind), do: ItemQuery.smart(kind, setting(user, "smart_query.#{kind}", "auto"))
+  def smart_query(%User{} = user, kind), do: ItemQuery.smart(kind, setting(user, "smart_query.#{kind}", "auto"))
 
   defp kept_settings(user, keys),
     do: Map.new(Repo.all(from s in Wx.Setting, where: s.user_id == ^user.id and s.key in ^keys and is_nil(s.deleted_at), select: {s.key, s.value}))
@@ -289,20 +380,11 @@ defmodule Wx.Web do
   defp smart_tasks(user, list_ids, query, today),
     do: ItemQuery.narrow(from(t in Wx.Task, where: t.list_id in ^list_ids and is_nil(t.deleted_at)), query, user, list_ids, today)
 
-  @doc """
-  What a smart list its person changed shows, in words ("Due today, Me"); nil for one that's as it came.
-  `names`: the people's and lists' names they can see, by id.
-  """
-  def smart_search(%User{} = user, kind, names) when kind in @smart do
-    query = smart_query(user, kind)
-    if query != ItemQuery.standard(kind), do: ItemQuery.describe(query, names)
-  end
-
   @smart_defaults %{"assigned" => "auto", "starred" => "auto", "today" => "show", "tomorrow" => "auto", "agents" => "auto", "all" => "hide", "completed" => "hide"}
 
   @doc "The Agents smart list, mine (agents I made) or everyone's (any agent's on my lists), by list."
-  def agents_tasks(%User{} = user, scope, today \\ Date.utc_today()) do
-    query = smart_query(user, "agents")
+  def agents_tasks(%User{} = user, scope, today \\ Date.utc_today(), query \\ nil) do
+    query = query || smart_query(user, "agents")
     # Everyone's: any agent, with whatever else it's narrowed to.
     query = if scope == "everyone" and {:assigned, "my-agents"} in query.pills, do: ItemQuery.add(query, {:assigned, "agents"}), else: query
     user |> smart_tasks(readable_list_ids(user), query, today) |> Repo.all() |> by_list(user)
