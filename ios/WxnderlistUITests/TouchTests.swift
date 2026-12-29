@@ -1976,11 +1976,13 @@ final class TouchTests: XCTestCase {
         XCTAssert(copy.waitForExistence(timeout: 20), "no setup prompt on the new agent's page:\n\(app.debugDescription)")
         shot("new-agent")
         let asked = app.staticTexts["agent-confirm-place"].firstMatch, yes = app.buttons["Add"].firstMatch
-        for _ in 0..<4 { guard !(asked.exists && yes.isHittable) else { break }; app.swipeUp() }
-        XCTAssert(asked.label.contains("Harbour"), "it doesn't ask to add it to Harbour:\n\(app.debugDescription)")
+        // At the top of its page: no scrolling to find it.
+        XCTAssert(yes.isHittable && asked.label.contains("Harbour"), "it doesn't ask to add it to Harbour:\n\(app.debugDescription)")
         shot("new-agent-asks")
         yes.tap()
-        XCTAssert(app.buttons["Remove Robin from Harbour"].waitForExistence(timeout: 20), "it isn't on Harbour:\n\(app.debugDescription)")
+        let on = app.buttons["Remove Robin from Harbour"].firstMatch
+        for _ in 0..<4 { guard !on.waitForExistence(timeout: 5) else { break }; app.swipeUp() }
+        XCTAssert(on.exists, "it isn't on Harbour:\n\(app.debugDescription)")
         shot("new-agent-on")
     }
 

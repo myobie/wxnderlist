@@ -380,13 +380,14 @@ struct ConnectAppView: View {
 struct AddAgentView: View {
     @CurrentSession var session
     var pane: AgentsPaneModel { session.agentsPane }
-    /// In a list's Share sheet: this screen becomes the new agent's page (Settings goes to it by its path).
-    var inSheet = false
+    /// From a list's Share sheet: this screen becomes the new agent's page (Settings goes to it by its path),
+    /// which asks first whether to add it to that list.
+    var from: AgentPlace?
     @State private var made: String?
     @State private var name = ""
 
     var body: some View {
-        if let made { AgentView(agentID: made) } else { form }
+        if let made { AgentView(agentID: made, from: from) } else { form }
     }
 
     var form: some View {
@@ -402,7 +403,7 @@ struct AddAgentView: View {
             Button(AgentsDirectory.add) {
                 Task {
                     if let agent = await pane.make(name, session) {
-                        if inSheet { made = agent.id } else { session.settingsPath = [.agents, .agent(agent.id)] }
+                        if from != nil { made = agent.id } else { session.settingsPath = [.agents, .agent(agent.id)] }
                     }
                 }
             }
@@ -463,6 +464,8 @@ struct AgentView: View {
     var pane: AgentsPaneModel { session.agentsPane }
     @Environment(\.dismiss) var dismiss
     let agentID: String
+    /// The list it was made for (New Agent… in Share): that question is at the top, where people see it.
+    var from: AgentPlace?
     @State private var agent: Agent?
     @State private var connections: MCPConnections?
     @State private var name = ""
@@ -485,6 +488,7 @@ struct AgentView: View {
                     failure(.name)
                 }
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                if asksFirst(confirming) { SettingsCard { placeQuestion(agent, confirming) } }
                 SettingsCard {
                     Text(AgentSetup.note)
                     if let prompt = agent.codePrompt {
@@ -604,25 +608,34 @@ struct AgentView: View {
                     .accessibilityLabel("Remove \(agent.name) from \(place.title)")
                 }
             }
-            Menu {
-                Section { ForEach(free.filter(\.isFolder)) { p in Button(p.title) { pane.session.ask(.addTo(p), agent.id) } } }
-                Section { ForEach(free.filter { !$0.isFolder }) { p in Button(p.title) { pane.session.ask(.addTo(p), agent.id) } } }
-            } label: { Label(free.isEmpty ? AgentSetup.nothingToAdd : AgentSetup.addPlace, icon: "plus").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
-                .disabled(free.isEmpty)
-                .accessibilityIdentifier("agent-add-place")
-            switch confirming {
-            case .addTo(let place)?:
-                Text(AgentsDirectory.question(add: agent.name, to: place)).accessibilityIdentifier("agent-confirm-place")
-                Button("Add") { Task { await pane.changePlace(agent, session); await load() } }.fontWeight(.semibold)
-                Button("Cancel") { pane.session.cancel(agent.id) }
-            case .takeOff(let place)?:
-                Text(AgentsDirectory.question(takeOff: agent.name, place)).accessibilityIdentifier("agent-confirm-place")
-                Button("Remove", role: .destructive) { Task { await pane.changePlace(agent, session); await load() } }
-                Button("Cancel") { pane.session.cancel(agent.id) }
-            default: EmptyView()
+            if free.isEmpty {
+                Text(AgentSetup.nothingToAdd).foregroundStyle(.secondary)
+            } else {
+                Menu {
+                    Section { ForEach(free.filter(\.isFolder)) { p in Button(p.title) { pane.session.ask(.addTo(p), agent.id) } } }
+                    Section { ForEach(free.filter { !$0.isFolder }) { p in Button(p.title) { pane.session.ask(.addTo(p), agent.id) } } }
+                } label: { Label(AgentSetup.addPlace, icon: "plus").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                    .accessibilityIdentifier("agent-add-place")
             }
+            if !asksFirst(confirming) { placeQuestion(agent, confirming) }
             failure(.folder)
         } header: { Text(AgentSetup.places) } footer: { Text(AgentSetup.placesNote) }
+    }
+
+    func asksFirst(_ confirming: AgentsPaneSession.Confirm?) -> Bool { from.map { confirming == .addTo($0) } ?? false }
+
+    @ViewBuilder func placeQuestion(_ agent: Agent, _ confirming: AgentsPaneSession.Confirm?) -> some View {
+        switch confirming {
+        case .addTo(let place)?:
+            Text(AgentsDirectory.question(add: agent.name, to: place)).accessibilityIdentifier("agent-confirm-place")
+            Button("Add") { Task { await pane.changePlace(agent, session); await load() } }.fontWeight(.semibold)
+            Button("Cancel") { pane.session.cancel(agent.id) }
+        case .takeOff(let place)?:
+            Text(AgentsDirectory.question(takeOff: agent.name, place)).accessibilityIdentifier("agent-confirm-place")
+            Button("Remove", role: .destructive) { Task { await pane.changePlace(agent, session); await load() } }
+            Button("Cancel") { pane.session.cancel(agent.id) }
+        default: EmptyView()
+        }
     }
 
     /// The control's error, in words under it.

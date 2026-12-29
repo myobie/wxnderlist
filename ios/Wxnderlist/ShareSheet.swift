@@ -133,7 +133,7 @@ struct ShareForm: View {
             }
         }
         .navigationTitle(sheet.title)
-        .navigationDestination(isPresented: $makingAgent) { AddAgentView(inSheet: true) }
+        .navigationDestination(isPresented: $makingAgent) { AddAgentView(from: AgentPlace(target: target, title: context.title)).tint(nil as Color?) }
         .navigationSubtitle(context.title)
         .navigationBarTitleDisplayMode(.inline)
         // The list or folder went away (deleted, or you were removed): nothing to show.

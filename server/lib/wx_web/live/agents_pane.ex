@@ -409,13 +409,13 @@ defmodule WxWeb.AgentsPane do
           </optgroup>
         </select>
       </form>
-      <%!-- The one asked about (one at most). --%>
-        <div :for={p <- asking(@confirm, @agent.id)} class="wx-row wx-confirm" id={"agent-confirm-place-" <> @agent.id}>
-          <span class="wx-grow">{words_for(if(p.membership, do: :take_off, else: :add), @agent.name, p)}</span>
-          <button type="button" phx-click="cancel" phx-target="#settings-pane">Cancel</button>
-          <button type="button" phx-click="change_place" phx-target="#settings-pane" phx-value-agent={@agent.id} phx-value-place={place_id(p)}
-            class={if p.membership, do: "wx-danger", else: "wx-agent-add"}>{if p.membership, do: "Remove", else: "Add"}</button>
-        </div>
+      <%!-- The one asked about (one at most). Its button takes the focus, so the page scrolls to it. --%>
+      <div :for={p <- asking(@confirm, @agent.id)} class="wx-row wx-confirm" id={"agent-confirm-place-" <> @agent.id}>
+        <span class="wx-grow">{words_for(if(p.membership, do: :take_off, else: :add), @agent.name, p)}</span>
+        <button type="button" phx-click="cancel" phx-target="#settings-pane">Cancel</button>
+        <button type="button" phx-mounted={Phoenix.LiveView.JS.focus()} phx-click="change_place" phx-target="#settings-pane" phx-value-agent={@agent.id} phx-value-place={place_id(p)}
+          class={if p.membership, do: "wx-danger", else: "wx-agent-add"}>{if p.membership, do: "Remove", else: "Add"}</button>
+      </div>
       <p :if={@errors[{@agent.id, :folder}]} class="wx-error">{@errors[{@agent.id, :folder}]}</p>
 
       <SettingsPage.heading title="Assignments" />
