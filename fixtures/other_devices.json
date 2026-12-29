@@ -1,0 +1,20 @@
+{
+  "comment": "Settings ▸ Support Us (Other Devices where there are no tips): where to get Wxnderlist, the same on every client (docs/tip-jar.md). The iPhone and iPad apps leave out Android: Apple's App Review guideline 2.3.10.",
+  "heading": "On your other devices",
+  "devices": [
+    { "id": "iphone", "name": "iPhone and iPad", "note": "On the App Store", "url": "https://apps.apple.com/app/wxnderlist/id6844573358" },
+    { "id": "mac", "name": "Mac", "note": "In beta, macOS 26 or later", "url": "https://wxnderlist.app/mac" },
+    { "id": "android", "name": "Android", "note": "In beta, Android 9 or later", "url": "https://wxnderlist.app/android" }
+  ],
+  "web_cases": [
+    { "server": "https://app.wxlist.app", "address": "app.wxnderlist.app", "url": "https://app.wxnderlist.app" },
+    { "server": "https://app.wxnderlist.app", "address": "app.wxnderlist.app", "url": "https://app.wxnderlist.app" },
+    { "server": "https://lists.example.com", "address": "lists.example.com", "url": "https://lists.example.com" },
+    { "server": "http://localhost:4000", "address": "localhost:4000", "url": "http://localhost:4000" }
+  ],
+  "sign_in_cases": [
+    { "server": "https://app.wxlist.app", "guest": false, "text": "Sign in with the same email and your lists are there." },
+    { "server": "https://lists.example.com", "guest": false, "text": "Sign in to lists.example.com with the same email and your lists are there." },
+    { "server": "https://lists.example.com", "guest": true, "text": "Add your email in Account first, to sign in there and see your lists." }
+  ]
+}

@@ -314,7 +314,13 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-import { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; align-items: center; } .wx-import button { grid-column: 2; justify-self: start; }
 .wx-import input[type=file] { max-width: 100%; } .wx-settings ::file-selector-button { background: var(--btn); color: var(--on-btn); border: 0; border-radius: 8px; padding: 4px 10px; margin-right: 10px; cursor: pointer; }
 .wx-settings .wx-hidden-input { display: block; position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
-.wx-settings .wx-qr { background: white; padding: 14px; border-radius: 8px; width: 216px; max-width: 100%; } .wx-tips { flex-wrap: wrap; }
+.wx-settings .wx-qr { background: white; padding: 14px; border-radius: 8px; width: 216px; max-width: 100%; }
+/* Settings ▸ Support Us: the tips as cards, four across, two on a phone. */
+.wx-settings .wx-tips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.wx-settings .wx-tip { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 112px; box-sizing: border-box; padding: 8px 2px; border-radius: 12px; background: var(--well); color: inherit; text-align: center; text-decoration: none; font-size: 13.5px; line-height: 20px; } .wx-settings .wx-tip:hover { background: var(--well-hover); }
+.wx-tip-symbol { font-size: 30px; line-height: 36px; margin-bottom: 4px; } .wx-tip-name { font-weight: 500; } .wx-tip-price { color: var(--quiet); }
+.wx-settings .wx-device-qr { width: 80px; padding: 7px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1); } .wx-settings .wx-button.wx-phone-only { display: none; }
+.wx-makers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; color: var(--quiet); } .wx-makers a { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-primary); text-decoration: none; } .wx-makers a:hover { text-decoration: underline; } .wx-makers img { border-radius: 50%; }
 .wx-row { display: flex; gap: 8px; align-items: center; } .wx-row input:not([type=hidden]) { flex: 1; border: 1px solid #ddd; border-radius: 6px; padding: 5px 8px; }
 .wx-settings .wx-row input:not([type=hidden]) { background-color: transparent; color: inherit; border: 1px solid var(--field-line); border-radius: 8px; padding: 6px 10px; } .wx-settings option { background: var(--bg-raised); }
 .wx-settings :is(button, .wx-button, select) { border: 0; border-radius: 8px; padding: 4px 10px; font-size: 14px; font-weight: 400; line-height: 20px; } .wx-settings :is(button, .wx-button, select):hover { background-color: var(--btn-hover); }
@@ -1752,6 +1758,9 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-settings :is(.wx-row, .wx-field) input:not([type=hidden], [type=checkbox], [type=radio], [type=file]) { flex: 1 1 150px; min-width: 0; }
   .wx-setting { flex-wrap: wrap; } .wx-setting-words { flex: 1 1 130px; } :root dialog.wx-settings select[name] { min-width: 0; height: 44px; } .wx-setting > select { max-width: 60%; }
   #your-data .wx-setting-words { flex-basis: 220px; } #activity .wx-row { min-height: 0; flex-wrap: nowrap; align-items: baseline; } .wx-import { grid-template-columns: minmax(0, 1fr); } .wx-import button { grid-column: 1; }
+  .wx-settings .wx-button.wx-phone-only { display: inline-flex; }
+  .wx-makers > span { flex-basis: 100%; }
+  .wx-settings .wx-tips { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wx-settings .wx-tip { font-size: 15px; }
   .wx-settings .wx-check { width: auto; min-height: 44px; }
   .wx-settings :is(input[type=checkbox], input[type=radio]):not(.wx-segmented input, .wx-agent-swatch input, .wx-switch) { width: 20px; height: 20px; }
   .wx-agent-swatch { padding: 8px; }

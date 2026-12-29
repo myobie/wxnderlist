@@ -16,14 +16,15 @@ defmodule WxWeb.SettingsPageTest do
     on_exit(fn -> for key <- ~w(TIP_JAR TIP_JAR_STRIPE_COFFEE), do: System.delete_env(key) end)
   end
 
-  test "the sections: a tip jar only where it's on, people and the server only for an admin of a self-hosted server" do
+  test "the sections: Support Us where there are tips (else Other Devices), people and the server only for an admin of a self-hosted server" do
     everyone = ["General", "Smart lists", "Appearance", "Notifications", "Agents", "Account"]
-    assert names(SettingsPage.nav(user!("ann"))) == everyone
+    others = ["Other Devices"]
+    assert names(SettingsPage.nav(user!("ann"))) == everyone ++ others
     self_host()
-    assert names(SettingsPage.nav(person!("Ben"))) == everyone
-    assert names(SettingsPage.nav(admin!("Ann"))) == everyone ++ ["People", "This Server"]
+    assert names(SettingsPage.nav(person!("Ben"))) == everyone ++ others
+    assert names(SettingsPage.nav(admin!("Ann"))) == everyone ++ others ++ ["People", "This Server"]
     tip_jar()
-    assert names(SettingsPage.nav(person!("Cat"))) == everyone ++ ["Tip Jar"]
+    assert names(SettingsPage.nav(person!("Cat"))) == everyone ++ ["Support Us"]
   end
 
   test "every section opens from the list, is marked there, and has its own title" do
@@ -114,14 +115,40 @@ defmodule WxWeb.SettingsPageTest do
     assert page |> LazyHTML.query("#smart-lists .wx-nav-icon") |> LazyHTML.attribute("class") == for(k <- ~w(assigned starred today tomorrow agents all completed), do: WxWeb.AppLive.smart_icon(k) <> " wx-nav-icon")
   end
 
-  test "coming back from Stripe: the old address opens the tip jar, which says thank you" do
+  test "coming back from Stripe: the old address opens Support Us, which says thank you" do
     conn = sign_in(user!("ann"))
     assert {:ok, _, _} = live(conn, "/app/settings?thanks=1")
-    assert {:error, {:live_redirect, %{to: "/app/settings"}}} = live(conn, "/app/settings/tip-jar")
+    # Without tips it's about your other devices only.
+    {:ok, view, _} = live(conn, "/app/settings/support?thanks=1")
+    refute has_element?(view, "#tip-jar")
+    assert has_element?(view, "#section-support > header h2", "Other Devices")
     tip_jar()
-    assert {:error, {:live_redirect, %{to: "/app/settings/tip-jar?thanks=1"}}} = live(conn, "/app/settings?thanks=1")
-    {:ok, view, _} = live(conn, "/app/settings/tip-jar?thanks=1")
-    assert has_element?(view, "#tip-jar", "Thank you!")
+    assert {:error, {:live_redirect, %{to: "/app/settings/support?thanks=1"}}} = live(conn, "/app/settings?thanks=1")
+    {:ok, view, _} = live(conn, "/app/settings/support?thanks=1")
+    assert has_element?(view, "#tip-jar [role=status]", "Thank you!")
+    assert has_element?(view, "#tip-coffee[href='https://buy.stripe.com/test_coffee']", "$3")
+  end
+
+  test "turned on without any Stripe link, there are no tips to see" do
+    tip_jar()
+    System.delete_env("TIP_JAR_STRIPE_COFFEE")
+    ann = user!("ann")
+    assert "Other Devices" in names(SettingsPage.nav(ann))
+    {:ok, view, html} = live(sign_in(ann), "/app/settings/support?thanks=1")
+    refute has_element?(view, "#tip-jar")
+    refute html =~ "Support Us" or html =~ "Stripe" or html =~ "Thank you!"
+  end
+
+  test "Other Devices: every place to get it, and how a guest gets to their lists there" do
+    {:ok, view, _} = live(sign_in(user!("ann")), "/app/settings/support")
+    for d <- Wx.OtherDevices.all(), do: assert(has_element?(view, "#device-#{d["id"]} a[href='#{d["url"]}']"))
+    assert has_element?(view, "#device-iphone .wx-qr svg")
+    assert has_element?(view, "#other-devices-sign-in", "with the same email")
+    for p <- Wx.OtherDevices.makers()["people"], do: assert(has_element?(view, "#makers a[href='#{p["url"]}']", p["name"]))
+
+    {:ok, %{user: guest}} = Wx.Guests.create({10, 1, 2, 4}, device: "Web")
+    {:ok, view, _} = live(sign_in(guest), "/app/settings/support")
+    assert has_element?(view, "#other-devices-sign-in", "Add your email")
   end
 
   test "what a section showed once goes when you leave it" do
@@ -141,7 +168,7 @@ defmodule WxWeb.SettingsPageTest do
   test "every control has a name" do
     ann = user!("ann")
 
-    for {section, path} <- SettingsPage.routes(), section != :tip_jar do
+    for {_section, path} <- SettingsPage.routes() do
       {:ok, _, html} = live(sign_in(ann), path)
       page = LazyHTML.from_document(html)
       labelled = page |> LazyHTML.query("label[for]") |> LazyHTML.attribute("for")
