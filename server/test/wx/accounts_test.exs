@@ -24,6 +24,17 @@ defmodule Wx.AccountsTest do
     end)
   end
 
+  test "renaming yourself while you're invited reaches the people who invited you" do
+    ann = user!("ann")
+    bob = user!("bob")
+    {:ok, %{value: folder}} = Wx.Folders.create_shared(ann, %{"id" => Wx.UUIDv7.generate(), "title" => "Home"})
+    {:ok, _} = Wx.Folders.invite(ann, %{"id" => Wx.UUIDv7.generate(), "shared_folder_id" => folder.id, "email" => bob.email})
+    bob = reload(bob)
+    before = root!(ann).revision
+    assert {:ok, _} = Accounts.update_profile(bob, bob.id, %{"revision" => bob.revision, "name" => "Bobby"})
+    assert root!(ann).revision > before
+  end
+
   test "you can only rename yourself, from the current revision" do
     ann = user!("ann")
     bob = user!("bob")

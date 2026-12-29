@@ -101,15 +101,16 @@ defmodule Wx.Accounts do
     with {:ok, user} <- if(id == me.id, do: {:ok, me}, else: Wx.Agents.owned(me, id)),
          {:ok, base} <- Params.revision(params) do
       Result.transact(fn ->
+        # Invited counts: whoever invited them shows their name too.
         list_ids =
           ListMembership
-          |> where([m], m.user_id == ^user.id and m.status == "accepted" and is_nil(m.deleted_at))
+          |> where([m], m.user_id == ^user.id and is_nil(m.deleted_at))
           |> select([m], m.list_id)
           |> Repo.all()
 
         folder_ids =
           Wx.FolderMembership
-          |> where([m], m.user_id == ^user.id and m.status == "accepted" and is_nil(m.deleted_at))
+          |> where([m], m.user_id == ^user.id and is_nil(m.deleted_at))
           |> select([m], m.shared_folder_id)
           |> Repo.all()
 
