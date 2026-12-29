@@ -1790,7 +1790,7 @@ final class RuledLinesView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// Clicks are the table's (empty space).
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 

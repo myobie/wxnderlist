@@ -51,7 +51,7 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     /// For the checks: who, and how many avatars it shows once it has settled.
     var dumpDescription: String {

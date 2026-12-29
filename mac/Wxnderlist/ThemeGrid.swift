@@ -72,7 +72,7 @@ final class ThemeCard: NSButton {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
     override func accessibilityValue() -> Any? { NSNumber(value: selected) }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     override var focusRingMaskBounds: NSRect { NSRect(places.box) }
     override func drawFocusRingMask() { rounded(NSRect(places.box), ThemePreview.boxRadius).fill() }
 

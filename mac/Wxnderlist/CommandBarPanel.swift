@@ -823,7 +823,7 @@ final class CommandCheckbox: NSView {
         setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         if on { return ThemeCheckbox.drawChecked(in: bounds, fill: fill, tick: tick, flipped: true, motion: .settled) }
         let radius = bounds.width * 7 / 24

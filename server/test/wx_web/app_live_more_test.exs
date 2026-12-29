@@ -397,13 +397,8 @@ defmodule WxWeb.AppLiveMoreTest do
     render_click(view, "open_sharing", %{})
     view |> element("#add-agent-list button", "Helper") |> render_click()
     assert Repo.get_by!(Wx.ListMembership, list_id: list.id, user_id: agent.id).status == "accepted"
-    # None left to choose: the row goes straight to a new one (with one to choose, the menu ends with it).
+    # None left to choose: the row goes straight to a new one.
     refute has_element?(view, "#add-agent-list")
-    {:ok, _} = Wx.Agents.create_identity(ann, "Second", nil)
-    {:ok, other, _} = live(sign_in(build_conn(), ann), "/app/lists/#{list.id}")
-    render_click(other, "open_sharing", %{})
-    assert has_element?(other, "#add-agent-list button", "Second") and has_element?(other, "#add-agent-list a", "New agent…")
-
     view |> element("#new-agent-list", "Add an agent") |> render_click()
     assert_patch(view, "/app/settings/agents/new?to=list:#{list.id}")
     view |> form("#add-agent-form", %{"name" => "Garden"}) |> render_submit()
@@ -412,6 +407,12 @@ defmodule WxWeb.AppLiveMoreTest do
     refute Repo.get_by(Wx.ListMembership, list_id: list.id, user_id: garden.id)
     view |> element("#agent-confirm-place-#{garden.id} button", "Add") |> render_click()
     assert Repo.get_by!(Wx.ListMembership, list_id: list.id, user_id: garden.id).status == "accepted"
+
+    # With one to choose, the menu ends with a new one. (Last: every open page hears of an agent made.)
+    {:ok, _} = Wx.Agents.create_identity(ann, "Second", nil)
+    {:ok, other, _} = live(sign_in(build_conn(), ann), "/app/lists/#{list.id}")
+    render_click(other, "open_sharing", %{})
+    assert has_element?(other, "#add-agent-list button", "Second") and has_element?(other, "#add-agent-list a", "New agent…")
   end
 
   test "agents: an agent made in settings can be added to a list from the share panel", %{conn: conn, ann: ann, list: list} do

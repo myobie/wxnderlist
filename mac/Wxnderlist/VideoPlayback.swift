@@ -106,7 +106,7 @@ final class InlineVideoView: NSView {
 /// A video's play button and length (`VideoBadge`), drawn over its picture; clicks go through.
 final class VideoBadgeView: NSView {
     var length: String? { didSet { if length != oldValue { needsDisplay = true } } }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) { VideoBadge.draw(in: bounds, length: length) }
 }

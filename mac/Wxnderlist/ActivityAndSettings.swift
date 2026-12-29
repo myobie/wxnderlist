@@ -610,7 +610,7 @@ enum ActivityColors {
 /// Clicked: the closure, not the table's row.
 class ActivityClickable: NSView {
     var onClick: (() -> Void)?
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// Its fill composites over the material like any translucent colour (vibrant blending draws it opaque).
     override var allowsVibrancy: Bool { false }
     override func mouseDown(with event: NSEvent) {}
@@ -630,7 +630,7 @@ final class ActivityCheckbox: NSView, DumpDescribed {
         super.init(frame: .zero)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// Checked: the theme's box, as in the list. Empty: a fill a step darker than the card, no outline.
     override func draw(_ dirtyRect: NSRect) {
         let radius = bounds.width * 7 / 24
@@ -730,7 +730,7 @@ final class ActivityBubble: ActivityClickable {
 final class ActivityConnector: NSView {
     var color: NSColor = .separatorColor
     override var allowsVibrancy: Bool { false }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath()
         let x: CGFloat = 0.5, r: CGFloat = 8
@@ -807,7 +807,7 @@ final class ActivityText: NSTextField {
 /// the place truncates first, then the verb.
 final class ActivitySentence: NSView {
     let name: ActivityText, verb: ActivityText, place: ActivityText?
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// `owner`: an agent's, whose it is, after `name` in grey and the regular weight ("Claude" Ann);
     /// `via`: after that, as the name ("via ChatGPT").
     init(name: String, owner: String? = nil, via: String? = nil, verb: String, place: String, size: CGFloat) {
