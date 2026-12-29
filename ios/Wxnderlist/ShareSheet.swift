@@ -10,16 +10,17 @@ struct ShareSheetView: View {
     @Environment(\.dismiss) var dismiss
     @CurrentSession var session
     let target: InviteTarget
+    @State private var detent: PresentationDetent = .medium
 
     var body: some View {
         NavigationStack {
-            ShareForm(target: target)
+            ShareForm(target: target, grow: { detent = .large })
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .reportSheet(session, host: .sharing)
         // An agent made here: what its page showed once (a token) goes with the sheet, as it does with Settings.
         .onDisappear { if !session.showSettings { session.agentsPane = AgentsPaneModel() } }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
         // Opaque: at half height the system's glass shows the list behind it as a
         // blurry smudge behind the title and the rows.
         .presentationBackground(Color(uiColor: .systemGroupedBackground))
@@ -31,6 +32,8 @@ struct ShareForm: View {
     @CurrentSession var session
     @Environment(\.dismiss) var dismiss
     let target: InviteTarget
+    /// Full height, for a new agent's page.
+    var grow: () -> Void = {}
     /// The invite link: nil while unknown, `.some(nil)` when there's none (server data, not synced).
     @State private var link: InviteLink??
     @State private var linkProblem: String?
@@ -52,7 +55,7 @@ struct ShareForm: View {
         Form {
             if sheet.throughFolder, let folder = context.folder {
                 Section {
-                    NavigationLink { ShareForm(target: .folder(folder.id)) } label: {
+                    NavigationLink { ShareForm(target: .folder(folder.id), grow: grow) } label: {
                         LabeledContent("Shared through the folder", value: folder.title)
                     }
                 }
@@ -83,6 +86,7 @@ struct ShareForm: View {
                     let new = {
                         session.agentsPane.session.add(to: AgentPlace(target: target, title: context.title))
                         makingAgent = true
+                        grow()
                     }
                     if context.agentsToAdd.isEmpty {
                         Button(action: new) { ShareAddLabel(title: "Add an Agent", icon: "hexagon") }
@@ -133,7 +137,7 @@ struct ShareForm: View {
             }
         }
         .navigationTitle(sheet.title)
-        .navigationDestination(isPresented: $makingAgent) { AddAgentView(from: AgentPlace(target: target, title: context.title)).tint(nil as Color?) }
+        .navigationDestination(isPresented: $makingAgent) { AddAgentView(from: AgentPlace(target: target, title: context.title)).tint(Color(uiColor: .systemBlue)) }
         .navigationSubtitle(context.title)
         .navigationBarTitleDisplayMode(.inline)
         // The list or folder went away (deleted, or you were removed): nothing to show.
