@@ -260,7 +260,7 @@ defmodule WxWeb.AppLive do
     sidebar = Web.sidebar(user)
     tasks =
       if socket.assigns.view == {:smart, "agents"} and socket.assigns.agents_scope == "everyone",
-        do: Web.agents_tasks(user, "everyone"),
+        do: Web.agents_tasks(user, "everyone", today),
         else: Web.tasks(user, socket.assigns.view, today)
     # Every list holds pages, links and files beside to-dos (smart lists show only to-dos).
     mixed = match?({:list, _}, socket.assigns.view)
@@ -329,6 +329,7 @@ defmodule WxWeb.AppLive do
       groups: groups(user, socket.assigns.view, open, today, grouping, users, socket.assigns.tz_offset),
       group_by: grouping,
       agents_view: socket.assigns.view == {:smart, "agents"},
+      smart_search: smart_search(user, socket.assigns.view, users, lists_by_id),
       # The Group by button: where the view offers grouping and has open items to group.
       group_choices: if(grouping && open != [] && !invitation, do: Wx.Grouping.choices(smart_kind(socket.assigns.view)), else: []),
       row_meta: Web.row_meta(open ++ done, user, local_date(socket)),
@@ -501,6 +502,14 @@ defmodule WxWeb.AppLive do
     do: Wx.Grouping.applied(Web.chosen_grouping(user, view), smart_kind(view), overdue)
 
   defp grouping(_user, _view, _overdue), do: nil
+
+  # What a smart list its person changed shows, in words.
+  defp smart_search(user, {:smart, kind}, users, lists) do
+    names = Map.merge(Map.new(users, fn {id, u} -> {id, u.name} end), Map.new(lists, fn {id, l} -> {id, if(l.is_inbox, do: "Inbox", else: l.title)} end))
+    Web.smart_search(user, kind, names)
+  end
+
+  defp smart_search(_user, _view, _users, _lists), do: nil
 
   defp title({:list, id}, lists) do
     case Enum.find(lists, &(&1.id == id)) do
@@ -4162,6 +4171,8 @@ defmodule WxWeb.AppLive do
             <button type="button" role="menuitem" data-accept=""><.icon name="icon-folder" /> Choose File</button>
           </div>
         </div>
+        <%!-- A smart list its person changed (on the Mac) says what it shows. --%>
+        <p :if={@smart_search} class="wx-smart-search" id={@dom <> "smart-search"}>Shows: {@smart_search}</p>
         <%!-- Only with something to filter, or the Agents switcher: Group By is in the ⋯ too. --%>
         <div :if={@pills != [] or @agents_view} class="wx-pills" id={@dom <> "pills"} phx-hook="Pills" data-view={elem(@view, 1)}>
           <%!-- Pills that have left the row, for as long as they fade (assets/js/pills.js). --%>
@@ -5461,7 +5472,7 @@ defmodule WxWeb.AppLive do
          8 apart. Short of room it gives way as fixtures/row_meta.json says (numbers go, then icons; new comments stay):
          container queries on the row's width in app.css. --%>
     <span class="wx-row-meta">
-      <.here_capsule :if={@here} capsule={@here} now={@here_now} id={"here-#{@key || @task.id}"} names={@names} users={@users} />
+      <.here_capsule :if={@here} capsule={@here} now={@here_now} task={@task.id} id={"here-#{@key || @task.id}"} names={@names} users={@users} />
       <span :if={@total > 0} class="wx-sub-chip" title="Subtasks" aria-label={"#{@done} of #{@total} subtasks done"}><.icon name="icon-checklist-16" class="wx-line-icon" /><span class="wx-n">{@done}/{@total}</span></span>
       <span :if={@links > 0} class="wx-count" title="Links" aria-label={"#{@links} link#{if @links != 1, do: "s"}"}><.icon name="icon-link-16" class="wx-line-icon" /><span class="wx-n">{@links}</span></span>
       <%!-- New comments (someone else's, since you last opened it): a filled bubble and a bold count, as in the apps. --%>
@@ -5489,6 +5500,7 @@ defmodule WxWeb.AppLive do
 
   attr :capsule, :map, required: true
   attr :now, :any, required: true
+  attr :task, :string, default: nil, doc: "the to-do's id: seeds its idle looks"
   attr :id, :string, required: true
   attr :names, :map, default: %{}
   attr :users, :map, default: %{}
@@ -5505,7 +5517,7 @@ defmodule WxWeb.AppLive do
 
     ~H"""
     <span id={@id} phx-hook="PresenceCapsule" class="wx-here-capsule" role="img" title={@label} aria-label={@label}
-          data-capsule={Jason.encode!(@capsule)} data-now={@now} style={"width:#{@width}px#{if @capsule.vanished, do: ";opacity:0"}"}>
+          data-capsule={Jason.encode!(@capsule)} data-now={@now} data-task={@task} style={"width:#{@width}px#{if @capsule.vanished, do: ";opacity:0"}"}>
       <svg class="wx-here-eyes" width="23" height="22" viewBox="0 0 23 22" aria-hidden="true"><g :for={cx <- [7.5, 15.25]} class="wx-eye"><ellipse
            class="wx-eye-white" cx={cx} cy="11" rx="3.5" ry="5.25" /><ellipse class="wx-eye-pupil" cx={cx - 0.575} cy="11" rx="1.925" ry="3" /></g></svg>
       <span :for={v <- @capsule.viewers} class="wx-here-avatar" data-user={v.user} hidden={v not in @staying}

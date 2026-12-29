@@ -757,7 +757,7 @@ final class LatestCommentBubble: NSView {
 final class FadeView: NSView {
     static let height: CGFloat = 28
     var color: NSColor = .clear { didSet { needsDisplay = true } }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         let top = NSRect(x: 0, y: 0, width: bounds.width, height: min(Self.height, bounds.height))
         NSGradient(starting: color.withAlphaComponent(0), ending: color)?.draw(in: top, angle: 90)

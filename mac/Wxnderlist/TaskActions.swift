@@ -643,18 +643,19 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
 
     /// Each dragged to-do drawn at the morph's progress, in its frame for the whole drag. While they
     /// lift, they're drawn in the list's own window and the drag's pictures are empty: AppKit keeps
-    /// those at the pointer, and moves them a frame before it draws them again.
+    /// those at the pointer, and moves them a frame before it draws them again. On macOS 26 that's
+    /// so for the whole drag (`DragLook.systemPlacesPictures`).
     func showDragLook(_ session: NSDraggingSession, moved: CGVector) {
         let morphs = dragMorphs, progress = dragProgress, palette = model.palette
         let elapsed = CACurrentMediaTime() - dragBeganAt
-        let lifting = elapsed < DragLook.liftDuration
+        let lifting = !DragLook.drawnBy(elapsed: elapsed, quick: false, systemPlaces: systemPlacesPictures).drag
         session.enumerateDraggingItems(options: [], for: table, classes: [NSPasteboardItem.self], searchOptions: [:]) { item, _, _ in
             guard let id = (item.item as? NSPasteboardItem)?.string(forType: .wxTasks), let morph = morphs[id] else { return }
             item.setDraggingFrame(morph.frame(moved: moved), contents: lifting ? NSImage(size: morph.frame.size) : morph.picture(progress, palette: palette))
         }
         // Both for a moment as the drag's pictures take over, so there's no frame with neither.
-        lifted = !lifting
-        if elapsed < DragLook.liftDuration + DragLook.liftOverlap { showLift(moved: DragLook.lifted(moved, elapsed: elapsed)) }
+        lifted = elapsed >= DragLook.liftDuration
+        if !systemPlacesPictures || elapsed < DragLook.liftDuration + DragLook.liftOverlap { showLift(moved: DragLook.lifted(moved, elapsed: elapsed)) }
     }
 
     /// The same to-dos right under the drag's own pictures, unless the pointer is quick (they'd trail
@@ -662,7 +663,8 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
     /// have a frame with neither.
     func showUnderneath(moved: CGVector, elapsed: TimeInterval) {
         let step = hypot(moved.dx - lastMoved.dx, moved.dy - lastMoved.dy)
-        if DragLook.isQuick(step: step, elapsed: elapsed) { endLift() } else { showLift(moved: moved) }
+        let quick = DragLook.isQuick(step: step, elapsed: elapsed)
+        if DragLook.drawnBy(elapsed: .infinity, quick: quick, systemPlaces: systemPlacesPictures).window { showLift(moved: moved) } else { endLift() }
     }
 
     /// The dragged to-dos on their way from their rows to the pointer, above everything in the window.

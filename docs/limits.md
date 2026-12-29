@@ -37,7 +37,8 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | A profile picture | 10 MB (the same kind of upload URL; a new one sends the old one's bytes to be deleted) |
 | All of a person's files | 5 GB |
 | A backup | 2 GB of files, and 256 MB of everything else (`account.json`); restoring: 2.1 GB uploaded, 3 GB unpacked. One at a time for each person, made or restored. |
-| Settings in one write (`PUT /settings` with a list) | one for each setting there is (fixtures/settings.json), each key once |
+| Searches a person keeps in the sidebar | 50, each up to 500 characters |
+| Settings in one write (`PUT /settings` with a list) | one for each setting there is (fixtures/settings.json) and each saved search, each key once |
 | Ids one request asks for (`?ids=`) | 1,000 (the apps ask for 100 at a time); more is a 422 |
 | A request to the HTTP API (JSON or a form) | 8 MB |
 | To-dos changed in one write (`PUT /tasks` with `tasks`) | 1,000; all of them change, or none |

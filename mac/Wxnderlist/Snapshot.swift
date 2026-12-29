@@ -670,7 +670,29 @@ enum Snapshot {
                     if let list = await settle.until({ (try? model.store.lists())?.first(where: { $0.title == arg }) }) {
                         SharingWindowController.show(model: model, target: .list(list))
                     }
-                case "search": model.selection = .search(arg)
+                case "search": model.search(arg)
+                case "saveSearch": model.saveSearch()
+                case "savedSearch":
+                    // Opens a saved search, by its name.
+                    if let saved = await settle.until({ (try? model.store.savedSearches())?.first(where: { $0.name == arg }) }) { model.selection = .saved(saved.id) }
+                case "onlyMine": if let kind = controller.tasks.smartKind { model.setOnlyMine(kind, arg != "off") }
+                case "settingsEdit":
+                    // Settings ▸ Lists: the pencil of a smart list ("today") or a saved search (its name), or "new".
+                    if let pane = SettingsWindowController.shared?.lists {
+                        let button = NSButton()
+                        if arg == "new" { pane.addNew() }
+                        else if Store.SmartList(rawValue: arg) != nil { button.identifier = .init(arg); pane.editSmart(button) }
+                        else if let saved = (try? model.store.savedSearches())?.first(where: { $0.name == arg }) { button.identifier = .init(saved.id); pane.editSaved(button) }
+                    }
+                case "typeSearch":
+                    // Typed into the search field, a letter at a time ("⏎" is Return).
+                    let field = controller.tasks.queryField
+                    controller.window?.makeFirstResponder(field.field)
+                    await settle.step()
+                    for letter in arg {
+                        if letter == "⏎" { field.field.currentEditor()?.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+                        else { field.field.currentEditor()?.insertText(String(letter)) }
+                    }
                 case "foldSection":
                     // A click on a group's heading (by its title): its rows hide, or show again.
                     let tasks = controller.tasks

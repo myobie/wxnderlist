@@ -614,6 +614,7 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-sub-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--bg-base); color: var(--fg-secondary); font-size: 12px; font-weight: 600; }
 
 /* Mixed lists: pills, kind marks, related items. */
+.wx-app .wx-smart-search { margin: 0 0 10px; font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; }
 .wx-app .wx-pills { position: relative; display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; }
 /* Pills on their way out, under the row. */
 .wx-app .wx-pills-gone { position: absolute; inset: 0; pointer-events: none; }
@@ -698,7 +699,7 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 /* Someone else has the to-do open (WxCore PresenceCapsule, presence_capsule.js): a capsule in the checkbox's
    colour (fill.base) with a pair of eyes and their avatars, 13 apart (3 overlapping), each later one ringed in the capsule's colour. */
 /* Light whites and dark pupils in every theme (PresenceCapsule.colors): bg.raised and fg.primary, the other way round when dark. */
-.wx-app .wx-here-capsule { position: relative; display: inline-block; flex: none; height: 22px; border-radius: 11px; background: var(--fill-base); transform-origin: center;
+.wx-app .wx-here-capsule { position: relative; display: inline-block; flex: none; height: 22px; border-radius: 11px; background: var(--fill-base); transform-origin: center; overflow: hidden;
   --wx-eye-white: light-dark(var(--bg-raised), var(--fg-primary)); --wx-eye-pupil: light-dark(var(--fg-primary), var(--bg-raised)); }
 .wx-app .wx-here-eyes { position: absolute; left: 0; top: 0; }
 .wx-app .wx-eye-white { fill: var(--wx-eye-white); }

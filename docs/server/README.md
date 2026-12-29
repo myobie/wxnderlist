@@ -179,7 +179,7 @@ With several lists open (`/app/lists/<id>?beside=<id>,today`), `AppLive` is the 
 | `Wx.LinkPreview` | `lib/wx/link_preview.ex` | Titles and pictures of linked pages |
 | `Wx.Reports`, `Wx.Diagnostics`, `Wx.TipJar`, `Wx.OtherDevices` | `lib/wx/reports.ex`, `diagnostics.ex`, `tip_jar.ex`, `other_devices.ex` | Reports and diagnostic reports, sent by email; tips; where to get the apps |
 | `Wx.Status`, `Wx.Errors`, `Wx.Alerts`, `Wx.Metrics`, `Wx.ClusterWatch` | `lib/wx/` | How the server is doing ([operations.md](../operations.md)) |
-| `Wx.QuickAdd`, `Wx.MixedAdd`, `Wx.Mention`, `Wx.CommandBar`, `Wx.Theme`, `Wx.ColorSystem`, `Wx.Grouping`, `Wx.ActivityFeed`, `Wx.SharingSheet`, `Wx.ShareMark`, `Wx.OpenLists` | `lib/wx/*.ex` | Elixir ports of WxCore logic, each checked against a shared fixture in `fixtures/` |
+| `Wx.QuickAdd`, `Wx.MixedAdd`, `Wx.Mention`, `Wx.CommandBar`, `Wx.Theme`, `Wx.ColorSystem`, `Wx.Grouping`, `Wx.ItemQuery`, `Wx.ActivityFeed`, `Wx.SharingSheet`, `Wx.ShareMark`, `Wx.OpenLists` | `lib/wx/*.ex` | Elixir ports of WxCore logic, each checked against a shared fixture in `fixtures/` |
 | `Wx.SampleList` | `lib/wx/sample_list.ex` | The first list a new account gets |
 
 ### Web

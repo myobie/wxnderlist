@@ -1201,7 +1201,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
 /// A stack view whose content starts at the top when it's a scroll view's document.
 final class FlippedStackView: NSStackView {
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// Told after each layout (the detail places its comments below the fold from it).
     var onLayout: (() -> Void)?
     override func layout() {

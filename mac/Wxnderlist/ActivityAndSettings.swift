@@ -610,7 +610,7 @@ enum ActivityColors {
 /// Clicked: the closure, not the table's row.
 class ActivityClickable: NSView {
     var onClick: (() -> Void)?
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// Its fill composites over the material like any translucent colour (vibrant blending draws it opaque).
     override var allowsVibrancy: Bool { false }
     override func mouseDown(with event: NSEvent) {}
@@ -630,7 +630,7 @@ final class ActivityCheckbox: NSView, DumpDescribed {
         super.init(frame: .zero)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// Checked: the theme's box, as in the list. Empty: a fill a step darker than the card, no outline.
     override func draw(_ dirtyRect: NSRect) {
         let radius = bounds.width * 7 / 24
@@ -730,7 +730,7 @@ final class ActivityBubble: ActivityClickable {
 final class ActivityConnector: NSView {
     var color: NSColor = .separatorColor
     override var allowsVibrancy: Bool { false }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath()
         let x: CGFloat = 0.5, r: CGFloat = 8
@@ -807,7 +807,7 @@ final class ActivityText: NSTextField {
 /// the place truncates first, then the verb.
 final class ActivitySentence: NSView {
     let name: ActivityText, verb: ActivityText, place: ActivityText?
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     /// `owner`: an agent's, whose it is, after `name` in grey and the regular weight ("Claude" Ann);
     /// `via`: after that, as the name ("via ChatGPT").
     init(name: String, owner: String? = nil, via: String? = nil, verb: String, place: String, size: CGFloat) {
@@ -852,8 +852,8 @@ final class SettingsWindowController: NSWindowController {
     /// Account: its parts, and what the server last said about the account (AccountPane).
     let account = AccountParts()
     private var accountChanged: NSObjectProtocol?
-    /// Lists: each smart list's icon, in the sidebar's colour.
-    var smartIcons: [NSImageView] = []
+    /// Settings ▸ Lists: smart lists and saved searches, and what each looks for (ListsPane.swift).
+    lazy var lists = ListsPane(model: model) { [weak self] in self?.refitPane(of: $0) }
     lazy var themeGrid = ThemeGrid(model: model)
     lazy var appIcons = AppIconRow(model: model)
     // Settings ▸ Agents: its own pane (AgentsPaneController), drawn from Agents' state and this window's session.
@@ -911,7 +911,7 @@ final class SettingsWindowController: NSWindowController {
             tabs.addTabViewItem(item)
         }
         add(generalPane(), String(localized: "General"), "slider.horizontal.3")
-        add(listsPane(), String(localized: "Lists"), "list.bullet")
+        add(ScrollingPane(lists.view), String(localized: "Lists"), "list.bullet")
         add(appearancePane(), String(localized: "Appearance"), "swatchpalette")
         add(notificationsPane(), String(localized: "Notifications"), "bell")
         // Your agents: Claude or ChatGPT as members of your lists, in a sidebar with + and −, the chosen
@@ -955,6 +955,7 @@ final class SettingsWindowController: NSWindowController {
     @objc func settingsWillClose(_ note: Notification) {
         agentsPane.reset()
         supportPane.reset()
+        lists.reset()
         closeSheet()
     }
 
@@ -976,7 +977,7 @@ final class SettingsWindowController: NSWindowController {
         refreshPush()
         themeGrid.draw(selected: model.palette.appearance.theme.name, dark: model.palette.dark, fontChoice: model.palette.appearance.fontChoice)
         appIcons.draw(AppIcon.choice, theme: model.palette.appearance.theme, dark: model.palette.dark)
-        for icon in smartIcons { icon.contentTintColor = model.palette.navIcon }
+        lists.reload()
     }
 
     @objc func pushChanged() { refreshPush() }

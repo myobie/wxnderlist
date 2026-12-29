@@ -122,7 +122,7 @@ Key/value preferences, synced across a user's devices.
 | Field | Notes |
 |---|---|
 | `user_id` | |
-| `key`, `value` (text) | Smart list visibility, theme, sounds, badge mode, new-to-do placement, smart dates on/off, `activity_read_at`. |
+| `key`, `value` (text) | Smart list visibility, what a smart list looks for (`smart_query.<kind>`), saved searches (`saved_search.<uuid>`: title, query and position as JSON), theme, sounds, badge mode, new-to-do placement, smart dates on/off, `activity_read_at`. |
 
 ### private_folder
 Per-person grouping in the sidebar. Grants nothing.
@@ -589,7 +589,7 @@ Ordering uses fractional indexes. A move is a write of `position` (and `list_id`
 
 Who has a list open, and which item each has open, is ephemeral: never stored, never synced, not part of any revision. Each open copy tracks itself on `list:<id>` (Phoenix Presence): the apps join `WxWeb.ListChannel` over their socket and push `"open"` with the item they have open; web pages track themselves from the LiveView. Everyone on the topic gets the whole summary (`[{user_id, open}]`) after every change, so clients apply no diffs. Only people who can read the list can join. A copy shows others, never the same account's other devices.
 
-On a row, someone else having the to-do open is a capsule in the checkbox's colour with a pair of eyes and their avatars (WxCore `PresenceCapsule`, `assets/js/presence_capsule.js`). Each copy keeps when it saw each person arrive and leave (`PresenceTimeline`, `Wx.PresenceTimeline`); the capsule's animations are drawn from those times and the clock, and stop once it has settled. People found within a second of opening a list are drawn as already there. `fixtures/presence-capsule.json` holds the cases.
+On a row, someone else having the to-do open is a capsule in the checkbox's colour with a pair of eyes and their avatars (WxCore `PresenceCapsule`, `assets/js/presence_capsule.js`). Each copy keeps when it saw each person arrive and leave (`PresenceTimeline`, `Wx.PresenceTimeline`); the capsule's animations are drawn from those times and the clock. While anyone is viewing, the eyes also look about now and then: one short look in each 4-second slot of the clock, from a hash of the to-do's id and the slot, so every copy shows a to-do's the same. Each copy draws frames only while something moves and sleeps until the next look, and draws nothing off screen or in the background. People found within a second of opening a list are drawn as already there. `fixtures/presence-capsule.json` holds the cases.
 
 ## Files
 

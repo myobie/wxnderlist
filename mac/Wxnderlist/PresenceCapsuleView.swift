@@ -2,9 +2,10 @@ import AppKit
 import WxCore
 
 /// Someone else has the to-do open: the row's presence capsule (WxCore's PresenceCapsule),
-/// drawn from the model's PresenceTimeline and the time. Its clock runs only until the
-/// capsule settles (PresenceCapsule.settlesAt), and only on screen; nothing here is kept
-/// but the avatars' views, reused per person.
+/// drawn from the model's PresenceTimeline and the time. It draws frames only while it moves
+/// (PresenceCapsule.movesUntil), with the screen's clock; between its looks one timer waits for
+/// the next (nextMove). Nothing runs while it's off screen, covered or hidden. Nothing here is
+/// kept but the avatars' views, reused per person.
 final class PresenceCapsuleView: NSView, DumpLeaf {
     let model: AppModel
     /// The to-do's capsule (nil: nobody, and nothing leaving).
@@ -17,11 +18,25 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
     }
     /// The capsule's colour: the empty checkbox's (the ring between avatars too).
     var fill: NSColor = .quaternaryLabelColor { didSet { needsDisplay = true; rings.values.forEach { $0.ring = fill } } }
+    /// The to-do's seed for the idle looks (PresenceCapsule.seed; nil: none).
+    var seed: UInt32? {
+        didSet { if seed != oldValue { updateClock(); redraw() } }
+    }
+    /// Whether the eyes look about between arrivals: not while a check or a picture needs the
+    /// screen still (WX_SNAPSHOT, WX_NO_ANIMATIONS), unless it asks for them (WX_CAPSULE_IDLE).
+    static let idleLooks: Bool = {
+        let env = ProcessInfo.processInfo.environment
+        return env["WX_CAPSULE_IDLE"] != nil || (env["WX_SNAPSHOT"] == nil && env["WX_NO_ANIMATIONS"] == nil)
+    }()
     /// The eyes' colours: the theme's (PresenceCapsule.colors).
     var colors: PresenceCapsule.Colors? { didSet { if colors != oldValue { needsDisplay = true } } }
 
     private var rings: [String: Ring] = [:]
     private var link: CADisplayLink?
+    /// Until the next look starts.
+    private var wake: Timer?
+    /// The width last drawn: the row lays out again only when it changes.
+    private var drawnWidth: CGFloat?
 #if DEBUG
     private var timer: Timer?
 #endif
@@ -36,7 +51,7 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     /// For the checks: who, and how many avatars it shows once it has settled.
     var dumpDescription: String {
@@ -45,14 +60,26 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
         return "presence \"\(accessibilityLabel() ?? "")\" avatars=\(min(staying, maxAvatars))"
     }
 
-    static var now: Double { Date().timeIntervalSince1970 }
+    /// The time (the unit tests set their own).
+    static var clock: () -> Double = { Date().timeIntervalSince1970 }
+    static var now: Double { clock() }
+
+    private var seedNow: UInt32? { Motion.reduced ? nil : seed }
 
     var frameNow: PresenceCapsule.Frame? {
-        capsule.map { PresenceCapsule.frame($0, at: Self.now, reducedMotion: Motion.reduced, maxAvatars: maxAvatars) }
+        capsule.map { PresenceCapsule.frame($0, at: Self.now, reducedMotion: Motion.reduced, maxAvatars: maxAvatars, seed: seedNow) }
     }
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: (frameNow?.width ?? PresenceCapsule.eyesOnly).rounded(.up), height: PresenceCapsule.height)
+    }
+
+    /// Whether it moves now (frames), and if not, when it next will (one timer).
+    var schedule: (moving: Bool, next: Double?) {
+        guard let capsule else { return (false, nil) }
+        let now = Self.now
+        if PresenceCapsule.movesUntil(capsule, at: now, reducedMotion: Motion.reduced, seed: seedNow) != nil { return (true, nil) }
+        return (false, PresenceCapsule.nextMove(capsule, after: now, reducedMotion: Motion.reduced, seed: seedNow))
     }
 
     private func changed() {
@@ -76,10 +103,20 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
         redraw()
     }
 
-    /// The clock: only while something in it still moves, and it's on screen.
+    /// The clock: only while something in it moves, and it's on screen; else one timer to the next look.
     func updateClock() {
         let onScreen = window.map { $0.occlusionState.contains(.visible) && $0.isVisible } == true && !isHiddenOrHasHiddenAncestor
-        let moving = capsule.map { Self.now < PresenceCapsule.settlesAt($0, reducedMotion: Motion.reduced) } ?? false
+        let (moving, next) = schedule
+        wake?.invalidate()
+        wake = nil
+        if onScreen, !moving, let next {
+            let timer = Timer(timeInterval: max(next - Self.now, 0), repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateClock() }
+            }
+            timer.tolerance = 0.01
+            RunLoop.main.add(timer, forMode: .common)
+            wake = timer
+        }
 #if DEBUG
         // Under a check with the window covered or the screen off, a timer stands in for the screen's own clock.
         if Snapshot.capsuleFrames != nil {
@@ -108,7 +145,7 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
 
     @objc private func tick() {
         redraw()
-        if let capsule, Self.now >= PresenceCapsule.settlesAt(capsule, reducedMotion: Motion.reduced) { updateClock() }
+        if !schedule.moving { updateClock() }
     }
 
     override func viewDidMoveToWindow() {
@@ -128,9 +165,13 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
     override func viewDidUnhide() { super.viewDidUnhide(); updateClock() }
 
     /// One frame: the width (the row makes room), the avatars where they are now, the eyes.
-    private func redraw() {
-        invalidateIntrinsicContentSize()
+    func redraw() {
         let frame = frameNow
+        let laidOut = CGFloat(frame?.width ?? PresenceCapsule.eyesOnly).rounded(.up)
+        if laidOut != drawnWidth {
+            drawnWidth = laidOut
+            invalidateIntrinsicContentSize()
+        }
 #if DEBUG
         if Snapshot.capsuleFrames != nil, window != nil, let frame {
             Snapshot.capsuleFrames?.append([Self.now, frame.width, frame.scale, frame.opacity, frame.eyes[0].whiteHeight, frame.eyes[0].pupilX])
@@ -178,9 +219,16 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
         context.scaleBy(x: scale, y: scale)
         context.translateBy(x: -width / 2, y: -height / 2)
         fill.setFill()
-        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: width, height: height), xRadius: height / 2, yRadius: height / 2).fill()
+        let shape = NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: width, height: height), xRadius: height / 2, yRadius: height / 2)
+        shape.fill()
         guard let colors else { context.restoreGState(); return }
+        // The eyes come in from under the avatars' side: only what's inside the capsule shows.
+        shape.addClip()
         let white = Palette.color(colors.white)
+        if frame.eyesOpacity < 1 {
+            context.setAlpha(CGFloat(frame.eyesOpacity))
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
         for eye in frame.eyes {
             if eye.whiteOpacity > 0 {
                 white.withAlphaComponent(CGFloat(eye.whiteOpacity)).setFill()
@@ -189,6 +237,7 @@ final class PresenceCapsuleView: NSView, DumpLeaf {
             Palette.color(PresenceCapsule.pupil(colors, open: eye.whiteOpacity)).setFill()
             NSBezierPath(ovalIn: NSRect(x: eye.pupilX - eye.pupilWidth / 2, y: eye.cy - eye.pupilHeight / 2, width: eye.pupilWidth, height: eye.pupilHeight)).fill()
         }
+        if frame.eyesOpacity < 1 { context.endTransparencyLayer() }
         context.restoreGState()
     }
 

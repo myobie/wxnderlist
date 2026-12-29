@@ -22,7 +22,10 @@ extension Notification.Name {
 nonisolated enum Selection: Equatable, Sendable {
     case list(String)
     case smart(Store.SmartList)
-    case search(String)
+    /// Search: what it looks for is the window's (`AppModel.searchQuery`).
+    case search
+    /// A saved search, by its id.
+    case saved(String)
     /// A shared folder you're invited to and haven't answered (its folder membership's id):
     /// the window asks Accept or Decline, as for a list.
     case folderInvitation(String)
@@ -32,7 +35,7 @@ nonisolated enum Selection: Equatable, Sendable {
         switch self {
         case .list(let id): LastPlace.list(id).saved
         case .smart(let kind): LastPlace.smart(kind).saved
-        case .search, .folderInvitation: nil
+        case .search, .saved, .folderInvitation: nil
         }
     }
 
@@ -69,6 +72,110 @@ final class AppModel {
     /// The filter pill chosen above a list or Today (session state, reset when the view changes).
     var itemFilter: ItemFilter = .all {
         didSet { if itemFilter != oldValue { NotificationCenter.default.post(name: .storeDidChange, object: self) } }
+    }
+
+    /// What Search looks for (session state).
+    private(set) var searchQuery = ItemQuery()
+    /// The open saved search or smart list looks for this instead, and it isn't saved (session state, gone when you leave).
+    private(set) var changedQuery: ItemQuery?
+    /// The open smart list shows what it looks for, to change it (session state, gone when you leave).
+    private(set) var editingSmart = false
+
+    /// What the open search looks for; nil when it isn't one.
+    var query: ItemQuery? {
+        switch selection {
+        case .search?: searchQuery
+        case .saved?, .smart? where editingSmart: changedQuery ?? keptQuery ?? ItemQuery()
+        default: nil
+        }
+    }
+
+    /// What the open saved search or smart list looks for, as it's kept.
+    var keptQuery: ItemQuery? {
+        switch selection {
+        case .saved(let id)?: ((try? store.savedSearch(id)) ?? nil)?.query
+        case .smart(let kind)?: try? store.query(kind)
+        default: nil
+        }
+    }
+
+    /// Search or a saved search is open.
+    var isSearch: Bool { selection == .search || { if case .saved? = selection { true } else { false } }() }
+
+    /// Opens a smart list or a saved search to change what it looks for, seeing what that finds (the pencils in
+    /// Settings ▸ Lists, a right-click in the sidebar). `.search` starts a new one.
+    func editQuery(of place: Selection) {
+        if place == .search { searchQuery = ItemQuery() }
+        openOnly(place)
+        if case .smart = place { editingSmart = true }
+        NotificationCenter.default.post(name: .storeDidChange, object: self)
+        NotificationCenter.default.post(name: .typeSearch, object: self)
+    }
+
+    /// A smart list's query goes away again, with what wasn't saved.
+    func endEditingQuery() {
+        changedQuery = nil
+        editingSmart = false
+        NotificationCenter.default.post(name: .storeDidChange, object: self)
+    }
+
+    /// The open search looks for something else now.
+    func look(for query: ItemQuery) {
+        switch selection {
+        case .search?: searchQuery = query
+        case .saved?: changedQuery = keptQuery == query ? nil : query
+        case .smart(let kind)? where editingSmart:
+            let query = query.kept(in: kind)
+            changedQuery = keptQuery == query ? nil : query
+        default: return
+        }
+        NotificationCenter.default.post(name: .storeDidChange, object: self)
+        // The sidebar is the window's.
+        if host != nil { NotificationCenter.default.post(name: .storeDidChange, object: windowModel) }
+    }
+
+    /// Opens Search with this in it ("#home", words, "due:today").
+    func search(_ text: String) {
+        let query = ItemQuery(text)
+        if selection == .search { return look(for: query) }
+        searchQuery = query
+        selection = .search
+    }
+
+    /// Saves the open search: a new one in the sidebar, open there and ready to be named, or the changes to a saved one.
+    func saveSearch() {
+        guard let query else { return }
+        if case .smart(let kind)? = selection {
+            return perform({ try await $0.setQuery(kind, query) }) { [weak self] in
+                guard let self, selection == .smart(kind), self.query == query else { return }
+                endEditingQuery()
+            }
+        }
+        guard !query.isEmpty else { return }
+        if case .saved(let id)? = selection {
+            return perform({ try await $0.updateSavedSearch(id, query: query) }) { [weak self] in
+                guard let self, selection == .saved(id), changedQuery == query else { return }
+                changedQuery = nil
+                NotificationCenter.default.post(name: .storeDidChange, object: self)
+            }
+        }
+        let title = String(QueryWords(store).describe(query).prefix(60))
+        perform { [weak self] engine in
+            let saved = try await engine.addSavedSearch(title, query)
+            await MainActor.run {
+                guard let self else { return }
+                self.searchQuery = ItemQuery()
+                _ = self.go(to: .saved(saved.id))
+                NotificationCenter.default.post(name: .nameSavedSearch, object: self.windowModel, userInfo: ["id": saved.id])
+            }
+        }
+    }
+
+    /// A smart list shows only what's yours, or everyone's (kept, on every device).
+    func setOnlyMine(_ kind: Store.SmartList, _ on: Bool) {
+        guard var query = try? store.query(kind) else { return }
+        query.onlyMine = on
+        perform { [query] in try await $0.setQuery(kind, query) }
     }
 
     /// The open view, where it keeps what it's grouped by; nil in a search.
@@ -182,7 +289,11 @@ final class AppModel {
     }
 
     func exists(_ selection: Selection) -> Bool {
-        if case .list(let id) = selection { list(id) != nil } else { true }
+        switch selection {
+        case .list(let id): list(id) != nil
+        case .saved(let id): ((try? store.savedSearch(id)) ?? nil) != nil
+        default: true
+        }
     }
 
     /// Opens a list on its own, as a click in the sidebar does. One that's open already stays as it is.
@@ -259,6 +370,9 @@ final class AppModel {
                 let ids = next.selectedTaskIDs, wasActive = lastActive === next
                 itemFilter = next.itemFilter
                 agentsScope = next.agentsScope
+                searchQuery = next.searchQuery
+                changedQuery = next.changedQuery
+                editingSmart = next.editingSmart
                 pendingCompletions = next.pendingCompletions
                 next.selectedTaskIDs = []
                 selectedTaskIDs = ids
@@ -310,6 +424,7 @@ final class AppModel {
     /// A list open beside this window's: the same account and store, with its own selection and presence.
     private convenience init(beside host: AppModel, showing place: Selection) {
         self.init(windowOf: host.primary ?? host, beside: host)
+        searchQuery = host.searchQuery
         selection = place
     }
 
@@ -332,6 +447,8 @@ final class AppModel {
     var selection: Selection? {
         didSet {
             guard selection != oldValue else { return }
+            changedQuery = nil
+            editingSmart = false
             // A list open beside the window's: the window remembers where you've been.
             if host != nil {
                 if case .list(let id)? = selection { CommandBarPanel.opened(list: id) }
@@ -345,7 +462,6 @@ final class AppModel {
                 willArrange?(OpenLists(selection ?? oldValue!))
                 beside = []
             }
-            if case .search = selection {} else { lastNonSearchSelection = selection }
             // Reopen where you were next time.
             switch selection {
             case .list(let id)?:
@@ -363,7 +479,6 @@ final class AppModel {
             if !closed.isEmpty { openListsChanged() }
         }
     }
-    private(set) var lastNonSearchSelection: Selection?
 
     var selectedTaskIDs: [String] = [] {
         didSet {
@@ -587,9 +702,7 @@ final class AppModel {
             guard let self, let change = changeToPost else { return }
             changeToPost = nil
             // Search looks in pages' text, so its results can change with it.
-            var searching = false
-            if case .search? = selection { searching = true }
-            if change < .everything, !(searching && change == .pages) {
+            if change < .everything, !(isSearch && change == .pages) {
                 NotificationCenter.default.post(name: .pagesDidChange, object: self)
                 return
             }
@@ -625,8 +738,7 @@ final class AppModel {
         }
         let missing: Bool = switch selection {
         case nil: true
-        case .list(let id)?: list(id) == nil
-        default: false
+        case let place?: !exists(place)
         }
         guard missing else { return }
         let inbox = (try? store.lists())?.first(where: \.isInbox).map { Selection.list($0.id) }
@@ -826,7 +938,8 @@ final class AppModel {
         switch selection {
         case .list(let id): list(id).map { $0.isInbox ? "Inbox" : $0.title } ?? ""
         case .smart(let kind): kind.title
-        case .search(let q): "Search: \(q)"
+        case .search: String(localized: "Search")
+        case .saved(let id): ((try? store.savedSearch(id)) ?? nil)?.title ?? ""
         case .folderInvitation(let id):
             ((try? store.myFolderMemberships()) ?? []).first { $0.id == id }
                 .flatMap { ((try? store.fetch(SharedFolderRecord.self, id: $0.sharedFolderID)) ?? nil)?.title } ?? String(localized: "A shared folder")
@@ -860,7 +973,7 @@ final class AppModel {
         guard hasFilterPills else { return nil }
         switch selection {
         case .list(let id)?: return (try? store.tasks(inList: id)) ?? []
-        case .smart(let kind)?: return (try? store.smartList(kind)) ?? []
+        case .smart(let kind)?: return (try? store.smartList(kind, query: changedQuery)) ?? []
         default: return nil
         }
     }
@@ -869,12 +982,10 @@ final class AppModel {
         let all: [TaskRecord]
         switch selection {
         case .list(let id): all = (try? store.sortedTasks(inList: id)) ?? []
-        case .smart(.completed): return ([], (try? store.smartList(.completed)) ?? [])
-        case .smart(.agents): all = (try? store.agentsList(agentsScope)) ?? []
-        case .smart(let kind): all = (try? store.smartList(kind)) ?? []
-        // "#tag" finds to-dos tagged with it (in titles, pages or comments); other text searches everything.
-        case .search(let q) where q.hasPrefix("#") && !q.contains(" "): all = (try? store.tagged(q)) ?? []
-        case .search(let q): all = ((try? store.search(q)) ?? []).map(\.task)
+        case .smart(.completed): return ([], (try? store.smartList(.completed, query: changedQuery)) ?? [])
+        case .smart(.agents): all = (try? store.agentsList(editingSmart ? .mine : agentsScope, query: changedQuery)) ?? []
+        case .smart(let kind): all = (try? store.smartList(kind, query: changedQuery)) ?? []
+        case .search, .saved: all = query.flatMap { try? store.items($0) } ?? []
         case .folderInvitation, nil: all = []
         }
         // The filter pill (session state) in a list or Today; All elsewhere.

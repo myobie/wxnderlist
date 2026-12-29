@@ -96,7 +96,7 @@ extension SyncEngine {
     /// Sets several preferences as one change: stored together in one transaction, and sent to
     /// the server together (`sendSettings`), so they're kept or refused together.
     public func setSettings(_ pairs: [(key: String, value: String)]) throws {
-        for (key, _) in pairs where Store.settingDefaults[key] == nil { throw EngineError.notFound(key) }
+        for (key, _) in pairs where !Store.knownSetting(key) { throw EngineError.notFound(key) }
         let me = userID, limits = limits
         try store.write { db in
             for (key, value) in pairs {
@@ -130,8 +130,8 @@ extension SyncEngine {
     /// server has it and says why. A server from before this (404) gets them one by one.
     /// `languages` always goes alone: an older server that refuses it still takes the others.
     func sendSettings(_ item: Store.Pending) async throws {
-        let languages = try store.fetch(SettingRecord.self, id: item.id)?.key == "languages"
-        if item.kind == .delete || settingsOneByOne || languages { return try await send(item, as: SettingRecord.self) }
+        let alone = try store.fetch(SettingRecord.self, id: item.id).map { Store.newerSetting($0.key) } ?? false
+        if item.kind == .delete || settingsOneByOne || alone { return try await send(item, as: SettingRecord.self) }
         for _ in 0..<20 {
             let items = try store.allPending().filter { $0.type == .setting && $0.kind != .delete }
             var batch: [(pending: Store.Pending, row: SettingRecord, sent: Store.Sent?)] = []
@@ -140,7 +140,7 @@ extension SyncEngine {
                     try store.write { db in try Store.clearPending(db, .setting, pending.id) }
                     continue
                 }
-                if row.key == "languages" { continue }
+                if Store.newerSetting(row.key) { continue }
                 batch.append((pending, row, pending.kind == .create ? try store.sending(pending, try row.json()) : nil))
             }
             guard !batch.isEmpty else { return }

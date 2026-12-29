@@ -30,7 +30,7 @@ final class ListBackgroundView: NSView {
 
 /// A view whose y runs down (layouts built top to bottom).
 final class FlippedView: NSView {
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 }
 
 /// Sounds: the theme's completion sound (synthesized, see ThemeSound) when a
