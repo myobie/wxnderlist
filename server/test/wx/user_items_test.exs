@@ -39,6 +39,43 @@ defmodule Wx.UserItemsTest do
     for {key, values} <- Wx.Setting.allowed(), is_list(values), do: assert(is_binary(key) and values != [])
   end
 
+  test "what a smart list looks for is its own, or a query" do
+    ann = user!("ann")
+    create = fn key, value -> UserItems.create(ann, :setting, %{"id" => UUIDv7.generate(), "key" => key, "value" => value}) end
+
+    assert {:ok, %{value: row}} = create.("smart_query.today", "?due:today who:me")
+    for value <- ["auto", "?", "?" <> String.duplicate("a", 500)], do: assert(Wx.Setting.changeset(row, %{"value" => value}).valid?)
+    for value <- ["due:today", "", "?a\nb", "?" <> String.duplicate("a", 501)], do: assert({:error, {:invalid, _}} = create.("smart_query.all", value))
+    assert {:error, {:invalid, _}} = create.("smart_query.agents", "auto")
+  end
+
+  test "a saved search is a setting with its own key" do
+    ann = user!("ann")
+    key = "saved_search." <> UUIDv7.generate()
+    create = fn key, value -> UserItems.create(ann, :setting, %{"id" => UUIDv7.generate(), "key" => key, "value" => value}) end
+    value = fn change -> Jason.encode!(Map.merge(%{"title" => "🏡 Home", "query" => "who:me milk", "position" => "a0"}, change)) end
+
+    assert {:ok, %{value: row}} = create.(key, value.(%{}))
+    assert {:error, {:invalid, _}} = create.("saved_search.one", value.(%{}))
+
+    for bad <- [%{"title" => ""}, %{"title" => String.duplicate("a", 256)}, %{"query" => ""}, %{"query" => String.duplicate("a", 501)}, %{"position" => 1}, %{"more" => "x"}] do
+      assert {:error, {:invalid, _}} = create.("saved_search." <> UUIDv7.generate(), value.(bad))
+    end
+
+    assert {:error, {:invalid, _}} = create.("saved_search." <> UUIDv7.generate(), "not json")
+
+    assert {:ok, %{value: renamed}} = UserItems.update(ann, :setting, row.id, %{"revision" => row.revision, "value" => value.(%{"title" => "Shop"})})
+    assert Jason.decode!(renamed.value)["title"] == "Shop"
+
+    for _ <- 2..Wx.Setting.saved_searches(), do: assert({:ok, _} = create.("saved_search." <> UUIDv7.generate(), value.(%{})))
+    assert {:error, {:invalid, _}} = create.("saved_search." <> UUIDv7.generate(), value.(%{}))
+    assert {:error, {:invalid, _}} = UserItems.write_settings(ann, [%{"id" => UUIDv7.generate(), "key" => "saved_search." <> UUIDv7.generate(), "value" => value.(%{})}])
+
+    # Deleting one makes room.
+    assert {:ok, _} = UserItems.delete(ann, :setting, renamed.id, %{"revision" => renamed.revision})
+    assert {:ok, _} = create.("saved_search." <> UUIDv7.generate(), value.(%{}))
+  end
+
   test "every choice has a label for each value the server accepts" do
     choices = ["new_todo_position", "start_week", "badge", "font", "appearance"] ++ for("smart_list." <> _ = key <- Map.keys(Wx.Setting.allowed()), do: key)
 

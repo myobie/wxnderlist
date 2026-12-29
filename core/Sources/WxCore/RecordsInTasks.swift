@@ -285,7 +285,13 @@ extension Store {
         // Each smart list's own default (`Grouping.standard`) until something is picked.
         "group_by.today": "auto", "group_by.tomorrow": "auto", "group_by.starred": "auto", "group_by.assigned": "auto",
         "group_by.all": "auto", "group_by.agents": "auto",
+        // What each smart list looks for: its own (`ItemQuery.standard`) until it's changed.
+        "smart_query.today": "auto", "smart_query.tomorrow": "auto", "smart_query.starred": "auto", "smart_query.assigned": "auto",
+        "smart_query.all": "auto", "smart_query.completed": "auto",
     ]
+
+    /// A setting there is: one with a default, or a saved search (one row each).
+    static func knownSetting(_ key: String) -> Bool { settingDefaults[key] != nil || key.hasPrefix(SavedSearch.prefix) }
 
     public func setting(_ key: String) throws -> String {
         try storedSetting(key) ?? Self.settingDefaults[key] ?? ""
@@ -406,21 +412,23 @@ extension Store {
         let me = try currentUserID() ?? ""
         let readable = try lists()
         let order = Dictionary(readable.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let openOnly = !others.contains(.completed)
+        // The ones you changed. (The rest keep the plain rules below.)
+        let queries = try Dictionary(uniqueKeysWithValues: others.map { ($0, try query($0)) }).filter { $0.value != .standard($0.key) }
+        let openOnly = !others.contains(.completed) && !queries.values.contains { $0.pills.contains(.completed) }
         let tasks = try read { db in
             let all = TaskRecord.filter(order.keys.contains(Column("list_id")))
             return try (openOnly ? all.filter(Column("completed") == false) : all).fetchAll(db)
         }
         for kind in others {
             let picked: [TaskRecord] =
-                switch kind {
+                if let query = queries[kind] { try found(by: query, among: tasks, today: today) } else { switch kind {
                 case .assigned: tasks.filter { !$0.completed && $0.assigneeID == me }
                 case .starred: tasks.filter { !$0.completed && $0.starred }
                 case .today, .tomorrow: tasks.filter { Self.holds(kind, dueDate: $0.dueDate, completed: $0.completed, today: today) }
                 case .all: tasks.filter { !$0.completed }
                 case .completed: tasks.filter(\.completed)
                 case .agents: []
-                }
+                } }
             result[kind] = switch kind {
             case .completed:
                 Self.newestCompletedFirst(picked)
