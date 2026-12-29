@@ -414,7 +414,7 @@ defmodule WxWeb.AgentsPane do
           <span class="wx-grow">{words_for(if(p.membership, do: :take_off, else: :add), @agent.name, p)}</span>
           <button type="button" phx-click="cancel" phx-target="#settings-pane">Cancel</button>
           <button type="button" phx-click="change_place" phx-target="#settings-pane" phx-value-agent={@agent.id} phx-value-place={place_id(p)}
-            class={if p.membership, do: "wx-danger", else: "wx-primary"}>{if p.membership, do: "Remove", else: "Add"}</button>
+            class={if p.membership, do: "wx-danger", else: "wx-agent-add"}>{if p.membership, do: "Remove", else: "Add"}</button>
         </div>
       <p :if={@errors[{@agent.id, :folder}]} class="wx-error">{@errors[{@agent.id, :folder}]}</p>
 

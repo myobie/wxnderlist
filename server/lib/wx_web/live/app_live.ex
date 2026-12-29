@@ -5316,7 +5316,7 @@ defmodule WxWeb.AppLive do
       <%!-- Your agents that aren't on it, and a new one (made in Settings ▸ Agents). --%>
       <li :if={@share.sheet.agents} class="wx-share-row">
         <details class="wx-more wx-share-more wx-share-agents" id={"add-agent-#{@kind}"}>
-          <summary class="wx-share-add"><span class="wx-share-plus" aria-hidden="true"><.icon name="icon-hexagon" /></span>Add an agent</summary>
+          <summary class="wx-share-add"><span class="wx-share-plus" aria-hidden="true"><.icon name="icon-agents-outline" /></span>Add an agent</summary>
           <div class="wx-menu" role="menu">
             <button :for={a <- @share.agents_to_add} type="button" role="menuitem" phx-click="invite_agent" phx-value-agent_id={a.id} phx-value-role="editor" phx-value-kind={@kind}>{a.name}</button>
             <.link patch={"/app/settings/agents/new?to=#{@kind}:#{@share.id}"} role="menuitem">New agent…</.link>

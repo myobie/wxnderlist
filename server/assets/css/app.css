@@ -337,7 +337,10 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-agent-setup { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .wx-agent-setup > * { margin: 0; }
 .wx-agent-setup textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--field-line); border-radius: 10px; padding: 10px; background: none; color: inherit; resize: vertical; }
-.wx-agent-copy { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 18px; font-weight: 600; }
+.wx-agent-setup > .wx-heading { width: 100%; }
+.wx-settings button.wx-agent-copy { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 18px; font-weight: 600; }
+.wx-settings button:is(.wx-agent-copy, .wx-agent-add) { background: var(--solid-base); color: var(--on-solid); } .wx-settings button:is(.wx-agent-copy, .wx-agent-add):hover { background: var(--solid-hover); }
+.wx-app button.wx-agent-copy > span { background-color: currentColor; }
 .wx-agent-place-emoji { display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
 .wx-app .wx-agent-take-off { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--quiet); }
 .wx-app .wx-agent-take-off:hover { color: var(--fg-primary); background: var(--bg-raised, rgba(0,0,0,.06)); }
