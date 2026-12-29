@@ -1071,20 +1071,24 @@ public actor SyncEngine {
         let members = try FolderMembershipRecord.decodeMany(try await membersReply["objects"])
         log("walk: folder \"\(folder.title)\" r\(folder.revision): \(lists.count) lists")
 
-        try store.write { db in
+        let late = try store.write { db -> Bool in
+            if try Self.holdsNewer(db, folder) { return true }
             let serverIDs = Set(lists.map(\.id))
             for localID in try String.fetchAll(db, sql: "SELECT id FROM lists WHERE shared_folder_id = ?", arguments: [folder.id])
             where !serverIDs.contains(localID) && !directlyShared.contains(localID) {
                 if try Store.pending(db, .list, localID) != nil { continue }
                 try Self.removeListLocally(db, localID)
             }
+            return false
         }
+        if late { return log("walk: folder \"\(folder.title)\" r\(folder.revision): held newer by now") }
 
         for list in lists where try everyList || store.revision(of: .list, id: list.id) != list.revision {
             try await walkList(list)
         }
 
         try store.write { db in
+            if try Self.holdsNewer(db, folder) { return }
             let memberIDs = Set(members.map(\.id))
             for local in try FolderMembershipRecord.filter(Column("shared_folder_id") == folder.id).fetchAll(db)
             where !memberIDs.contains(local.id) && local.userID != userID {
@@ -1182,6 +1186,7 @@ public actor SyncEngine {
         log("walk: list \"\(list.title)\" r\(list.revision): \(tasks.serverRevisions.count) to-dos, \(tasks.fetched.count) fetched")
 
         try store.write { db in
+            if try Self.holdsNewer(db, list) { return log("walk: list \"\(list.title)\" r\(list.revision): held newer by now") }
             try Self.applyChildren(db, tasks, listID: list.id)
             try Self.applyChildren(db, notes, listID: list.id)
             try Self.applyChildren(db, comments, listID: list.id)
@@ -1250,6 +1255,14 @@ public actor SyncEngine {
             return
         }
         try record.save(db)
+    }
+
+    /// Whether the store got past this list or folder while the server's answer about it was on its way: another process
+    /// with the same store synced it meanwhile (`wx watch` beside other `wx` commands; the network lock is one process's).
+    /// That answer is old: applied, it would take out what came since, under a revision that says nothing is missing.
+    static func holdsNewer<R: SyncRecord>(_ db: Database, _ parent: R) throws -> Bool {
+        let held = try Int.fetchOne(db, sql: "SELECT revision FROM \(R.entityType.table) WHERE id = ?", arguments: [parent.id])
+        return (held ?? -1) > parent.revision
     }
 
     static func setRevision(_ db: Database, _ type: EntityType, _ id: String, _ revision: Int) throws {
