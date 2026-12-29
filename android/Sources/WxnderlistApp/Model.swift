@@ -1250,7 +1250,7 @@ enum Place: Hashable {
     }
 
     func deleteAccount(code: String) async throws {
-        try await engine.deleteAccount(code: code)
+        if isGuest { try await engine.deleteGuestAccount() } else { try await engine.deleteAccount(code: code) }
     }
 
     // MARK: Search, tags, activity

@@ -720,6 +720,22 @@ def account_pages():
     oracle("account", "settings", touch=touch, expect=("Account", "Appearance"))
 
 
+def guest_deleted():
+    """Without an account: tried, then deleted with one question (there's no email to send a code to)."""
+    adb("shell", "pm", "clear", APP)
+    launch("home")
+    tap("Try It Without an Account", timeout=60)
+    settled("guest (signed in)", expect=("Inbox", "Welcome to Wxnderlist"), timeout=60)
+    tap("Settings")
+    tap("Account")
+    tap("Delete Account…")
+    settled("guest (asked)", expect=("Your lists and everything in them are deleted.", "Delete My Account"), absent=("Email Me a Code",))
+    tap("Delete My Account")
+    settled("guest (gone)", expect=("Try It Without an Account",))
+    launch("home")
+    settled("guest (fresh)", expect=("Try It Without an Account",))
+
+
 def wx_titles(cli, place):
     out = cli("tasks", place, "--json")
     return [t["title"] for t in json.loads(out)]
@@ -727,7 +743,7 @@ def wx_titles(cli, place):
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
          complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
-         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, side_by_side, account_pages]
+         row_menu, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, side_by_side, account_pages, guest_deleted]
 
 
 def main():

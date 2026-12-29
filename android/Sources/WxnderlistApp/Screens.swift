@@ -2257,7 +2257,7 @@ struct ListMenuButton: View {
 
 struct SettingsRoute: Hashable {}
 
-/// Deleting the account: the server emails a code, and the code deletes it.
+/// Deleting the account: the server emails a code, and the code deletes it. An account without an email is only asked.
 struct DeleteAccountSheet: View {
     let session: Session
     let signOut: () -> Void
@@ -2271,8 +2271,9 @@ struct DeleteAccountSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Deleting your account deletes your lists that nobody else is on. Shared lists go to the person who has been on them longest.")
+                    Text(DeleteAccountQuestion.message(isGuest: session.isGuest))
                 }
+                .themedRow(session)
                 if let sentTo {
                     Section {
                         TextField("Code", text: $code).keyboardType(.numberPad)
@@ -2280,11 +2281,16 @@ struct DeleteAccountSheet: View {
                     } footer: {
                         Text("We emailed a code to \(sentTo).")
                     }
+                    .themedRow(session)
+                } else if session.isGuest {
+                    // No email to send a code to: this sheet is the question.
+                    Section { Button("Delete My Account", role: .destructive) { delete() } }.themedRow(session)
                 } else {
-                    Button("Email Me a Code") { request() }
+                    Section { Button("Email Me a Code") { request() }.settingsButton(session) }.themedRow(session)
                 }
                 if let problem { Text(problem).foregroundStyle(Color(css: session.colors.fgDanger)) }
             }
+            .settingsPage(session)
             .navigationTitle("Delete Account")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
