@@ -393,13 +393,14 @@ defmodule Wx.ListItems do
 
   @doc """
   Every live child of a list with its revision, by kind (the API path: "tasks", "notes",
-  "comments", "files", "subtasks", "item_links", "links", "pages"; each kind always present):
-  what a walk compares, in one query instead of eight. Empty when the user can't read the list.
+  "comments", "files", "subtasks", "item_links", "links", "pages"; each kind always present, and
+  "messages" when the list chat is on, `Wx.Messages`): what a walk compares, in one query instead
+  of one for each kind. Empty when the user can't read the list.
   """
   def list_revisions(user, list_id, opts \\ [])
-  def list_revisions(_user, :none, _opts), do: Map.new(["tasks" | Enum.map(@types, &path/1)], &{&1, []})
+  def list_revisions(_user, :none, _opts), do: Map.new(kinds(), &{&1, []})
 
-  def list_revisions(%User{id: user_id}, list_id, opts) do
+  def list_revisions(%User{id: user_id} = user, list_id, opts) do
     # With `trash: true`, also what's in the Trash (Wx.Trash): the to-dos as "trash", what's in them with the rest.
     trash = if opts[:trash], do: Repo.all(Wx.Trash.task_ids(list_id)), else: []
     readable = Reads.readable_list_ids(user_id)
@@ -434,10 +435,20 @@ defmodule Wx.ListItems do
         union_all(query, ^children)
       end)
 
+    query =
+      if Wx.Messages.on?() do
+        messages = from m in Wx.Messages.readable(user), where: m.list_id == ^list_id, select: %{kind: type(^"messages", :string), id: m.id, revision: m.revision}
+        union_all(query, ^messages)
+      else
+        query
+      end
+
     rows = Repo.all(query) |> Enum.group_by(& &1.kind, &%{id: &1.id, revision: &1.revision})
-    kinds = if opts[:trash], do: ["tasks", "trash"], else: ["tasks"]
-    Map.new(kinds ++ Enum.map(@types, &path/1), &{&1, Map.get(rows, &1, [])})
+    kinds = if opts[:trash], do: ["trash" | kinds()], else: kinds()
+    Map.new(kinds, &{&1, Map.get(rows, &1, [])})
   end
+
+  defp kinds, do: ["tasks" | Enum.map(@types, &path/1)] ++ if(Wx.Messages.on?(), do: ["messages"], else: [])
 
   @doc "The API path of a kind of child."
   def path(:note), do: "notes"

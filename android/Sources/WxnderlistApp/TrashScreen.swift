@@ -65,31 +65,35 @@ struct TrashScreen: View {
     func opened(_ row: TrashContent.Row) -> some View {
         let lines = (try? TrashReading.lines(row.id, session.store)) ?? []
         return VStack(alignment: .leading, spacing: 10) {
+            Text(row.aboutWhole).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
             ForEach(lines) { line in reading(line) }
-            if lines.isEmpty { Text("Nothing else in it.").font(.subheadline).fontWeight(.regular).foregroundStyle(Color(css: session.colors.fgSecondary)) }
-            if row.canDelete { pill("Delete Now…", fill: session.colors.bgBase) { asking = Asking(id: row.id, question: row.deleting) } }
+            if lines.isEmpty && row.reads { Text("Nothing else in it.").font(.subheadline).fontWeight(.regular).foregroundStyle(Color(css: session.colors.fgSecondary)) }
+            HStack(spacing: 8) {
+                if row.canPutBack { pill("Put Back", fill: session.colors.bgBase) { putBack(row) } }
+                if row.canDelete { pill("Delete Now…", fill: session.colors.bgBase) { asking = Asking(id: row.id, question: row.deleting) } }
+            }
         }
     }
 
+    /// One line: what it is, its title, and how long it stays.
     func title(_ row: TrashContent.Row) -> some View {
-        HStack(spacing: 0) {
-            Button { if row.opens { open = row.id == open ? nil : row.id } } label: {
-                HStack(spacing: 0) {
-                    WxImage(row.symbol, size: 20).foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.title).foregroundStyle(Color(css: session.colors.fgPrimary)).lineLimit(row.id == open ? nil : 2)
-                        Text(row.aboutNarrow).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary))
-                    }
+        Button { open = row.id == open ? nil : row.id } label: {
+            HStack(spacing: 0) {
+                WxImage(row.symbol, size: 20).foregroundStyle(Color(css: session.colors.fgSecondary)).frame(width: 28)
+                Text(row.title).foregroundStyle(Color(css: session.colors.fgPrimary)).lineLimit(row.id == open ? nil : 1)
                     .padding(.leading, 12)
-                    Spacer()
+                Spacer()
+                if let left = row.left {
+                    Text(left).font(.caption).foregroundStyle(Color(css: session.colors.fgSecondary)).lineLimit(1).padding(.leading, 12)
                 }
             }
-            .buttonStyle(.plain)
-            .contextMenu {
-                if row.canPutBack { Button("Put Back") { putBack(row) } }
-                if row.canDelete { Button("Delete Now…", role: .destructive) { asking = Asking(id: row.id, question: row.deleting) } }
-            }
-            if row.canPutBack { pill("Put Back", fill: session.colors.bgBase) { putBack(row) }.padding(.leading, 8) }
+            .frame(minHeight: 32)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(row.id == open ? "Close" : "Open") { open = row.id == open ? nil : row.id }
+            if row.canPutBack { Button("Put Back") { putBack(row) } }
+            if row.canDelete { Button("Delete Now…", role: .destructive) { asking = Asking(id: row.id, question: row.deleting) } }
         }
     }
 

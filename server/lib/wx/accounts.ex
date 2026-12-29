@@ -97,7 +97,7 @@ defmodule Wx.Accounts do
   too, so this bumps every list and shared folder the user belongs to, which
   reaches every co-member's root.
   """
-  def update_profile(%User{} = me, id, params) do
+  def update_profile(%User{} = me, id, params, owner_only \\ []) do
     with {:ok, user} <- if(id == me.id, do: {:ok, me}, else: Wx.Agents.owned(me, id)),
          {:ok, base} <- Params.revision(params) do
       Result.transact(fn ->
@@ -121,7 +121,7 @@ defmodule Wx.Accounts do
         with :ok <- Params.check_revision(current, base),
              :ok <- avatar_uploaded(params),
              :ok <- agent_color_allowed(current, params),
-             {:ok, _} <- current |> User.changeset(Map.take(params, ["name", "avatar_key"])) |> agent_color(params) |> update_row() do
+             {:ok, _} <- current |> User.changeset(Map.take(params, ["name", "avatar_key"])) |> agent_color(params) |> Ecto.Changeset.change(owner_only) |> update_row() do
           old_avatar(current, params)
           if key = params["avatar_key"], do: Wx.Storage.Deletions.keep(key)
 
@@ -409,6 +409,12 @@ defmodule Wx.Accounts do
   @doc "Records that a token was used (on socket connect, not every request)."
   def touch_token(token) when is_binary(token) do
     Repo.update_all(where(ApiToken, token_hash: ^hash(token)), set: [last_used_at: DateTime.utc_now()])
+    :ok
+  end
+
+  @doc "The same, by the token's hash (as its socket closes: when it was last here)."
+  def touch_token_hash(hash) when is_binary(hash) do
+    Repo.update_all(where(ApiToken, token_hash: ^hash), set: [last_used_at: DateTime.utc_now()])
     :ok
   end
 

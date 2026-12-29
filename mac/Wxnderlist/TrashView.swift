@@ -55,24 +55,27 @@ struct TrashView: DumpedView {
             HStack(spacing: 0) {
                 Image(nsImage: NSImage.icon(row.symbol, pointSize: 16) ?? NSImage())
                     .renderingMode(.template).foregroundStyle(color(palette.fgSecondary)).frame(width: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).font(font(15)).foregroundStyle(color(palette.fgPrimary)).lineLimit(row.id == open ? nil : 1)
-                    Text(row.about).font(font(12)).foregroundStyle(color(palette.fgSecondary)).lineLimit(1)
-                }
+                Text(row.title).font(font(15)).foregroundStyle(color(palette.fgPrimary)).lineLimit(row.id == open ? nil : 1)
                 Spacer(minLength: 12)
-                if row.canPutBack { button("Put Back", id: "put-back") { putBack(row) } }
+                if let left = row.left { Text(left).font(font(12)).foregroundStyle(color(palette.fgSecondary)).lineLimit(1).fixedSize() }
             }
             .padding(.vertical, 9)
-            .padding(.trailing, 12)
+            .padding(.trailing, 14)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
-            .onTapGesture { if row.opens { toggle(row.id) } }
+            .onTapGesture { toggle(row.id) }
             .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(row.opens ? .isButton : [])
+            .accessibilityAddTraits(.isButton)
             if row.id == open {
                 VStack(alignment: .leading, spacing: 6) {
-                    if reading.isEmpty { Text("Nothing else in it.").font(font(13)).foregroundStyle(color(palette.fgSecondary)) }
+                    Text(row.aboutWhole).font(font(12)).foregroundStyle(color(palette.fgSecondary))
+                    if reading.isEmpty, row.reads { Text("Nothing else in it.").font(font(13)).foregroundStyle(color(palette.fgSecondary)) }
                     ForEach(reading) { line($0) }
-                    if row.canDelete { button("Delete Now…", id: "delete-now") { delete(row) }.padding(.top, 8) }
+                    HStack(spacing: 8) {
+                        if row.canPutBack { button("Put Back", id: "put-back") { putBack(row) } }
+                        if row.canDelete { button("Delete Now…", id: "delete-now") { delete(row) } }
+                    }
+                    .padding(.top, 6)
                 }
                 .textSelection(.enabled)
                 .padding(EdgeInsets(top: 2, leading: 44, bottom: 14, trailing: 16))
@@ -81,7 +84,7 @@ struct TrashView: DumpedView {
         }
         .background(color(palette.bgRaised), in: RoundedRectangle(cornerRadius: LinkRowMark.cardRadius))
         .contextMenu {
-            if row.opens { Button(row.id == open ? "Close" : "Open") { toggle(row.id) } }
+            Button(row.id == open ? "Close" : "Open") { toggle(row.id) }
             if row.canPutBack { Button("Put Back") { putBack(row) } }
             if row.canDelete {
                 Divider()

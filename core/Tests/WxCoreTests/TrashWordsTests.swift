@@ -21,6 +21,7 @@ import Testing
         let f = try Fixtures.load("trash.json", as: Fixture.self)
         #expect(!f.about.isEmpty && !f.delete.isEmpty && !f.empty_trash.isEmpty && !f.nothing.isEmpty)
         for c in f.about { #expect(TrashWords.about(try #require(.init(rawValue: c.kind)), list: c.list, count: c.count, by: c.by, daysLeft: c.days) == c.text) }
+        for c in f.about { #expect(c.text.hasSuffix(TrashWords.left(days: c.days) ?? "Inbox")) }
         for c in f.delete {
             let q = TrashWords.deleting(try #require(.init(rawValue: c.kind)), title: c.title, count: c.count)
             #expect(q.ask == c.ask && q.message == c.message)
@@ -66,7 +67,8 @@ import Testing
             let content = try TrashContent.make(store, now: now)
             let row = try #require(content.rows.first)
             #expect(row.about == "Trip · Deleted by Ben Brooks · 20 days left")
-            #expect(row.aboutNarrow == "Trip · Deleted by Ben Brooks · 20\u{00A0}days\u{00A0}left")
+            #expect(row.left == "20 days left")
+            #expect(row.aboutWhole == "Trip · Deleted by Ben Brooks · 20\u{00A0}days\u{00A0}left")
             #expect(row.canPutBack == putBack && row.canDelete == delete, "\(role)")
             #expect((content.emptying != nil) == delete, "\(role)")
         }

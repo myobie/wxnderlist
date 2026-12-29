@@ -17,7 +17,8 @@ defmodule WxWeb.UserChannel do
   `%{token, platform: "ios" | "macos", environment: "sandbox" | "production",
   bundle_id}` registers this sign-in's device (reply `%{push: true}`, or
   `%{push: false}` when the server doesn't send pushes);
-  `"push_device_remove"` forgets it. The join reply says `%{push: bool}`.
+  `"push_device_remove"` forgets it. The join reply says `%{push: bool}`, and
+  `list_chat: true` when lists have a chat (`Wx.Messages`).
   `"in_use"`, which older apps send, is answered and ignored.
   """
 
@@ -34,7 +35,7 @@ defmodule WxWeb.UserChannel do
     if user_id == socket.assigns.user.id do
       # A process group, so every machine in the cluster sees it (it leaves when the channel ends).
       :pg.join(Wx.Online, user_id, self())
-      {:ok, Map.merge(%{push: Wx.Push.enabled?()}, Wx.SelfHosted.restored()), assign(socket, in_flight: 0, queue: :queue.new())}
+      {:ok, %{push: Wx.Push.enabled?()} |> Map.merge(Wx.SelfHosted.restored()) |> Map.merge(Wx.Messages.joined()), assign(socket, in_flight: 0, queue: :queue.new())}
     else
       {:error, %{reason: "unauthorized"}}
     end
@@ -92,6 +93,15 @@ defmodule WxWeb.UserChannel do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # When an agent was last here, for "Last seen" (Wx.Agents.json/2): a connection may stay open for days.
+  @impl true
+  def terminate(_reason, %{assigns: %{user: %{kind: "agent"}}} = socket) do
+    if hash = token_hash(socket), do: Wx.Accounts.touch_token_hash(hash)
+    :ok
+  end
+
+  def terminate(_reason, _socket), do: :ok
 
   # The sign-in (API token row) this socket was opened with.
   defp push_token_id(socket), do: if(hash = token_hash(socket), do: Wx.Push.api_token_id(hash))

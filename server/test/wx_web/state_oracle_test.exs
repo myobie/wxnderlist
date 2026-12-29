@@ -363,7 +363,7 @@ defmodule WxWeb.StateOracleTest do
       assert pills(html) == ["#home"] and rows.(html) == [milk.id, fence.id]
     end
 
-    test "Completed with a changed search: it says so, its pills and groups are of what it finds, and nothing found is empty",
+    test "Completed with a changed search: its pills and groups are of what it finds, and nothing found is empty",
          %{conn: conn, ann: ann, list: list} do
       path = "/app/smart/completed"
       for title <- ["Fence #home", "Paint #home #shop", "Bread #shop"] do
@@ -376,7 +376,7 @@ defmodule WxWeb.StateOracleTest do
       change.("?is:completed tag:home")
       replay(view, [{"group", %{"by" => "tag"}}])
       html = assert_fresh(view, conn, path)
-      assert html =~ "Shows: " and html =~ "Fence" and html =~ "Paint" and not (html =~ "Bread")
+      assert html =~ "Fence" and html =~ "Paint" and not (html =~ "Bread")
       assert pills(html) == ["#home", "#shop"]
 
       ui = [{"filter", %{"id" => "tag:shop"}}]
@@ -386,7 +386,7 @@ defmodule WxWeb.StateOracleTest do
 
       change.("?is:completed tag:garden")
       html = settle(view)
-      assert pills(html) == [] and html =~ "Shows: " and not (html =~ "Paint")
+      assert pills(html) == [] and not (html =~ "Paint")
       assert_fresh(view, conn, path)
     end
 
@@ -1153,7 +1153,7 @@ defmodule WxWeb.StateOracleTest do
             {"/app/lists/#{Wx.UUIDv7.generate()}", "list", "/app"},
             {"#{path}?task=#{milk.id}", "detail", path},
             {"/app/smart/today?task=#{milk.id}", "detail", "/app/smart/today"},
-            {"/app?q=milk&task=#{milk.id}", "detail", "/app?q=milk"},
+            {"/app?q=milk&task=#{milk.id}", "detail", "/app/search?q=milk"},
             # A to-do that isn't there: its list.
             {"#{path}?task=#{Wx.UUIDv7.generate()}", "list", "/app"}
           ] do
@@ -1243,7 +1243,11 @@ defmodule WxWeb.StateOracleTest do
     refute assert_fresh(view, conn, trash) =~ "Bread"
 
     api!(ann, "DELETE", "lists/#{list.id}", %{"revision" => Repo.reload!(list).revision})
-    assert assert_fresh(view, conn, trash) =~ "List with 1 to-do · Deleted by you"
+    ui = [{"trash_open", %{"id" => list.id}}]
+    replay(view, ui)
+    html = assert_fresh(view, conn, trash, ui)
+    assert html =~ "List with 1 to-do · Deleted by you"
+    refute html =~ "Nothing else in it."
   end
 
   test "the Trash: Put Back, Delete Now and Empty Trash, which ask first", %{conn: conn, ann: ann, list: list, milk: milk} do
@@ -1251,9 +1255,19 @@ defmodule WxWeb.StateOracleTest do
     [bread, eggs] = for t <- ~w(Bread Eggs), do: task!(ann, list, t)
     for t <- [milk, bread, eggs], do: api!(ann, "DELETE", "tasks/#{t.id}", %{"revision" => Repo.reload!(t).revision})
     {:ok, view, _} = live(conn, trash)
-    view |> element("#put-back-#{milk.id}") |> render_click()
+    # A row is one line; right-clicked, its menu has what an open one has as buttons.
+    refute has_element?(view, "#trash-#{milk.id}", "Put Back")
+    menu = "#trash-menu-#{milk.id} button"
+    render_click(view, "trash_menu", %{"id" => milk.id, "x" => 40, "y" => 60})
+    assert has_element?(view, menu, "Open") and has_element?(view, menu, "Delete Now…")
+    render_click(view, "trash_menu_close")
+    refute has_element?(view, menu)
+    render_click(view, "trash_menu", %{"id" => milk.id, "x" => 40, "y" => 60})
+    view |> element(menu, "Put Back") |> render_click()
+    refute has_element?(view, menu)
     assert Repo.reload!(milk).deleted_at == nil
 
+    render_click(view, "trash_open", %{"id" => bread.id})
     view |> element("#delete-now-#{bread.id}") |> render_click()
     assert render(view) =~ "Delete “Bread” for good?"
     render_click(view, "trash_cancel")

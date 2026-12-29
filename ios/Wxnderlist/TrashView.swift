@@ -105,19 +105,15 @@ private struct TrashCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 WxImage(row.symbol).foregroundStyle(swatch.fgSecondary).frame(width: 44).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: row.title).font(.subheadline).foregroundStyle(swatch.fgPrimary).lineLimit(open ? nil : 2)
-                    Text(verbatim: row.aboutNarrow).font(.caption).foregroundStyle(swatch.fgSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(verbatim: row.title).font(.subheadline).foregroundStyle(swatch.fgPrimary).lineLimit(open ? nil : 1)
                 Spacer(minLength: 12)
-                if row.canPutBack {
-                    TrashButton(title: "Put Back", fill: swatch.bgBase) { putBack() }
-                        .accessibilityIdentifier("put-back")
+                if let left = row.left {
+                    Text(verbatim: left).font(.caption).foregroundStyle(swatch.fgSecondary).lineLimit(1).fixedSize()
                 }
             }
             .padding(.vertical, 10)
-            .padding(.trailing, 10)
+            .padding(.trailing, 14)
+            .frame(minHeight: PhoneRow.card)
             .contentShape(Rectangle())
             .onTapGesture { toggle() }
             .accessibilityElement(children: .contain)
@@ -127,7 +123,7 @@ private struct TrashCard: View {
         .background(swatch.bgRaised, in: RoundedRectangle(cornerRadius: D.rowRadius, style: .continuous))
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: D.rowRadius, style: .continuous))
         .contextMenu {
-            if row.opens { Button(open ? "Close" : "Open", icon: "doc.text") { toggle() } }
+            Button(open ? "Close" : "Open", icon: "doc.text") { toggle() }
             if row.canPutBack { Button("Put Back", icon: "arrow.uturn.backward") { putBack() } }
             if row.canDelete {
                 Divider()
@@ -137,19 +133,22 @@ private struct TrashCard: View {
         .accessibilityIdentifier("trashed")
     }
 
-    private func toggle() { if row.opens { session.openInTrash = open ? nil : row.id } }
+    private func toggle() { session.openInTrash = open ? nil : row.id }
     private func putBack() { let id = row.id; session.perform { try await $0.putBack(id) } }
     private func delete() { session.trashAsk = .init(id: row.id, question: row.deleting) }
 
     private var reading: some View {
         let lines = (try? TrashReading.lines(row.id, session.store)) ?? []
         return VStack(alignment: .leading, spacing: 8) {
-            if lines.isEmpty { Text("Nothing else in it.").font(.subheadline).foregroundStyle(session.swatch.fgSecondary) }
+            Text(verbatim: row.aboutWhole).font(.caption).foregroundStyle(session.swatch.fgSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if lines.isEmpty, row.reads { Text("Nothing else in it.").font(.subheadline).foregroundStyle(session.swatch.fgSecondary) }
             ForEach(lines) { line($0) }
-            if row.canDelete {
-                TrashButton(title: "Delete Now…", fill: session.swatch.bgBase, action: delete).padding(.top, 8)
-                    .accessibilityIdentifier("delete-now")
+            HStack(spacing: 8) {
+                if row.canPutBack { TrashButton(title: "Put Back", fill: session.swatch.bgBase, action: putBack).accessibilityIdentifier("put-back") }
+                if row.canDelete { TrashButton(title: "Delete Now…", fill: session.swatch.bgBase, action: delete).accessibilityIdentifier("delete-now") }
             }
+            .padding(.top, 4)
         }
         .padding(EdgeInsets(top: 2, leading: 44, bottom: 14, trailing: 16))
         .frame(maxWidth: .infinity, alignment: .leading)

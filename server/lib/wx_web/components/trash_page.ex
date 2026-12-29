@@ -9,6 +9,7 @@ defmodule WxWeb.TrashPage do
   attr :trash, :map, required: true
   attr :open, :string, default: nil
   attr :reading, :list, default: []
+  attr :menu, :map, default: nil, doc: "the row right-clicked, and where: `%{id, x, y}`"
 
   def trash(assigns) do
     ~H"""
@@ -17,30 +18,37 @@ defmodule WxWeb.TrashPage do
         <p>{@trash.nothing}</p>
         <button :if={@trash.emptying} type="button" id="empty-trash" phx-click="trash_ask" phx-value-id="">Empty Trash</button>
       </div>
-      <ul :if={@trash.rows != []}>
-        <li :for={row <- @trash.rows} id={"trash-#{row.id}"}>
-          <div class="wx-trash-row">
-            <.icon name={row_icon(row.item)} class="wx-trash-icon" />
-            <button :if={row.kind == "task"} type="button" class="wx-trash-words" phx-click="trash_open" phx-value-id={row.id} aria-expanded={to_string(@open == row.id)}>
-              <.words row={row} />
-            </button>
-            <div :if={row.kind != "task"} class="wx-trash-words"><.words row={row} /></div>
-            <button :if={row.put_back} type="button" id={"put-back-#{row.id}"} phx-click="trash_put_back" phx-value-id={row.id} phx-value-kind={row.kind} aria-label={"Put back #{row.title}"}>Put Back</button>
-            <button :if={row.delete} type="button" id={"delete-now-#{row.id}"} class="wx-trash-delete" phx-click="trash_ask" phx-value-id={row.id} title="Delete Now…" aria-label={"Delete #{row.title} now"}><.icon name="icon-trash" /></button>
-          </div>
+      <ul :if={@trash.rows != []} id="trash-rows" phx-hook="TrashRows">
+        <li :for={row <- @trash.rows} id={"trash-#{row.id}"} data-trashed={row.id}>
+          <button type="button" class="wx-trash-row" phx-click="trash_open" phx-value-id={row.id} aria-expanded={to_string(@open == row.id)}>
+            <.icon name={row_icon(row.item)} class="wx-trash-icon" /><span class="wx-trash-title">{row.title}</span><span :if={row.left} class="wx-trash-left">{row.left}</span>
+          </button>
           <div :if={@open == row.id} class="wx-trash-read" id={"trash-read-#{row.id}"}>
-            <p :if={@reading == []} class="wx-trash-dim">Nothing else in it.</p>
+            <p class="wx-trash-about">{String.replace(row.about, ~r/(\d+) (days?) (left)$/, "\\1\u00A0\\2\u00A0\\3")}</p>
+            <p :if={@reading == [] and row.kind == "task"} class="wx-trash-dim">Nothing else in it.</p>
             <.line :for={line <- @reading} line={line} />
+            <div :if={row.put_back or row.delete} class="wx-trash-buttons">
+              <button :if={row.put_back} type="button" id={"put-back-#{row.id}"} phx-click="trash_put_back" phx-value-id={row.id} phx-value-kind={row.kind}>Put Back</button>
+              <button :if={row.delete} type="button" id={"delete-now-#{row.id}"} phx-click="trash_ask" phx-value-id={row.id}>Delete Now…</button>
+            </div>
           </div>
         </li>
       </ul>
+      <.menu :for={row <- @trash.rows} :if={@menu && @menu.id == row.id} row={row} at={@menu} open={@open == row.id} />
     </div>
     """
   end
 
-  defp words(assigns) do
+  # A row's menu (right-click), where it was clicked.
+  defp menu(assigns) do
     ~H"""
-    <span class="wx-trash-title">{@row.title}</span><span class="wx-trash-about">{String.replace(@row.about, ~r/(\d+) (days?) (left)$/, "\\1\u00A0\\2\u00A0\\3")}</span>
+    <div id={"trash-menu-#{@row.id}"} class="wx-menu wx-row-menu" role="menu" phx-hook="RowMenu" style={"left: #{@at.x}px; top: #{@at.y}px"}
+         phx-click-away="trash_menu_close" phx-window-keydown="trash_menu_close" phx-key="Escape">
+      <button type="button" role="menuitem" phx-click="trash_open" phx-value-id={@row.id}>{if @open, do: "Close", else: "Open"}</button>
+      <button :if={@row.put_back} type="button" role="menuitem" phx-click="trash_put_back" phx-value-id={@row.id} phx-value-kind={@row.kind}>Put Back</button>
+      <hr :if={@row.delete} />
+      <button :if={@row.delete} type="button" role="menuitem" class="wx-menu-danger" phx-click="trash_ask" phx-value-id={@row.id}>Delete Now…</button>
+    </div>
     """
   end
 

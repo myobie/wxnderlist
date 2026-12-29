@@ -178,10 +178,11 @@ extension SyncEngine {
 
     /// What I group a list or smart list by, on all my devices (nobody else's). None is a pick too.
     public func setGrouping(_ view: GroupedView, _ grouping: Grouping) throws {
-        guard Grouping.choices(smart: view.smart).contains(grouping) else { throw EngineError.notFound(grouping.rawValue) }
+        guard view.fixed == nil, Grouping.choices(smart: view.smart).contains(grouping) else { throw EngineError.notFound(grouping.rawValue) }
         switch view {
         case .list(let id): try setPreference(listID: id) { $0.groupBy = grouping.rawValue }
         case .smart(let kind): try setSetting(GroupedView.settingKey(kind), grouping.rawValue)
+        case .search: break
         }
     }
 

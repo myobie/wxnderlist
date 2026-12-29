@@ -7,7 +7,7 @@ defmodule Wx.TrashWords do
   def setting, do: "smart_list.trash"
 
   @doc """
-  The line under a row: where it was, who deleted it, how long it stays.
+  The first line of an open row: where it was, who deleted it, how long it stays.
   `by`: a name, "" for you, nil when it isn't known.
   """
   def about(kind, %{list: list, count: count, by: by, days_left: days}) do
@@ -22,8 +22,11 @@ defmodule Wx.TrashWords do
         {"shared_folder", n} -> "Folder with #{things(n, "list")}"
       end
 
-    [place, by && "Deleted by #{if by == "", do: "you", else: by}", days && "#{things(days, "day")} left"] |> Enum.filter(& &1) |> Enum.join(" · ")
+    [place, by && "Deleted by #{if by == "", do: "you", else: by}", left(days)] |> Enum.filter(& &1) |> Enum.join(" · ")
   end
+
+  @doc "At the end of a row's one line: how long it stays."
+  def left(days), do: days && "#{things(days, "day")} left"
 
   @doc "What Delete Now asks: `%{ask, message, button}`."
   def deleting(kind, title, count) do

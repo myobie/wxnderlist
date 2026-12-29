@@ -305,7 +305,7 @@
     },
     {
       "name": "work_queue",
-      "description": "Your work queue as an agent (not anyone's Inbox list; for that, use tasks with list Inbox): to-dos assigned to you, and comments asking you something, that you haven't answered yet. Each item: task_id, title, list/list_id, due_date, task_created_at, trigger, reason, at (when it was assigned, or the comment was written), comment (id, author/author_id, text, created_at) and session_url. Claim each one before you start on it. Times are ISO 8601 in UTC (like 2026-12-05T09:30:00.000Z); null means not set or not known.",
+      "description": "Your work queue as an agent (not anyone's Inbox list; for that, use tasks with list Inbox): to-dos assigned to you, and comments asking you something, that you haven't answered yet. Each item: task_id, title, list/list_id, due_date, task_created_at, trigger, reason, at (when it was assigned, or the comment was written), comment (id, author/author_id, text, created_at) and session_url. chat: messages in lists' chats that mention you (message_id, list/list_id, author/author_id, text, at), on a server that has chats. Claim each one before you start on it. Times are ISO 8601 in UTC (like 2026-12-05T09:30:00.000Z); null means not set or not known.",
       "annotations": {
         "readOnlyHint": true
       },
@@ -317,16 +317,13 @@
     },
     {
       "name": "claim",
-      "description": "Start on an item from your work queue, so no one else starts it too. Fails if someone already has.",
+      "description": "Start on an item from your work queue, so no one else starts it too. Fails if someone already has. Give task and trigger, or message.",
       "annotations": {
         "readOnlyHint": false
       },
       "inputSchema": {
         "type": "object",
-        "required": [
-          "task",
-          "trigger"
-        ],
+        "required": [],
         "properties": {
           "task": {
             "type": "string",
@@ -339,6 +336,10 @@
           "trigger": {
             "type": "string",
             "description": "The item's trigger, from the work queue."
+          },
+          "message": {
+            "type": "string",
+            "description": "A chat message's id (message_id), instead of task and trigger."
           }
         }
       }
@@ -878,6 +879,104 @@
       }
     },
     {
+      "name": "chat",
+      "description": "A list's chat: its latest messages, oldest first. Answers with list, list_id, messages (id, author/author_id, text, created_at, edited_at, answers: the id of the message it answers) and more (true when there are older ones). Times are ISO 8601 in UTC (like 2026-12-05T09:30:00.000Z); null means not set or not known.",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "list"
+        ],
+        "properties": {
+          "list": {
+            "type": "string",
+            "description": "A list: its id, its link (wx://list/…, or its address on the web) or its exact title."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "At most this many (default 50, at most 200)."
+          },
+          "before": {
+            "type": "string",
+            "description": "Only messages before this one (its id), for older ones."
+          }
+        }
+      }
+    },
+    {
+      "name": "message",
+      "description": "Write in a list's chat: everyone on the list sees it. For something about one to-do, comment on it instead. Answers with its id (added_message) and the message.",
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "list",
+          "text"
+        ],
+        "properties": {
+          "list": {
+            "type": "string",
+            "description": "A list: its id, its link (wx://list/…, or its address on the web) or its exact title."
+          },
+          "text": {
+            "type": "string",
+            "description": "The message."
+          },
+          "answers": {
+            "type": "string",
+            "description": "The id of the message this answers. An agent answering one from its work queue always gives it."
+          }
+        }
+      }
+    },
+    {
+      "name": "update_message",
+      "description": "Edit your own chat message.",
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "message",
+          "text"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Message id."
+          },
+          "text": {
+            "type": "string",
+            "description": "New text."
+          }
+        }
+      }
+    },
+    {
+      "name": "delete_message",
+      "description": "Delete your own chat message.",
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Message id."
+          }
+        }
+      }
+    },
+    {
       "name": "delete_link",
       "description": "Remove a link from a to-do.",
       "annotations": {
@@ -1151,6 +1250,25 @@
       "title",
       "about",
       "can_put_back"
+    ],
+    "message": [
+      "id",
+      "author",
+      "author_id",
+      "text",
+      "created_at",
+      "edited_at",
+      "answers"
+    ],
+    "chat_item": [
+      "message_id",
+      "list_id",
+      "list",
+      "text",
+      "author",
+      "author_id",
+      "at",
+      "reason"
     ]
   },
   "answers": {
@@ -1219,6 +1337,16 @@
     ],
     "put_back": [
       "put_back"
+    ],
+    "chat": [
+      "list",
+      "list_id",
+      "messages",
+      "more"
+    ],
+    "message": [
+      "added_message",
+      "message"
     ]
   },
   "times": [

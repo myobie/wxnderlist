@@ -98,6 +98,8 @@ start() {
   export TIP_JAR=on
   # As the hosted servers: what's in the Trash says how many days it stays.
   export SWEEP_DELETED_AT=on
+  # Lists have chats (off everywhere else): the integration tests and converge write in them.
+  export LIST_CHAT=on
   local tier
   for tier in COOKIE COFFEE LUNCH THANKS; do export "TIP_JAR_STRIPE_$tier=https://buy.stripe.com/test_$tier"; done
   # Importing from Microsoft To Do is offered; signing in there needs a real registration.

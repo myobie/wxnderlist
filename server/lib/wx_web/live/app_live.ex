@@ -20,7 +20,7 @@ defmodule WxWeb.AppLive do
 
   use WxWeb, :live_view
   import Ecto.Query, only: [from: 2]
-  alias Wx.Web
+  alias Wx.{ItemQuery, Web}
   alias WxWeb.SettingsPage
 
   @impl true
@@ -50,12 +50,16 @@ defmodule WxWeb.AppLive do
      |> assign(settings: nil, settings_nav: [], loads: 0)
      |> assign(epoch: 0, midnight: nil, view: nil, home: false, item_filter: "all", page_edit: nil, link_others: nil)
      # The Agents smart list's switcher: my agents' to-dos or everyone's ("mine", "everyone").
-     |> assign(agents_scope: "mine", trash_open: nil, trash_ask: nil)
+     |> assign(agents_scope: "mine", trash_open: nil, trash_ask: nil, trash_menu: nil)
      # The lists open beside the first (`beside`), which of them all the open to-do is in (`at`, 0 the
      # first) and which was used last (`active`, a view). `panes`: each one's process and what it has
      # selected and shown. In a pane itself: `pane`, and `dom`, what its elements' ids begin with.
      # `row_task`: the open to-do, when it was opened in this list.
      |> assign(beside: [], at: 0, active: nil, panes: %{}, pane: false, dom: "", row_task: nil, nav_menu: nil, elsewhere: [])
+     # A search (WxWeb.QueryField): `query_text` is what's in its field; `query_offers` the pills offered (nil: none
+     # now), `query_at` the chosen one. `query_edit`: what a saved search or smart list looks for instead, not saved.
+     # `editing`: the smart list whose search is shown, to change it (a view).
+     |> assign(query_text: "", query_offers: nil, query_at: nil, query_edit: nil, editing: nil, query_names: nil)
      |> assign(cmd_open: false, cmd_query: "", cmd_index: 0, cmd_drill: nil, cmd_add: nil, cmd_sections: [], sidebar_hidden: false, presence_topic: nil, present: [], here: %Wx.PresenceTimeline{}, here_now: 0, idle: false)
      |> allow_upload(:item_file, accept: :any, max_entries: 20, max_file_size: 100_000_000, external: &presign_item_upload/2, auto_upload: true, progress: &item_upload_progress/3)
      |> allow_upload(:file, accept: :any, max_entries: 5, max_file_size: 100_000_000, external: &presign_upload/2, auto_upload: true, progress: &upload_progress/3)}
@@ -114,7 +118,9 @@ defmodule WxWeb.AppLive do
 
     view =
       cond do
-        q = params["q"] -> if(String.trim(q) == "", do: :inbox, else: {:search, String.trim(q)})
+        q = params["q"] -> if(String.trim(q) == "", do: :inbox, else: {:search, q |> ItemQuery.parse() |> ItemQuery.text()})
+        socket.assigns[:live_action] == :search -> {:search, ""}
+        id = params["saved_id"] -> {:saved, id}
         id = params["list_id"] -> {:list, id}
         params["kind"] == "trash" -> {:trash, "trash"}
         params["kind"] in Web.smart_lists() -> {:smart, params["kind"]}
@@ -145,8 +151,16 @@ defmodule WxWeb.AppLive do
     # The filter pill belongs to the list it was chosen in.
     filter = if stays, do: socket.assigns.item_filter, else: "all"
     socket = if params["task"] != socket.assigns[:task_id], do: assign(socket, when_month: nil, when_problem: nil, when_custom: false), else: socket
+    # A search being changed is the open one's, and so is what's typed.
+    socket =
+      cond do
+        view == socket.assigns.view -> socket
+        match?({{:search, _}, {:search, _}}, {view, socket.assigns.view}) -> socket
+        true -> assign(socket, query_edit: nil, query_text: "", query_offers: nil, query_at: nil, editing: if(socket.assigns.editing == view, do: view))
+      end
+
     # So does a delete being asked about.
-    socket = if view == socket.assigns.view, do: socket, else: assign(socket, confirm_delete: nil, trash_open: nil, trash_ask: nil)
+    socket = if view == socket.assigns.view, do: socket, else: assign(socket, confirm_delete: nil, trash_open: nil, trash_ask: nil, trash_menu: nil)
     # Only the open item changed (a to-do opened or closed in the list that's shown): only what hangs on it reloads.
     detail_only = connected?(socket) and view == socket.assigns.view and Map.has_key?(socket.assigns, :open)
     socket = socket |> assign(view: view, home: home, task_id: task, selected: selected, item_filter: filter)
@@ -173,6 +187,7 @@ defmodule WxWeb.AppLive do
   end
 
   # A view as addresses and the page's elements name it.
+  defp place({:search, _}), do: "search"
   defp place({_, name}), do: name
 
   defp at(n, beside) do
@@ -225,6 +240,7 @@ defmodule WxWeb.AppLive do
   defp after_gone(%{assigns: %{beside: beside}}), do: address(beside, nil, 0)
 
   # A list that's gone (deleted, or you were removed) closes, unless it's the only one open.
+  defp close_gone(%{assigns: %{view: {:saved, _}, kept_query: nil}} = socket), do: push_patch(socket, to: after_gone(socket), replace: true)
   defp close_gone(%{assigns: %{beside: []}} = socket), do: socket
 
   defp close_gone(socket) do
@@ -260,10 +276,19 @@ defmodule WxWeb.AppLive do
     theme = Web.setting(user, "theme", Wx.Theme.default_name())
     sidebar = Web.sidebar(user)
     trash = if match?({:trash, _}, socket.assigns.view), do: Wx.TrashContent.make(user)
+    saved_searches = Web.saved_searches(user)
+    kept_query = kept_query(user, socket.assigns, saved_searches)
+    # Saved elsewhere meanwhile: nothing's changed any more.
+    query_edit = if(kept_query && socket.assigns.query_edit != kept_query, do: socket.assigns.query_edit)
+    query = query_edit || kept_query || with({:search, q} <- socket.assigns.view, do: ItemQuery.parse(q), else: (_ -> nil))
+
     tasks =
-      if socket.assigns.view == {:smart, "agents"} and socket.assigns.agents_scope == "everyone",
-        do: Web.agents_tasks(user, "everyone", today),
-        else: Web.tasks(user, socket.assigns.view, today)
+      case socket.assigns.view do
+        {:smart, "agents"} when socket.assigns.agents_scope == "everyone" -> Web.agents_tasks(user, "everyone", today, query)
+        {:smart, kind} when query != nil -> Web.smart_found(user, kind, query, today)
+        {kind, _} when kind in [:search, :saved] -> if(query, do: Web.found(user, query, today), else: [])
+        view -> Web.tasks(user, view, today)
+      end
     # Every list holds pages, links and files beside to-dos (smart lists show only to-dos).
     mixed = match?({:list, _}, socket.assigns.view)
     file_types = Web.file_types(tasks)
@@ -329,7 +354,7 @@ defmodule WxWeb.AppLive do
       link_candidates: detail && Web.link_candidates(user, detail, socket.assigns.link_others == detail.task.id),
       lists: lists_by_id,
       users: users,
-      title: if(invitation, do: elem(invitation, 1), else: title(socket.assigns.view, lists)),
+      title: if(invitation, do: elem(invitation, 1), else: title(socket.assigns.view, lists, saved_searches)),
       theme_style: Wx.Theme.stylesheet("#wx-app", theme, Web.setting(user, "font", "theme"), Web.setting(user, "appearance", Wx.Theme.default_appearance(theme))),
       theme_sound: Wx.Theme.get(theme).sound,
       # Smart lists in the sidebar follow the same settings as the apps: show, auto (when not empty), hide.
@@ -340,7 +365,15 @@ defmodule WxWeb.AppLive do
       groups: groups(user, socket.assigns.view, grouped, today, grouping, users, socket.assigns.tz_offset),
       group_by: grouping,
       agents_view: socket.assigns.view == {:smart, "agents"},
-      smart_search: smart_search(user, socket.assigns.view, users, lists_by_id),
+      saved_searches: Web.saved_counts(user, saved_searches, today),
+      query: query,
+      kept_query: kept_query,
+      query_edit: query_edit,
+      # Read when typing starts: every tag is.
+      query_names: nil,
+      query_text: if(query, do: Wx.QueryTyping.show(query, socket.assigns.query_text), else: ""),
+      # A search for what's completed shows it, as Completed does.
+      completed_search: query != nil and not completed_view and {:is, "completed"} in query.pills,
       # The Group by button: where the view offers grouping and has rows to group.
       group_choices: if(grouping && grouped != [] && !invitation, do: Wx.Grouping.choices(smart_kind(socket.assigns.view)), else: []),
       row_meta: Web.row_meta(open ++ done, user, local_date(socket)),
@@ -464,7 +497,7 @@ defmodule WxWeb.AppLive do
   end
 
   # Search results group by list; elsewhere as Group by says (Starred, All and Assigned by list until something else is picked).
-  defp groups(user, {:search, _}, open, _today, _grouping, _users, _offset),
+  defp groups(user, {kind, _}, open, _today, _grouping, _users, _offset) when kind in [:search, :saved],
     do: for({l, ts} <- Web.grouped_by_list(user, open), do: {if(l.is_inbox, do: "Inbox", else: l.title), ts, "list:" <> l.id})
 
   defp groups(user, _view, open, today, grouping, users, offset) do
@@ -490,7 +523,7 @@ defmodule WxWeb.AppLive do
   defp drawn_ids(assigns), do: Enum.map(assigns.open, & &1.id)
 
   # Groups fold where Group by makes them; a search's headings (its lists) don't.
-  defp foldable?({:search, _}), do: false
+  defp foldable?({kind, _}) when kind in [:search, :saved], do: false
   defp foldable?(_), do: true
   defp fold_key(assigns, section), do: {assigns.view, assigns.group_by, section}
   defp folded?(assigns, section), do: MapSet.member?(assigns.folds, fold_key(assigns, section))
@@ -527,15 +560,26 @@ defmodule WxWeb.AppLive do
   defp trash_question(trash, ""), do: trash.emptying
   defp trash_question(trash, id), do: Enum.find_value(trash.rows, &(&1.id == id && &1.delete && &1.deleting))
 
-  # What a smart list its person changed shows, in words.
-  defp smart_search(user, {:smart, kind}, users, lists) do
-    names = Map.merge(Map.new(users, fn {id, u} -> {id, u.name} end), Map.new(lists, fn {id, l} -> {id, if(l.is_inbox, do: "Inbox", else: l.title)} end))
-    Web.smart_search(user, kind, names)
+  # What the open saved search looks for as it's saved, or the smart list being changed. Nil elsewhere, and when it's gone.
+  defp kept_query(user, %{view: view, editing: editing}, saved) do
+    case view do
+      {:saved, id} -> Enum.find_value(saved, &(&1.id == id && &1.query))
+      {:smart, kind} when editing == view -> Web.smart_query(user, kind)
+      _ -> nil
+    end
   end
 
-  defp smart_search(_user, _view, _users, _lists), do: nil
+  # What people and lists are called, for a pill.
+  defp query_labels(users, lists),
+    do: Map.merge(Map.new(users, fn {id, u} -> {id, u.name} end), Map.new(lists, fn {id, l} -> {id, if(l.is_inbox, do: "Inbox", else: l.title)} end))
 
-  defp title({:list, id}, lists) do
+  @doc "What the search's field shows (WxWeb.QueryField.state/4)."
+  def query_state(assigns) do
+    WxWeb.QueryField.state(assigns.view, assigns.query, assigns.kept_query,
+      %{text: assigns.query_text, offers: assigns.query_offers, at: assigns.query_at, labels: query_labels(assigns.users, assigns.lists)})
+  end
+
+  defp title({:list, id}, lists, _saved) do
     case Enum.find(lists, &(&1.id == id)) do
       %{is_inbox: true} -> "Inbox"
       %{title: t} -> t
@@ -543,9 +587,10 @@ defmodule WxWeb.AppLive do
     end
   end
 
-  defp title({:smart, kind}, _), do: Web.smart_title(kind)
-  defp title({:trash, _}, _), do: Wx.TrashWords.title()
-  defp title({:search, q}, _), do: "Search: #{q}"
+  defp title({:smart, kind}, _, _), do: Web.smart_title(kind)
+  defp title({:search, _}, _, _), do: "Search"
+  defp title({:saved, id}, _, saved), do: Enum.find_value(saved, "Not found", &(&1.id == id && &1.title))
+  defp title({:trash, _}, _, _), do: Wx.TrashWords.title()
 
   # Live updates: coalesce bursts (a move touches many rows) into one reload.
   @impl true
@@ -1023,12 +1068,18 @@ defmodule WxWeb.AppLive do
 
   # ── The Trash (WxWeb.TrashPage) ──
   def handle_event("trash_open", %{"id" => id}, socket),
-    do: {:noreply, socket |> assign(trash_open: if(socket.assigns.trash_open == id, do: nil, else: id)) |> load()}
+    do: {:noreply, socket |> assign(trash_menu: nil, trash_open: if(socket.assigns.trash_open == id, do: nil, else: id)) |> load()}
+
+  # A row's menu (right-click on it, from the TrashRows hook).
+  def handle_event("trash_menu", %{"id" => id, "x" => x, "y" => y}, socket) when is_number(x) and is_number(y),
+    do: {:noreply, assign(socket, trash_menu: %{id: id, x: round(x), y: round(y)})}
+
+  def handle_event("trash_menu_close", _, socket), do: {:noreply, assign(socket, trash_menu: nil)}
 
   def handle_event("trash_put_back", %{"id" => id, "kind" => kind}, socket),
-    do: write(socket, Web.api(socket.assigns.current_user, "POST", Wx.TrashContent.put_back_path(kind, id)))
+    do: write(assign(socket, trash_menu: nil), Web.api(socket.assigns.current_user, "POST", Wx.TrashContent.put_back_path(kind, id)))
 
-  def handle_event("trash_ask", %{"id" => id}, socket), do: {:noreply, assign(socket, trash_ask: id)}
+  def handle_event("trash_ask", %{"id" => id}, socket), do: {:noreply, assign(socket, trash_ask: id, trash_menu: nil)}
   def handle_event("trash_cancel", _, socket), do: {:noreply, assign(socket, trash_ask: nil)}
 
   def handle_event("trash_confirm", _, socket) do
@@ -1113,7 +1164,7 @@ defmodule WxWeb.AppLive do
 
   # A right-click on a list in the sidebar (the Sidebar hook).
   def handle_event("nav_menu", %{"place" => place, "x" => x, "y" => y}, socket) when is_number(x) and is_number(y) do
-    view = to_view(place)
+    view = with("saved:" <> id <- place, do: {:saved, id}, else: (_ -> to_view(place)))
     {:noreply, assign(socket, nav_menu: view && %{view: view, x: round(x), y: round(y)})}
   end
 
@@ -1368,7 +1419,7 @@ defmodule WxWeb.AppLive do
           {:item, hit} -> {:noreply, push_patch(socket, to: "/app/lists/#{hit.list_id}?task=#{id}")}
           _ -> {:noreply, socket}
         end
-      "all:" <> q -> {:noreply, push_patch(socket, to: "/app?" <> URI.encode_query(%{q: q}))}
+      "all:" <> q -> {:noreply, push_patch(socket, to: view_path({:search, q}))}
       _ -> {:noreply, socket}
     end
   end
@@ -1864,9 +1915,78 @@ defmodule WxWeb.AppLive do
 
   def handle_event("toggle_completed_list", _, socket), do: {:noreply, assign(socket, show_completed: not socket.assigns.show_completed)}
 
-  def handle_event("search", %{"q" => q}, socket) do
-    to = if String.trim(q) == "", do: "/app", else: "/app?" <> URI.encode_query(%{q: q})
-    {:noreply, push_patch(socket, to: to)}
+  # ── A search's field (WxWeb.QueryField): what's typed, and its keys ──
+
+  # Each event brings what's typed; the answer is what's left in the field.
+  def handle_event("query_type", %{"text" => text}, %{assigns: %{query: %ItemQuery{}}} = socket),
+    do: socket |> query_type(text) |> offer() |> query_reply()
+
+  def handle_event("query_focus", %{"text" => text}, %{assigns: %{query: %ItemQuery{}}} = socket),
+    do: socket |> query_type(text) |> offer() |> query_reply()
+
+  def handle_event("query_key", %{"key" => key, "text" => text}, %{assigns: %{query: %ItemQuery{}}} = socket) do
+    # The offers as they're drawn: typing more since then makes new ones.
+    socket = if text == socket.assigns.query_text, do: socket, else: socket |> query_type(text) |> offer()
+    query_key(key, socket)
+  end
+
+  def handle_event("query_blur", _, socket), do: {:noreply, assign(socket, query_offers: nil, query_at: nil)}
+
+  def handle_event("query_take", %{"pill" => token}, %{assigns: %{query: %ItemQuery{} = query}} = socket) do
+    socket = with_names(socket)
+
+    case WxWeb.QueryField.offer(token, socket.assigns.query_text, query, socket.assigns.query_names) do
+      nil -> {:noreply, socket}
+      offer -> {:noreply, socket |> take(offer) |> push_query_text()}
+    end
+  end
+
+  def handle_event("query_remove", %{"pill" => token}, %{assigns: %{query: %ItemQuery{} = query}} = socket),
+    do: {:noreply, look_for(socket, ItemQuery.remove(query, ItemQuery.pill(token)), socket.assigns.query_text)}
+
+  # × in a new search empties it; in a saved one or a smart list it takes the changes back.
+  def handle_event("query_clear", _, %{assigns: %{query: %ItemQuery{}}} = socket) do
+    query = socket.assigns.kept_query || %ItemQuery{}
+    {:noreply, socket |> look_for(query, query.words) |> push_query_text()}
+  end
+
+  def handle_event("query_default", _, %{assigns: %{view: {:smart, kind}, query: %ItemQuery{}}} = socket),
+    do: {:noreply, socket |> look_for(ItemQuery.standard(kind), "") |> push_query_text()}
+
+  def handle_event("query_save", _, %{assigns: %{query: %ItemQuery{} = query, view: view, current_user: user}} = socket) do
+    socket = assign(socket, query_offers: nil, query_at: nil)
+
+    case view do
+      {:search, _} -> save_new(socket, query)
+      {:saved, id} -> written(socket, Web.update_saved_search(user, id, query: query), query_edit: nil)
+      {:smart, _} when is_nil(socket.assigns.query_edit) -> {:noreply, socket |> assign(editing: nil) |> load()}
+      {:smart, kind} -> written(socket, Web.set_smart_query(user, kind, query), query_edit: nil, editing: nil)
+    end
+  end
+
+  # The search in the field went away meanwhile (another device deleted it).
+  def handle_event("query_" <> _, _, socket), do: {:noreply, socket}
+
+  # A smart list opens with its search in the field, to change it.
+  def handle_event("edit_query", params, socket) do
+    view = if(params["place"], do: to_view(params["place"]), else: socket.assigns.view)
+    socket = assign(socket, nav_menu: nil)
+
+    cond do
+      not match?({:smart, _}, view) -> {:noreply, socket}
+      view == socket.assigns.view -> {:noreply, socket |> assign(editing: view, query_edit: nil, query_text: "") |> load()}
+      true -> {:noreply, socket |> assign(editing: view) |> show_lists(Wx.OpenLists.only(views(socket.assigns), view))}
+    end
+  end
+
+  def handle_event("rename_saved", %{"id" => id}, socket) do
+    socket = assign(socket, nav_menu: nil, renaming: id)
+    if socket.assigns.view == {:saved, id}, do: {:noreply, socket}, else: {:noreply, push_patch(socket, to: view_path({:saved, id}))}
+  end
+
+  def handle_event("delete_saved", %{"id" => id}, socket) do
+    {:noreply, socket} = socket |> assign(nav_menu: nil) |> write(Web.delete_saved_search(socket.assigns.current_user, id))
+    {:noreply, close_gone(socket)}
   end
 
   # The title as it was when editing began: only a change from it is written, so a rename
@@ -2123,7 +2243,7 @@ defmodule WxWeb.AppLive do
     end
   end
 
-  def handle_event("start_rename_list", _, socket), do: {:noreply, assign(socket, renaming: current_list_id(socket))}
+  def handle_event("start_rename_list", _, socket), do: {:noreply, assign(socket, renaming: current_list_id_from(socket.assigns.view))}
   def handle_event("cancel_rename", _, socket), do: {:noreply, assign(socket, renaming: nil)}
 
   def handle_event("rename_list", %{"title" => title}, socket) do
@@ -2135,6 +2255,7 @@ defmodule WxWeb.AppLive do
       {nil, _} -> {:noreply, socket}
       {_, ""} -> {:noreply, socket}
       {_, title} when title == socket.assigns.title -> {:noreply, socket}
+      {id, title} when socket.assigns.view == {:saved, id} -> write(socket, Web.update_saved_search(socket.assigns.current_user, id, title: title))
       {id, title} -> write(socket, Web.update(socket.assigns.current_user, Wx.List, "lists", id, %{"title" => title}))
     end
   end
@@ -2459,6 +2580,100 @@ defmodule WxWeb.AppLive do
   end
 
   defp action_write(socket, result, _, _), do: write(socket, result)
+
+  # A search was saved (or not: then it stays as it's being changed).
+  defp written(socket, {:ok, _} = done, then), do: socket |> assign(then) |> write(done)
+  defp written(socket, {:error, _} = no, _then), do: write(socket, no)
+
+  # A new search goes in the sidebar, open and ready to be named.
+  defp save_new(socket, query) do
+    title = query |> ItemQuery.describe(query_labels(socket.assigns.users, socket.assigns.lists)) |> String.slice(0, 60)
+
+    case Web.add_saved_search(socket.assigns.current_user, title, query) do
+      {:ok, id} -> {:noreply, socket |> assign(error: nil, renaming: id) |> push_patch(to: view_path({:saved, id}))}
+      error -> write(socket, error)
+    end
+  end
+
+  # What's typed now.
+  defp query_type(socket, text) do
+    {query, left} = Wx.QueryTyping.type(socket.assigns.query, text)
+    look_for(socket, query, left)
+  end
+
+  # The open search looks for `query` now, with `text` in the field. A new search is its address.
+  defp look_for(%{assigns: %{query: now}} = socket, now, text), do: assign(socket, query_text: text)
+
+  defp look_for(socket, query, text) do
+    socket = assign(socket, query_text: text, query: query)
+
+    case socket.assigns.view do
+      {:search, _} -> push_patch(socket, to: view_path({:search, ItemQuery.text(query)}), replace: true)
+      {:smart, kind} -> socket |> assign(query_edit: ItemQuery.kept(query, kind)) |> load()
+      _ -> socket |> assign(query_edit: query) |> load()
+    end
+  end
+
+  # With pills and nothing typed it waits for a letter or ↓, so what the search finds isn't covered.
+  defp offer(socket, asked \\ false) do
+    %{query: query, query_text: text} = socket.assigns
+
+    if asked or query.pills == [] or text != "" do
+      socket = with_names(socket)
+      offers = Wx.QueryWords.suggestions(text, query, socket.assigns.query_names)
+      # The one Return takes: the first if it's surely meant, else none until ↓ or ↑ picks one.
+      assign(socket, query_offers: offers, query_at: if(match?([%{sure: true} | _], offers), do: 0))
+    else
+      assign(socket, query_offers: nil, query_at: nil)
+    end
+  end
+
+  defp with_names(%{assigns: %{query_names: nil}} = socket), do: assign(socket, query_names: Web.query_names(socket.assigns.current_user))
+  defp with_names(socket), do: socket
+
+  defp take(socket, offer) do
+    {query, text} = Wx.QueryTyping.take(socket.assigns.query, offer)
+    socket |> look_for(query, text) |> offer()
+  end
+
+  defp query_reply(socket), do: {:reply, %{text: socket.assigns.query_text}, socket}
+
+  # The field is the browser's while it's typed in: told what's left in it.
+  defp push_query_text(socket), do: push_event(socket, "query_text", %{id: socket.assigns.dom <> "query", text: socket.assigns.query_text})
+
+  defp query_key(key, %{assigns: %{query_offers: offers, query_at: at, query: query}} = socket) do
+    offers = offers || []
+    chosen = at && Enum.at(offers, at)
+    move = fn at -> socket |> assign(query_at: at) |> query_reply() end
+    n = length(offers)
+
+    case key do
+      "ArrowDown" when n > 0 -> move.(if(at, do: rem(at + 1, n), else: 0))
+      "ArrowUp" when n > 0 -> move.(if(at, do: rem(at + n - 1, n), else: n - 1))
+      "ArrowDown" -> socket |> offer(true) |> query_reply()
+      "Enter" when chosen != nil -> socket |> take(chosen) |> query_reply()
+      "Enter" -> query_enter(socket)
+      "Tab" when n > 0 -> socket |> take(chosen || hd(offers)) |> query_reply()
+      "Backspace" when query.pills != [] -> socket |> look_for(remove_last(query, socket.assigns.view), socket.assigns.query_text) |> offer() |> query_reply()
+      "Escape" when n > 0 -> socket |> assign(query_offers: nil, query_at: nil) |> query_reply()
+      "Escape" -> {:reply, %{blur: true}, if(socket.assigns.editing && is_nil(socket.assigns.query_edit), do: socket |> assign(editing: nil) |> load(), else: socket)}
+      _ -> query_reply(socket)
+    end
+  end
+
+  # A pill written out needs no space after it.
+  defp query_enter(%{assigns: %{query: query, query_text: text}} = socket) do
+    case Wx.QueryTyping.enter(query, text, %{lists: [], people: [], tags: []}) do
+      nil -> socket |> assign(query_offers: nil, query_at: nil) |> query_reply()
+      {query, text} -> socket |> look_for(query, text) |> assign(query_offers: nil, query_at: nil) |> query_reply()
+    end
+  end
+
+  defp remove_last(query, view) do
+    last = List.last(query.pills)
+    fixed = with({:smart, kind} <- view, do: ItemQuery.fixed(query, kind), else: (_ -> []))
+    if last in fixed, do: query, else: ItemQuery.remove(query, last)
+  end
 
   defp write(socket, {:ok, _}), do: {:noreply, socket |> assign(error: nil) |> push_event("written", %{ok: true}) |> load()}
   # A failed write changed nothing, but the browser may show what was clicked
@@ -3216,7 +3431,7 @@ defmodule WxWeb.AppLive do
 
     hits =
       if searching do
-        user |> Web.tasks({:search, q}, assigns.today) |> Enum.take(9)
+        user |> Web.search_tasks(q) |> Enum.take(9)
         |> Enum.map(&%{task_id: &1.id, title: &1.title, list_id: &1.list_id, kind: &1.kind, list_title: titles[&1.list_id] || ""})
       else
         []
@@ -3482,7 +3697,9 @@ defmodule WxWeb.AppLive do
   defp view_path({:list, id}), do: "/app/lists/#{id}"
   defp view_path({:smart, kind}), do: "/app/smart/#{kind}"
   defp view_path({:trash, _}), do: "/app/smart/trash"
-  defp view_path({:search, q}), do: "/app?" <> URI.encode_query(%{q: q})
+  defp view_path({:search, ""}), do: "/app/search"
+  defp view_path({:search, q}), do: "/app/search?" <> URI.encode_query(%{q: q})
+  defp view_path({:saved, id}), do: "/app/saved/#{id}"
 
   @doc """
   What a phone shows, one at a time: the open to-do, the lists (`/app`), or a list
@@ -3612,6 +3829,7 @@ defmodule WxWeb.AppLive do
   def can_rename?(assigns) do
     case assigns.view do
       {:list, id} -> l = assigns.lists[id]; l && not l.is_inbox && is_nil(assigns.invitation)
+      {:saved, _} -> true
       _ -> false
     end
   end
@@ -3763,6 +3981,11 @@ defmodule WxWeb.AppLive do
                class={["wx-nav", {:smart, kind} in [@view | @beside] && "wx-active"]}>
           <.icon name={smart_icon(kind)} class="wx-nav-icon" /><span class="wx-grow">{Wx.Web.smart_title(kind)}</span><span class="wx-count">{count(if kind == "completed", do: 0, else: n)}</span>
         </.link>
+        <%!-- Search, and the searches the person saved: an emoji first in the name is its icon, as a list's. --%>
+        <.link patch="/app/search" id="nav-search" class={["wx-nav", match?({:search, _}, @view) && "wx-active"]}><.icon name="icon-magnifyingglass" class="wx-nav-icon" /><span class="wx-grow">Search</span></.link>
+        <.link :for={{s, n} <- @saved_searches} patch={"/app/saved/#{s.id}"} id={"saved-#{s.id}"} data-saved={s.id} class={["wx-nav", @view == {:saved, s.id} && "wx-active"]}>
+          <span :if={s.emoji} class="wx-nav-icon wx-nav-emoji" aria-hidden="true">{s.emoji}</span><.icon :if={!s.emoji} name="icon-magnifyingglass" class="wx-nav-icon" /><span class="wx-grow">{s.name}</span><span class="wx-count">{count(n)}</span>
+        </.link>
         <div class="wx-divider"></div>
         <%!-- "Lists" over your lists and folders, as on the Mac and iPhone. --%>
         <div :if={@sidebar.items != [] or @sidebar.invitations != []} class="wx-side-heading" id="lists-heading">Lists</div>
@@ -3821,6 +4044,13 @@ defmodule WxWeb.AppLive do
       <div :if={@nav_menu} id={"nav-menu-#{place(@nav_menu.view)}"} class="wx-menu wx-row-menu" role="menu" phx-hook="RowMenu" style={"left: #{@nav_menu.x}px; top: #{@nav_menu.y}px"}
            phx-click-away="close_nav_menu" phx-window-keydown="close_nav_menu" phx-key="Escape">
         <% open? = @nav_menu.view in [@view | @beside] %>
+        <%= case @nav_menu.view do %>
+          <% {:saved, id} -> %>
+            <button :if={not open?} type="button" role="menuitem" phx-click={JS.push("close_nav_menu") |> JS.patch("/app/saved/#{id}")}>Open</button>
+            <a href={"/app/saved/#{id}"} target="_blank" role="menuitem" phx-click="close_nav_menu">Open in New Tab</a>
+            <hr />
+            <.saved_actions id={id} title={Enum.find_value(@saved_searches, "", fn {s, _} -> s.id == id && s.title end)} />
+          <% _ -> %>
         <button :if={not open?} type="button" role="menuitem" phx-click="open_only" phx-value-place={place(@nav_menu.view)}>Open</button>
         <button :if={not open?} type="button" role="menuitem" class="wx-wide-only" phx-click="toggle_beside" phx-value-place={place(@nav_menu.view)}>Open Beside</button>
         <button :if={open? and @beside != []} type="button" role="menuitem" phx-click="open_only" phx-value-place={place(@nav_menu.view)}>Show Only This</button>
@@ -3828,6 +4058,8 @@ defmodule WxWeb.AppLive do
         <hr :if={not open? or @beside != []} />
         <a href={view_path(@nav_menu.view)} target="_blank" role="menuitem" phx-click="close_nav_menu">Open in New Tab</a>
         <button type="button" role="menuitem" data-copy={@origin <> view_path(@nav_menu.view)} data-copied="Copied" phx-click={JS.dispatch("wx:copy") |> JS.push("close_nav_menu")}>Copy Link</button>
+        <button :if={match?({:smart, _}, @nav_menu.view)} type="button" role="menuitem" phx-click="edit_query" phx-value-place={place(@nav_menu.view)}>Edit What It Shows…</button>
+        <% end %>
       </div>
 
       <div :if={@cmd_open} class="wx-scrim" phx-click="close_command_bar"></div>
@@ -3867,7 +4099,7 @@ defmodule WxWeb.AppLive do
            comments just below the fold and shows the newest one's bubble while they're out of view. --%>
       <aside :if={@detail} class="wx-detail" id={"detail-#{@epoch}"}>
         <%!-- Where the lists or the list aren't beside it: back to the list. --%>
-        <.back to={address([@view | @beside], nil, 0)} id="back-to-list">{if @at == 0, do: @title, else: title(Enum.at(@beside, @at - 1), Map.values(@lists))}</.back>
+        <.back to={address([@view | @beside], nil, 0)} id="back-to-list">{if @at == 0, do: @title, else: title(Enum.at(@beside, @at - 1), Map.values(@lists), [])}</.back>
         <div class="wx-card" id="detail-card" phx-hook="DetailCard" phx-mounted={JS.ignore_attributes(["data-comments", "style"])}>
         <div class="wx-card-body" id="detail-scroll" phx-mounted={JS.ignore_attributes(["style"])}>
         <div class="wx-detail-spacer" aria-hidden="true"></div>
@@ -4107,6 +4339,18 @@ defmodule WxWeb.AppLive do
     """
   end
 
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :class, :string, default: nil
+
+  # A saved search's own, in its right-click menu and its ⋯.
+  defp saved_actions(assigns) do
+    ~H"""
+    <button type="button" role="menuitem" class={@class} phx-click="rename_saved" phx-value-id={@id}>Rename</button>
+    <button type="button" role="menuitem" class={@class || "wx-menu-danger"} phx-click="delete_saved" phx-value-id={@id} data-confirm={"Delete the search “#{@title}”? What it finds stays where it is."}>Delete…</button>
+    """
+  end
+
   @doc "A list as it's drawn: its title and menus, the add field, the pills and the rows. The first one's here, and each one's beside it (WxWeb.PaneLive)."
   def list_page(assigns) do
     assigns = assign(assigns, :open_list, open_list(assigns))
@@ -4139,7 +4383,11 @@ defmodule WxWeb.AppLive do
             <button :if={can_share?(assigns)} phx-click="open_sharing" class="wx-share">Share</button>
             <%!-- A list in a shared folder is shared with the folder's members. --%>
             <button :if={@open_list && @open_list.shared_folder_id} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class="wx-share">Share</button>
-            <details class="wx-more" id={@dom <> "list-more-#{@epoch}"}>
+            <details :if={match?({:saved, _}, @view)} class="wx-more" id={@dom <> "saved-more-#{@epoch}"}>
+              <summary aria-label="Search options" title="Search options"><.icon name="icon-ellipsis" class="size-5" /></summary>
+              <div class="wx-menu"><.saved_actions id={elem(@view, 1)} title={@title} class="wx-quiet" /></div>
+            </details>
+            <details :if={elem(@view, 0) not in [:search, :saved]} class="wx-more" id={@dom <> "list-more-#{@epoch}"}>
               <summary aria-label="List options" title="List options"><.icon name="icon-ellipsis" class="size-5" /></summary>
               <div class="wx-menu">
             <button :if={can_share?(assigns)} phx-click="start_rename_list" class="wx-quiet">Rename</button>
@@ -4163,6 +4411,7 @@ defmodule WxWeb.AppLive do
                 <option :for={by <- @group_choices} value={by} selected={by == @group_by}>{Wx.Grouping.label(by)}</option>
               </select>
             </form>
+            <button :if={match?({:smart, _}, @view) and is_nil(@query)} type="button" id={@dom <> "edit-query"} phx-click="edit_query" class="wx-quiet">Edit What It Shows…</button>
             <button :if={@open_list} id={@dom <> "copy-list-link"} type="button" class="wx-quiet" data-copy={@origin <> Wx.ListLink.web_path(@open_list.id)} data-copied="Copied" phx-click={JS.dispatch("wx:copy")}>Copy Link</button>
             <button :if={@list_text} id={@dom <> "copy-list-text"} type="button" class="wx-quiet" data-copy={@list_text} phx-click={JS.dispatch("wx:copy")}>Copy List as Text</button>
             <button phx-click="show_history" phx-value-kind="list" class="wx-quiet">History</button>
@@ -4200,7 +4449,8 @@ defmodule WxWeb.AppLive do
           <button phx-click="open_report" phx-value-kind="list_invitation" phx-value-id={elem(@invitation, 0).id} class="wx-quiet" id={@dom <> "report-invitation"}>Report or block…</button>
         </div>
         <%!-- As on the Mac and iPhone: the + opens a menu (a photo or a file); so does "/" typed first. --%>
-        <div :if={!@invitation and is_nil(@trash) and not match?({:search, _}, @view)} class="wx-add-wrap" id={@dom <> "add-wrap"} phx-hook="AddMenu">
+        <WxWeb.QueryField.query_field :if={@query && !@invitation} state={query_state(assigns)} dom={@dom} />
+        <div :if={!@invitation and is_nil(@trash) and is_nil(@query)} class="wx-add-wrap" id={@dom <> "add-wrap"} phx-hook="AddMenu">
           <form phx-submit="add" phx-change="add_typing" class="wx-add" id={@dom <> "add-form"} phx-hook="ResetOnSubmit">
             <button :if={@mixed} type="button" class="wx-add-menu-button" title="Add a page, photo or file" aria-label="Add a page, photo or file" aria-haspopup="menu" aria-expanded="false">
               <.icon name="icon-plus" class="wx-add-plus" />
@@ -4258,8 +4508,6 @@ defmodule WxWeb.AppLive do
             <button type="button" role="menuitem" data-accept=""><.icon name="icon-folder" /> Choose File</button>
           </div>
         </div>
-        <%!-- A smart list its person changed (on the Mac) says what it shows. --%>
-        <p :if={@smart_search} class="wx-smart-search" id={@dom <> "smart-search"}>Shows: {@smart_search}</p>
         <%!-- Only with something to filter, or the Agents switcher: Group By is in the ⋯ too. --%>
         <div :if={@pills != [] or @agents_view} class="wx-pills" id={@dom <> "pills"} phx-hook="Pills" data-view={elem(@view, 1)}>
           <%!-- Pills that have left the row, for as long as they fade (assets/js/pills.js). --%>
@@ -4300,7 +4548,7 @@ defmodule WxWeb.AppLive do
           <button phx-click="clear_selection" class="wx-quiet"><.icon name="icon-hero-x-mark" /></button>
         </div>
 
-        <WxWeb.TrashPage.trash :if={@trash} trash={@trash} open={@trash_open} reading={@trash_reading} />
+        <WxWeb.TrashPage.trash :if={@trash} trash={@trash} open={@trash_open} reading={@trash_reading} menu={@trash_menu} />
         <div :if={is_nil(@trash)} id={@dom <> "rows"} phx-hook="Rows" data-takes={takes?(assigns) && if(match?({:list, _}, @view), do: "place", else: "whole")} data-reorder-in-group={to_string(reorders_in_group?(@view, @sort, @group_by))} data-reorder={to_string(@group_by in [nil, "none"] and ((match?({:list, _}, @view) and @sort in ~w(shared manual)) or @view in [{:smart, "today"}, {:smart, "tomorrow"}]))}>
           <%= if @groups do %>
             <section :for={{{heading, tasks, section}, n} <- Enum.with_index(@groups)} data-section={section} data-drops={to_string(Wx.GroupReorder.between?(smart_kind(@view)) and Wx.Grouping.takes_drops?(section))}>
@@ -4318,23 +4566,22 @@ defmodule WxWeb.AppLive do
               </ul>
             </section>
             <%!-- Grouped and empty: the Inbox's or smart list's line (Wx.EmptyState) when nothing is completed either, as ungrouped. --%>
-            <p :if={@groups == []} class="wx-empty" id={@dom <> "empty-state"}>{(@done == [] && empty_text(@view, @lists)) || "Nothing here."}</p>
+            <p :if={@groups == [] and not (@completed_search and @done != [])} class="wx-empty" id={@dom <> "empty-state"}>{(@done == [] && (search_empty(assigns) || empty_text(@view, @lists))) || "Nothing here."}</p>
           <% else %>
             <ul class="wx-tasks">
               <li :for={t <- @open} id={@dom <> "t-#{t.id}"} data-id={t.id} draggable="true" class={["wx-task", @row_task == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>
                 <.task_row task={t} lists={@lists} view={@view} meta={@row_meta[t.id]} today={@today} epoch={@epoch} file_type={@file_types[t.id]} mark={@link_marks[t.id]} here={@here.capsules[t.id]} here_now={@here_now} names={names(@users)} users={@users} key={@dom <> t.id} />
               </li>
-              <li :if={@open == [] and @done == [] and match?({:search, _}, @view)} class="wx-empty">Nothing found.</li>
               <%!-- An empty Inbox or smart list says what shows up there (Wx.EmptyState, the same words as the apps). --%>
-              <li :if={@open == [] and @done == [] and !@invitation and empty_text(@view, @lists)} class="wx-empty" id={@dom <> "empty-state"}>{empty_text(@view, @lists)}</li>
+              <li :if={@open == [] and @done == [] and !@invitation and (search_empty(assigns) || empty_text(@view, @lists))} class="wx-empty" id={@dom <> "empty-state"}>{search_empty(assigns) || empty_text(@view, @lists)}</li>
             </ul>
           <% end %>
           <%!-- A heading with an arrow after it, which turns: right while they're hidden, down while they show. --%>
-          <button :if={@done != [] and @view != {:smart, "completed"}} class="wx-show-completed" phx-click="toggle_completed_list" aria-expanded={to_string(@show_completed)}>
+          <button :if={@done != [] and @view != {:smart, "completed"} and not @completed_search} class="wx-show-completed" phx-click="toggle_completed_list" aria-expanded={to_string(@show_completed)}>
             <span class="wx-completed-name">Completed</span><.icon name="icon-chevron-right-bold-16" class="wx-show-completed-chevron" />
           </button>
           <%!-- Grouped, Completed's rows are in their sections above. --%>
-          <ul :if={(@show_completed and @view != {:smart, "completed"}) or (@view == {:smart, "completed"} and !@groups)} class="wx-tasks">
+          <ul :if={((@show_completed or @completed_search) and @view != {:smart, "completed"}) or (@view == {:smart, "completed"} and !@groups)} class="wx-tasks">
             <li :for={t <- @done} id={@dom <> "t-#{t.id}"} data-id={t.id} class={["wx-task wx-done", @row_task == t.id && "wx-selected", MapSet.member?(@selected, t.id) && "wx-multi"]}>
               <.task_row task={t} lists={@lists} view={@view} meta={@row_meta[t.id]} today={@today} epoch={@epoch} file_type={@file_types[t.id]} mark={@link_marks[t.id]} here={@here.capsules[t.id]} here_now={@here_now} names={names(@users)} users={@users} key={@dom <> t.id} />
             </li>
@@ -5660,10 +5907,15 @@ defmodule WxWeb.AppLive do
   defp count(nil), do: ""
   defp count(n), do: n
 
+  # A search that finds nothing says so, and an empty one what to do (the Mac's words). A smart list that wasn't changed says its own.
+  defp search_empty(%{query: nil}), do: nil
+  defp search_empty(%{view: {:smart, _}, query_edit: nil}), do: nil
+  defp search_empty(%{query: query}), do: if(ItemQuery.empty?(query), do: "Look for words, or for what's due, starred, tagged or someone's.", else: "Nothing found.")
+
   defp empty_text({:smart, kind}, _lists), do: Wx.EmptyState.text(kind)
   defp empty_text({:list, id}, lists), do: if(match?(%{is_inbox: true}, lists[id]), do: Wx.EmptyState.text(:inbox))
   defp empty_text(_, _), do: nil
 
-  defp current_list_id_from({:list, id}), do: id
+  defp current_list_id_from({kind, id}) when kind in [:list, :saved], do: id
   defp current_list_id_from(_), do: nil
 end

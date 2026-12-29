@@ -13,7 +13,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if let session = app.session {
-                HomeView().environment(session)
+                HomeView().modifier(SearchPrompts()).environment(session)
                     // Another account (a sign-in link switched to it) is another home screen.
                     .id(ObjectIdentifier(session))
                     .modifier(Themed(swatch: session.swatch))                    .task {
@@ -415,6 +415,10 @@ struct SignInView: View {
 enum Destination: Hashable {
     case list(String)
     case smart(Store.SmartList)
+    /// A saved search, by its id.
+    case saved(String)
+    /// A search that isn't kept (Session.queryEdit has what it looks for).
+    case search
     case task(String)
     /// A shared folder you're invited to (its folder membership): Accept or Decline.
     case folderInvitation(String)
@@ -495,6 +499,8 @@ struct HomeView: View {
                                     switch session.path.first {
                                     case .list(let id)?: TasksView(selection: .list(id)).id(id).environment(\.splitNavigation, true)
                                     case .smart(let kind)?: TasksView(selection: .smart(kind)).id(kind.rawValue).environment(\.splitNavigation, true)
+                                    case .saved(let id)?: TasksView(selection: .saved(id)).id(id).environment(\.splitNavigation, true)
+                                    case .search?: TasksView(selection: .search).id("search").environment(\.splitNavigation, true)
                                     case .folderInvitation(let id)?: FolderInvitationView(membershipID: id).id(id)
                                     case .trash?: TrashView().modifier(TrashPrompt()).environment(\.splitNavigation, true)
                                     default: ContentUnavailableView("Choose a list", icon: "list.bullet")
@@ -627,6 +633,9 @@ struct HomeView: View {
         switch destination {
         case .list(let id): TasksView(selection: .list(id))
         case .smart(let kind): TasksView(selection: .smart(kind))
+        case .saved(let id): TasksView(selection: .saved(id)).id(id)
+        // Not in the overview (DeckView), and with nothing above its name either: Back is at the bottom.
+        case .search: TasksView(selection: .search).toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden(true)
         // Keyed by the to-do: replacing one detail with another starts fresh.
         case .task(let id): TaskDetailView(taskID: id).id(id)
         case .folderInvitation(let id): FolderInvitationView(membershipID: id).id(id)
@@ -716,8 +725,7 @@ struct HomeView: View {
             .environment(\.openURL, OpenURLAction { url in
                 // #tag links in titles search for the tag.
                 if url.scheme == "wxnderlist", url.host == "tag" {
-                    if !pane { session.path = [] }
-                    session.searchQuery = "#" + url.lastPathComponent
+                    session.search("#" + url.lastPathComponent)
                     return .handled
                 }
                 return .systemAction
@@ -729,15 +737,23 @@ struct HomeView: View {
             SearchResultsView(query: session.searchQuery)
         } else {
             Section {
-                let smart = (try? session.store.visibleSmartLists()) ?? []
+                let smart = (try? session.store.visibleSmartLists()) ?? [], saved = (try? session.store.countedSearches()) ?? []
                 if let inbox = session.inbox {
                     NavigationLink(value: Destination.list(inbox.id)) { Row(symbol: "tray", title: "Inbox", count: session.openCount(inbox.id)) }
-                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .list(inbox.id), lifts: false, first: true, last: smart.isEmpty))
+                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .list(inbox.id), lifts: false, first: true, last: smart.isEmpty && saved.isEmpty))
                 }
                 ForEach(Array(smart.enumerated()), id: \.element.0) { i, entry in
                     let (kind, count) = entry
                     NavigationLink(value: Destination.smart(kind)) { Row(symbol: kind.symbol, title: kind.title, count: kind == .completed ? 0 : count) }
-                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .smart(kind), lifts: false, first: i == 0 && session.inbox == nil, last: i == smart.count - 1))
+                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .smart(kind), lifts: false, first: i == 0 && session.inbox == nil, last: i == smart.count - 1 && saved.isEmpty))
+                        .contextMenu { Button("Edit What It Shows…", icon: "magnifyingglass") { session.editQuery(.smart(kind)) } }
+                }
+                // The searches you kept, as on the Mac: an emoji first in the name is its icon.
+                ForEach(Array(saved.enumerated()), id: \.element.search.id) { i, entry in
+                    let search = entry.search
+                    NavigationLink(value: Destination.saved(search.id)) { Row(symbol: "magnifyingglass", title: search.name, count: entry.count, emoji: search.emoji) }
+                        .modifier(HomeRowBack(pane: pane, open: session.path.first == .saved(search.id), lifts: false, first: i == 0 && smart.isEmpty && session.inbox == nil, last: i == saved.count - 1))
+                        .contextMenu { SavedSearchMenu(search: search) }
                 }
             } header: {
                 // Your name, as this group's header: a header isn't clipped to a row's rounded
@@ -1218,6 +1234,9 @@ struct FolderRow: View {
 enum TaskSelection: Hashable {
     case list(String)
     case smart(Store.SmartList)
+    /// A saved search, by its id.
+    case saved(String)
+    case search
 }
 
 struct TasksView: View {
@@ -1239,6 +1258,8 @@ struct TasksView: View {
     @State private var dictation = Dictation()
     /// Typing in the add field (AddTextField follows it).
     @State private var adding = false
+    /// Typing in the search's field (QueryBar).
+    @State private var querying = false
     /// On the iPad the list is the middle pane; on the iPhone it's always pushed
     /// from the sidebar (Back at the bottom goes there). Not `isPresented`: an edge swipe begun
     /// and cancelled turns that false and it never comes back.
@@ -1257,14 +1278,14 @@ struct TasksView: View {
     private final class TitleFrame { var frame = CGRect.zero }
 
     /// The keyboard is up (adding, or renaming): a tap in the list only closes it.
-    var typing: Bool { adding || editingTitle }
+    var typing: Bool { adding || editingTitle || querying }
 
     /// What a tap below the rows does.
     var belowRows: (() -> Void)? {
         if typing || invitation != nil { return nil }
         return {
             let sides = SideBySide.split(session.path, isTodo: \.isTodo)
-            if sides.right.isEmpty { adding = true } else { session.path = sides.left }
+            if sides.right.isEmpty { if edit == nil { adding = true } } else { session.path = sides.left }
         }
     }
 
@@ -1287,10 +1308,20 @@ struct TasksView: View {
     /// The window's close and resize buttons over an iPad's title row.
     @State private var windowButtons = PadPanes.WindowButtons()
 
+    /// What it looks for, when it's a search or a smart list being changed.
+    var edit: QueryEdit? { session.openQuery(selection) }
+
+    /// What it shows is completed: those are its rows, and not folded under Completed.
+    var showsDone: Bool {
+        selection == .smart(.completed) || selection.isSearch && edit?.query.pills.contains(.completed) == true
+    }
+
     var title: String {
         switch selection {
         case .list(let id): session.list(id).map { $0.displayName } ?? ""
         case .smart(let kind): kind.title
+        case .saved(let id): session.name(of: .saved(id))
+        case .search: String(localized: "Search")
         }
     }
 
@@ -1298,7 +1329,8 @@ struct TasksView: View {
     var emptyText: String? {
         switch selection {
         case .list: EmptyState.text(isInbox: mixedList?.isInbox == true)
-        case .smart(let kind): EmptyState.text(for: kind)
+        case .smart(let kind): edit?.changed == true ? EmptyState.nothingFound : EmptyState.text(for: kind)
+        case .saved, .search: edit?.query.isEmpty == false ? EmptyState.nothingFound : EmptyState.search
         }
     }
 
@@ -1318,8 +1350,9 @@ struct TasksView: View {
         var all: [TaskRecord]
         switch selection {
         case .list(let id): all = (try? session.store.sortedTasks(inList: id)) ?? []
-        case .smart(.agents): all = (try? session.store.agentsList(session.agentsScope)) ?? []
-        case .smart(let kind): all = (try? session.store.smartList(kind)) ?? []
+        case .smart(.agents): all = (try? session.store.agentsList(session.agentsScope, query: edit?.query)) ?? []
+        case .smart(let kind): all = (try? session.store.smartList(kind, query: edit?.query)) ?? []
+        case .saved, .search: all = edit.flatMap { try? session.store.items($0.query) } ?? []
         }
         if ItemFilter.filters(smart: smartKind), let chosen = session.itemFilters[selection.filterKey] {
             let filter = ItemFilter.applied(chosen, for: all, smart: smartKind, store: session.store)
@@ -1328,8 +1361,14 @@ struct TasksView: View {
         return (all.filter { !$0.completed }, Store.newestCompletedFirst(all.filter(\.completed)))
     }
 
+    func takeFocusQuery() {
+        guard session.focusQuery, edit != nil, !inDeck || session.deck.place?.selection == selection else { return }
+        session.focusQuery = false
+        querying = true
+    }
+
     func takeFocusAdd() {
-        guard session.focusAdd, !inDeck || session.deck.place?.selection == selection else { return }
+        guard session.focusAdd, edit == nil, !inDeck || session.deck.place?.selection == selection else { return }
         session.focusAdd = false
         adding = true
     }
@@ -1375,19 +1414,10 @@ struct TasksView: View {
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .accessibilityIdentifier("invitationNotice")
             }
-            // A smart list you changed (on the Mac) says what it shows.
-            if let shows = smartKind.flatMap(session.store.changedSearch) {
-                Text("Shows: \(shows)")
-                    .font(.footnote).foregroundStyle(swatch.fgSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 10, trailing: 16))
-                    .listRowSeparator(.hidden)
-                    .accessibilityIdentifier("smart-search")
-            }
             pills(bar, shown: pillRow, headingNext: headingFirst(open: open, done: done), swatch: swatch)
             // While typing, rows take no taps: a tap anywhere in the list closes the keyboard (below).
             // Completed's are its completed ones, grouped as the others group their open ones.
-            openRows(selection == .smart(.completed) ? done : open).allowsHitTesting(!typing)
+            openRows(showsDone ? done : open).allowsHitTesting(!typing)
             // An empty Inbox or smart list says what shows up there (EmptyState, the same words on every client).
             if open.isEmpty, done.isEmpty, invitation == nil, let text = emptyText {
                 Text(text)
@@ -1399,7 +1429,7 @@ struct TasksView: View {
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .accessibilityIdentifier("empty-state")
             }
-            if !done.isEmpty, selection != .smart(.completed) {
+            if !done.isEmpty, !showsDone {
                 // Plain, across the whole row: a list's own button is the cell's selection,
                 // which the list's tap below the rows (RuledLinesBehind) cancels, so it never toggled.
                 // A heading with a chevron after it: right while they're hidden, down while they show.
@@ -1423,7 +1453,7 @@ struct TasksView: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: Heading.leading, bottom: 0, trailing: 16))
                     .listRowSeparator(.hidden)
             }
-            if showCompleted, selection != .smart(.completed) {
+            if showCompleted, !showsDone {
                 ForEach(done, id: \.id) { TaskRow(content: session.rowContent($0, showList: !isList)) }
                     .allowsHitTesting(!typing)
             }
@@ -1454,8 +1484,9 @@ struct TasksView: View {
             if editingTitle, titleFrame.frame.contains(tap.location) { return }
             adding = false
             editingTitle = false
+            querying = false
         }, including: typing ? .all : .subviews)
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: (selection == .smart(.completed) ? done : open).map(\.id) + [String(done.count), String(showCompleted)])
+        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: (showsDone ? done : open).map(\.id) + [String(done.count), String(showCompleted)])
         .background(ListBackground(ground: session.swatch.colors.bgBase))
         .barTitleWhenScrolled(title)
         .modifier(DeckBarTitle(title: title))
@@ -1471,7 +1502,7 @@ struct TasksView: View {
         .safeAreaInset(edge: .bottom) {
             if invitation == nil {
             if !splitNavigation {
-                addBar
+                bottomBar
                     .modifier(HiddenInOverview())
                     #if DEBUG
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { AddBarPlace.shared.moved(to: $0) }
@@ -1524,6 +1555,9 @@ struct TasksView: View {
         } message: { Text(dictation.problem ?? "") }
         .onDisappear { dictation.stop() }
         .onAppear(perform: takeFocusAdd)
+        .onAppear(perform: takeFocusQuery)
+        .onChange(of: session.focusQuery) { _, _ in takeFocusQuery() }
+        .onChange(of: edit == nil) { _, gone in if gone { querying = false } }
         // Link items still titled by their address's host take their pages' titles.
         .task(id: mixedList?.id) {
             guard let id = mixedList?.id else { return }
@@ -1534,7 +1568,7 @@ struct TasksView: View {
         // Hardware keyboard (iPad): ⌘N new to-do, ⌘R sync.
         .background {
             SwiftUI.Group {
-                Button("New To-Do") { adding = true }.keyboardShortcut("n")
+                Button("New To-Do") { if edit == nil { adding = true } }.keyboardShortcut("n")
                 Button("Sync") { Task { await session.syncNow() } }.keyboardShortcut("r")
                 // The iPad's is for the whole window (HomeView).
                 if !splitNavigation { Button("Commands") { session.showCommandBar = true }.keyboardShortcut("k") }
@@ -1622,11 +1656,20 @@ struct TasksView: View {
             .onGeometryChange(for: PadPanes.WindowButtons.self) { .init(corner: $0.containerCornerInsets.topLeading) } action: { windowButtons = $0 }
             // Level with the open to-do's title and the lists' buttons.
             .padding(.top, PadPanes.titleTop)
-            if invitation == nil { addBar }
+            if invitation == nil { bottomBar }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
         .background(session.swatch.bgBase)
+    }
+
+    /// The add field, or the search's.
+    @ViewBuilder var bottomBar: some View {
+        if let edit {
+            AnyView(QueryBar(selection: selection, edit: edit, typing: $querying) { dismiss() })
+        } else {
+            AnyView(addBar)
+        }
     }
 
     /// Adding: the field, what's typed offers (chips, "/" choices, a link's card), and what's beside it.
@@ -1811,7 +1854,7 @@ struct TasksView: View {
             let underFolded = Set(zip(lines, lines.dropFirst()).compactMap { above, line in
                 above.isHeading && line.isHeading ? line.id : nil
             })
-            if GroupReorder.between(smart: smartKind?.rawValue) {
+            if !selection.isSearch, GroupReorder.between(smart: smartKind?.rawValue) {
                 ForEach(lines) { line in
                     switch line {
                     case .heading(let group): heading(group, underFolded: underFolded.contains(line.id))
@@ -1836,7 +1879,7 @@ struct TasksView: View {
                     if !session.move(task.id, from: section, to: into, by: grouping) { session.refuseDrop(task.id) }
                 }
             } else {
-                // Completed: nothing is dragged in it, so its groups needn't be one ForEach. A row that may
+                // Completed and searches: nothing is dragged in them, so its groups needn't be one ForEach. A row that may
                 // be a heading or a to-do makes the List build every one before it shows (14 seconds for
                 // 5,000); rows that are all to-dos are built as they scroll in.
                 let rows = Dictionary(grouping: lines.compactMap(GroupRow.init), by: \.section)
@@ -1920,7 +1963,7 @@ struct TasksView: View {
     /// Whether a heading is the first thing under the title (or the pills): a section's, or Completed when nothing is open.
     func headingFirst(open: [TaskRecord], done: [TaskRecord]) -> Bool {
         guard invitation == nil else { return false }
-        if selection == .smart(.completed) { return !done.isEmpty && grouping != .ungrouped }
+        if showsDone { return !done.isEmpty && grouping != .ungrouped }
         return open.isEmpty ? !done.isEmpty : grouping != .ungrouped
     }
 
@@ -1936,7 +1979,7 @@ struct TasksView: View {
 
     var isList: Bool { if case .list = selection { true } else { false } }
     /// A ⋯ menu here: not while an invitation is unanswered, and only where it has something in it.
-    var hasListMenu: Bool { invitation == nil && !(selection.menuSubject(session).map(ListMenu.sections) ?? []).isEmpty }
+    var hasListMenu: Bool { invitation == nil && !ListOptionsMenu.sections(selection, session).isEmpty }
     var smartKind: Store.SmartList? { if case .smart(let kind) = selection { kind } else { nil } }
 
     /// How I sort the open list ("shared" elsewhere).
@@ -2166,6 +2209,8 @@ struct TasksView: View {
         switch selection {
         case .list(let id): session.addTask(submit.text, to: id, dates: dates, starred: choices.starred, assigneeID: choices.assigneeID, filter: filter)
         case .smart(let kind): session.addTask(submit.text, to: nil, smart: kind, dates: dates, starred: choices.starred, filter: filter)
+        // Nothing is added in a search.
+        case .saved, .search: break
         }
         adding = keepTyping
     }
@@ -2462,8 +2507,7 @@ struct TaskRow: View {
             .accessibilityAction(.default, open)
             .environment(\.openURL, OpenURLAction { url in
                 guard url.scheme == "wxnderlist", url.host == "tag" else { return .systemAction }
-                session.path = []
-                session.searchQuery = "#" + url.lastPathComponent
+                session.search("#" + url.lastPathComponent)
                 return .handled
             })
         .listRowInsets(EdgeInsets(top: 0, leading: ListEdges.row, bottom: 0, trailing: ListEdges.row))
@@ -2750,8 +2794,8 @@ struct KindTileView: View {
         .frame(width: side, height: side)
         .accessibilityLabel(task.kind == .file ? "\(fileType ?? "File") file" : task.kind.rawValue)
         .task(id: file?.id) {
-            // An image not here yet: fetch it once, then draw from the cache.
-            if let file, local == nil, file.contentType.hasPrefix("image/"), (try? await FileCache.shared.file(file, engine: session.engine)) != nil { fetched += 1 }
+            // An image not here yet: fetch it (trying again if that fails), then draw from the cache.
+            if let file, local == nil, file.contentType.hasPrefix("image/"), await FileCache.shared.fileWhenItCan(file, engine: session.engine) != nil { fetched += 1 }
         }
         .task(id: address) {
             // Not known yet: load it once, off the main thread (cancelled if the row scrolls away first).

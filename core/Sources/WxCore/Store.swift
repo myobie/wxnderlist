@@ -203,6 +203,8 @@ public final class Store: Sendable {
             try db.execute(sql: "UPDATE lists SET revision = -1 WHERE id IN (\(lists))")
             try db.execute(sql: "UPDATE roots SET revision = -1")
         }
+        registerListChatMigration(&migrator)
+        registerChatWorkMigration(&migrator)
         registerTrashMigration(&migrator)
         return migrator
     }
@@ -524,6 +526,7 @@ public final class Store: Sendable {
             try add(ReadMarkerRecord.self)
             try add(NoteRecord.self)
             try add(CommentRecord.self)
+            try add(MessageRecord.self)
             try add(FileRecord.self)
             try add(SubtaskRecord.self)
             try add(ItemLinkRecord.self)

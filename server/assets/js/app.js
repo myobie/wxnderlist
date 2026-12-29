@@ -6,7 +6,7 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/wxnderlist"
 import topbar from "../vendor/topbar"
 import {AddMenu, CommentBar, CommentForm, DetailCard, GrowingField, ResetOnSubmit, TitleField, Uploaders, keepDraft} from "./notes"
-import {Rows, RowMenu, Sidebar, Keys, Dialog, Idle, Toast} from "./interactions"
+import {Rows, RowMenu, TrashRows, Sidebar, Keys, Dialog, Idle, Toast} from "./interactions"
 import {Page, PageText, PageBlock} from "./page"
 import {WhenPopover, WhenGrid} from "./when"
 import "./phone"
@@ -14,6 +14,7 @@ import "./theme_color"
 import {AgentAvatar} from "./agent_avatar"
 import {PresenceCapsule} from "./presence_capsule"
 import {Pills} from "./pills"
+import {QueryField} from "./query_field"
 import {Pages, pagesWillChange} from "./pages"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
@@ -33,7 +34,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken, tz_offset: -new Date().getTimezoneOffset(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, languages: navigator.languages},
   uploaders: Uploaders,
-  hooks: {...colocatedHooks, AddMenu, CommentBar, CommentForm, DetailCard, TitleField, ResetOnSubmit, Rows, RowMenu, Sidebar, Keys, Dialog, Idle, Toast, GrowingField, Page, PageText, PageBlock, WhenPopover, WhenGrid, AgentAvatar, PresenceCapsule, CommandField, Pills, Pages},
+  hooks: {...colocatedHooks, AddMenu, CommentBar, CommentForm, DetailCard, TitleField, ResetOnSubmit, Rows, RowMenu, TrashRows, Sidebar, Keys, Dialog, Idle, Toast, GrowingField, Page, PageText, PageBlock, WhenPopover, WhenGrid, AgentAvatar, PresenceCapsule, CommandField, Pills, Pages, QueryField},
   dom: {onBeforeElUpdated(from, to) { keepDraft(from, to); return pagesWillChange(from, to) }},
 })
 

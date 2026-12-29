@@ -56,6 +56,10 @@ struct Account {
 enum Place: Hashable {
     case list(String)
     case smart(String)
+    /// A saved search, by its id.
+    case saved(String)
+    /// A search that isn't kept (Session.queryEdit has what it looks for).
+    case search
 }
 
 /// Signed in or not.
@@ -235,7 +239,20 @@ enum Place: Hashable {
     var reporting: Reporting?
     /// What's open above the lists (home's NavigationStack). A link to a to-do (the widget's, a
     /// wx:// link) goes on top of whatever is showing.
-    var path = NavigationPath()
+    var path = NavigationPath() {
+        // A search's changes are gone when you leave it.
+        didSet { if path.isEmpty, queryEdit != nil { stopQuery() } }
+    }
+    /// The open search as it's being changed (QueryField.swift); nil: as it's kept.
+    var queryEdit: QueryEdit?
+    /// Its field shows other words than were typed in it: goes up each time.
+    var queryPuts = 0
+    /// Its field is to take the keyboard, and has it.
+    var focusQuery = false
+    var typingQuery = false
+    /// A search's name being asked for, and one's deletion.
+    var namingSearch: NamingSearch?
+    var deletingSearch: SavedSearch?
     /// The small message at the bottom (`ToastBar`).
     private(set) var toast: Toast?
     @ObservationIgnored private var toastHide: Task<Void, Never>?
@@ -272,6 +289,7 @@ enum Place: Hashable {
         observer = store.observeChanges { [weak self] _ in
             Task { @MainActor in
                 self?.version += 1
+                self?.followKeptQuery()
                 self?.markOpenTaskRead()
                 TodayWidget.publishSoon(widgetStore)
                 if let self { Reminders.reconcileSoon(self) }
@@ -337,6 +355,12 @@ enum Place: Hashable {
         return once("smart lists " + Store.localDate()) { (try? store.visibleSmartLists()) ?? [] }
     }
 
+    /// The searches you kept, under the smart lists, each with its count.
+    func savedSearches() -> [(search: SavedSearch, count: Int)] {
+        _ = version
+        return once("saved searches " + Store.localDate()) { (try? store.countedSearches()) ?? [] }
+    }
+
     /// The lists and folders under "Lists", in the sidebar's order (the Inbox has its own row).
     func sidebar() -> [Store.SidebarItem] {
         _ = version
@@ -370,7 +394,11 @@ enum Place: Hashable {
         case .list(let id): return once("to-dos " + id) { (try? store.sortedTasks(inList: id)) ?? [] }
         case .smart(let raw):
             guard let kind = Store.SmartList(rawValue: raw) else { return [] }
-            return once("smart list \(raw) \(Store.localDate())") { (try? store.smartList(kind)) ?? [] }
+            let query = openQuery(place)?.query
+            return once("smart list \(raw) \(query?.text ?? "kept") \(Store.localDate())") { (try? store.smartList(kind, query: query)) ?? [] }
+        case .saved, .search:
+            guard let query = openQuery(place)?.query else { return [] }
+            return once("search \(query.text) \(Store.localDate())") { (try? store.items(query)) ?? [] }
         }
     }
 
@@ -380,16 +408,18 @@ enum Place: Hashable {
 
     /// The filter that applies in a place (WxCore ItemFilter.applied), nil where there are no pills.
     private func appliedFilter(_ place: Place, all: [TaskRecord]) -> ItemFilter? {
-        guard ItemFilter.filters(smart: smartKind(place)) else { return nil }
+        // A search has its own pills.
+        guard !place.isSearch, ItemFilter.filters(smart: smartKind(place)) else { return nil }
         return ItemFilter.applied(itemFilters[place] ?? .all, for: all, smart: smartKind(place), store: store)
     }
 
     /// The pills above a list, nil when there's nothing to filter.
     func filterBar(_ place: Place) -> ItemFilter.Bar? {
         _ = version
-        guard ItemFilter.filters(smart: smartKind(place)) else { return nil }
+        // A search has its own pills.
+        guard !place.isSearch, ItemFilter.filters(smart: smartKind(place)) else { return nil }
         let all = unfiltered(place), chosen = itemFilters[place] ?? .all
-        return once("pills \(place) \(chosen.id) \(Store.localDate())") {
+        return once("pills \(place) \(openQuery(place)?.query.text ?? "") \(chosen.id) \(Store.localDate())") {
             let bar = ItemFilter.bar(for: all, chosen: chosen, smart: smartKind(place), store: store)
             return bar.pills.isEmpty ? nil : bar
         }
@@ -400,16 +430,12 @@ enum Place: Hashable {
         version += 1
     }
 
-    /// What a smart list you changed shows, in words (WxCore); nil for one that's as it came.
-    func changedSearch(_ place: Place) -> String? {
-        guard case .smart(let raw) = place, let kind = Store.SmartList(rawValue: raw) else { return nil }
-        return once("changed search \(raw)") { store.changedSearch(kind) }
-    }
-
     func title(_ place: Place) -> String {
         switch place {
         case .list(let id): list(id)?.sidebarName ?? ""
         case .smart(let raw): Store.SmartList(rawValue: raw)?.title ?? ""
+        case .saved(let id): savedSearch(id)?.title ?? ""
+        case .search: "Search"
         }
     }
 
@@ -440,6 +466,7 @@ enum Place: Hashable {
         switch place {
         case .list(let id): listID = id
         case .smart(let raw): smart = Store.SmartList(rawValue: raw)
+        case .saved, .search: return
         }
         let (kind, target) = (smart, listID)
         // A tag pill picked: the new item gets the tag, so it stays in view.
@@ -1084,6 +1111,7 @@ enum Place: Hashable {
     func canReorder(_ place: Place) -> Bool {
         switch place {
         case .smart(let raw): return raw == Store.SmartList.today.rawValue || raw == Store.SmartList.tomorrow.rawValue
+        case .saved, .search: return false
         case .list(let id): return ["shared", "manual"].contains(sort(id))
         }
     }
@@ -1092,6 +1120,7 @@ enum Place: Hashable {
     func canReorderInGroups(_ place: Place, _ grouping: Grouping) -> Bool {
         switch place {
         case .smart(let raw): return GroupReorder.allowed(smart: raw, sort: "shared", grouping: grouping)
+        case .saved, .search: return false
         case .list(let id): return GroupReorder.allowed(smart: nil, sort: sort(id), grouping: grouping)
         }
     }
@@ -1125,6 +1154,7 @@ enum Place: Hashable {
         case .smart(let raw):
             guard let kind = Store.SmartList(rawValue: raw) else { return }
             perform { try await $0.reorderInSmartList(id, kind, placement) }
+        case .saved, .search: return
         case .list(let listID):
             if sort(listID) == "manual" {
                 perform { try await $0.reorderTaskPrivately(id, placement) }
@@ -1141,6 +1171,7 @@ enum Place: Hashable {
     /// What a view is grouped by (the one chosen, else the view's standard), as on the iPhone.
     func grouping(_ view: GroupedView) -> Grouping {
         _ = version
+        if let fixed = view.fixed { return fixed }
         let overdue = view.smart == .today && Grouping.overdue((try? store.smartList(.today)) ?? [])
         return Grouping.applied((try? store.chosenGrouping(view)) ?? nil, smart: view.smart, overdue: overdue)
     }
@@ -1277,13 +1308,6 @@ enum Place: Hashable {
     }
 
     // MARK: Search, tags, activity
-
-    func search(_ query: String) -> [Store.SearchHit] {
-        _ = version
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return [] }
-        return (try? store.search(q)) ?? []
-    }
 
     func tags() -> [String] {
         _ = version

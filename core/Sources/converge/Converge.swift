@@ -55,7 +55,7 @@ struct Converge: AsyncParsableCommand {
             do {
                 let problems = try await harness.run(steps: steps)
                 if problems.isEmpty {
-                    print("run \(run + 1)/\(runs) seed \(runSeed): converged (\(harness.opCount) ops, \(harness.lost) answers lost)")
+                    print("run \(run + 1)/\(runs) seed \(runSeed): converged (\(harness.opCount) ops, \(harness.chatCount) in chats, \(harness.lost) answers lost)")
                 } else {
                     failures.append(runSeed)
                     print("run \(run + 1)/\(runs) seed \(runSeed): DIVERGED")
@@ -110,6 +110,8 @@ actor LossyTransport: ApiTransport {
     func lose(_ percent: Int) { self.percent = percent }
     func leaveOutTheTrash() { withoutTrash = true }
 
+    func listChat() async throws -> Bool? { try await inner.listChat() }
+
     func request(_ method: String, _ path: String, _ params: JSONValue) async throws -> JSONValue {
         var params = params
         if withoutTrash {
@@ -155,6 +157,8 @@ struct Harness {
     var sharedListID = ""
     var sharedFolderID = ""
     var opCount = 0
+    /// Of those, in a list\'s chat (0 from a server without LIST_CHAT=on).
+    var chatCount = 0
     var sabotage = false
     var losing = 0
     var olderApps = false
@@ -305,7 +309,7 @@ struct Harness {
         let index = Int.random(in: 0..<devices.count, using: &rng)
         let device = devices[index]
         let engine = device.engine
-        let roll = Int.random(in: 0..<212, using: &rng)
+        let roll = Int.random(in: 0..<232, using: &rng)
         opCount += 1
 
         let lists = (try? device.store.lists()) ?? []
@@ -502,6 +506,10 @@ struct Harness {
                     log("\(device.name) reads \(task.title)'s comments")
                     try await engine.markRead(task: task.id)
                 }
+            case 139..<140, 200..<220:
+                if try device.store.listChatOn(), let list = pick(lists) {
+                    try await chatStep(device: device, list: list, word: word)
+                }
             case 140..<142:
                 if let task = pick(tasks) {
                     let type = pick(["day", "week", "month", "year"])!
@@ -522,20 +530,20 @@ struct Harness {
                 try await mixedStep(device: device, roll: roll, lists: lists, tasks: tasks, word: word)
             case 190..<200:
                 try await pageStep(device: device, roll: roll, tasks: tasks, word: word)
-            case 200..<206:
+            case 220..<226:
                 if let item = pick(try device.store.trash()), try device.store.canPutBack(item) {
                     log("\(device.name) puts back \(item.kind.rawValue) \(item.title)")
                     try await engine.putBack(item.id)
                 }
-            case 206..<208:
+            case 226..<228:
                 if let item = pick(try device.store.trash()), try device.store.canDeleteForGood(item) {
                     log("\(device.name) deletes \(item.kind.rawValue) \(item.title) for good")
                     try await engine.deleteForGood(item.id)
                 }
-            case 208..<209:
+            case 228..<229:
                 log("\(device.name) empties the Trash")
                 try await engine.emptyTrash()
-            case 209..<212:
+            case 229..<232:
                 // (Never the shared one: the rest of the run is about it.)
                 if let list = pick(lists.filter { !$0.isInbox && $0.id != sharedListID && $0.createdByID == engine.userID }) {
                     log("\(device.name) deletes list \(list.title)")
@@ -818,6 +826,30 @@ struct Harness {
         for device in devices { try await device.engine.sync() }
     }
 
+    /// Writes, edits, deletes or reads messages in a list's chat.
+    mutating func chatStep(device: Device, list: ListRecord, word: String) async throws {
+        chatCount += 1
+        let messages = try device.store.messages(inList: list.id)
+        switch Int.random(in: 0..<8, using: &rng) {
+        case 0..<4:
+            log("\(device.name) writes in \(list.title)'s chat")
+            try await device.engine.addMessage(toList: list.id, text: "\(word)?")
+        case 4:
+            if let mine = pick(messages.filter { $0.authorID == accounts[device.userIndex].session.userID }) {
+                log("\(device.name) edits a message in \(list.title)")
+                try await device.engine.editMessage(mine.id, text: "\(word) (edited)")
+            }
+        case 5:
+            if let message = pick(messages) {
+                log("\(device.name) deletes a message in \(list.title)")
+                try await device.engine.deleteMessage(message.id)
+            }
+        default:
+            log("\(device.name) reads \(list.title)'s chat")
+            try await device.engine.markChatRead(list: list.id)
+        }
+    }
+
     /// Compares each device to the server's view of its user.
     func verify() async throws -> [String] {
         var problems: [String] = []
@@ -951,6 +983,14 @@ struct Harness {
             }
         }
         addTrash(try await http.request("GET", "/trash", [:])["objects"])
+        // Chats: every list, with or without to-dos.
+        for listID in Set(out.keys.filter { $0.hasPrefix("list/") }.map { String($0.dropFirst("list/".count)) }) {
+            let children = try await http.request("GET", "/lists/\(listID)/children", [:])
+            let ids = (children["revisions"]?["messages"]?.arrayValue ?? []).compactMap { $0["id"] }
+            for start in stride(from: 0, to: ids.count, by: 100) {
+                try add(MessageRecord.self, try await http.request("GET", "/messages", ["ids": .array(Array(ids[start..<min(start + 100, ids.count)]))])["objects"])
+            }
+        }
 
         // Profiles of everyone in any membership we can see, plus ourselves.
         var userIDs = Set([account.session.userID])

@@ -314,7 +314,7 @@ function showResult(result) {
   if (result && result.isError) return draw({ screen: "empty", message: textOf(result) || "That didn't work." });
   if (!d) return draw({ screen: "empty" });
   if (d.home && Array.isArray(d.results)) return showHome(d);
-  if (Array.isArray(d.waiting)) return draw({ screen: "work_queue", items: d.waiting });
+  if (Array.isArray(d.waiting)) return draw({ screen: "work_queue", items: d.waiting.concat((d.chat || []).map((m) => ({ title: m.text, list: m.list, reason: `${m.author} asked in the chat.` }))) });
   if (Array.isArray(d.results) || tool === "tasks") return draw({ screen: "list", title: listTitle(d.results || []), items: d.results || [] });
   if (d.id && d.title !== undefined) return draw({ screen: "task", task: d });
   draw({ screen: "empty" });

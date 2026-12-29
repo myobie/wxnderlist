@@ -84,6 +84,24 @@ public actor FileCache {
         return local
     }
 
+    /// A local copy of an attached file, for a picture being shown: when the download fails (the
+    /// phone is still connecting, the network drops) it tries again, after 1 second, then 2, 4…
+    /// up to 60, until it's here, the server refuses, or the task is cancelled (what shows it is
+    /// gone). Nil then. `tries`: for a caller nothing cancels.
+    public func fileWhenItCan(_ file: FileRecord, engine: SyncEngine, tries: Int = .max) async -> URL? {
+        await Self.untilItWorks(tries: tries) { try await self.file(file, engine: engine) }
+    }
+
+    static func untilItWorks<T: Sendable>(tries: Int = .max, wait: @Sendable (Duration) async throws -> Void = { try await _Concurrency.Task.sleep(for: $0) }, _ attempt: @Sendable () async throws -> T) async -> T? {
+        var failures = 0
+        while !_Concurrency.Task.isCancelled {
+            do { return try await attempt() } catch let error as ApiError where error.isRefusal { return nil } catch { failures += 1 }
+            guard failures < tries else { return nil }
+            do { try await wait(SyncCoordinator.backoff(.seconds(1), failures: failures)) } catch { return nil }
+        }
+        return nil
+    }
+
     /// macOS's "downloaded from the internet" mark, so it checks a file someone else attached
     /// before it opens or runs it. (Also on copies kept before the app did this.)
     static func markDownloaded(_ file: URL) {

@@ -122,6 +122,40 @@ import Testing
         #expect(WatchEvent.between(WatchMark(new), new).isEmpty)
     }
 
+    /// A chat message is a `message` event, and `mentioned` when it's to me: the agents' usual
+    /// watch (assigned, comment, mentioned, --assignee me) wakes for it, though it has no to-do.
+    @Test func aChatMessageToMeWakesTheUsualWatch() throws {
+        let store = try Store()
+        try store.setMeta("user_id", "claude")
+        try store.setMeta(Store.listChatKey, "on")
+        func say(_ id: String, _ by: String, _ text: String) throws {
+            try store.write { db in try MessageRecord(id: id, revision: 1, listID: "l1", authorID: by, text: text).insert(db) }
+        }
+        try store.write { db in
+            try ListRecord(id: "l1", revision: 1, title: "Weekend trip").insert(db)
+            for (id, name) in [("claude", "Claude (Ann)"), ("other", "Claude (Bob)"), ("ann", "Ann Avery")] {
+                try UserRecord(id: id, revision: 1, rootID: nil, name: name, email: "\(id)@example.com", avatarKey: nil, kind: id == "ann" ? "person" : "agent", ownerID: nil).insert(db)
+                try MembershipRecord(id: "m-\(id)", revision: 1, userID: id, listID: "l1", role: "editor", canInvite: false, status: "accepted", invitedByID: nil, sidebarPosition: "a0", privateFolderID: nil).insert(db)
+            }
+        }
+        try say("n01", "ann", "@Claude are you there?")
+        let mark = WatchMark(try store.watchSnapshot())
+        try say("n02", "ann", "@Claude plan the snacks")
+        try say("n03", "ann", "@Claude (Bob) who drives?")
+        try say("n04", "claude", "@Claude note to self")
+        let events = WatchEvent.between(mark, try store.watchSnapshot())
+        #expect(events.map(\.kind) == [.message, .mentioned, .message, .message])
+        let woken = events.filter(WatchFilter(kinds: [.assigned, .comment, .mentioned], notByID: "claude", assigneeIDs: ["claude"]).matches)
+        #expect(woken.map(\.messageID) == ["n02"])
+        #expect(woken[0].title == "Weekend trip" && woken[0].text == "@Claude plan the snacks" && woken[0].taskID == "" && woken[0].byID == "ann")
+
+        // A mark saved by a wx from before chats: what's there isn't news.
+        var old = try #require(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(mark)).objectValue)
+        old["messages"] = nil
+        let before = try JSONDecoder().decode(WatchMark.self, from: JSONEncoder().encode(JSONValue.object(old)))
+        #expect(WatchEvent.between(before, try store.watchSnapshot()).isEmpty)
+    }
+
     /// Each set of filters has its own mark, the same one in every run (a fixed value: it names a file).
     @Test func aFiltersKeyIsItsOwnAndStaysTheSame() {
         let a = WatchFilter(listIDs: ["l1", "l2"], kinds: [.assigned, .comment], notByID: "me")

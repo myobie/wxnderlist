@@ -234,6 +234,7 @@ struct Watch: AsyncParsableCommand {
 
         func line(_ e: WatchEvent) -> String {
             if e.kind == .invited { return invitedLine(e) }
+            if e.messageID != nil { return messageLine(e) }
             let list = ((try? session.store.fetch(ListRecord.self, id: e.listID)) ?? nil)?.title ?? ""
             let by = e.byID.map(session.userName)
             let assignee = e.assigneeID.map(session.userName)
@@ -255,6 +256,22 @@ struct Watch: AsyncParsableCommand {
             if e.kind == .assigned, let assignee { text += " → \(assignee)" }
             if let comment = e.text { text += ": \(comment)" }
             return text + "  [\(short(e.taskID))]"
+        }
+
+        /// `message  Trip · by Ann: Who brings the tent?  [01a2…]`; --json: {"event": "message" or
+        /// "mentioned", "message_id", "list_id", "list", "text", "by", "by_id", "at"}. No task_id.
+        func messageLine(_ e: WatchEvent) -> String {
+            let by = e.byID.map(session.userName) ?? "Someone"
+            if json {
+                let object: [String: JSONValue] = [
+                    "event": .string(e.kind.rawValue), "message_id": .string(e.messageID ?? ""), "list_id": .string(e.listID), "list": .string(e.title),
+                    "text": .string(e.text ?? ""), "by": .string(by), "by_id": .string(e.byID ?? ""), "at": .string(ISO8601DateFormatter().string(from: Date())),
+                ]
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                return String(decoding: (try? encoder.encode(JSONValue.object(object))) ?? Data(), as: UTF8.self)
+            }
+            return "\(e.kind.rawValue)  \(e.title) · chat · by \(by): \(e.text ?? "")  [\(short(e.messageID ?? ""))]"
         }
 
         /// `invited  list · "Trip" · by Ann  [01a2…]` (accept with `wx accept <id>`); --json:

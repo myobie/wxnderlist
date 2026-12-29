@@ -78,7 +78,7 @@ final class QueryField: NSView, NSTextFieldDelegate {
         let font = palette.font(15)
         if field.font != font { field.font = font }
         field.textColor = palette.fgPrimary
-        if Self.read(field.stringValue).words != query.words { field.stringValue = query.words }
+        if QueryTyping.read(field.stringValue).words != query.words { field.stringValue = query.words }
         field.placeholderAttributedString = query.pills.isEmpty
             ? NSAttributedString(string: placeholder, attributes: [.foregroundColor: palette.fgSecondary, .font: font]) : nil
         icon.image = NSImage.icon("magnifyingglass", String(localized: "Search"))
@@ -148,19 +148,9 @@ final class QueryField: NSView, NSTextFieldDelegate {
 
     // MARK: Typing
 
-    /// What's typed, as a search: a pill written out ("due:today") counts once a space follows it, and one that's
-    /// half written ("due:to") is no word to look for.
-    static func read(_ text: String) -> ItemQuery {
-        guard let last = text.split(whereSeparator: \.isWhitespace).last, text.last?.isWhitespace == false else { return ItemQuery(text) }
-        var query = ItemQuery(String(text.dropLast(last.count)))
-        let half = ["who:", "due:", "is:", "kind:", "assigned:", "by:", "list:", "tag:", "#"].contains { last.lowercased().hasPrefix($0) }
-        if !half { query.words = (query.words.isEmpty ? "" : query.words + " ") + last }
-        return query
-    }
-
     func controlTextDidChange(_ obj: Notification) {
         needsLayout = true
-        let typed = Self.read(field.stringValue)
+        let typed = QueryTyping.read(field.stringValue)
         if typed.pills.isEmpty {
             var next = query
             next.words = typed.words

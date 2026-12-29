@@ -4,7 +4,7 @@ Deleting something hides it everywhere at once. The row stays in the database wi
 
 | What | When |
 |---|---|
-| A to-do, list, folder, note, comment, file… | 30 days after it was deleted |
+| A to-do, list, folder, note, comment, chat message, file… | 30 days after it was deleted |
 | What only you had, after you delete your account | 7 days later |
 | A list someone else was in too | 30 days, even if you delete your account |
 | A block you removed (`blocks`, unblocking) | 30 days later. Deleting your account deletes your blocks at once, and others' blocks of you like an unblock |

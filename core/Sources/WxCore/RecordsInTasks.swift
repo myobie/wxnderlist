@@ -90,6 +90,40 @@ public struct CommentRecord: SyncRecord {
     }
 }
 
+/// A message in a list's chat. It belongs to the list itself, not to a to-do (ListChat.swift).
+public struct MessageRecord: SyncRecord {
+    public static let entityType = EntityType.message
+    public static let databaseTableName = "messages"
+    public static let editableFields = ["text"]
+    public var id: String
+    public var revision: Int
+    /// When the server made it and last changed it (its clock, ISO 8601; never edited here).
+    /// Nil until the server has answered.
+    public var createdAt: String? = nil
+    public var updatedAt: String? = nil
+    public var listID: String
+    public var createdVia: String? = nil
+    public var authorID: String
+    public var text: String
+    public var editedAt: String? = nil
+    /// The agents that have picked it up, and when (`ChatWork`). The server's.
+    public var pickedUp: [String: String]? = nil
+    /// On an agent's message: the one it answers.
+    public var answersID: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case id, revision, text
+        case listID = "list_id"
+        case createdVia = "created_via"
+        case authorID = "author_id"
+        case editedAt = "edited_at"
+        case pickedUp = "picked_up"
+        case answersID = "answers_id"
+    }
+}
+
 /// A file attached to a to-do. Bytes live in object storage; `state` is
 /// `pending` until the upload is confirmed, then `ready`.
 public struct FileRecord: SyncRecord {

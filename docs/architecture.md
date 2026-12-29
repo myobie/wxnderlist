@@ -87,6 +87,7 @@ flowchart TD
   fm --> sfolder["shared_folder"]
   sfolder --> list["list"]
   lm --> list
+  list --> message["message"]
   list --> task["task"]
   task --> note["note<br/>(older apps only)"]
   task --> comment["comment"]
@@ -235,6 +236,23 @@ A to-do could have many notes, ordered by id.
 | `text` | |
 | `edited_at` | Authors can edit their own comments. |
 
+### message
+A message in a list's chat: a child of the list itself, with no to-do. Everyone who can read the list reads its chat. A server has chats only with `LIST_CHAT=on` (`Wx.Messages`); it then says `list_chat: true` when an app connects, and `GET /lists/:id/children` has `messages`. Otherwise `/messages` answers `no_route`.
+
+| Field | Notes |
+|---|---|
+| `list_id`, `author_id` | |
+| `text` | |
+| `edited_at` | Authors can edit their own messages. |
+| `picked_up` | Which agents have started on it, and when: `{"<agent id>": "<time>"}`. The server writes it. |
+| `answers_id` | On an agent's answer: the message it answers. Null otherwise. |
+
+An agent mentioned in a message is waiting, working or done with it, or doesn't take it because it only works for its owner (`pickup_from`, which everyone on the agent's lists gets). `WxCore/ChatWork.swift` and `Wx.ChatWork` follow the same rule, with its cases in `fixtures/list_chat.json` (`agent_state`).
+
+Turning `LIST_CHAT` on changes no revision. So an app keeps what the server last said, and when that goes from off to on it walks every list once. While it's off, messages an app already has stay on the device and aren't shown.
+
+The rules every client shares (what's unread, when "@Name …" in the add field is a message, what shows of the latest message beside the list) are in `WxCore/ListChat.swift`, with their cases in `fixtures/list_chat.json`.
+
 ### file
 
 | Field | Notes |
@@ -326,7 +344,7 @@ Each person sets their own. Lives under the user, so nobody else's devices recei
 Someone who has left the to-do's list isn't reminded, and their reminder no longer follows its due date.
 
 ### list_preference
-One user's view settings for one list. Only exists once they pick a sort, move something in their own order, or pick what to group by. What a smart list is grouped by is a `setting` (`group_by.today`…).
+One user's view settings for one list. Only exists once they pick a sort, move something in their own order, pick what to group by, or read the list's chat. What a smart list is grouped by is a `setting` (`group_by.today`…).
 
 | Field | Notes |
 |---|---|
@@ -334,6 +352,7 @@ One user's view settings for one list. Only exists once they pick a sort, move s
 | `sort` | `shared` (default), `alpha`, `recent`, `due` (by due date, no date last), `manual`. |
 | `manual_order` | Array of task ids, used when `sort` is `manual`. Only this user's devices edit it, so a plain array is fine. Tasks not in the array (new, or moved in) show after the ordered ones, newest first, until dragged. |
 | `group_by` | What the list is grouped by: `none`, `tag`, `date`, `added`, `person`, `agent`, `status`. Null until something is picked (the list's default). A write that leaves it out keeps it. |
+| `chat_read_through_id` | Last message seen in the list's chat. Unread = messages from others with a greater id, written after this user was invited (their membership's id is smaller). A write that leaves it out keeps it. In a merge the greater id wins, so a chat never becomes unread again. |
 
 ### read_marker
 Unread state for comments.
@@ -351,11 +370,11 @@ Not an entity. Each client builds it locally from fields it already has: `create
 | Action | owner | admin | editor | commenter | viewer |
 |---|:-:|:-:|:-:|:-:|:-:|
 | See list/folder and its to-dos | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Comment | ✓ | ✓ | ✓ | ✓ | |
+| Comment, write in the chat | ✓ | ✓ | ✓ | ✓ | |
 | Create, edit, complete, move, delete to-dos | ✓ | ✓ | ✓ | | |
 | Rename list/folder | ✓ | ✓ | ✓ | | |
 | Invite, make and manage invite links (editors: invite only, with `can_invite`) | ✓ | ✓ | ✓* | | |
-| Change roles, remove members, delete others' comments | ✓ | ✓† | | | |
+| Change roles, remove members, delete others' comments and messages | ✓ | ✓† | | | |
 | Make someone owner, change or remove an owner | ✓ | | | | |
 | Delete list/folder; move a list that's shared on its own into a shared folder | ✓ | | | | |
 | Leave | | ✓ | ✓ | ✓ | ✓ |
@@ -391,11 +410,11 @@ Their replies carry every changed row. The client applies them like live updates
 
 ## Revision propagation
 
-Every write bumps the written entity and every ancestor on every path up to every affected root, **in the same transaction**. A to-do's comments, subtasks, files, links and page bump the list, not the to-do, because the walk lists them per list.
+Every write bumps the written entity and every ancestor on every path up to every affected root, **in the same transaction**. A to-do's comments, subtasks, files, links and page bump the list, not the to-do, because the walk lists them per list. So does a chat message.
 
 ```mermaid
 flowchart BT
-  n["comment, subtask, page…"] --> l["list"]
+  n["comment, subtask, page, message…"] --> l["list"]
   t["task"] --> l
   l --> f["shared folder<br/>(if list is in one)"]
   l --> lm["list_memberships<br/>(if not in a shared folder)"]
@@ -478,7 +497,7 @@ Each type has a **fetch strategy** declared in the client, and one generic walke
 | Strategy | Types | Why |
 |---|---|---|
 | **Full**: fetch children in full, diff locally | private_folder, folder_membership, list_membership, shared_folder, setting, list_preference, reminder, read_marker | Thin objects; the full object is about the size of `{id, revision}`. One request instead of two. |
-| **Revisions, then full**: fetch revisions, then only the changed ids | list, task, comment, file, note, subtask, item_link, link, page | Many per parent, or big (pages carry Automerge bytes). |
+| **Revisions, then full**: fetch revisions, then only the changed ids | list, task, comment, file, note, subtask, item_link, link, page, message | Many per parent, or big (pages carry Automerge bytes). |
 
 The server endpoints stay uniform, so moving a type between strategies is a one-line client change.
 
@@ -580,7 +599,7 @@ Ordering uses fractional indexes. A move is a write of `position` (and `list_id`
   - held exactly one behind: this change is the only one since. Store it with these revisions; **no walk**.
   - held at that revision or newer: already have it (my own write's reply, a walk that got there first, a late message). Leave it.
   - further behind, or not held: something was missed. **Walk**, and store none of its revisions: storing a jumped revision is the one way to hide a missed change.
-  Only plain changes inside a list take this path (to-dos, notes, comments, files, subtasks, links, pages, the list itself). Memberships, folders, people, my own settings, anything gone or deleted, anything with local changes waiting, and updates from an older server get the wet paint below and a walk. Live updates and walks never overlap: updates that arrive during a sync wait for its end.
+  Only plain changes inside a list take this path (to-dos, notes, comments, files, subtasks, links, pages, chat messages, the list itself). Memberships, folders, people, my own settings, anything gone or deleted, anything with local changes waiting, and updates from an older server get the wet paint below and a walk. Live updates and walks never overlap: updates that arrive during a sync wait for its end.
 - **The writer doesn't walk after its own push either.** Its change comes back to it the same way (the reply stored the object; the path is one behind), so a sync after local edits only pushes (`SyncEngine.sync(walk: false)`), unless a walk is owed (a live update that walked, none yet) or the path is wet (the root at -1: a refused write, a command's reply). The coordinator still walks at start, every 10 minutes, after a dropped socket, a network change, a failed sync, coming back to the front, and for any sync in the background (no socket there, so nothing comes back).
 - **"Nothing changed" costs no database.** A walk's first request sends the root revision it holds (`GET /root` with `since`); when that's the latest, the server answers `unchanged` from memory (`Wx.RootRevisions`: every root's latest revision, loaded at boot and raised by each committed write on every machine; a bump outside a write forgets its roots). A deploy is every app reconnecting within 0-10 s and asking this, and almost none has anything new.
 - Otherwise (wet paint) the client applies the object's fields but **does not change its stored revision.** Only the walk writes revisions ("dry paint"), so the next walk confirms or corrects everything.
@@ -638,6 +657,7 @@ The server creates the next occurrence.
 - **Talking to Claude (an agent's work queue).** The server keeps a work queue per agent, and something you start works it (`Wx.AgentWork`):
   - *Waiting* is derived, not queued: a to-do assigned to the agent it hasn't commented on since, or a newer comment that mentions `@Claude`, which it hasn't answered. Other comments don't wake it, even on its own to-dos. If both are waiting, the newer one wins. Each item has a trigger (`assigned:<time>` or `comment:<id>`).
   - *Claims* (`agent_claims`, server-only, not synced) make sure one runner starts each item: the first `POST /agents/:id/claims` wins, the rest get 409. Over MCP the `claim` tool does the same.
+  - *Messages in a list's chat* that mention the agent wait too (`Wx.ChatWork`), under `chat` in the queue, for up to 14 days. A claim with a `message_id` writes `picked_up` on the message, which syncs, so everyone in the chat sees who's on it. The first one wins here too. The agent's answer names the message in `answers_id`; a message of its own without one answers everything before it.
   - *Who works it:* a chat with the agent's connector on, your own scheduled task (both read the queue and claim over MCP), or a Claude Code session watching with `wx watch` and `wx agent queue` ([your-claude.md](your-claude.md)). Claude reads the to-do through the connector (the agent's MCP URL) or `wx`; the server starts nothing and sends no content anywhere.
   - *Status* on rows is derived the same way on every client (WxCore `agentStatus(for:)`, `Wx.AgentWork.statuses/1`): queued until the agent has commented, linked or added a subtask since it was assigned (or claimed it), then working. People read queued as "Waiting for <agent>". Its eyes move only while it's *live*: until 10 minutes after its latest comment, link or subtask (UUIDv7 ids, so every client agrees without the server's clock; WxCore `AgentWorkState`, `Wx.AgentWork.state/4`, fixtures/agent-work.json). A claim alone has no time on the clients, so it's working with still eyes. A claim's session becomes the agent's "Claude session" link.
 

@@ -35,6 +35,19 @@ let dragged = null
 const dropMarks = ["wx-drop-before", "wx-drop-after", "wx-drop-section", "wx-drop-list"]
 const clearRows = within => within.querySelectorAll(dropMarks.map(m => ".wx-main ." + m).join(",")).forEach(r => r.classList.remove(...dropMarks))
 
+// A right-click on a row of the Trash opens its menu (WxWeb.TrashPage).
+export const TrashRows = {
+  mounted() {
+    this.el.addEventListener("contextmenu", e => {
+      const row = e.target.closest("[data-trashed]")
+      // Words selected in an open item: the browser's menu, to copy them.
+      if (!row || (e.target.closest(".wx-trash-read") && !getSelection().isCollapsed)) return
+      e.preventDefault()
+      this.pushEvent("trash_menu", {id: row.dataset.trashed, x: e.clientX, y: e.clientY})
+    })
+  },
+}
+
 export const Rows = {
   mounted() {
     // A right-click (or a Mac's control-click, which some browsers follow with a click)
@@ -246,9 +259,11 @@ export const Sidebar = {
       this.pushEvent("toggle_beside", {place: place(e)})
     })
     this.el.addEventListener("contextmenu", e => {
-      if (!place(e)) return
+      // A saved search has a menu too, and isn't opened beside others.
+      const saved = !matchMedia(PHONE).matches && e.target.closest("a[data-saved]")?.dataset.saved
+      if (!place(e) && !saved) return
       e.preventDefault()
-      this.pushEvent("nav_menu", {place: place(e), x: e.clientX, y: e.clientY})
+      this.pushEvent("nav_menu", {place: saved ? "saved:" + saved : place(e), x: e.clientX, y: e.clientY})
     })
     const TASK = "application/x-wx-task", ITEM = "application/x-wx-sidebar"
     const marks = ["wx-drop-target", "wx-drop-before", "wx-drop-after", "wx-drop-into"]

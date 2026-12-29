@@ -812,6 +812,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         case .copyAsText: #selector(copyListAsText(_:))
         case .shareAsText: #selector(shareListAsText(_:))
         case .leave: #selector(deleteOrLeaveList(_:))
+        // The phones' (the Mac has them beside the field and in the sidebar).
+        case .editQuery, .useDefault, .saveSearch, .deleteSearch: nil
         }
         let menuItem = NSMenuItem(title: String(localized: String.LocalizationValue(item.title)), action: action, keyEquivalent: "")
         menuItem.target = self

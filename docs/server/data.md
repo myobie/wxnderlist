@@ -31,6 +31,7 @@ erDiagram
   tasks ||--o| pages : "task_id (FK, one live per to-do)"
   lists ||--o{ notes : "list_id copied down (FK)"
   lists ||--o{ comments : "list_id (FK)"
+  lists ||--o{ messages : "list_id (FK)"
   lists ||--o{ files : "list_id (FK)"
   lists ||--o{ subtasks : "list_id (FK)"
   lists ||--o{ item_links : "list_id (FK)"
@@ -114,6 +115,11 @@ erDiagram
     text plain_text "projection"
   }
   comments {
+    uuid id PK
+    uuid author_id
+    text text
+  }
+  messages {
     uuid id PK
     uuid author_id
     text text
@@ -229,6 +235,7 @@ flowchart BT
   subgraph listkids["List children (copy list_id down)"]
     note["note"]
     comment["comment"]
+    message["message<br/>(the list's chat, no to-do)"]
     file["file"]
     subtask["subtask"]
     link["item_link"]
@@ -276,6 +283,9 @@ New rows start at revision 1 and aren't bumped themselves. "Chain" means: the li
 | Delete / restore to-do | to-do + list chain | `tasks.ex` |
 | Create note, comment, file, subtask, item link, link, page | list chain | `lib/wx/list_items.ex` |
 | Update / delete one | the row + list chain | `list_items.ex` |
+| Create chat message | list chain | `lib/wx/messages.ex` |
+| Update / delete one | the row + list chain | `messages.ex` |
+| Agent picks one up | the row + list chain | `lib/wx/chat_work.ex` |
 | Create list (direct) | creator's user and root (list and owner membership are new) | `lib/wx/lists.ex` |
 | Create list in a shared folder | folder + its memberships, their users, roots | `lists.ex` |
 | Rename / reposition list | list chain | `lists.ex` |

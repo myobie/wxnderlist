@@ -7,7 +7,10 @@ public enum TrashWords {
     /// Shown, automatic (when there's something in it) or hidden, as for a smart list.
     public static let setting = "smart_list.trash"
 
-    /// The line under a row: where it was, who deleted it, how long it stays.
+    /// At the end of a row's one line: how long it stays.
+    public static func left(days: Int?) -> String? { days.map { "\(things($0, "day")) left" } }
+
+    /// The first line of an open row: where it was, who deleted it, how long it stays.
     /// `by`: a name, "" for you, nil when it isn't known.
     public static func about(_ kind: Trashed.Kind, list: String?, count: Int?, by: String?, daysLeft: Int?) -> String {
         let place: String? = switch kind {
@@ -15,7 +18,7 @@ public enum TrashWords {
         case .list: count.map { $0 == 0 ? "Empty list" : "List with \(things($0, "to-do"))" } ?? "List"
         case .folder: count.map { $0 == 0 ? "Empty folder" : "Folder with \(things($0, "list"))" } ?? "Folder"
         }
-        return [place, by.map { "Deleted by \($0.isEmpty ? "you" : $0)" }, daysLeft.map { "\(things($0, "day")) left" }].compactMap { $0 }.joined(separator: " · ")
+        return [place, by.map { "Deleted by \($0.isEmpty ? "you" : $0)" }, left(days: daysLeft)].compactMap { $0 }.joined(separator: " · ")
     }
 
     public struct Question: Equatable, Sendable {
@@ -52,17 +55,19 @@ public struct TrashContent: Equatable, Sendable {
         public let what: String
         public let title: String
         public let about: String
+        /// "30 days left", at the end of its line; nil where nothing is ever deleted for good.
+        public let left: String?
         public let symbol: String
         public let canPutBack: Bool
         public let canDelete: Bool
         public let deleting: TrashWords.Question
-        /// `about` for a narrow screen: a line never ends inside "30 days left".
-        public var aboutNarrow: String {
+        /// `about` as an open row shows it: a line never ends inside "30 days left".
+        public var aboutWhole: String {
             guard about.hasSuffix(" left"), let dot = about.range(of: " · ", options: .backwards) else { return about }
             return about[..<dot.upperBound] + about[dot.upperBound...].replacingOccurrences(of: " ", with: "\u{00A0}")
         }
-        /// An item can be opened and read; a list or folder can't.
-        public var opens: Bool { kind == .task }
+        /// Whether what's in it can be read here: a list's or folder's to-dos can't.
+        public var reads: Bool { kind == .task }
     }
 
     public let rows: [Row]
@@ -76,8 +81,8 @@ public struct TrashContent: Equatable, Sendable {
     /// What it shows, as lines: the checks of every app read it.
     public func lines(open: String?, reading: [TrashReading.Line]) -> [String] {
         (rows.isEmpty ? [nothing] : [emptying == nil ? "" : "Empty Trash"]) + rows.flatMap { row in
-            ["\(row.title) | \(row.about)\(row.canPutBack ? " | put back" : "")\(row.canDelete ? " | delete" : "")"]
-                + (row.id == open ? reading.map { "  \($0.kind) \($0.text)" } : [])
+            ["\(row.title)\(row.left.map { " | \($0)" } ?? "")\(row.canPutBack ? " | put back" : "")\(row.canDelete ? " | delete" : "")"]
+                + (row.id == open ? ["  \(row.about)"] + reading.map { "  \($0.kind) \($0.text)" } : [])
         }
     }
 
@@ -92,8 +97,9 @@ public struct TrashContent: Equatable, Sendable {
             let can = try may[key] ?? (store.canPutBack(item), store.canDeleteForGood(item))
             may[key] = can
             let by = item.deletedByID.flatMap { $0 == me ? "" : store.memberName($0)?.name }
+            let left = item.daysLeft(days, now: now)
             return Row(id: item.id, kind: item.kind, what: item.kind == .folder ? "folder" : item.kind == .list ? "list" : (item.task?.kind ?? .todo).rawValue, title: item.title,
-                       about: TrashWords.about(item.kind, list: item.listID.flatMap { lists[$0] }, count: item.count, by: by, daysLeft: item.daysLeft(days, now: now)),
+                       about: TrashWords.about(item.kind, list: item.listID.flatMap { lists[$0] }, count: item.count, by: by, daysLeft: left), left: TrashWords.left(days: left),
                        symbol: item.kind == .folder ? "folder" : item.kind == .list ? "list.bullet" : CommandBar.symbol(item: item.task?.kind ?? .todo),
                        canPutBack: can.putBack, canDelete: can.delete,
                        deleting: TrashWords.deleting(item.kind, title: item.title, count: item.count))

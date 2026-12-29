@@ -89,12 +89,19 @@ struct AgentWorkQueue: AsyncParsableCommand {
             case .yours(let ref): id = try await resolveAgent(ref, s)
             }
             let items = try await s.engine.agentWorkQueue(id)
+            let chat = items.chat ?? []
             if common.json {
-                print(String(decoding: try JSONEncoder.pretty.encode(JSONValue.array(items.map { ["task_id": .string($0.taskID), "title": .string($0.title), "trigger": .string($0.trigger), "reason": .string($0.reason)] })), as: UTF8.self))
+                // A to-do has task_id, a chat message message_id.
+                let tasks = items.tasks.map { i -> JSONValue in ["task_id": .string(i.taskID), "title": .string(i.title), "trigger": .string(i.trigger), "reason": .string(i.reason)] }
+                let messages = chat.map { m -> JSONValue in
+                    ["message_id": .string(m.messageID), "list": .string(m.list), "list_id": .string(m.listID), "text": .string(m.text), "author": .string(m.author), "reason": .string(m.reason)]
+                }
+                print(String(decoding: try JSONEncoder.pretty.encode(JSONValue.array(tasks + messages)), as: UTF8.self))
                 return
             }
-            if items.isEmpty { print("Nothing waiting.") }
-            for i in items { print("\(short(i.taskID))  \(i.title)  (\(i.reason))") }
+            if items.tasks.isEmpty && chat.isEmpty { print("Nothing waiting.") }
+            for i in items.tasks { print("\(short(i.taskID))  \(i.title)  (\(i.reason))") }
+            for m in chat { print("\(short(m.messageID))  \(m.list) · chat · \(m.author): \(m.text)") }
         }
     }
 }

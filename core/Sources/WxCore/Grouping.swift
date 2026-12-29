@@ -366,13 +366,18 @@ public enum AgentsList {
     }
 }
 
-/// A view that keeps what you group it by: a list or a smart list (not a search).
+/// A view of rows: a list or a smart list, which keeps what you group it by, or a search, always by list.
 public enum GroupedView: Hashable, Sendable {
     case list(String)
     case smart(Store.SmartList)
+    /// A search: a saved one's id, or "new".
+    case search(String)
 
     /// The smart list, for `Grouping`'s choices (nil: a list).
     public var smart: Store.SmartList? { if case .smart(let kind) = self { kind } else { nil } }
+
+    /// What it's grouped by, whatever is picked elsewhere (nil: what you pick).
+    public var fixed: Grouping? { if case .search = self { .list } else { nil } }
 
     static func settingKey(_ kind: Store.SmartList) -> String { "group_by." + kind.rawValue }
 }
@@ -384,6 +389,7 @@ extension Store {
         let raw: String? = switch view {
         case .list(let id): try preference(forList: id)?.groupBy
         case .smart(let kind): try storedSetting(GroupedView.settingKey(kind))
+        case .search: nil
         }
         return raw.flatMap(Grouping.init(rawValue:))
     }
@@ -440,6 +446,7 @@ public struct SectionFolds: Equatable, Sendable {
         let place = switch view {
         case .list(let id): "list:" + id
         case .smart(let kind): "smart:" + kind.rawValue
+        case .search(let id): "search:" + id
         }
         return place + "|" + grouping.rawValue + "|" + section
     }

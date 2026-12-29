@@ -8,7 +8,7 @@ defmodule Wx.TrashContent do
   alias Wx.Sync.Reads
 
   @doc """
-  `%{rows, emptying, nothing}`. A row is `%{id, kind, item, title, about, put_back, delete, deleting}`;
+  `%{rows, emptying, nothing}`. A row is `%{id, kind, item, title, about, left, put_back, delete, deleting}`;
   `emptying` is what Empty Trash asks, nil when there's nothing they may delete for good.
   """
   def make(%User{} = user, now \\ DateTime.utc_now()) do
@@ -33,8 +33,9 @@ defmodule Wx.TrashContent do
           true -> nil
         end
         {put_back, delete} = if list, do: may[list.id], else: {true, true}
-        about = TrashWords.about(i.kind, %{list: list && if(list.is_inbox, do: "Inbox", else: list.title), count: i.count, by: by, days_left: days_left(i.deleted_at, days, now)})
-        %{id: i.id, kind: i.kind, item: i.item, title: i.title, about: about, put_back: put_back, delete: delete, deleting: TrashWords.deleting(i.kind, i.title, i.count)}
+        left = days_left(i.deleted_at, days, now)
+        about = TrashWords.about(i.kind, %{list: list && if(list.is_inbox, do: "Inbox", else: list.title), count: i.count, by: by, days_left: left})
+        %{id: i.id, kind: i.kind, item: i.item, title: i.title, about: about, left: TrashWords.left(left), put_back: put_back, delete: delete, deleting: TrashWords.deleting(i.kind, i.title, i.count)}
       end
 
     mine = Enum.count(rows, & &1.delete)

@@ -17,8 +17,10 @@ struct MCPAnswersTests {
         for (mine, theirs) in zip(MCPTools.all.map(\.definition), tools) {
             #expect(mine == theirs, "\(theirs["name"]?.stringValue ?? "?")")
         }
-        #expect(!MCPTools.offered(toAgent: false).contains { $0.name == "work_queue" || $0.name == "claim" })
-        #expect(MCPTools.offered(toAgent: true).count == tools.count)
+        #expect(!MCPTools.offered(toAgent: false, chats: true).contains { $0.name == "work_queue" || $0.name == "claim" })
+        #expect(MCPTools.offered(toAgent: true, chats: true).count == tools.count)
+        // Without chats in lists (LIST_CHAT off), none of their tools.
+        #expect(Set(MCPTools.all.map(\.name)).subtracting(MCPTools.offered(toAgent: true, chats: false).map(\.name)) == MCPTools.chatOnly)
     }
 
     @Test func timesAreUTCToTheMillisecond() throws {
@@ -304,6 +306,27 @@ struct MCPAnswersTests {
         let answer = try MCPAnswers(store: store).workItem(item)
         #expect(keys(answer) == shape("work_item") && keys(answer["comment"]) == shape("comment"))
         #expect(answer["list_id"] == "l1" && answer["comment"]?["author_id"] == "bob" && answer["task_created_at"] == "2026-12-05T09:30:00.123Z")
+    }
+
+    @Test func aListsChat() throws {
+        let store = try store()
+        let list = try #require(try store.fetch(ListRecord.self, id: "l1"))
+        try store.write { db in
+            for n in 1...3 {
+                try MessageRecord(id: "n0\(n)", revision: 1, createdAt: "2026-12-29T10:00:0\(n).123456Z", listID: "l1", authorID: n == 3 ? "bob" : "ann", text: "m\(n)", answersID: n == 3 ? "n01" : nil).insert(db)
+            }
+        }
+        let answers = try MCPAnswers(store: store)
+        let latest = try answers.chat(list, limit: 2, before: nil)
+        #expect(keys(latest) == Set(fixture["answers"]?["chat"]?.arrayValue?.compactMap(\.stringValue) ?? []))
+        let messages = try #require(latest["messages"]?.arrayValue)
+        #expect(messages.map { $0["text"] } == ["m2", "m3"] && latest["more"] == true)
+        #expect(keys(messages[1]) == shape("message") && messages[1]["answers"] == "n01" && messages[1]["author"] == "Bob" && messages[1]["created_at"] == "2026-12-29T10:00:03.123Z")
+        let older = try answers.chat(list, limit: 2, before: "n02")
+        #expect(older["messages"]?.arrayValue?.map { $0["text"] } == ["m1"] && older["more"] == false)
+
+        let item = ChatWorkItem(["message_id": "n01", "list_id": "l1", "list": "Trip", "text": "@Claude hi", "author": "Ann", "author_id": "ann", "at": "2026-12-29T10:00:01.123456Z", "reason": "r"])
+        #expect(keys(answers.chatItem(item)) == shape("chat_item") && answers.chatItem(item)["at"] == "2026-12-29T10:00:01.123Z")
     }
 
     /// The file tool answers as the server's does: a picture as an image, text as text,

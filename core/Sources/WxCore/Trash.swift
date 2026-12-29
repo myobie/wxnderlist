@@ -129,7 +129,7 @@ extension Store {
     /// Gone for good: the to-do and everything in it, but for what still waits to be sent.
     static func forgetTrashed(_ db: Database, _ id: String) throws {
         try db.execute(sql: "DELETE FROM trash WHERE id = ?", arguments: [id])
-        for type in EntityType.allCases where type.isListChild && type != .task {
+        for type in EntityType.allCases where type.isListChild && type != .task && type != .message {
             try db.execute(sql: "DELETE FROM \(type.table) WHERE task_id = ? AND id NOT IN (SELECT entity_id FROM pending WHERE entity_type = ?)",
                            arguments: [id, type.rawValue])
         }
