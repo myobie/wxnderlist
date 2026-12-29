@@ -939,7 +939,7 @@ def trash():
     # Deleted elsewhere, it's in the Trash; read there, put back here, and it's in its list again.
     def putback():
         tap("Milk")
-        settled("trash (open)", expect=("Oat", "Inbox · Deleted by you · 30 days left", "Put Back", "Delete Now…"))
+        settled("trash (open)", expect=("Oat", "Inbox · Deleted by you · <ago> left", "Put Back", "Delete Now…"))
         picture("trash-open")
         tap("Delete Now…")
         settled("trash (asked)", expect=("Delete “Milk” for good?",))
