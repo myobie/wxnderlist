@@ -466,6 +466,7 @@ final class Session {
                 DispatchQueue.main.async {
                     self?.showToast(refusal.toast)
                     if let unsent = refusal.unsent { self?.putBack(unsent.text, in: unsent.listID) }
+                    if let unsaved = refusal.unsaved { self?.putBack(unsaved) }
                 }
             }
         }

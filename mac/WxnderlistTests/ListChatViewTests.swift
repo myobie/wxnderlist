@@ -340,7 +340,7 @@ import Testing
         }
     }
 
-    /// Yours can be deleted while you may write, someone else's reported, from the bubble and from its text.
+    /// Yours can be changed or deleted while you may write, someone else's reported, from the bubble and from its text.
     @Test func aMessagesMenu() async throws {
         let wood = try await model.engine.createTask(listID: list, title: "Buy firewood").id
         try says("ann", "I’ll do wx://task/\(wood)", ago: 30)
@@ -348,9 +348,9 @@ import Testing
         model.chatOpen = true
         await turn()
         func menus() -> [[String]] { chat.bubbles.compactMap { ($0 as? ChatMessageView)?.contextMenu().items.map(\.title) } }
-        #expect(menus() == [["Copy Text", "Delete Message"], ["Copy Text", "", "Report Message…"]])
+        #expect(menus() == [["Copy Text", "Edit", "Delete Message"], ["Copy Text", "", "Report Message…"]])
         let mine = try #require(chat.bubbles.first as? ChatMessageView)
-        #expect(mine.text.menu(for: NSEvent())?.items.count == 2 && mine.text.stringValue == "I’ll do Buy firewood", "copied with the to-do's title")
+        #expect(mine.text.menu(for: NSEvent())?.items.count == 3 && mine.text.stringValue == "I’ll do Buy firewood", "copied with the to-do's title")
         // Only viewing now: what's yours stays.
         try await model.store.write { [list] db in try db.execute(sql: "UPDATE list_memberships SET role = 'viewer' WHERE list_id = ? AND user_id = 'ann'", arguments: [list]) }
         model.storeChanged()
@@ -513,6 +513,95 @@ import Testing
         model.putBack("Who drives?", in: list)
         await turn()
         #expect(chat.field.stringValue == "Who drives?\nand bring snacks")
+    }
+
+    private func rings() -> [Bool] { chat.bubbles.map { $0.ring != nil } }
+    private func choose(_ title: String, at i: Int) throws {
+        let item = try #require((chat.bubbles[i] as? ChatMessageView)?.contextMenu().items.first { $0.title == title } as? ClosureMenuItem)
+        item.run()
+    }
+
+    /// Edit puts its words in the box, with what was half written aside; Save writes them.
+    @Test func changingAMessage() async throws {
+        let id = try says("ann", "I’ll bring it.")
+        try says("ben", "Thanks", ago: 20)
+        model.chatOpen = true
+        await turn()
+        let low = chat.well.frame.height
+        model.setChatDraft("And snacks", list)
+        try choose("Edit", at: 0)
+        #expect(chat.field.stringValue == "I’ll bring it." && !chat.editing.isHidden && chat.send.title == "Save" && rings() == [true, false])
+        await turn()
+        #expect(chat.well.frame.height == low + ListChatView.editingHeight)
+        #expect(chat.field.currentEditor()?.selectedRange == NSRange(location: 14, length: 0), "the caret is at its end")
+        // Shown again as a fresh view shows it.
+        let kept = shown(chat)
+        model.chatOpen = false
+        await turn()
+        model.chatOpen = true
+        await turn()
+        #expect(shown(chat) == kept && rings() == [true, false] && chat.send.title == "Save")
+        // Empty isn't saved.
+        chat.field.markdown = " "
+        chat.sendMessage()
+        await turn()
+        #expect(rings() == [true, false] && model.chatWriting(list).edit?.messageID == id)
+        chat.field.markdown = "I’ll bring both."
+        chat.sendMessage()
+        #expect(try await until { try self.model.store.fetch(MessageRecord.self, id: id)?.text == "I’ll bring both." && self.model.chatWriting(self.list).edit == nil })
+        await turn()
+        #expect(chat.field.stringValue == "And snacks" && chat.editing.isHidden && chat.send.title == "Send" && rings() == [false, false])
+        #expect(chat.well.frame.height == low)
+        #expect(try model.store.messages(inList: list).count == 2)
+    }
+
+    /// Esc and the × stop it, with the chat still open; so does saving with nothing changed.
+    @Test func changingAMessageCanBeStopped() async throws {
+        let id = try says("ann", "I’ll bring it.")
+        model.chatOpen = true
+        await turn()
+        let editor = NSTextView()
+        for stop in [{ _ = self.chat.control(self.chat.field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))) },
+                     { self.chat.stopEditing.performClick(nil) }, { self.chat.sendMessage() }] {
+            try choose("Edit", at: 0)
+            #expect(rings() == [true])
+            stop()
+            await turn()
+            #expect(rings() == [false] && chat.editing.isHidden && chat.field.stringValue.isEmpty && model.openChat == list)
+        }
+        #expect(try model.store.pending(.message, id) == nil, "nothing was written")
+    }
+
+    /// A save that fails keeps the words; deleted elsewhere, or only viewing now, it ends.
+    @Test func changingAMessageThatCantBeSavedOrIsGone() async throws {
+        let id = try says("ann", "I’ll bring it.")
+        model.chatOpen = true
+        await turn()
+        try choose("Edit", at: 0)
+        // (More than a message can have.)
+        let long = String(repeating: "a line\n", count: 1500)
+        chat.field.markdown = long
+        chat.sendMessage()
+        try await Task.sleep(for: .milliseconds(200))
+        await turn()
+        #expect(chat.field.stringValue == long && rings() == [true])
+        #expect(try await model.store.fetch(MessageRecord.self, id: id)?.text == "I’ll bring it.")
+        _ = try await model.store.write { db in try MessageRecord.deleteOne(db, key: id) }
+        model.storeChanged()
+        await turn()
+        #expect(chat.field.stringValue.isEmpty && chat.editing.isHidden && model.chatWriting(list).edit == nil)
+        // The server refused one that was saved here: its words are back.
+        let other = try says("ann", "Hello", ago: 10)
+        await turn()
+        var refused = try #require(try await model.store.fetch(MessageRecord.self, id: other))
+        refused.text = "Hello Ben"
+        model.putBack(refused)
+        await turn()
+        #expect(chat.field.stringValue == "Hello Ben" && rings() == [true])
+        try await model.store.write { [list] db in try db.execute(sql: "UPDATE list_memberships SET role = 'viewer' WHERE list_id = ? AND user_id = 'ann'", arguments: [list]) }
+        model.storeChanged()
+        await turn()
+        #expect(rings() == [false] && chat.editing.isHidden && model.chatWriting(list).edit == nil && !chat.field.isEnabled)
     }
 
     /// What's half written in the chat stays when a message is sent from the list's add field.

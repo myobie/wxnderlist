@@ -75,6 +75,11 @@ struct ListChatView: View {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { cardWriting?.wrappedValue = now }
         }
         .onDisappear { cardWriting?.wrappedValue = false }
+        // A message is changed in the box: its words, or what was half written, are there now.
+        .onChange(of: session.chat.writing(listID).edit?.messageID) { _, now in
+            caret = session.chat.draft(listID).text.count
+            if now != nil { writing = true }
+        }
         #if DEBUG
         .onChange(of: session.chat.typing) { _, typing in
             guard let typing, typing.inChat else { return }
@@ -281,7 +286,7 @@ struct ListChatView: View {
             }
             Group {
                 switch bubble {
-                case .message(let message): ChatMessageBubble(message: message, names: pane.names, shape: shape, swatch: swatch, canWrite: pane.canWrite)
+                case .message(let message): ChatMessageBubble(message: message, names: pane.names, shape: shape, swatch: swatch, listID: listID, canWrite: pane.canWrite)
                 case .status(let status): ChatStatusBubble(status: status, shape: shape, swatch: swatch)
                 }
             }
@@ -332,7 +337,7 @@ struct ListChatView: View {
     /// the box's end, and an × puts the keyboard away (what's typed stays).
     private func bar(_ pane: ChatPane, swatch: Swatch) -> some View {
         let draft = session.chat.draft(listID)
-        let empty = draft.text.allSatisfy(\.isWhitespace)
+        let empty = draft.text.allSatisfy(\.isWhitespace), editing = pane.canWrite && session.chat.writing(listID).edit != nil
         let offers = writing ? MentionChips.offers(draft.text, caret: caret, listID: listID, session) : nil
         return VStack(alignment: .leading, spacing: 8) {
             if let offers {
@@ -350,8 +355,8 @@ struct ListChatView: View {
                             .accessibilityIdentifier("chat-back")
                             .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
                     }
-                    box(pane, empty: empty, swatch: swatch)
-                    if writing, !inCard {
+                    box(pane, empty: empty, editing: editing, swatch: swatch)
+                    if writing, !inCard, !editing {
                         Button { writing = false } label: { DetailControl(symbol: "xmark", swatch: swatch) }
                             .buttonStyle(PressScale())
                             .accessibilityLabel("Stop writing")
@@ -370,24 +375,30 @@ struct ListChatView: View {
         .background { if inCard { swatch.bgRaised } }
     }
 
-    /// The box: up to six lines; Return is a new line, the button (or ⌘Return) sends.
-    private func box(_ pane: ChatPane, empty: Bool, swatch: Swatch) -> some View {
-        let title = session.list(listID)?.displayName ?? pane.title
-        return HStack(alignment: .bottom, spacing: 8) {
-            // Someone who can only view the list: the box is there, off, and says why.
-            WritingField(text: Binding(get: { pane.canWrite ? session.chat.draft(listID) : LinkedText() }, set: { session.chat.setDraft($0, listID) }),
-                         caret: $caret, focused: $writing,
-                         placeholder: pane.canWrite ? String(localized: "Message \(title)…") : String(localized: "You can only view this list"), swatch: swatch,
-                         message: .init(names: pane.names, linkTitle: session.store.linkTitle), maxLines: 6, themed: false, enabled: pane.canWrite, name: "chat-text")
-                .padding(.vertical, (navControl - 22) / 2)
-                .frame(maxWidth: .infinity, minHeight: navControl, alignment: .leading)
-                .contentShape(Rectangle())
-                // The capsule's padding is the field too.
-                .onTapGesture { if pane.canWrite { writing = true } }
-            if writing {
-                ChatSend(empty: empty, swatch: swatch) { session.sendDraft(listID) }
-                    .padding(.bottom, (navControl - D.navSend) / 2)
+    /// Over the words while a message of yours is being changed: that it is, and an × to stop.
+    private func editingLine(_ swatch: Swatch) -> some View {
+        HStack(spacing: 6) {
+            WxImage("pencil", size: .iconMeta)
+            Text("Editing your message").font(DetailFont.font(14, .regular, .footnote)).lineLimit(1)
+            Spacer(minLength: 8)
+            Button { session.chat.changeWriting(listID) { $0.stop() } } label: {
+                WxImage("xmark", size: .iconMeta).frame(width: D.navSend, height: 16).touchArea(width: D.navSend, height: 16)
             }
+            .buttonStyle(PressScale())
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel("Stop editing")
+            .accessibilityIdentifier("chat-stop-editing")
+        }
+        .foregroundStyle(swatch.fgSecondary)
+        .frame(minHeight: 16)
+        .padding(.top, 12)
+    }
+
+    /// The box: up to six lines; Return is a new line, the button (or ⌘Return) sends, or saves the message being changed.
+    private func box(_ pane: ChatPane, empty: Bool, editing: Bool, swatch: Swatch) -> some View {
+        VStack(spacing: 0) {
+            if editing { editingLine(swatch) }
+            words(pane, empty: empty, editing: editing, swatch: swatch)
         }
         .padding(.leading, D.navFieldLeading)
         .padding(.trailing, inCard ? (navControl - D.navSend) / 2 : D.navFieldTrailing)
@@ -397,18 +408,41 @@ struct ListChatView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-box")
     }
+
+    private func words(_ pane: ChatPane, empty: Bool, editing: Bool, swatch: Swatch) -> some View {
+        let title = session.list(listID)?.displayName ?? pane.title
+        return HStack(alignment: .bottom, spacing: 8) {
+            // Someone who can only view the list: the box is there, off, and says why.
+            WritingField(text: Binding(get: { pane.canWrite ? session.chat.draft(listID) : LinkedText() }, set: { session.chat.setDraft($0, listID) }),
+                         caret: $caret, focused: $writing,
+                         placeholder: pane.canWrite ? String(localized: "Message \(title)…") : String(localized: "You can only view this list"), swatch: swatch,
+                         message: .init(names: pane.names, linkTitle: session.store.linkTitle), maxLines: 6, themed: false, enabled: pane.canWrite,
+                         about: session.chat.writing(listID).edit?.messageID, name: "chat-text")
+                .padding(.top, editing ? 10 : (navControl - 22) / 2)
+                .padding(.bottom, (navControl - 22) / 2)
+                .frame(maxWidth: .infinity, minHeight: editing ? nil : navControl, alignment: .leading)
+                .contentShape(Rectangle())
+                // The capsule's padding is the field too.
+                .onTapGesture { if pane.canWrite { writing = true } }
+            if writing || editing {
+                ChatSend(empty: empty, saves: editing, swatch: swatch) { session.sendDraft(listID) }
+                    .padding(.bottom, (navControl - D.navSend) / 2)
+            }
+        }
+    }
 }
 
-/// Send in the box: a round arrow, filled once there's something to send.
+/// Send in the box: a round arrow, filled once there's something to send. A checkmark while a message is being changed.
 struct ChatSend: View {
     @Environment(\.inCard) private var inCard
     let empty: Bool
+    var saves = false
     let swatch: Swatch
     let send: () -> Void
 
     var body: some View {
         Button(action: send) {
-            WxImage("arrow.up")
+            WxImage(saves ? "checkmark" : "arrow.up")
                 .foregroundStyle(empty ? swatch.fgSecondary : swatch.onSolid)
                 .frame(width: D.navSend, height: D.navSend)
                 .background(Circle().fill(!empty ? swatch.solidBase : inCard ? swatch.bgRaised : swatch.fillArea))
@@ -417,7 +451,7 @@ struct ChatSend: View {
         .buttonStyle(PressScale())
         .disabled(empty)
         .keyboardShortcut(.return, modifiers: .command)
-        .accessibilityLabel("Send")
+        .accessibilityLabel(saves ? "Save" : "Send")
         .accessibilityIdentifier("chat-send")
     }
 }

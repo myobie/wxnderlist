@@ -547,11 +547,52 @@ final class AppModel {
     /// The details are open: one to-do's, or the list's chat.
     var showsDetail: Bool { selectedTaskIDs.count == 1 || openChat != nil }
 
-    /// Messages being written, by list: kept while the app runs, for every window.
-    private var chatDrafts: [String: String] = [:]
+    /// What's in each list's message box, a new message or one being changed: kept while the app runs, for every window.
+    private var chatWritings: [String: ChatWriting] = [:]
 
-    func chatDraft(_ listID: String) -> String { (primary ?? self).chatDrafts[listID] ?? "" }
-    func setChatDraft(_ text: String, _ listID: String) { (primary ?? self).chatDrafts[listID] = text.isEmpty ? nil : text }
+    func chatWriting(_ listID: String) -> ChatWriting { (primary ?? self).chatWritings[listID] ?? ChatWriting() }
+    private func changeChatWriting(_ listID: String, _ change: (inout ChatWriting) -> Void) {
+        var writing = chatWriting(listID)
+        change(&writing)
+        (primary ?? self).chatWritings[listID] = writing.isEmpty ? nil : writing
+    }
+
+    /// The box's words.
+    func chatDraft(_ listID: String) -> String { chatWriting(listID).text.markdown }
+    func setChatDraft(_ text: String, _ listID: String) { changeChatWriting(listID) { $0.text = LinkedText(markdown: text) } }
+
+    /// Changes a message of yours in the box.
+    func editMessage(_ message: ChatPane.Message, in listID: String) {
+        changeChatWriting(listID) { $0.start(message) }
+        chatWritingChanged()
+    }
+
+    /// The box is back to the new message.
+    func stopEditingMessage(in listID: String) {
+        changeChatWriting(listID) { $0.stop() }
+        chatWritingChanged()
+    }
+
+    /// Saves the changed message. If that fails, the box keeps the words, and the reason is shown.
+    func saveMessage(_ id: String, _ text: String, in listID: String) {
+        var saved = false
+        perform({ engine in try await engine.editMessage(id, text: text); await MainActor.run { saved = true } }, then: { [weak self] in
+            guard saved, let self else { return }
+            changeChatWriting(listID) { $0.saved(id, text) }
+            chatWritingChanged()
+        })
+    }
+
+    /// Every window draws from the first one's.
+    private func chatWritingChanged() {
+        (primary ?? self).storeChanged()
+        if primary != nil { storeChanged() }
+    }
+
+    /// A message that's gone, or a list you may only view now: changing it ends.
+    private func followChatWritings() {
+        for id in (primary ?? self).chatWritings.keys { changeChatWriting(id) { $0.follow(store) } }
+    }
 
     /// Sends a message. One that can't be sent goes back in the field, and the reason is shown.
     func sendMessage(_ text: String, to listID: String) {
@@ -561,12 +602,16 @@ final class AppModel {
     }
 
     func putBack(_ text: String, in listID: String) {
-        setChatDraft(ListChat.putBack(text, in: chatDraft(listID)), listID)
-        // Every window draws from the first one's drafts.
-        (primary ?? self).storeChanged()
-        if primary != nil { storeChanged() }
+        changeChatWriting(listID) { $0.draft = LinkedText(markdown: ListChat.putBack(text, in: $0.draft.markdown)) }
+        chatWritingChanged()
         // Sent from the list: its words are in the chat's box now, so that opens (unless a to-do is open).
         if chatList == listID, selectedTaskIDs.isEmpty { chatOpen = true }
+    }
+
+    /// A changed message the server refused: its words go back in the box too.
+    func putBack(_ unsaved: MessageRecord) {
+        changeChatWriting(unsaved.listID) { $0.putBack(unsaved, in: store) }
+        chatWritingChanged()
     }
 
     /// Opens a to-do a message links to; Back goes to the chat again. False when it isn't here.
@@ -637,6 +682,7 @@ final class AppModel {
                     guard let model = toastFor.model else { return }
                     model.say(refusal.toast)
                     if let unsent = refusal.unsent { model.putBack(unsent.text, in: unsent.listID) }
+                    if let unsaved = refusal.unsaved { model.putBack(unsaved) }
                 }
             }
         }
@@ -802,6 +848,7 @@ final class AppModel {
             AppIcon.draw(palette)
             repairSelection()
             if chatOpen, openChat == nil { chatOpen = false }
+            followChatWritings()
             Latency.start("redraw")
             NotificationCenter.default.post(name: .storeDidChange, object: self)
             Latency.end("redraw")
@@ -991,6 +1038,8 @@ final class AppModel {
     }
 
     func present(_ error: Error) {
+        // (A unit test opens no windows, and nobody would close this one.)
+        if Checks.hostingUnitTests { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "That didn't work")
         alert.informativeText = describe(error)

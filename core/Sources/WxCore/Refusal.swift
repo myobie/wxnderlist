@@ -11,13 +11,16 @@ public struct Refusal: Sendable, Equatable {
     public let status: Int
     /// A new chat message the server didn't take: its words go back in the field.
     public let unsent: MessageRecord?
+    /// A changed chat message the server didn't take, as it was changed.
+    public let unsaved: MessageRecord?
 
-    public init(type: EntityType, settings: [String: String] = [:], reason: String?, status: Int, unsent: MessageRecord? = nil) {
+    public init(type: EntityType, settings: [String: String] = [:], reason: String?, status: Int, unsent: MessageRecord? = nil, unsaved: MessageRecord? = nil) {
         self.type = type
         self.settings = settings
         self.reason = reason
         self.status = status
         self.unsent = unsent
+        self.unsaved = unsaved
     }
 
     /// The reason in an API error's body: `message`, else the first field error.

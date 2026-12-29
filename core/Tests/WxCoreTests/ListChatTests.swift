@@ -495,9 +495,12 @@ struct ListChatIntegrationTests {
         let edited = try #require(try bob.store.fetch(MessageRecord.self, id: message.id))
         #expect(edited.text == "Who drives on Friday?" && edited.editedAt != nil)
 
-        // Not Bob's to change: refused, and put back.
+        // Not Bob's to change: refused, and put back. The box can have the words again.
+        let refused = Box<Refusal>()
+        await bob.engine.setRefusalHandler { refused.set($0) }
         try await bob.engine.editMessage(message.id, text: "I do")
         try await bob.engine.sync()
+        #expect(refused.get()?.unsaved?.text == "I do" && refused.get()?.unsent == nil)
         #expect(try bob.store.fetch(MessageRecord.self, id: message.id)?.text == "Who drives on Friday?")
         #expect(try bob.store.hasPending() == false)
 

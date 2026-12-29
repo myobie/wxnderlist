@@ -43,12 +43,14 @@ private struct BubbleGround: ViewModifier {
 }
 
 /// A message: its text as a comment's (links, a menu on a long press). A tap shows who wrote it and when.
+/// While it's being changed there's a ring around it.
 struct ChatMessageBubble: View {
     @CurrentSession var session
     let message: ChatPane.Message
     let names: [String]
     let shape: UnevenRoundedRectangle
     let swatch: Swatch
+    let listID: String
     let canWrite: Bool
 
     var body: some View {
@@ -58,12 +60,16 @@ struct ChatMessageBubble: View {
             .foregroundStyle(swatch.fgPrimary)
             .fixedSize(horizontal: false, vertical: true)
             .modifier(BubbleGround(fill: message.isMine ? swatch.myBubble : swatch.fillArea, shape: shape))
+            .overlay {
+                if session.chat.writing(listID).edit?.messageID == message.id { shape.inset(by: -1).stroke(swatch.solidBase, lineWidth: 2) }
+            }
             .contentShape(shape)
             .onTapGesture { session.chat.pointed = session.chat.pointed == message.id ? nil : message.id }
             .contentShape(.contextMenuPreview, shape)
             .contextMenu {
                 Button { UIPasteboard.general.string = CommentText.plain(message.text) } label: { Label("Copy Text", icon: "doc.on.doc") }
                 if message.isMine, canWrite {
+                    Button { session.chat.changeWriting(listID) { $0.start(message) } } label: { Label("Edit", icon: "pencil") }
                     Button(role: .destructive) {
                         let id = message.id
                         session.perform { try await $0.deleteMessage(id) }
