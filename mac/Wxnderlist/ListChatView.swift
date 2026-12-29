@@ -285,11 +285,13 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         var pane: ChatPane, offers: [AgentOffer], theme: String
     }
     private var drawnEmpty: Empty?
+    /// Your agents to add, in a list with none.
+    lazy var agentOffers: (String) -> [AgentOffer] = { [model] in Agents.offers(inList: $0, model: model)?.offers ?? [] }
 
     private func drawEmpty(_ pane: ChatPane, palette: Palette) {
         empty.isHidden = !pane.isEmpty
         guard pane.isEmpty else { drawnEmpty = nil; return }
-        let offers = pane.canWrite ? Agents.offers(inList: pane.listID, model: model)?.offers ?? [] : []
+        let offers = pane.canWrite ? agentOffers(pane.listID) : []
         let wanted = Empty(pane: pane, offers: offers, theme: palette.signature)
         guard wanted != drawnEmpty else { return }
         drawnEmpty = wanted
@@ -581,7 +583,8 @@ final class ChatStatusView: NSView {
             avatar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: DetailLayout.checkInset),
             avatar.topAnchor.constraint(equalTo: topAnchor),
             stack.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: DetailLayout.commentAvatarGap),
-            stack.topAnchor.constraint(equalTo: topAnchor),
+            // Nudged up 1, as a comment's text is.
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: -1),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             bottomAnchor.constraint(greaterThanOrEqualTo: avatar.bottomAnchor),

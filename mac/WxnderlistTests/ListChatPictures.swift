@@ -22,7 +22,7 @@ extension ListChatViewTests {
     @Test func pictures() async throws {
         for (i, title) in ["Book the cabin", "Pick up the rental car", "Buy firewood", "Shop for breakfast", "Pack the tent", "Charge the lanterns"].enumerated() {
             let id = try await model.engine.createTask(listID: list, title: title).id
-            try await model.engine.updateTask(id) { $0.assigneeID = i == 1 || i == 2 ? "ben" : "ann" }
+            try await model.engine.updateTask(id) { $0.assigneeID = i == 1 || i == 2 ? "ben" : "ann"; $0.dueDate = "2027-01-01" }
         }
         let tasks = try model.store.read { db in try TaskRecord.fetchAll(db) }
         let car = try #require(tasks.first { $0.title == "Pick up the rental car" }?.id), wood = try #require(tasks.first { $0.title == "Buy firewood" }?.id)
@@ -48,6 +48,7 @@ extension ListChatViewTests {
             try db.execute(sql: "DELETE FROM list_memberships WHERE list_id = ? AND user_id = 'claude'", arguments: [list])
         }
         try await model.engine.setSetting("appearance", "light")
+        chat.agentOffers = { _ in [.add(id: "claude", name: "Claude")] }
         try await picture("no-agent-light")
     }
 }

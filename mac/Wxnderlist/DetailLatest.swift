@@ -632,10 +632,34 @@ final class CommentView: NSView {
     }
 }
 
+/// Draws links in the colour the text gives them: a text field's own drawing makes them the system's blue.
+final class CommentTextCell: NSTextFieldCell {
+    /// The text as drawn: the links' colours, without the links.
+    var drawn: NSAttributedString {
+        let text = NSMutableAttributedString(attributedString: attributedStringValue)
+        text.removeAttribute(.link, range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        let drawn = drawn
+        guard !drawn.isEqual(to: attributedStringValue), let cell = copy() as? CommentTextCell else { return super.drawInterior(withFrame: cellFrame, in: controlView) }
+        // On a copy that no view follows (changing this one's text would ask for another drawing).
+        cell.controlView = nil
+        cell.attributedStringValue = drawn
+        cell.drawInterior(withFrame: cellFrame, in: controlView)
+    }
+}
+
 /// A comment's text field. Selectable, so a click on a link goes to the field editor, which opens it
 /// in the browser; the field editor draws links with its own attributes (system blue, underlined)
 /// unless told otherwise, so it takes the colour the text was drawn with.
 final class CommentTextField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { CommentTextCell.self }
+        set {}
+    }
+
     /// The link attributes the field editor draws with while this field has it (the link's own colour).
     var linkAttributes: [NSAttributedString.Key: Any] {
         var colour: NSColor?

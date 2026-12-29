@@ -233,6 +233,29 @@ import Testing
         #expect(try model.store.messages(inList: list).isEmpty)
     }
 
+    /// One agent of yours by its name; several to choose from, or none yet: "Add an Agent".
+    @Test func withoutAnAgentItOffersYours() async throws {
+        try await model.store.write { [list] db in try db.execute(sql: "DELETE FROM list_memberships WHERE list_id = ? AND user_id = 'claude'", arguments: [list]) }
+        let one = AgentOffer.add(id: "claude", name: "Claude"), two = AgentOffer.add(id: "robin", name: "Robin")
+        for (offers, button) in [([one], "Add Claude"), ([one, two], "Add an Agent"), ([.new], "Add an Agent"), ([], nil)] as [([AgentOffer], String?)] {
+            let fresh = ListChatView(model: model)
+            fresh.agentOffers = { _ in offers }
+            fresh.isLookedAt = { false }
+            fresh.draw(try #require(try model.store.chatPane(list: list)))
+            #expect(shown(fresh) == ["Weekend trip", "Talk about this list", "Everyone on it can read along."] + (button.map { [$0] } ?? []) + ["[]"])
+        }
+    }
+
+    /// A link is drawn in the theme's colour, not the system's blue, where it is.
+    @Test func linksAreDrawnInTheirColour() throws {
+        let view = CommentView(model: model)
+        view.text.attributedStringValue = CommentView.text("See https://example.com now", palette: model.palette)
+        let cell = try #require(view.text.cell as? CommentTextCell)
+        #expect(cell.drawn.attribute(.link, at: 6, effectiveRange: nil) == nil)
+        #expect(cell.drawn.attribute(.foregroundColor, at: 6, effectiveRange: nil) as? NSColor == model.palette.link)
+        #expect(cell.attributedStringValue.attribute(.link, at: 6, effectiveRange: nil) != nil)
+    }
+
     // MARK: Writing
 
     @Test func whatIsHalfWrittenStaysWithItsList() async throws {
