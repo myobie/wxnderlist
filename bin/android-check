@@ -1111,16 +1111,20 @@ def reminder_snoozed():
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS", check=False)
     cli = signed_in("snooze", lambda cli: cli("add", "Inbox", "Water the ferns"))
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
-    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 20))
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 45))
     cli("remind", "Water the ferns", at)
     time.sleep(6)  # it syncs, and sets the alarm a second after
     adb("shell", "input", "keyevent", "3")
     time.sleep(1)
-    adb("shell", "am", "kill", APP)
+    # Android only stops one it holds in its cache, a while after leaving it.
+    deadline = time.time() + 25
+    while adb("shell", "pidof", APP, check=False).strip() and time.time() < deadline:
+        adb("shell", "am", "kill", APP)
+        time.sleep(1)
     if adb("shell", "pidof", APP, check=False).strip():
         failures.append("snooze: the app still runs")
 
-    def notification(words, timeout=40):
+    def notification(words, timeout=60):
         """Where `words` is on the open notification shade."""
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -1128,7 +1132,7 @@ def reminder_snoozed():
             time.sleep(1)
             adb("shell", "uiautomator", "dump", "/sdcard/shade.xml", check=False)
             for node in ET.fromstring(adb("exec-out", "cat", "/sdcard/shade.xml")).iter("node"):
-                if (node.get("text") or "").lower() == words.lower():
+                if (node.get("text") or "") == words:
                     l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds")))
                     return (l + r) // 2, (t + b) // 2
         failures.append(f"snooze: no {words!r} among the notifications")

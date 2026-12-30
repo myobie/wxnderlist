@@ -232,7 +232,7 @@ enum Automation {
                 Notifications.requestPermission()
             case "snooze":
                 // As its notification's button ("Milk=snooze-1-hour").
-                if let t = task(named: target, session), let r = (try? store.reminder(forTask: t.id)) ?? nil, let snooze = Snooze(rawValue: value) {
+                if let t = task(named: target, session), let r = (try? session.store.reminder(forTask: t.id)) ?? nil, let snooze = Snooze(rawValue: value) {
                     await Notifications.shared.snooze(r.id, snooze)
                 }
             case "invite":

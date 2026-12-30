@@ -3073,37 +3073,35 @@ struct WhenSheet: View {
                     Text(task.dueDate.map { DueLabel.long($0, today: Store.localDate()) } ?? "No Due Date").textCase(nil)
                 }
                 .themedRow(session)
-                // Reminders and repeats belong to a due date: shown once it has one.
-                if task.dueDate != nil {
-                    Section {
-                        RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
-                        let repeating = When.Repeat(task)
+                // With no due date too, as on the iPhone: a reminder on its own, and a repeat makes it due today.
+                Section {
+                    RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
+                    let repeating = When.Repeat(task)
+                    Menu {
+                        ForEach(When.repeatChoices, id: \.label) { choice in
+                            Button(choice.label) { customRepeat = false; session.setRepeat(task.id, choice) }
+                        }
+                        Button("Custom…") {
+                            customRepeat = true
+                            let started = repeating.started(due: task.dueDate, today: Store.localDate())
+                            if started != repeating { session.setRepeat(task.id, started) }
+                        }
+                    } label: {
+                        LabeledContent("Repeat", value: repeating.label)
+                    }
+                    if customRepeat || repeating.needsEditor {
+                        CustomRepeat(session: session, task: task, repeating: repeating)
+                    }
+                    if task.recurrenceType != nil {
                         Menu {
-                            ForEach(When.repeatChoices, id: \.label) { choice in
-                                Button(choice.label) { customRepeat = false; session.setRepeat(task.id, choice) }
-                            }
-                            Button("Custom…") {
-                                customRepeat = true
-                                let started = repeating.started(due: task.dueDate, today: Store.localDate())
-                                if started != repeating { session.setRepeat(task.id, started) }
-                            }
+                            Button(When.countsFromLabel(completed: false)) { session.setRepeatFrom(task.id, completed: false) }
+                            Button(When.countsFromLabel(completed: true)) { session.setRepeatFrom(task.id, completed: true) }
                         } label: {
-                            LabeledContent("Repeat", value: repeating.label)
-                        }
-                        if customRepeat || repeating.needsEditor {
-                            CustomRepeat(session: session, task: task, repeating: repeating)
-                        }
-                        if task.recurrenceType != nil {
-                            Menu {
-                                Button(When.countsFromLabel(completed: false)) { session.setRepeatFrom(task.id, completed: false) }
-                                Button(When.countsFromLabel(completed: true)) { session.setRepeatFrom(task.id, completed: true) }
-                            } label: {
-                                LabeledContent(When.countsFrom, value: When.countsFromLabel(completed: task.repeatsFromCompletion))
-                            }
+                            LabeledContent(When.countsFrom, value: When.countsFromLabel(completed: task.repeatsFromCompletion))
                         }
                     }
-                    .themedRow(session)
                 }
+                .themedRow(session)
             }
             .settingsPage(session)
             .navigationTitle("When")

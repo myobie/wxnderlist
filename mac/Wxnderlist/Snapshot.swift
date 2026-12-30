@@ -333,7 +333,7 @@ enum Snapshot {
                 case "snooze":
                     // As its notification's button ("Milk=snooze-1-hour").
                     let of = arg.split(separator: "=").map(String.init)
-                    if of.count == 2, let snooze = Snooze(rawValue: of[1]), let t = task(of[0]), let r = (try? model.store.reminder(forTask: t.id)) ?? nil {
+                    if of.count == 2, let snooze = Snooze(rawValue: of[1]), let t = (try? model.store.fetchAll(TaskRecord.self))?.first(where: { $0.title == of[0] }), let r = (try? model.store.reminder(forTask: t.id)) ?? nil {
                         Notifications.shared.snooze(r.id, snooze)
                     }
                 case "whenRepeat":

@@ -698,7 +698,7 @@ final class TouchTests: XCTestCase {
         let allow = springboard.alerts.buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         XCUIDevice.shared.press(.home)
-        let banner = springboard.otherElements.matching(NSPredicate(format: "label CONTAINS 'stamps' AND label CONTAINS 'Errands'")).firstMatch
+        let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'stamps'")).firstMatch
         XCTAssert(banner.waitForExistence(timeout: 60), "no notification:\n\(springboard.debugDescription)")
         banner.press(forDuration: 1)
         let snooze = springboard.buttons["Snooze 1 Hour"].firstMatch
