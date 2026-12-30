@@ -228,16 +228,22 @@ import Testing
         #expect(own.model.openChat == nil)
     }
 
-    @Test func aDoubleClickOnThePeopleIsntAClick() {
-        let people = PeopleStack(TaskListViewController.headerStack)
-        var clicks = 0, doubles = 0
-        people.onClick = { clicks += 1 }
-        people.clicked(count: 2)
-        #expect(clicks == 1)
+    /// The first click opens the chat at once, and the people move aside for it: the second counts wherever it lands.
+    @Test func aDoubleClickOnThePeopleIsOneWhereverTheSecondLands() async throws {
+        let people = tasks.people, window = try #require(controller.window)
+        func click(_ count: Int, in window: NSWindow) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1))
+        }
+        var doubles = 0
         people.onDoubleClick = { doubles += 1 }
-        people.clicked(count: 1)
-        people.clicked(count: 2)
-        #expect(clicks == 2 && doubles == 1)
+        let was = people.convert(people.bounds, to: nil)
+        people.clicked()
+        await turn()
+        #expect(model.chatOpen && doubles == 0)
+        #expect(!people.convert(people.bounds, to: nil).intersects(was), "the people stayed under the pointer")
+        #expect(people.takes(try click(2, in: window)) && doubles == 1)
+        // A click somewhere else is that thing's own.
+        #expect(!people.takes(try click(1, in: window)) && doubles == 1)
     }
 
     @Test func aLinkedToDoOpensAndBackReturnsToTheChat() async throws {

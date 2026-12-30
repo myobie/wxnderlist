@@ -70,6 +70,8 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
         window.contentViewController = detail
         window.setContentSize(NSSize(width: 420, height: 640))
         window.contentMinSize = NSSize(width: 320, height: 320)
+        // You can write at once.
+        window.initialFirstResponder = detail.chat.field
         window.center()
         window.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .storeDidChange, object: model)

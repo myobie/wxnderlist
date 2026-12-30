@@ -407,7 +407,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         peopleRim.wantsLayer = true
         peopleRim.layer?.cornerRadius = AvatarStack.openCapsule / 2
         peopleRim.isHidden = true
-        peopleRim.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(peopleClicked)))
+        peopleRim.addGestureRecognizer(NSClickGestureRecognizer(target: people, action: #selector(PeopleStack.clicked)))
         people.wantsLayer = true
 
         filterBar.spacing = PillButton.gap
