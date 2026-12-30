@@ -160,6 +160,7 @@ With several lists open (`/app/lists/<id>?beside=<id>,today`), `AppLive` is the 
 | `Wx.MCP.Settings` | `lib/wx/mcp/settings.ex` | The `settings` and `update_settings` tools: your own settings, for a connection acting as you only ([mcp-oauth.md](../mcp-oauth.md)) |
 | `Wx.MCP.Apps` | `lib/wx/mcp/apps.ex`, `priv/mcp/app.html` | MCP Apps: the list, to-do and work queue views drawn in the chat, for clients that say they draw them ([mcp-apps.md](../mcp-apps.md)) |
 | `Wx.Agents`, `Wx.AgentWork`, `Wx.AgentSignIn` | `lib/wx/agents.ex`, `agent_work.ex`, `agent_sign_in.ex` | Agent users you own; their work queue and claims; `wx login --agent` ([your-claude.md](../your-claude.md)) |
+| `Wx.ChatPane`, `Wx.ListChat`, `Wx.LinkedText` | `lib/wx/chat_pane.ex`, `list_chat.ex`, `linked_text.ex` | What the web shows of a list's chat: open, and beside the list's people while it's closed; the rules WxCore has too (`fixtures/list_chat.json`); to-dos' titles in place of their addresses |
 | `Wx.ChatWork` | `lib/wx/chat_work.ex` | Messages in lists' chats that mention an agent: waiting, picked up, answered |
 | `Wx.InviteLinks` | `lib/wx/invite_links.ex` | Invite links for lists and folders; also defines `Wx.InviteLink` |
 | `Wx.History` | `lib/wx/history.ex` | Snapshots after each write, diffs, restore (for people, not sync) |
@@ -188,6 +189,7 @@ With several lists open (`/app/lists/<id>?beside=<id>,today`), `AppLive` is the 
 
 | Module | File | Owns |
 |---|---|---|
+| `WxWeb.ChatView` | `lib/wx_web/live/chat_view.ex`, `assets/js/chat.js` | Draws a list's chat, and what shows of it while it's closed; its events are `AppLive`'s |
 | `WxWeb.Endpoint`, `WxWeb.Router` | `lib/wx_web/endpoint.ex`, `router.ex` | Sockets (`/socket`, `/live`), plugs, routes |
 | `WxWeb.Auth` | `lib/wx_web/auth.ex` | Browser session (a device token), `fetch_user`, `on_mount :require_user`; also `SessionController`, `SessionHTML`, `JoinController` |
 | `WxWeb.ApiController`, `WxWeb.Plugs.BearerAuth` | `lib/wx_web/controllers/api_controller.ex` | HTTP door to the router, sign-in JSON endpoints |

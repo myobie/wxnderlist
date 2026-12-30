@@ -799,7 +799,7 @@ defmodule WxWeb.DetailPageTest do
       # What shows is the text without its marks, new lines and all (the paragraph keeps white space).
       # What shows is the text without its marks, new lines and all (the paragraph keeps white
       # space). The component's own HTML: the test's DOM drops text that's only spaces.
-      html = %{text: text, __changed__: nil} |> WxWeb.AppLive.comment_text() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
+      html = %{spans: Wx.LinkedText.spans(text, %{}), __changed__: nil} |> WxWeb.AppLive.comment_text() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
       shown = html |> String.replace(~r/<[^>]+>/, "") |> String.replace("&lt;", "<") |> String.replace("&gt;", ">")
       assert shown == Wx.CommentText.plain(text)
       assert shown == "Read https://example.com/a_(b). and the spec <b>x</b> y*z\nthen snake_case"
