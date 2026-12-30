@@ -1833,7 +1833,7 @@ final class TaskTableView: NSTableView {
         click(row: clicked, afterSelecting: true)
     }
 
-    /// What a plain click does (the mouse, and mac-check): empty space deselects;
+    /// What a plain click does (the mouse, and mac-check): empty space deselects (and closes the chat);
     /// the only selected row deselects once no second click follows (a
     /// double-click opens it); another row is selected.
     func click(row clicked: Int, afterSelecting: Bool = false) {
@@ -1844,6 +1844,8 @@ final class TaskTableView: NSTableView {
             deselectAll(nil)
             // Nor in a list beside this one.
             for page in model?.pages ?? [] where page !== model { page.selectedTaskIDs = [] }
+            // An open chat closes, as a to-do's details do.
+            for page in model?.pages ?? [] { page.chatOpen = false }
             return
         }
         guard afterSelecting || selectedRowIndexes == IndexSet(integer: clicked) else {
@@ -2747,7 +2749,7 @@ extension TaskListViewController {
 
 
 extension TaskListViewController {
-    /// Clicks on the pane's background (not a row, a field or a button) deselect.
+    /// Clicks on the pane's background (not a row, a field or a button) deselect, or close the chat.
     @objc func clickedMargin(_ gesture: NSClickGestureRecognizer) {
         clicked(at: gesture.location(in: view))
     }
@@ -2756,7 +2758,7 @@ extension TaskListViewController {
     func clicked(at point: NSPoint) {
         guard let hit = view.hitTest(view.superview.map { view.convert(point, to: $0) } ?? point) else { return }
         let empty = hit === view || hit === background || hit is NSClipView || hit is NSScrollView
-        if empty, !model.selectedTaskIDs.isEmpty {
+        if empty, !model.selectedTaskIDs.isEmpty || model.pages.contains(where: \.chatOpen) {
             table.click(row: -1)
         }
     }

@@ -171,6 +171,31 @@ import Testing
         #expect(model.selection == .list(list) && model.openChat == list && detail.showsChat)
     }
 
+    /// As a to-do's details do: from below the rows, from beside them, and from a list beside it.
+    @Test func aClickOnEmptySpaceClosesIt() async throws {
+        _ = try await model.engine.createTask(listID: list, title: "Pack the tent")
+        model.chatOpen = true
+        await turn()
+        tasks.table.click(row: -1)
+        await turn()
+        #expect(!model.chatOpen && !model.showsDetail)
+        model.chatOpen = true
+        await turn()
+        tasks.view.layoutSubtreeIfNeeded()
+        let row = tasks.view.convert(tasks.table.rect(ofRow: 0), from: tasks.table)
+        tasks.clicked(at: NSPoint(x: max(2, row.minX - 8), y: row.midY))
+        await turn()
+        #expect(!model.chatOpen && !model.showsDetail)
+        model.toggleBeside(.list(home))
+        await turn()
+        let beside = try #require(model.beside.first)
+        beside.chatOpen = true
+        await turn()
+        tasks.table.click(row: -1)
+        await turn()
+        #expect(!beside.chatOpen && !beside.showsDetail)
+    }
+
     @Test func aLinkedToDoOpensAndBackReturnsToTheChat() async throws {
         let pack = try await model.engine.createTask(listID: list, title: "Pack the tent").id
         try says("claude", "I added [Pack the tent](wx://task/\(pack)).")
