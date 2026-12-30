@@ -322,6 +322,16 @@ struct ChatPaneTests {
         #expect(ChatScroll(end: 1000, bottom: 980, height: 600).isAtEnd && !ChatScroll(end: 1000, bottom: 940, height: 600).isAtEnd)
     }
 
+    /// The keyboard or a new message takes a chat from its end; scrolling from there is somebody's own doing.
+    @Test func whatTakesAChatFromItsEnd() {
+        let end = ChatScroll(end: 1000, bottom: 1000, height: 600)
+        #expect(ChatScroll(end: 1000, bottom: 700, height: 300).leftItsEnd(since: end), "the keyboard")
+        #expect(ChatScroll(end: 1080, bottom: 1000, height: 600).leftItsEnd(since: end), "a new message")
+        #expect(!ChatScroll(end: 1000, bottom: 800, height: 600).leftItsEnd(since: end), "scrolled up")
+        #expect(!ChatScroll(end: 1040, bottom: 700, height: 600).leftItsEnd(since: end), "scrolled to what's new, as more was laid out")
+        #expect(!ChatScroll(end: 1000, bottom: 500, height: 300).leftItsEnd(since: ChatScroll(end: 1000, bottom: 800, height: 600)), "it wasn't at its end")
+    }
+
     @Test func whoAndWhenAMessageWasWritten() {
         let now = Date(timeIntervalSince1970: 10_000)
         func message(_ author: String, owner: String?, edited: Bool) -> ChatPane.Message {
