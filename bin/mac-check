@@ -577,15 +577,15 @@ def completed_seed(name):
 
 
 def check_completed_pills_and_groups():
-    # Completed has the pills and Group by: its completed to-dos' tags, not grouped at first; six ways to
+    # Completed has the pills and Group by: its completed to-dos' tags, not grouped at first; seven ways to
     # group it; nothing in it is dragged to another group or within one; the grouping is kept, a pick isn't.
     email, titles = completed_seed("completed")
     home = tempfile.mkdtemp(prefix="wx-mac-check-completed-")
     show = "wait:1500; show:completed; wait:600; "
-    choices = ["None", "Date completed", "List", "Tag", "Person", "Agent"]
+    choices = ["None", "Date completed", "List", "Tag", "Starred", "Person", "Agent"]
     r = run_app("completed-plain", show, home, email)
     expect(r["filter_bar"]["pills"] == ["#garden", "#home"] and r["group_pill"]["pill"] == "Group by" and not r["group_pill"]["on"], f"Completed's pills: {r['filter_bar']} {r['group_pill']}")
-    expect(r["group_pill"]["choices"] == ["None ✓"] + choices[1:] and r["list_menu"][:7] == group_items(choices, "None"), f"its Group By: {r['group_pill']} {r['list_menu']}")
+    expect(r["group_pill"]["choices"] == ["None ✓"] + choices[1:] and r["list_menu"][:len(choices) + 1] == group_items(choices, "None"), f"its Group By: {r['group_pill']} {r['list_menu']}")
     expect(r["row_lines"] == titles, f"not grouped: {r['row_lines']}")
     r = run_app("completed-tag", show + "pressPill:tag:home; wait:300; add:Mop the floor; wait:800", home, email)
     expect(r["filter_bar"]["on"] == "#home" and r["row_lines"] == [t for t in titles if "#home" in t], f"#home picked: {r['filter_bar']} {r['row_lines']}")
@@ -1209,7 +1209,9 @@ def state_command_bar_here():
     # ⌘K commands on the selection: due tomorrow, star, move to another list, a theme.
     oracle("command-bar", lambda cli: f"{cli('list', 'add', 'Errands')}; wait:1500; add:Milk; add:Bread; wait:1500; "
            "select:Milk; wait:300; command:due tomorrow; wait:900; command:star; wait:900; "
-           "select:Bread; wait:300; command:move errands; wait:1200; command:theme everforest; wait:1500", "wait:800")
+           "select:Bread; wait:300; command:move errands; wait:1200; command:theme everforest; "
+           # The message that says where it went is gone after 6 seconds.
+           "sleep:7000", "wait:800")
 
 
 def state_presence_of_a_friend():

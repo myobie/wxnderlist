@@ -2573,7 +2573,7 @@ final class TouchTests: XCTestCase {
         wait(who, "Cancel assigned it")
 
         // An @ offers it too; Add writes its name where the @ was.
-        let comment = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Add a comment…'")).firstMatch
+        let comment = app.textViews["comment-text"].firstMatch
         wait(comment, "no comment box")
         comment.tap()
         comment.typeText("Hi @he")

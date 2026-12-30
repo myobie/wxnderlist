@@ -1319,8 +1319,8 @@ def reminders_ring():
 
 def reminder_snoozed():
     # As its notification's button does: another time to ring, its own kept, and the editor says so.
-    r = launch("snooze", route="task:water the ferns", actions="add:water the ferns; wait:800; remind:water the ferns; wait:1500; snooze:water the ferns=snooze-tomorrow; wait:1500")
-    found = sql(f"select r.snoozed_until > r.remind_at, r.remind_at < now() + interval '1 hour' from reminders r join tasks t on t.id = r.task_id join users u on u.id = r.user_id where u.email = '{ANN}' and t.title = 'water the ferns'")
+    r = launch("snooze", route="task:repot the fern", actions="add:repot the fern; wait:800; remind:repot the fern; wait:1500; snooze:repot the fern=snooze-tomorrow; wait:1500")
+    found = sql(f"select r.snoozed_until > r.remind_at, r.remind_at < now() + interval '1 hour' from reminders r join tasks t on t.id = r.task_id join users u on u.id = r.user_id where u.email = '{ANN}' and t.title = 'repot the fern'")
     expect(found == "t|t", f"the server has snoozed, its own time kept: {found!r}")
 
 

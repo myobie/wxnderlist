@@ -370,7 +370,7 @@ import Testing
             #expect(long.width <= ChatBubbles.maxWidth(chat: chat.bounds.width) && short.width < long.width)
             #expect(all[1].frame.minY - all[0].frame.maxY == 3 && all[2].frame.minY - all[1].frame.maxY == 18)
             #expect(short.height == 31 && long.height > 31)
-            if face == .beside { #expect(faced.avatar.frame.maxY == faced.bounds.maxY) } else { #expect(faced.avatar.frame.midY == 15.5) }
+            if face == .beside { #expect(faced.avatar.frame.maxY == faced.bounds.maxY) } else { #expect(abs(faced.avatar.frame.midY - 15.5) <= 0.5) /* (Whole points on a screen that isn't Retina.) */ }
         }
     }
 

@@ -1850,7 +1850,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-chat-head h2 { font-size: 22px; line-height: 28px; }
   .wx-app .wx-chat-add { position: relative; width: 32px; height: 32px; }
   .wx-app .wx-chat-add .icon-plus { width: 18px; height: 18px; }
-  .wx-app :is(.wx-chat-add, .wx-chat-people, .wx-present-chat, .wx-glance)::after { content: ""; position: absolute; inset: -6px 0; }
+  .wx-app :is(.wx-chat-add, .wx-chat-people, .wx-present-chat, .wx-glance)::after { content: ""; position: absolute; inset: -6px min(0px, 50% - 22px); }
   .wx-app :is(.wx-chat-people, .wx-present-chat, .wx-glance) { position: relative; }
   .wx-app .wx-chat-empty h3 { font-size: 17px; line-height: 22px; margin-bottom: -4px; }
   .wx-app .wx-chat-empty > p { font-size: 15px; line-height: 20px; }
