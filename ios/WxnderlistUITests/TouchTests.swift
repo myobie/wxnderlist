@@ -1124,6 +1124,70 @@ final class TouchTests: XCTestCase {
         }
     }
 
+    /// Writing a comment, holding one opens its menu, and what's half written stays.
+    @MainActor func testHoldingACommentWhileWritingOne() {
+        let app = launch(then: "comment:stamps=Two sheets please; comment:stamps=The post office shuts at six")
+        app.buttons["stamps"].firstMatch.tap()
+        let field = element(app, "comment-text"), keyboard = app.keyboards.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 10), "the to-do didn't open:\n\(app.debugDescription)")
+        field.tap()
+        XCTAssert(keyboard.waitForExistence(timeout: 5), "no keyboard")
+        field.typeText("Later")
+        let comment = app.scrollViews.staticTexts["Two sheets please"].firstMatch
+        for _ in 0..<6 where !(comment.exists && comment.frame.maxY < field.frame.minY - 40) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+            Thread.sleep(forTimeInterval: 0.7)
+        }
+        XCTAssert(keyboard.exists && comment.frame.maxY < field.frame.minY, "a drag didn't scroll the comments over the keyboard: \(comment.frame) \(field.frame)")
+        comment.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 1.2)
+        let edit = app.buttons["Edit"].firstMatch
+        let opened = edit.waitForExistence(timeout: 5)
+        Thread.sleep(forTimeInterval: 0.6)
+        keepPicture(app, "comment-held")
+        XCTAssert(opened, "holding it opened no menu:\n\(app.debugDescription)")
+        edit.tap()
+        let alert = app.alerts["Edit Comment"]
+        XCTAssert(alert.waitForExistence(timeout: 5), "Edit did nothing:\n\(app.debugDescription)")
+        alert.buttons["Cancel"].tap()
+        XCTAssert(alert.waitForNonExistence(timeout: 5), "Cancel left it open")
+        XCTAssert(((field.value as? String) ?? "").contains("Later"), "what was half written went")
+    }
+
+    /// Writing a comment, a tap on the page only puts the keyboard away: it doesn't write there, tick a box, open a
+    /// link or change the title. Not writing, the same taps do.
+    @MainActor func testTappingThePageWhileWritingAComment() {
+        let app = openPage("Before\\n[ ] Buy milk\\nhttps://example.com/stamps\\nAfter")
+        let field = element(app, "comment-text"), keyboard = app.keyboards.firstMatch, back = app.buttons["Back to Errands"].firstMatch
+        let box = subtaskBlock(app), title = element(app, "detail-title")
+        let places: [(String, XCUIElement, CGVector)] = [
+            ("the page's text", pageLine(app, "Before"), CGVector(dx: 20, dy: 0)), ("a subtask's box", box, CGVector(dx: 22, dy: 0)),
+            ("a subtask's words", pageLine(app, "Buy milk"), CGVector(dx: 30, dy: 0)), ("a link", pageLine(app, "https://example.com/stamps"), CGVector(dx: 60, dy: 0)),
+            ("the title", title, CGVector(dx: 30, dy: 0)), ("the to-do's box", title, CGVector(dx: 36 - title.frame.minX, dy: 0)),
+        ]
+        func tap(_ place: XCUIElement, _ at: CGVector) { place.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(at).tap() }
+        for (name, place, at) in places {
+            field.tap()
+            XCTAssert(keyboard.waitForExistence(timeout: 5), "\(name): no keyboard")
+            waitForStill(field)
+            XCTAssert(place.frame.midY < field.frame.minY && place.frame.midY > 50, "\(name) isn't above the field: \(place.frame)")
+            tap(place, at)
+            XCTAssert(keyboard.waitForNonExistence(timeout: 5), "a tap on \(name) left a keyboard up")
+            // (What else it did would show by now.)
+            Thread.sleep(forTimeInterval: 0.8)
+            XCTAssert(app.state == .runningForeground && back.exists && !keyboard.exists, "a tap on \(name) did something else too:\n\(app.debugDescription)")
+            XCTAssertEqual(box.value as? String, "unchecked", "a tap on \(name) ticked the subtask")
+        }
+        XCTAssertFalse(app.buttons["Reopen"].exists || app.buttons["Undo Complete"].exists, "a tap completed the to-do")
+        tap(box, places[1].2)
+        XCTAssert(box.waitForValue("checked"), "not writing, a tap on the box doesn't tick it: \(box.value ?? "")")
+        tap(places[3].1, places[3].2)
+        XCTAssert(app.wait(for: .runningBackground, timeout: 10), "not writing, a tap on the link doesn't open it")
+        app.activate()
+        XCTAssert(back.waitForExistence(timeout: 10), "the to-do isn't there after the link")
+        tap(pageLine(app, "Before"), places[0].2)
+        XCTAssert(keyboard.waitForExistence(timeout: 5), "not writing, a tap on the page doesn't write there")
+    }
+
     /// A completed to-do opens on a tap, as an open one does (the Completed heading, then its title).
     @MainActor func testTappingACompletedToDoOpensIt() {
         let app = launch(then: "complete:batteries")
