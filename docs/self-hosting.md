@@ -375,6 +375,7 @@ Put any of these in `.env`, then run `bin/self-host setup --yes`.
 | Signing in with OIDC (beta) | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` ([Signing in with OIDC](#signing-in-with-oidc)) | email codes and sign-in links |
 | Reports | `SUPPORT_EMAIL`: where reports of people and diagnostic reports go | they're only logged |
 | Importing from Microsoft To Do | `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`: an app you register with Microsoft (Entra ▸ App registrations), for any organization and personal accounts, with the delegated permission `Tasks.Read` and the web redirect address `https://wx.example.com/import/microsoft/callback` (your server's own) | the option isn't shown |
+| A chat for each list | `LIST_CHAT=on` ([features.md](features.md)) | lists have no chat; to-dos still have comments |
 | Other rate limits | `RATE_LIMITS` ([limits.md](limits.md#rate-limits)) | the defaults |
 | More names | `WX_OTHER_HOSTS`: other names clients use, comma-separated | sockets from other names are refused |
 
