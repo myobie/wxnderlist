@@ -684,8 +684,8 @@ def state_invite_link():
 
 
 def state_command_bar():
-    # ⌘K on the open to-do: due tomorrow, star, move to another list; then the server has it.
-    _, _, email = oracle("command", "task:Milk", "route:task:Milk; wait:1500; command:due tomorrow; wait:900; command:star; wait:900; command:move errands; wait:3000",
+    # ⌘K on the open to-do: due tomorrow, star, move to another list, and a tap on the message that says where it went (undo); then the server has it.
+    _, _, email = oracle("command", "task:Milk", "route:task:Milk; wait:1500; command:due tomorrow; wait:900; command:star; wait:900; command:move errands; wait:1500; undo; wait:1500",
                          setup=lambda cli: (cli("list", "add", "Errands"), cli("add", "Inbox", "Milk")))
     row = sql(f"select t.starred, t.due_date = DATE '{local_day(1)}', l.title from tasks t join lists l on l.id = t.list_id "
               f"join users u on u.id = t.created_by_id where u.email = '{email}' and t.title = 'Milk'")
