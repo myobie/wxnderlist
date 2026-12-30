@@ -725,8 +725,10 @@ struct Edit: AsyncParsableCommand {
     @Flag(inversion: .prefixedNo) var star: Bool?
     @Option(help: "Assignee: \"me\", an email (unambiguous, best for scripts and agents) or a name, of a member of the to-do's list, or \"none\".") var assign: String?
     @Option(help: "Repeat: day, week, month or year, optionally :N (week:2 = every two weeks), weekly on days (week:mon,thu or week:2:mon,thu), or \"none\".") var `repeat`: String?
+    @Option(help: "What a repeat counts from: \"due\" (its due date, the usual) or \"completion\" (the day it's completed).") var repeatFrom: String?
 
     func run() async throws {
+        if let repeatFrom, repeatFrom != "due", repeatFrom != "completion" { throw CLIError("--repeat-from takes due or completion") }
         var recurrence: When.Repeat? = nil
         if let rep = `repeat` {
             guard let parsed = When.Repeat.parse(rep) else {
@@ -741,12 +743,15 @@ struct Edit: AsyncParsableCommand {
         try await withSession(common) { s in
             try await s.sync(common)
             let t = try s.task(task)
-            if finalRecurrence?.type != nil, t.dueDate == nil, due == nil, !clearDue {
+            if repeatFrom != nil, clearDue || (recurrence.map { $0.type == nil } ?? (t.recurrenceType == nil)) {
+                throw CLIError("It doesn't repeat; give --repeat too")
+            }
+            if finalRecurrence?.type != nil, repeatFrom != "completion", t.dueDate == nil, due == nil, !clearDue {
                 print("Note: a repeating to-do counts from its due date; with none, the next one counts from today.")
             }
             var assignee: String?? = nil
             if let assign { assignee = .some(try await s.assignee(assign, inList: t.listID)) }
-            let (title, due, star) = (title, due, star)
+            let (title, due, star, from) = (title, due, star, repeatFrom)
             let finalAssignee = assignee
             try await s.engine.updateTask(t.id) { r in
                 if let title { r.title = title }
@@ -758,6 +763,8 @@ struct Edit: AsyncParsableCommand {
                     r.recurrenceInterval = finalRecurrence.interval
                     r.recurrenceDays = finalRecurrence.days
                 }
+                if let from { r.recurrenceFrom = from == "completion" ? TaskRecord.fromCompletion : nil }
+                if r.recurrenceType == nil { r.recurrenceFrom = nil }
             }
             if clearDue { try await s.engine.clearReminder(task: t.id) }
             try await s.sync(common)

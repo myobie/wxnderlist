@@ -74,7 +74,8 @@ defmodule Wx.Duplicate do
           "due_date" => t.due_date && Date.to_iso8601(t.due_date),
           "recurrence_type" => t.recurrence_type,
           "recurrence_interval" => t.recurrence_interval,
-          "recurrence_days" => t.recurrence_days
+          "recurrence_days" => t.recurrence_days,
+          "recurrence_from" => t.recurrence_from
         }, user))
     end
 

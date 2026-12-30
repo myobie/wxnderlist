@@ -63,6 +63,29 @@ defmodule Wx.WhenTest do
     end
   end
 
+  test "a repeating to-do's next due date, counted from its due date or from the day it's completed" do
+    for c <- @fixture["next_due"] do
+      task = %{due_date: date(c["due"]), recurrence_type: c["type"], recurrence_interval: c["interval"], recurrence_days: c["days"], recurrence_from: c["from"]}
+      assert Wx.Repeat.next_due(task, date(c["completed_on"])) == date(c["next"]), c["name"]
+    end
+  end
+
+  # Every kind of repeat, done on every day around two leap years: what must always hold.
+  test "counted from completion, the next one is after the day it was done, whatever it was due" do
+    repeats = for({type, n} <- [{"day", 1}, {"day", 45}, {"week", 1}, {"week", 3}, {"month", 1}, {"month", 11}, {"year", 1}], do: {type, n, nil}) ++ [{"week", 1, [1]}, {"week", 2, [3, 7]}, {"week", 1, [1, 2, 3, 4, 5, 6, 7]}]
+
+    for {type, n, days} <- repeats, done <- Date.range(~D[2027-12-20], ~D[2029-01-10]) do
+      repeat = %{recurrence_type: type, recurrence_interval: n, recurrence_days: days, recurrence_from: "completed", due_date: nil}
+      next = Wx.Repeat.next_due(repeat, done)
+      what = inspect({type, n, days, done, next})
+      assert Date.compare(next, done) == :gt, what
+      # When it was due doesn't matter; done on its due date, both ways agree.
+      for due <- [~D[2020-01-31], Date.add(done, 100)], do: assert(Wx.Repeat.next_due(%{repeat | due_date: due}, done) == next, what)
+      assert Wx.Repeat.next_due(%{repeat | due_date: done, recurrence_from: nil}, done) == next, what
+      if days, do: assert(Date.day_of_week(next) in days, what)
+    end
+  end
+
   test "relative reminders resolve in the named zone (DST gaps and repeats)" do
     for c <- @fixture["reminder_rules"] do
       at = ReminderRule.resolve(date(c["due"]), c["day_offset"], time(c["local_time"]), c["time_zone"])

@@ -351,7 +351,7 @@ extension SyncEngine {
     public func setDueDate(task taskID: String, _ day: String?) throws {
         try updateTask(taskID) {
             $0.dueDate = day
-            if day == nil { $0.recurrenceType = nil; $0.recurrenceInterval = nil; $0.recurrenceDays = nil }
+            if day == nil { $0.recurrenceType = nil; $0.recurrenceInterval = nil; $0.recurrenceDays = nil; $0.recurrenceFrom = nil }
         }
     }
 
@@ -366,13 +366,20 @@ extension SyncEngine {
             $0.recurrenceType = type
             $0.recurrenceInterval = interval
             $0.recurrenceDays = days?.isEmpty == false ? days : nil
+            if type == nil { $0.recurrenceFrom = nil }
             if let due { $0.dueDate = due }
         }
     }
 
+    /// What its repeat counts from: its due date, or the day it's completed. Nothing for a to-do that doesn't repeat.
+    public func setRepeatFrom(task taskID: String, completed: Bool) throws {
+        guard try self.task(taskID).recurrenceType != nil else { return }
+        try updateTask(taskID) { $0.recurrenceFrom = completed ? TaskRecord.fromCompletion : nil }
+    }
+
     /// Clear all: the shared due date and repeat, and my reminder (nobody else's).
     public func clearSchedule(task taskID: String) throws {
-        try updateTask(taskID) { $0.dueDate = nil; $0.recurrenceType = nil; $0.recurrenceInterval = nil; $0.recurrenceDays = nil }
+        try updateTask(taskID) { $0.dueDate = nil; $0.recurrenceType = nil; $0.recurrenceInterval = nil; $0.recurrenceDays = nil; $0.recurrenceFrom = nil }
         try clearReminder(task: taskID)
     }
 

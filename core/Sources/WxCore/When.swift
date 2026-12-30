@@ -246,6 +246,17 @@ public enum When {
         }
     }
 
+    /// The Remind me value for a to-do. On weekdays, or counted from the day it's completed, the reminder's
+    /// weekday changes from one to-do to the next: none is named.
+    public static func summary(_ s: Summary, task: TaskRecord, today: String) -> String {
+        summary(s, due: task.dueDate, recurrenceType: task.repeatsFromCompletion ? nil : task.recurrenceType,
+                recurrenceInterval: task.recurrenceInterval, recurrenceDays: task.recurrenceDays, today: today)
+    }
+
+    /// What a repeat counts from, as the When editors say it: the row, and its two choices (the usual first).
+    public static let countsFrom = "Counts from"
+    public static func countsFromLabel(completed: Bool) -> String { completed ? "Completion date" : "Due date" }
+
     /// "New York time · 00:00 in Berlin" when the reminder was set in another zone than `here`.
     public static func zoneNote(_ r: ReminderRecord, here: TimeZone) -> String? {
         guard let id = r.timeZone, let set = TimeZone(identifier: id), set.identifier != here.identifier,

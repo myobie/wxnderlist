@@ -78,6 +78,11 @@ defmodule WxWeb.MCPTest do
     # Weekly on days, and a plain repeat after it takes the days off.
     {false, %{"updated" => updated}} = tool(conn, token, "update_task", %{task: added["id"], repeat: "week:mon,thu"})
     assert updated["repeats"] == "every 1 week on Mon, Thu"
+    {false, %{"updated" => updated}} = tool(conn, token, "update_task", %{task: added["id"], repeat_from: "completion"})
+    assert updated["repeats"] == "every 1 week on Mon, Thu from completion"
+    assert {true, "repeat_from must be due or completion" <> _} = tool(conn, token, "update_task", %{task: added["id"], repeat_from: "creation"})
+    {false, %{"updated" => updated}} = tool(conn, token, "update_task", %{task: added["id"], repeat_from: "due"})
+    assert updated["repeats"] == "every 1 week on Mon, Thu"
     {false, %{"updated" => updated}} = tool(conn, token, "update_task", %{task: added["id"], repeat: "week:2"})
     assert updated["repeats"] == "every 2 week"
     for bad <- ["week:abc", "week:0", "week:1:2", "month:mon", "often", 3] do

@@ -333,6 +333,12 @@ enum Snapshot {
                 case "whenRepeat":
                     // Picks in Repeat to-do's menu in the open When popover ("week:2", "" for Never).
                     (DueDatePopover.shown?.contentViewController as? DueDatePopover)?.pickRepeat(value: arg)
+                case "whenFrom":
+                    // Picks in Counts from's menu under it ("due" or "completion").
+                    if let due = DueDatePopover.shown?.contentViewController as? DueDatePopover {
+                        due.fromMenu.selectItem(at: arg == "completion" ? 2 : 1)   // after the pull-down's title
+                        due.pickFrom(due.fromMenu)
+                    }
                 case "openCommand":
                     // ⌘K and type, without running anything.
                     CommandBarPanel.toggle(controller)
@@ -2370,7 +2376,8 @@ extension Snapshot {
         }
         return ["open": true, "custom": custom, "width": due.view.frame.width, "height": due.view.frame.height,
                 "due_days": days.filter(\.isDue).map(\.day), "today_days": days.filter(\.isToday).map(\.day),
-                "days": days.count, "repeat": due.repeatValue, "remind": due.remindRow.value]
+                "days": days.count, "repeat": due.repeatValue,
+                "counts_from": due.fromLine.isHidden ? "" : due.fromMenu.accessibilityValue() as? String ?? "", "remind": due.remindRow.value]
     }
 }
 #endif

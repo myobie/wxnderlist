@@ -936,6 +936,22 @@ defmodule WxWeb.DetailPageTest do
       assert has_element?(view, "#when-repeat-result", "Every week on Mon, Thu")
     end
 
+    test "When: a repeat counts from its due date, or the day it's completed", %{conn: conn, task: task, path: path} do
+      {:ok, view, _} = live(conn, path)
+      refute has_element?(view, "#when-repeat-from")
+      view |> form("#when-repeat", %{"repeat" => "week:1"}) |> render_change()
+      assert has_element?(view, "#when-repeat-from option[value=due][selected]", "Due date")
+      view |> form("#when-repeat-from", %{"from" => "completed"}) |> render_change()
+      assert Repo.get!(Wx.Task, task.id).recurrence_from == "completed"
+      assert has_element?(view, "#when-repeat-from option[value=completed][selected]", "Completion date")
+      # Another repeat keeps it; Never takes it, and the line, away.
+      view |> form("#when-repeat", %{"repeat" => "month:1"}) |> render_change()
+      assert has_element?(view, "#when-repeat-from option[value=completed][selected]")
+      view |> form("#when-repeat", %{"repeat" => ""}) |> render_change()
+      refute has_element?(view, "#when-repeat-from")
+      assert Repo.get!(Wx.Task, task.id).recurrence_from == nil
+    end
+
     test "When: Remind me's switch, its day menu and time field", %{conn: conn, ann: ann, task: task, path: path} do
       due = Date.add(Date.utc_today(), 10)
       api!(ann, "PUT", "tasks/#{task.id}", %{"revision" => Repo.get!(Wx.Task, task.id).revision, "due_date" => Date.to_iso8601(due)})

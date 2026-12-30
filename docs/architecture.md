@@ -197,6 +197,7 @@ Enforced in the database (trigger) and in permission tests: a list with `shared_
 | `due_date` | Date only. |
 | `recurrence_type`, `recurrence_interval` | day / week / month / year, every N. |
 | `recurrence_days` | A weekly repeat's weekdays (1 Monday … 7 Sunday), or null for the due date's day. Only with `week`: another repeat, or none, drops them. The next to-do is due on the next of them after the due date in its week, else the first of them N weeks on. |
+| `recurrence_from` | What it counts from: null for its due date, `completed` for the day it's completed. Only with a repeat. |
 | `completed`, `completed_at`, `completed_by_id` | |
 | `next_occurrence_id` | Set by the server when completing a repeating task creates the next one. |
 | `assignee_id`, `assigned_by_id`, `assigned_at` | Shared lists only. |
@@ -624,7 +625,8 @@ On a row, someone else having the to-do open is a capsule in the checkbox's colo
 
 The server creates the next occurrence.
 
-- When a write sets `completed = true` on a task with a recurrence, the same transaction creates the next task (server-generated UUIDv7, next due date, same title, list, star, assignee, recurrence; the page's writing copied: its text blocks and dividers, as a new page, not the rows it places) and stores its id in the completed task's `next_occurrence_id`.
+- When a write sets `completed = true` on a task with a recurrence, the same transaction creates the next task (server-generated UUIDv7, next due date, same title, list, star, assignee, recurrence and what it counts from; the page's writing copied: its text blocks and dividers, as a new page, not the rows it places) and stores its id in the completed task's `next_occurrence_id`.
+- The next due date counts from the to-do's due date, however late or early it was done, or, with `recurrence_from` = `completed` (or no due date), from the day it's completed: today in the time zone of whoever completes it, when the write arrives. `fixtures/when.json` (`next_due`) has the cases.
 - If `next_occurrence_id` is already set, nothing new is created, so complete → uncomplete → complete makes one occurrence, not two.
 - Clients see the new task through the normal push and walk. Completing offline means the next occurrence appears after the next sync.
 

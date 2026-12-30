@@ -54,7 +54,7 @@ Attached files are stored by [Garage](https://garagehq.deuxfleurs.fr) (`brew ins
 `make install-wx` puts `wx` from this checkout in `~/.local/bin` (add `PREFIX=/usr/local/bin` for another place). `wx --help` lists every command. Each command signs in as a profile (`-p`), syncs, acts, and syncs again (`--no-sync` skips that).
 
 - **Lists and folders:** `lists`, `list add|rename|move|rm`, `folders`, `folder …`, `order`, `sort`, `reorder`
-- **To-dos:** `add` reads quick-add text ("call mom tomorrow at 5pm #family", "pay rent every month on the 1st *"; `--literal` turns that off). Also `edit` (`--due`, `--star`, `--assign`, `--repeat week:2` or `week:mon,thu`), and `complete`, `move` and `rm`, which take several to-dos. `undo` brings back the last deleted to-do.
+- **To-dos:** `add` reads quick-add text ("call mom tomorrow at 5pm #family", "pay rent every month on the 1st *"; `--literal` turns that off). Also `edit` (`--due`, `--star`, `--assign`, `--repeat week:2` or `week:mon,thu`, `--repeat-from completion`), and `complete`, `move` and `rm`, which take several to-dos. `undo` brings back the last deleted to-do.
 - **Details:** `task`, `page show|write|edit|rm` (a to-do's writing; edits merge), `comment`, `chat` (a list's chat, on a server with `LIST_CHAT=on`), `activity`, `conversations`, `attach`, `files`, `download`
 - **Smart lists and settings:** `today`, `tomorrow`, `starred`, `assigned`, `all`, `completed`, `settings`, `set`, `badge`
 - **Sharing:** `share`, `invites`, `accept`, `leave`, `members`, `role`, `remove`, `me`

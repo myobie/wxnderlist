@@ -502,6 +502,10 @@ struct Harness {
                     let type = pick(["day", "week", "month", "year"])!
                     log("\(device.name) makes \(task.title) repeat every \(type)")
                     try await engine.updateTask(task.id) { $0.recurrenceType = type; $0.recurrenceInterval = 1 }
+                    // Half of them counted from the day they're completed, sometimes changed back.
+                    let completed = Bool.random(using: &rng)
+                    log("\(device.name) counts \(task.title) from its \(completed ? "completion" : "due date")")
+                    try await engine.setRepeatFrom(task: task.id, completed: completed)
                 }
             case 142..<144:
                 if let task = pick(tasks) {

@@ -2946,8 +2946,7 @@ struct RemindMe: View {
             }
             Button("Pick a Day and Time…") { at = Date().addingTimeInterval(3600); picking = true }
         } label: {
-            LabeledContent("Remind Me", value: When.summary(current, due: task.dueDate, recurrenceType: task.recurrenceType,
-                                                             recurrenceInterval: task.recurrenceInterval, today: today))
+            LabeledContent("Remind Me", value: When.summary(current, task: task, today: today))
         }
         if picking {
             DatePicker("Remind me at", selection: $at, displayedComponents: [.date, .hourAndMinute])
@@ -3092,6 +3091,14 @@ struct WhenSheet: View {
                         }
                         if customRepeat || repeating.needsEditor {
                             CustomRepeat(session: session, task: task, repeating: repeating)
+                        }
+                        if task.recurrenceType != nil {
+                            Menu {
+                                Button(When.countsFromLabel(completed: false)) { session.setRepeatFrom(task.id, completed: false) }
+                                Button(When.countsFromLabel(completed: true)) { session.setRepeatFrom(task.id, completed: true) }
+                            } label: {
+                                LabeledContent(When.countsFrom, value: When.countsFromLabel(completed: task.repeatsFromCompletion))
+                            }
                         }
                     }
                     .themedRow(session)

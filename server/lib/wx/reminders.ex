@@ -131,6 +131,16 @@ defmodule Wx.Repeat do
   defp step(%Date{} = date, "year", n), do: Date.shift(date, year: n)
 
   @doc """
+  When a repeating to-do completed on `completed_on` (the completer's day) is next due
+  (fixtures/when.json next_due). It counts from its due date, however late or early it was done; with
+  none, or with `recurrence_from` "completed", from the day it was completed.
+  """
+  def next_due(%{recurrence_type: type} = task, %Date{} = completed_on) do
+    from = if task.recurrence_from == "completed", do: completed_on, else: task.due_date || completed_on
+    next_date(from, type, task.recurrence_interval || 1, task.recurrence_days)
+  end
+
+  @doc """
   Creates the next occurrence if `task` was just completed and repeats.
   Returns `{shared_rows, reminder_rows}`: the new to-do (and its page) for
   everyone on the list, and the reminders carried to it, each private to its
@@ -142,8 +152,8 @@ defmodule Wx.Repeat do
 
   def maybe_create_next(%Task{completed: true, recurrence_type: type, next_occurrence_id: nil} = task, user, reminders, members)
       when is_binary(type) do
-    # Undated: from the completer's today, in their time zone.
-    from = task.due_date || elem(Wx.Web.today(user), 0)
+    # The completer's today, in their time zone.
+    {today, _zone} = Wx.Web.today(user)
     next_id = Wx.UUIDv7.generate()
 
     next =
@@ -153,10 +163,11 @@ defmodule Wx.Repeat do
         title: task.title,
         position: task.position,
         starred: task.starred,
-        due_date: next_date(from, type, task.recurrence_interval || 1, task.recurrence_days),
+        due_date: next_due(task, today),
         recurrence_type: type,
         recurrence_interval: task.recurrence_interval,
         recurrence_days: task.recurrence_days,
+        recurrence_from: task.recurrence_from,
         assignee_id: task.assignee_id,
         assigned_by_id: task.assigned_by_id,
         assigned_at: task.assigned_at,
@@ -165,13 +176,13 @@ defmodule Wx.Repeat do
 
     Repo.update_all(where(Task, id: ^task.id), set: [next_occurrence_id: next_id])
 
-    {[next | copy_writing(task, next_id, user)], carry_reminders(reminders, members, next, Date.diff(next.due_date, from))}
+    {[next | copy_writing(task, next_id, user)], carry_reminders(reminders, members, next, Date.diff(next.due_date, task.due_date || today))}
   end
 
   def maybe_create_next(_task, _user, _reminders, _members), do: {[], []}
 
   # Each owner's reminder, onto the next to-do: a relative one from its due
-  # date, a fixed one advanced by the interval. One whose time has already
+  # date, a fixed one advanced by the interval (or as many days as the due date moved). One whose time has already
   # passed (the to-do was completed late) is kept for the occurrences after
   # it, but not delivered.
   defp carry_reminders(reminders, members, next, moved) do
@@ -180,8 +191,8 @@ defmodule Wx.Repeat do
     for %Wx.Reminder{deleted_at: nil} = r <- reminders, r.user_id in members do
       fallback = Wx.Web.time_zone(Repo.get!(Wx.User, r.user_id))
       attrs =
-        if next.recurrence_days,
-          # On weekdays the gap between to-dos changes, so a fixed reminder moves as the due date did.
+        if next.recurrence_days || next.recurrence_from,
+          # On weekdays, or counted from the day it's completed, the gap between to-dos changes, so a fixed reminder moves as the due date did.
           do: Wx.ReminderRule.carry(r, next.due_date, "day", moved, fallback),
           else: Wx.ReminderRule.carry(r, next.due_date, next.recurrence_type, next.recurrence_interval, fallback)
       row = Repo.insert!(struct(Wx.Reminder, Map.merge(attrs, %{id: Wx.UUIDv7.generate(), user_id: r.user_id, task_id: next.id})))

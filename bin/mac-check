@@ -2308,6 +2308,11 @@ def check_due_month_grid():
     # Repeat to-do is a menu at the row's right: picking Every 2 weeks saves it.
     r, _ = launch("due-repeat", "add:Plan the trip; wait:600; select:Plan the trip; wait:400; openDue; wait:500; pickDueDay:+1; wait:900; whenRepeat:week:2; wait:900")
     expect(r["due_popover"]["repeat"] == "Every 2 weeks", f"the Repeat menu didn't save Every 2 weeks: {r['due_popover']}")
+    # Under it, what it counts from: the due date until the day it's completed is picked.
+    expect(r["due_popover"]["counts_from"] == "Due date" and due["counts_from"] == "", f"Counts from: {r['due_popover']}, before {due}")
+    r, _ = launch("due-counts-from", "add:Plan the trip; wait:600; select:Plan the trip; wait:400; openDue; wait:500; pickDueDay:+1; wait:900; whenRepeat:week:2; wait:900; whenFrom:completion; wait:900",
+                  env={"WX_SNAPSHOT_WINDOW": "due"})
+    expect(r["due_popover"]["counts_from"] == "Completion date" and r["due_popover"]["repeat"] == "Every 2 weeks", f"Counts from wasn't saved: {r['due_popover']}")
     # Custom…'s editor (design feedback, Dec 24): "Every" whole, the unit a borderless menu like Repeat's,
     # the weekday circles from the labels' column to inside the card's right, as far in as the unit menu.
     r, _ = launch("due-custom-repeat", "add:Plan the trip; wait:600; select:Plan the trip; wait:400; openDue; wait:500; pickDueDay:+1; wait:900; whenRepeat:custom; wait:900",

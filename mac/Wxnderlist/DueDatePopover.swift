@@ -95,6 +95,11 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
     private(set) var dayButtons: [NSButton] = []
     let daysLine = NSStackView()
     let repeatResult = NSTextField(labelWithString: "")
+    /// What a repeat counts from (its due date, or the day it's completed): a menu as Repeat's, shown once it repeats.
+    private let fromLabel = NSTextField(labelWithString: When.countsFrom)
+    let fromMenu = NSPopUpButton(frame: .zero, pullsDown: true)
+    private let fromRule = NSBox()
+    private(set) var fromLine: NSStackView!
 
     /// The calendar Custom…'s day button opens.
     private(set) var dayPopover: NSPopover?
@@ -321,10 +326,18 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
         repeatEditor.alignment = .leading
         repeatEditor.spacing = 0
         for v in [everyLine, daysLine, resultLine] as [NSView] { v.widthAnchor.constraint(equalTo: repeatEditor.widthAnchor).isActive = true }
-        let repeatStack = NSStackView(views: [repeatLine, repeatEditor])
+        fromMenu.isBordered = false
+        (fromMenu.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+        fromMenu.target = self
+        fromMenu.action = #selector(pickFrom(_:))
+        fromMenu.setAccessibilityLabel(When.countsFrom)
+        fromMenu.setContentHuggingPriority(.required, for: .horizontal)
+        fromLine = line([fromLabel, NSView(), fromMenu], rule: fromRule)
+        fromLine.edgeInsets.right = 6 // its value ends where Repeat's does
+        let repeatStack = NSStackView(views: [repeatLine, repeatEditor, fromLine])
         repeatStack.orientation = .vertical
         repeatStack.spacing = 0
-        for v in [repeatLine, repeatEditor] as [NSView] { v.widthAnchor.constraint(equalTo: repeatStack.widthAnchor).isActive = true }
+        for v in [repeatLine, repeatEditor, fromLine] as [NSView] { v.widthAnchor.constraint(equalTo: repeatStack.widthAnchor).isActive = true }
         repeatCard.embed(repeatStack)
 
         let stack = NSStackView()
@@ -427,7 +440,7 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
         for b in [previous, next] { b.contentTintColor = palette.fgPrimary }
 
         // Remind Me: the switch; on, the day line and the time line.
-        remindRow.paint(value: When.summary(summary, due: due, recurrenceType: task.recurrenceType, recurrenceInterval: task.recurrenceInterval, recurrenceDays: task.recurrenceDays, today: today),
+        remindRow.paint(value: When.summary(summary, task: task, today: today),
                         set: reminder != nil, palette: palette)
         remindEditor.isHidden = reminder == nil
         let time: String = switch summary {
@@ -559,6 +572,19 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
         }
         repeatResult.stringValue = rep.label
         repeatResult.textColor = palette.fgSecondary
+        // What it counts from.
+        fromLine.isHidden = task.recurrenceType == nil
+        fromLabel.attributedStringValue = NSAttributedString(string: fromLabel.stringValue, attributes: [.font: body, .foregroundColor: palette.fgPrimary, .kern: -0.21])
+        fromMenu.removeAllItems()
+        fromMenu.addItem(withTitle: "")
+        for completed in [false, true] {
+            fromMenu.addItem(withTitle: When.countsFromLabel(completed: completed))
+            fromMenu.lastItem?.representedObject = completed
+            fromMenu.lastItem?.state = completed == task.repeatsFromCompletion ? .on : .off
+        }
+        let from = When.countsFromLabel(completed: task.repeatsFromCompletion)
+        fromMenu.item(at: 0)?.attributedTitle = Self.menuTitle(from, color: palette.fgSecondary, font: body)
+        fromMenu.setAccessibilityValue(from)
 
         // The popover grows and shrinks with Remind Me and the month's weeks.
         stack.layoutSubtreeIfNeeded()
@@ -641,6 +667,12 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
     func setRepeat(_ r: When.Repeat) {
         let id = taskID, today = today
         edit { try await $0.setRepeat(task: id, r.type, r.interval, days: r.days, today: today) }
+    }
+
+    @objc func pickFrom(_ sender: NSPopUpButton) {
+        guard let completed = sender.selectedItem?.representedObject as? Bool else { return }
+        let id = taskID
+        edit { try await $0.setRepeatFrom(task: id, completed: completed) }
     }
 
     @objc func pickEvery(_ sender: NSControl) {

@@ -203,6 +203,18 @@ public final class Store: Sendable {
         }
         registerListChatMigration(&migrator)
         registerChatWorkMigration(&migrator)
+        migrator.registerMigration("v33 repeat from") { db in
+            try db.alter(table: "tasks") { t in t.add(column: "recurrence_from", .text) }
+            // As v30: another device may have set it already, and this one stored the row without it at the
+            // same revision. Unconfirm repeating to-dos and the path to their lists, so the next walk fetches them.
+            let lists = "SELECT DISTINCT list_id FROM tasks WHERE recurrence_type IS NOT NULL"
+            try db.execute(sql: "UPDATE bases SET json = json_set(json, '$.revision', -1) WHERE entity_type = 'task' AND entity_id IN (SELECT id FROM tasks WHERE recurrence_type IS NOT NULL)")
+            try db.execute(sql: "UPDATE shared_folders SET revision = -1 WHERE id IN (SELECT shared_folder_id FROM lists WHERE id IN (\(lists)))")
+            try db.execute(sql: "UPDATE list_memberships SET revision = -1 WHERE list_id IN (\(lists))")
+            try db.execute(sql: "UPDATE lists SET revision = -1 WHERE id IN (\(lists))")
+            try db.execute(sql: "UPDATE tasks SET revision = -1 WHERE recurrence_type IS NOT NULL AND revision > 0")
+            try db.execute(sql: "UPDATE roots SET revision = -1")
+        }
         return migrator
     }
 

@@ -14,6 +14,7 @@ defmodule WxWeb.CalendarTest do
     share!(bob, shared, ann)
     task!(ann, trip, "renew passport", %{"due_date" => "2026-12-03", "starred" => true})
     task!(ann, trip, "water plants", %{"due_date" => "2026-12-01", "recurrence_type" => "week", "recurrence_interval" => 2})
+    task!(ann, trip, "change filters", %{"due_date" => "2026-12-04", "recurrence_type" => "month", "recurrence_interval" => 3, "recurrence_from" => "completed"})
     task!(ann, trip, "someday")
     task!(bob, shared, "book a table for the team dinner at the place by the river with the long name", %{"due_date" => "2026-12-05"})
     done = task!(ann, trip, "already done", %{"due_date" => "2026-12-02"})
@@ -30,6 +31,8 @@ defmodule WxWeb.CalendarTest do
     assert body =~ "SUMMARY:★ renew passport\r\n"
     assert body =~ "DTSTART;VALUE=DATE:20261203\r\nDTEND;VALUE=DATE:20261204\r\n"
     assert body =~ "RRULE:FREQ=WEEKLY;INTERVAL=2\r\n"
+    # Counted from the day it's completed, only its next day is known: there, and not repeated.
+    assert body =~ "SUMMARY:change filters\r\n" and length(Regex.scan(~r/RRULE/, body)) == 1
     assert body =~ "DESCRIPTION:In Bob's\\, with commas\\; and semicolons\r\n"
     refute body =~ "someday"
     refute body =~ "already done"
