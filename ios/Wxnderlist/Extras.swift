@@ -366,10 +366,10 @@ struct ActivityView: View {
     /// The timeline runs from 8 under the avatar to 5 above the next one of the day.
     func eventView(_ e: ActivityFeed.Event, joined: Bool, swatch: Swatch) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { open(task: e.taskID, list: e.listID) } label: { header(e, swatch: swatch) }
+            Button { open(e) } label: { header(e, swatch: swatch) }
                 .buttonStyle(.plain)
             switch e.kind {
-            case .commented, .mentioned: comment(e, swatch: swatch)
+            case .commented, .mentioned, .answered: comment(e, swatch: swatch)
             case .created, .completed, .assigned, .deleted, .changed: cards(e, swatch: swatch)
             case .joined, .invited: EmptyView()
             }
@@ -388,7 +388,7 @@ struct ActivityView: View {
     func header(_ e: ActivityFeed.Event, swatch: Swatch) -> some View {
         HStack(alignment: .top, spacing: 0) {
             AvatarView(userID: e.actorID, size: A.avatar)
-            sentence(actor: e.actorID, via: e.via, verb: e.verb, place: [.commented, .mentioned].contains(e.kind) ? "" : e.place, swatch: swatch)
+            sentence(actor: e.actorID, via: e.via, verb: e.verb, place: [.commented, .mentioned, .answered].contains(e.kind) ? "" : e.place, swatch: swatch)
                 .padding(.leading, A.textX - A.margin - A.avatar)
                 .padding(.top, 3)
             Spacer(minLength: 8)
@@ -461,15 +461,22 @@ struct ActivityView: View {
 
     /// A comment: its to-do (box, title 14 on up to two lines of 18), the comment in a bubble 10 under it
     /// (15 medium, three lines at most), an elbow from the box into the bubble, then "N comments ›" 7.5 under.
+    /// A message in a list's chat: the same, with the list and its icon in the to-do's place, and "Chat ›".
     func comment(_ e: ActivityFeed.Event, swatch: Swatch) -> some View {
         let line = e.lines.first
         return VStack(alignment: .leading, spacing: 0) {
-            Button { open(task: e.taskID, list: e.listID) } label: {
+            Button { open(e) } label: {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: A.referenceX - A.textX - A.box - 1) {
-                        box(line?.done ?? false, swatch: swatch)
-                            .padding(.leading, 1).padding(.top, 1)
-                            .anchorPreference(key: ElbowEnds.self, value: .bounds) { ["box": $0] }
+                        Group {
+                            if e.messageID == nil {
+                                box(line?.done ?? false, swatch: swatch)
+                            } else {
+                                WxImage("list.bullet", size: A.box).foregroundStyle(.secondary).accessibilityHidden(true)
+                            }
+                        }
+                        .padding(.leading, 1).padding(.top, 1)
+                        .anchorPreference(key: ElbowEnds.self, value: .bounds) { ["box": $0] }
                         Text(e.place).font(.system(size: 14)).foregroundStyle(.primary)
                             .lineSpacing(18 - 16.7).lineLimit(2).truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -496,9 +503,9 @@ struct ActivityView: View {
                     }
                 }
             }
-            if e.comments > 0 {
-                Button { open(task: e.taskID, list: e.listID) } label: {
-                    note(e.comments == 1 ? String(localized: "1 comment") : String(localized: "\(e.comments) comments"))
+            if e.comments > 0 || e.messageID != nil {
+                Button { open(e) } label: {
+                    note(e.messageID != nil ? String(localized: "Chat") : e.comments == 1 ? String(localized: "1 comment") : String(localized: "\(e.comments) comments"))
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, A.referenceX - A.textX + A.bubblePadding)
@@ -619,9 +626,23 @@ struct ActivityView: View {
         }
     }
 
-    func open(task: String?, list: String?) {
+    func open(_ e: ActivityFeed.Event) { open(task: e.taskID, list: e.listID, chat: e.messageID != nil) }
+
+    func open(task: String?, list: String?, chat: Bool = false) {
         dismiss()
-        if let task, let t = session.task(task) { session.path = [.list(t.listID), .task(task)] } else if let list, session.list(list) != nil { session.path = [.list(list)] }
+        session.openFromActivity(task: task, list: list, chat: chat)
+    }
+}
+
+extension Session {
+    /// A click in the activity: the to-do, the list's chat, or the list.
+    func openFromActivity(task id: String?, list: String?, chat: Bool) {
+        if let id, let t = task(id) {
+            path = [.list(t.listID), .task(id)]
+        } else if let list, self.list(list) != nil {
+            path = [.list(list)]
+            if chat { openChat(list) }
+        }
     }
 }
 

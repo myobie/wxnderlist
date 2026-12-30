@@ -912,4 +912,43 @@ import Testing
         model.storeChanged()
         #expect(try await until { try self.model.store.unreadMessages(inList: self.list).isEmpty })
     }
+
+    // MARK: In the activity
+
+    /// Someone mentioning you, and an agent answering you, read like comments: the list where the to-do
+    /// is, the message in a bubble, and "Chat". A click opens the chat.
+    @Test func whatIsMeantForYouIsInTheActivity() async throws {
+        let asked = try says("ann", "@Claude what's still open?", ago: 300)
+        let answer = UUIDv7.generate(now: Date().addingTimeInterval(-200))
+        try model.store.write { [list] db in
+            try MessageRecord(id: answer, revision: 1, listID: list, authorID: "claude", text: "Only the tent.", answersID: asked).insert(db)
+        }
+        try says("ben", "@Ann can you bring the stove?", ago: 100)
+        try says("ben", "Never mind the rest.", ago: 50)
+
+        let activity = ActivityViewController(model: model)
+        _ = activity.view
+        activity.reload()
+        let rows = activity.rows.indices.filter { if case .event(let e, _) = activity.rows[$0] { e.messageID != nil } else { false } }
+        let views = rows.compactMap { activity.tableView(activity.table, viewFor: nil, row: $0) }
+        #expect(views.map(words) == [
+            ["Ben Okafor", "mentioned you", "Weekend trip", "@Ann can you bring the stove?", "Chat"],
+            ["Claude Ann", "answered you", "Weekend trip", "Only the tent.", "Chat"],
+        ])
+        for view in views {
+            #expect(!view.subviews.contains { $0 is ActivityCheckbox })
+            for part in [view.subviews.first { $0 is ActivityBubble }, view.subviews.first { $0 is ActivityLink }] {
+                model.chatOpen = false
+                model.selection = .list(home)
+                try #require(part as? ActivityClickable).onClick?()
+                #expect(model.selection == .list(list) && model.openChat == list)
+            }
+        }
+    }
+
+    /// An activity row's words, without the face and when it was.
+    private func words(_ row: NSView) -> [String] {
+        func texts(_ v: NSView) -> [String] { v is AvatarView ? [] : ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
+        return texts(row).filter { !$0.isEmpty && $0.wholeMatch(of: /now|\d+m/) == nil }
+    }
 }

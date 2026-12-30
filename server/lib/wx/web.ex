@@ -991,7 +991,7 @@ defmodule Wx.Web do
 
   @doc """
   What others did on lists you can see, newest first: added, completed,
-  commented, mentioned you, assigned you, joined, invited you. Built from the
+  commented, mentioned you, answered you, assigned you, joined, invited you. Built from the
   rows (no event log), like the apps. `Wx.ActivityFeed.build/3` groups them.
   """
   def activity(%User{} = user, limit \\ 50) do
@@ -1045,7 +1045,7 @@ defmodule Wx.Web do
           do: %{kind: :invited, invite: invite, membership_id: m.id, actor_id: m.invited_by_id, at: uuid_time(m.id), task: nil, task_id: nil, list_id: Map.get(m, :list_id), task_title: nil, list_title: title, text: title}
 
     items =
-      (created ++ completed ++ assigned ++ commented ++ joined ++ invited)
+      (created ++ completed ++ assigned ++ commented ++ chat_activity(user, list_ids, limit) ++ joined ++ invited)
       |> Enum.reject(&is_nil(&1.at))
       |> Enum.map(&Map.put_new(&1, :list_title, list_titles[&1.list_id]))
       |> Enum.sort_by(& &1.at, {:desc, DateTime})
@@ -1067,6 +1067,17 @@ defmodule Wx.Web do
     end)
   end
 
+  # The messages in lists' chats that mention me, and the agents' answers to me.
+  defp chat_activity(user, list_ids, limit) do
+    said = Wx.ChatWork.for_person(user, list_ids, limit)
+    titles = link_titles(user, Wx.LinkedText.ids(for {_, m} <- said, do: m.text))
+
+    for {kind, m} <- said do
+      words = m.text |> Wx.LinkedText.spans(titles) |> Enum.map_join(& &1.text)
+      %{kind: kind, message_id: m.id, actor_id: m.author_id, via: m.created_via, at: uuid_time(m.id), task: nil, task_id: nil, list_id: m.list_id, task_title: nil, text: words}
+    end
+  end
+
   @doc "The activity popover's invitations and days of events (`Wx.ActivityFeed`), in the person's zone."
   def activity_feed(%User{} = user, now \\ DateTime.utc_now()) do
     {_today, zone} = today(user, now)
@@ -1083,7 +1094,8 @@ defmodule Wx.Web do
 
   # Unread unless seen, by the same rule as the apps (Store.activity in WxCore):
   # older than opening the activity list (`activity_read_at`), from before you
-  # joined the list, or about a to-do you've opened since (your read marker).
+  # joined the list, about a to-do you've opened since (your read marker), or a
+  # message you've read in the list's chat.
   defp seen(user) do
     joined = Map.new(Reads.memberships_for_user(user), &{&1.list_id, uuid_time(&1.id)})
 
@@ -1094,7 +1106,8 @@ defmodule Wx.Web do
           do: (acc -> Map.put_new(acc, l.id, uuid_time(fm.id)))
 
     opened = Map.new(Wx.UserItems.list(user, :read_marker), &{&1.task_id, uuid_time(&1.read_through_id)})
-    %{read_at: activity_read_at(user), joined: joined, opened: opened}
+    chats = Repo.all(from p in Wx.ListPreference, where: p.user_id == ^user.id and not is_nil(p.chat_read_through_id), select: {p.list_id, p.chat_read_through_id}) |> Map.new()
+    %{read_at: activity_read_at(user), joined: joined, opened: opened, chats: chats}
   end
 
   defp activity_read_at(user) do
@@ -1107,7 +1120,8 @@ defmodule Wx.Web do
   defp unread?(item, seen) do
     not before?(item.at, seen.read_at) and
       not (item.kind != :invited and item.list_id != nil and before?(item.at, seen.joined[item.list_id])) and
-      not (item.task_id != nil and before?(item.at, seen.opened[item.task_id]))
+      not (item.task_id != nil and before?(item.at, seen.opened[item.task_id])) and
+      not (item[:message_id] != nil and item.message_id <= Map.get(seen.chats, item.list_id, ""))
   end
 
   # a is at or before b (false when b is unknown).

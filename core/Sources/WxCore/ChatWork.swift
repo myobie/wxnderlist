@@ -31,6 +31,11 @@ public enum ChatWork: Equatable, Sendable {
             self.takesFromAnyone = takesFromAnyone
             self.mayWrite = mayWrite
         }
+
+        /// `role`: its role on the list, nil once it has left.
+        init(_ user: UserRecord, role: String?) {
+            self.init(id: user.id, name: user.name, ownerID: user.ownerID, takesFromAnyone: user.pickupFrom == "anyone", mayWrite: role.map { Roles.can($0, "comment") } ?? false)
+        }
     }
 
     /// `names`: everyone's on the list, so "@Claude (Bob)" doesn't ask Claude (Ann).
@@ -82,22 +87,27 @@ extension Store {
         }
     }
 
-    /// The agents a list's messages ask, and where each is with it, by message id. Only messages
-    /// that ask one are here.
-    public func chatWork(inList listID: String, now: Date = Date()) throws -> [String: [(agentID: String, state: ChatWork)]] {
-        guard let list = try fetch(ListRecord.self, id: listID) else { return [:] }
-        let messages = try messages(inList: listID)
-        guard messages.contains(where: { $0.text.contains("@") }) else { return [:] }
+    /// Everyone on a list, with their role.
+    func chatPeople(inList listID: String) throws -> [(user: UserRecord, role: String)] {
+        guard let list = try fetch(ListRecord.self, id: listID) else { return [] }
         let members: [(userID: String, role: String)] = if let folder = list.sharedFolderID {
             try memberships(ofFolder: folder).filter(\.isAccepted).map { ($0.userID, $0.role) }
         } else {
             try memberships(ofList: listID).filter(\.isAccepted).map { ($0.userID, $0.role) }
         }
-        let people = try members.compactMap { m in try fetch(UserRecord.self, id: m.userID).map { (user: $0, role: m.role) } }
+        return try members.compactMap { m in try fetch(UserRecord.self, id: m.userID).map { (user: $0, role: m.role) } }
+    }
+
+    /// The agents a list's messages ask, and where each is with it, by message id. Only messages
+    /// that ask one are here.
+    public func chatWork(inList listID: String, now: Date = Date()) throws -> [String: [(agentID: String, state: ChatWork)]] {
+        let messages = try messages(inList: listID)
+        guard messages.contains(where: { $0.text.contains("@") }) else { return [:] }
+        let people = try chatPeople(inList: listID)
         let names = people.map(\.user.name)
         var out: [String: [(agentID: String, state: ChatWork)]] = [:]
         for (user, role) in people where user.isAgent {
-            let agent = ChatWork.Agent(id: user.id, name: user.name, ownerID: user.ownerID, takesFromAnyone: user.pickupFrom == "anyone", mayWrite: Roles.can(role, "comment"))
+            let agent = ChatWork.Agent(user, role: role)
             let said = messages.filter { $0.authorID == user.id }
             for m in messages {
                 let state = ChatWork.of(m, agent: agent, names: names, said: said, now: now)

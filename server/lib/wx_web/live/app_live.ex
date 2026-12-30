@@ -1385,6 +1385,10 @@ defmodule WxWeb.AppLive do
     {:noreply, socket |> assign(activity_open: false, history: nil) |> push_patch(to: "/app/lists/#{list_id}")}
   end
 
+  def handle_event("open_chat_from_activity", %{"list" => list_id}, socket) do
+    {:noreply, socket |> assign(activity_open: false, history: nil) |> push_patch(to: "/app/lists/#{list_id}?chat=1")}
+  end
+
   def handle_event("open_from_activity", %{"task" => task_id, "list" => list_id}, socket) do
     {:noreply, socket |> assign(activity_open: false, history: nil) |> push_patch(to: "/app/lists/#{list_id}?task=#{task_id}")}
   end
@@ -5594,18 +5598,22 @@ defmodule WxWeb.AppLive do
           <span class="wx-act-sentence">
             <span class="wx-act-who"><.member m={member_of(@users, e.actor_id)} />{if e.via, do: " via " <> e.via}</span>
             <span class="wx-act-verb">{e.verb}</span>
-            <span :if={e.kind not in [:commented, :mentioned]} class="wx-act-place">{e.place}</span>
+            <span :if={e.kind not in [:commented, :mentioned, :answered]} class="wx-act-place">{e.place}</span>
           </span>
           <span class="wx-act-time">{e.time}</span>
         </div>
         <%!-- A comment: its to-do (box, title on up to two lines), the comment in a bubble, an elbow between, then "N comments ›". --%>
-        <div :if={e.kind in [:commented, :mentioned]} class="wx-act-comment" phx-click={e.task_id && e.list_id && "open_from_activity"} phx-value-task={e.task_id} phx-value-list={e.list_id}>
+        <%!-- A message in a list's chat: its list (icon, title) in the to-do's place, then "Chat ›". --%>
+        <div :if={e.kind in [:commented, :mentioned, :answered]} class="wx-act-comment" phx-click={if e.message_id, do: "open_chat_from_activity", else: e.task_id && e.list_id && "open_from_activity"} phx-value-task={e.task_id} phx-value-list={e.list_id}>
           <div class="wx-act-ref">
-            <span class="wx-act-boxcol"><span class={["wx-act-box", hd(e.lines).task_done && "wx-done"]}></span></span>
+            <span class="wx-act-boxcol"><.icon :if={e.message_id} name="icon-list-bullet" class="wx-act-list-icon" /><span :if={!e.message_id} class={["wx-act-box", hd(e.lines).task_done && "wx-done"]}></span></span>
             <span class="wx-act-ref-title" title={e.place}>{e.place}</span>
           </div>
           <div class="wx-act-bubble"><span class="wx-act-elbow"></span><span class="wx-act-text" title={hd(e.lines).text}>{hd(e.lines).text}</span></div>
           <div :if={@history} class="wx-act-comment-actions"><.history_actions line={hd(e.lines)} history={@history} /></div>
+          <span :if={e.message_id} class="wx-act-link">
+            <.icon name="icon-bubble-left" class="wx-act-link-icon" />Chat<.icon name="icon-chevron-right" class="wx-act-link-icon" />
+          </span>
           <span :if={e.comments > 0} class="wx-act-link">
             <.icon name="icon-bubble-left" class="wx-act-link-icon" />{if e.comments == 1, do: "1 comment", else: "#{e.comments} comments"}<.icon name="icon-chevron-right" class="wx-act-link-icon" />
           </span>
@@ -5726,6 +5734,7 @@ defmodule WxWeb.AppLive do
   end
 
   # An event's identity (its newest item's), for "Show N more".
+  def activity_event_id(%{message_id: "" <> id}), do: id
   def activity_event_id(%{items: [first | _]}), do: "#{first.kind}:#{first.task_id || first.list_id}:#{DateTime.to_unix(first.at, :millisecond)}"
 
   # An activity day's header: Today, Yesterday, or the date.
@@ -5733,7 +5742,8 @@ defmodule WxWeb.AppLive do
   def activity_day(%{label: :yesterday}), do: "Yesterday"
   def activity_day(%{date: date}), do: Calendar.strftime(date, "%A, %B %-d")
 
-  # An event's sentence: a to-do's (comments, mentions) opens the to-do, a list's opens the list.
+  # An event's sentence: a to-do's (comments, mentions) opens the to-do, a message's its chat, a list's the list.
+  defp activity_open_event(%{message_id: "" <> _}), do: "open_chat_from_activity"
   defp activity_open_event(%{task_id: id}) when is_binary(id), do: "open_from_activity"
   defp activity_open_event(%{list_id: id}) when is_binary(id), do: "open_list_from_activity"
   defp activity_open_event(_), do: nil

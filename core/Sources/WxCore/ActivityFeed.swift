@@ -7,14 +7,15 @@ import Foundation
 /// - The same person doing the same thing in the same place within 10 minutes
 ///   of the event's newest item is one event. The place is the list for
 ///   added, completed, assigned and joined, and the to-do for comments.
-///   A mention is always its own event.
+///   A mention or an agent's answer is always its own event.
 /// - An event reads as a sentence (who, the verb with its count, where, when)
 ///   with up to three lines under it (to-do titles, or the comments, newest
 ///   first) and how many more.
 /// - Events sit under their day in the person's zone: today, yesterday, a date.
 ///   Today's say "now", "2m" or "9h"; earlier ones the days since ("1d", "4d").
 /// - A comment or mention names no place in its sentence ("Max commented"):
-///   its to-do is shown under it, with the comment.
+///   its to-do is shown under it, with the comment. A message from a list's chat
+///   ("Mia mentioned you", "Claude answered you") does the same with its list.
 ///
 /// A to-do's or list's history draws the same way: `items(history:)` turns its
 /// entries into items (added, completed, deleted, commented, and "made a change"
@@ -73,6 +74,8 @@ public enum ActivityFeed {
         public let listID: String?
         /// The to-do for comments and mentions (opened when the sentence is clicked).
         public let taskID: String?
+        /// The message, for one from the list's chat: a click opens the chat.
+        public let messageID: String?
         public let at: Date
         public let time: Time
         public let unread: Bool
@@ -98,7 +101,7 @@ public enum ActivityFeed {
         var groups: [[Item]] = []
         for (n, item) in items.enumerated() where item.kind != .invited {
             let place = placeIsList(item.kind) ? item.listID : item.taskID
-            let key = "\(item.actorID ?? "")|\(item.kind.rawValue)|\(place ?? "")|\(item.kind == .mentioned ? "\(n)" : "")"
+            let key = "\(item.actorID ?? "")|\(item.kind.rawValue)|\(place ?? "")|\([.mentioned, .answered].contains(item.kind) ? "\(n)" : "")"
             if let g = groups.firstIndex(where: { g in
                 let first = g[0]
                 let p = placeIsList(first.kind) ? first.listID : first.taskID
@@ -140,16 +143,17 @@ public enum ActivityFeed {
             case .changed: count > 1 ? "made \(count) changes in" : "made a change in"
             case .commented: "commented"
             case .mentioned: "mentioned you"
+            case .answered: "answered you"
             case .joined: "joined"
             case .invited: "invited you to"
             }
         let lines = first.kind == .joined ? [] : items.map {
             Line(taskID: $0.taskID, text: $0.text, unread: $0.unread, done: $0.taskDone, id: $0.id, detail: $0.detail, historyID: $0.historyID)
         }
-        let place = placeIsList(first.kind) ? (first.listTitle ?? "") : (first.taskTitle ?? "")
+        let place = placeIsList(first.kind) || first.messageID != nil ? (first.listTitle ?? "") : (first.taskTitle ?? "")
         return Event(
             kind: first.kind, actorID: first.actorID, verb: verb, place: place,
-            listID: first.listID, taskID: placeIsList(first.kind) ? nil : first.taskID,
+            listID: first.listID, taskID: placeIsList(first.kind) ? nil : first.taskID, messageID: first.messageID,
             at: first.at, time: .relative(isToday ? relative(first.at, now: now) : days(from: first.at, to: now, calendar: calendar)),
             unread: items.contains(where: \.unread),
             lines: Array(lines.prefix(maxLines)), more: max(0, lines.count - maxLines), allLines: lines,
