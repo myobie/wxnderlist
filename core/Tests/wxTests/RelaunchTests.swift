@@ -27,7 +27,7 @@ import Testing
         #expect(look() == false)  // gone for a moment
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: new)
         #expect([look(), look()] == [false, true])  // the second look at it
-        #expect([look(), look()] == [false, false])  // said once
+        #expect(look())  // still, until it's been started
         // Another file at the same path.
         _ = try program("new", exits: 1)
         #expect([look(), look()] == [false, true])
@@ -42,6 +42,10 @@ import Testing
         let text = folder.appendingPathComponent("text")
         try Data("half a program".utf8).write(to: text)
         #expect(try await works(text) == false)
+        // One that hangs is stopped.
+        let stuck = try program("stuck")
+        try Data("#!/bin/sh\nexec sleep 60\n".utf8).write(to: stuck)
+        #expect(try await #require(ProgramFile(path: stuck.path)).works(limit: 0.3) == false)
         #expect(ProgramFile.current != nil)
     }
 

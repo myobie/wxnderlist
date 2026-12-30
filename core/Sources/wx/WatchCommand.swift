@@ -193,8 +193,8 @@ struct Watch: AsyncParsableCommand {
         func become(_ program: ProgramFile) {
             guard !stopped, !settling else { return }
             log("watch: wx was updated; carrying on as the new one")
-            program.become()
-            log("watch: couldn't start the new wx (\(String(cString: strerror(errno))))")
+            let why = program.become()
+            log("watch: couldn't start the new wx (\(String(cString: strerror(why))))")
         }
 
         private func settle() {
