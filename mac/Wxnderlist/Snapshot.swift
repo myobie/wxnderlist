@@ -437,23 +437,7 @@ enum Snapshot {
                         }
                     }
                     guard let spot else { Snapshot.unhandled.append(step); break }
-                    let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap {
-                        NSEvent.mouseEvent(with: $0, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
-                    }
-                    // Through the app's queue: a table takes the clicks on its rows' text only while a mouse down is the
-                    // app's current event. Then to what's there, as in the key window (a check's never is, and in another
-                    // the first click only brings it forward). The up is waiting: a table follows the mouse until it comes.
-                    guard events.count == 2 else { break }
-                    let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-                        let under = window.contentView?.superview?.hitTest(spot)
-                        NSApp.postEvent(events[1], atStart: true)
-                        under?.mouseDown(with: event)
-                        return nil
-                    }
-                    NSApp.postEvent(events[0], atStart: false)
-                    try? await Task.sleep(for: .milliseconds(300))
-                    if let monitor { NSEvent.removeMonitor(monitor) }
+                    await click(spot, in: window)
                 case "tapStar":
                     // Clicks a visible to-do's star, as the mouse does (TaskCell.toggleStarred), one ⌘Z step.
                     let table = controller.tasks.table
@@ -961,6 +945,9 @@ enum Snapshot {
                     else { Snapshot.unhandled.append(step); break }
                     controller.sidebar.drop(tasks: ids, onList: list.id)
                     if parts.count == 3 { controller.tasks.draggingEnded() }
+                case "clickToast":
+                    guard let window = controller.window, !controller.toast.isHidden else { Snapshot.unhandled.append(step); break }
+                    await click(controller.toast.convert(NSPoint(x: controller.toast.bounds.midX, y: controller.toast.bounds.midY), to: nil), in: window)
                 case "dropInGroup":
                     // Drops dragged to-dos on another section of a grouped list, as its drop does ("Paint,Fence|#errands",
                     // or from one heading: "#home>Paint|#errands").
@@ -1382,7 +1369,9 @@ enum Snapshot {
                     }
                 case "clickLatestComment":
                     // Clicks the newest comment's bubble over the controls (it scrolls to the comments).
-                    controller.detail.latestBubble.onClick?()
+                    guard let window = controller.window, !controller.detail.latestBubble.isHidden else { Snapshot.unhandled.append(step); break }
+                    let bubble = controller.detail.latestBubble
+                    await click(bubble.convert(NSPoint(x: bubble.bounds.midX, y: bubble.bounds.midY), to: nil), in: window)
                 case "openOwnFile":
                     // Clicks a file item's file above its page.
                     controller.detail.itemPreview.click()
@@ -2312,6 +2301,7 @@ extension Snapshot {
                 "stored_kinds": stored?.blocks.map { $0.kind.rawValue + ($0.style.map { "." + $0.rawValue } ?? "") } ?? [],
                 "chips": controller.detail.chipsRow.isHidden ? [] : [controller.detail.whenChip.text, controller.detail.whoChip.text],
                 "quick_look": quickLook(),
+                "page_writing": controller.detail.pageEditor.map { [$0.textView, $0.endView].contains(controller.window?.firstResponder) } ?? false,
                 // Files and web pages drawn as tiles (as on the iPhone): whether each one's picture is in.
                 "tiles": page.tileReport,
                 "tile_layout": page.tileLayout,
@@ -2323,6 +2313,29 @@ extension Snapshot {
                 "marks": (stored?.blocks ?? []).flatMap { b in
                     (b.marks ?? []).map { m in m.name.rawValue + ":" + String(String.UnicodeScalarView((b.text ?? "").unicodeScalars.dropFirst(m.start).prefix(m.end - m.start))) }
                 }]
+    }
+
+    /// A click at a point in the window, on whatever is there.
+    static func click(_ spot: NSPoint, in window: NSWindow) async {
+        let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap {
+            NSEvent.mouseEvent(with: $0, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        // Through the app's queue: a table takes the clicks on its rows' text only while a mouse down is the
+        // app's current event. Then to what's there, as in the key window (a check's never is, and in another
+        // the first click only brings it forward). The up is waiting: a table follows the mouse until it comes.
+        guard events.count == 2 else { return }
+        // An up nothing followed goes to the view that had the down, as a window sends it.
+        let under = window.contentView?.superview?.hitTest(spot)
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            if event.type == .leftMouseUp { under?.mouseUp(with: event); return nil }
+            NSApp.postEvent(events[1], atStart: true)
+            under?.mouseDown(with: event)
+            return nil
+        }
+        NSApp.postEvent(events[0], atStart: false)
+        try? await Task.sleep(for: .milliseconds(300))
+        if let monitor { NSEvent.removeMonitor(monitor) }
     }
 
     /// The Quick Look panel: nil when it isn't showing, else the names of what it shows

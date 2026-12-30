@@ -53,8 +53,7 @@ struct MoveToListMenu: View {
     func choices(_ lists: [ListRecord]) -> some View {
         ForEach(lists, id: \.id) { l in
             Button(l.displayName) {
-                let id = taskID, to = l.id
-                session.perform { try await $0.moveTask(id, toList: to) }
+                session.move(taskID, toList: l.id)
             }
         }
     }

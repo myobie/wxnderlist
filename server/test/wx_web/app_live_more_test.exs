@@ -181,6 +181,27 @@ defmodule WxWeb.AppLiveMoreTest do
     assert Repo.get!(Wx.Task, c.id).list_id == inbox.id
   end
 
+  test "a to-do that moved says where it went, and a click goes there", %{conn: conn, ann: ann, list: list, tasks: [a, b, c, _]} do
+    inbox = Repo.get_by!(Wx.List, is_inbox: true, created_by_id: ann.id)
+    {:ok, view, _} = live(conn, "/app/lists/#{list.id}?task=#{a.id}")
+    render_hook(view, "move_task", %{"list_id" => inbox.id})
+    assert has_element?(view, ~s(#moved[aria-label="Moved “alpha” to Inbox"]), "Moved to Inbox")
+    view |> element("#moved") |> render_click()
+    assert_patch(view, "/app/lists/#{inbox.id}?task=#{a.id}")
+    refute has_element?(view, "#moved")
+
+    # Several: the list. Something else to say takes its place.
+    {:ok, view, _} = live(conn, "/app/lists/#{list.id}")
+    render_hook(view, "drop_on_list", %{"ids" => [b.id, c.id], "list_id" => inbox.id})
+    assert has_element?(view, ~s(#moved[aria-label="Moved 2 to-dos to Inbox"]), "Moved to Inbox")
+    view |> element("#moved") |> render_click()
+    assert_patch(view, "/app/lists/#{inbox.id}")
+
+    # Where it already is: nothing moved.
+    render_hook(view, "drop_on_list", %{"ids" => [b.id], "list_id" => inbox.id})
+    refute has_element?(view, "#moved")
+  end
+
   test "keyboard: j/k move, x completes, s stars, ⌘⌫ deletes after asking, with undo, ? shows help", %{conn: conn, list: list, tasks: [a, b | _]} do
     {:ok, view, _} = live(conn, "/app/lists/#{list.id}")
     render_hook(view, "key", %{"key" => "j"})

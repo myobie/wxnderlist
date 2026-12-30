@@ -12,7 +12,12 @@
     {"titles": ["Buy milk"], "message": "Deleted “Buy milk”"},
     {"titles": ["Buy milk", "Water the plants"], "message": "Deleted 2 to-dos"}
   ],
+  "moved": [
+    {"titles": ["Buy milk"], "list": "Groceries", "words": "Moved to Groceries", "message": "Moved “Buy milk” to Groceries"},
+    {"titles": ["Buy milk", "Water the plants"], "list": "🏡 Home", "words": "Moved to 🏡 Home", "message": "Moved 2 to-dos to 🏡 Home"}
+  ],
   "seconds": [
+    {"kind": "moved", "words": "Moved to Groceries", "seconds": 6},
     {"kind": "undo", "words": "Undo", "seconds": 6},
     {"kind": "done", "words": "Copied", "seconds": 2},
     {"kind": "done", "words": "Saved to Downloads", "seconds": 2},

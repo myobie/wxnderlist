@@ -227,8 +227,13 @@ enum Automation {
                 // through the signed upload URL, as a picked file's do.
                 if let t = task(named: target, session) {
                     let file = FileManager.default.temporaryDirectory.appendingPathComponent(value.isEmpty ? "attached.txt" : value)
-                    try? Data("attached from the iPhone app\n".utf8).write(to: file)
-                    _ = try? await engine.attachFile(to: t.id, path: file.path, contentType: "text/plain")
+                    // (A name ending in .png: a picture, taller than its tile.)
+                    let picture = file.pathExtension == "png"
+                    let bytes = picture
+                        ? UIGraphicsImageRenderer(size: CGSize(width: 200, height: 500)).pngData { UIColor.systemTeal.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 200, height: 500)) }
+                        : Data("attached from the iPhone app\n".utf8)
+                    try? bytes.write(to: file)
+                    _ = try? await engine.attachFile(to: t.id, path: file.path, contentType: picture ? "image/png" : "text/plain")
                 }
             case "remind":
                 if let t = task(named: target, session) {
@@ -292,10 +297,10 @@ enum Automation {
             case "delete":
                 if let t = task(named: target, session) { session.deleteWithUndo(t) }
             case "undo":
-                // The message's Undo, as tapped.
-                session.undoToast()
+                // The message, as tapped: its Undo, or the way to a moved to-do.
+                session.tapToast()
             case "move":
-                if let t = task(named: target, session), let l = list(named: value, session) { try? await engine.moveTask(t.id, toList: l.id) }
+                if let t = task(named: target, session), let l = list(named: value, session) { session.move(t.id, toList: l.id) }
             case "share":
                 // What the share extension writes: "share:List=Title".
                 var item = SharedInbox.Item(title: value.isEmpty ? target : value)
