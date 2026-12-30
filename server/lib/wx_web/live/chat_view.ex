@@ -141,7 +141,7 @@ defmodule WxWeb.ChatView do
 
     ~H"""
     <button type="button" class={["wx-glance", @glance.open && "wx-open", @glance.status && "wx-status"]} id={@dom <> "chat-glance"} phx-hook="ChatGlance" phx-click="toggle_chat" phx-mounted={JS.ignore_attributes(["data-tight"])} aria-label={@says}>
-      <.face user={@users[@glance.user_id]} users={@users} size={20} id={@dom <> "chat-glance-face"} live_until={@glance.live_until} list={@list_id} />
+      <.face user={@users[@glance.user_id]} users={@users} size={22} id={@dom <> "chat-glance-face"} live_until={@glance.live_until} list={@list_id} />
       <span :if={@glance.words} class="wx-glance-words"><span>{@glance.words}</span></span>
       <span :if={@glance.unread > 0} class="wx-glance-count">{if @glance.unread > 99, do: "99+", else: @glance.unread}</span>
     </button>

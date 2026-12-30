@@ -1347,7 +1347,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-present-chat:is(:hover, .wx-on) .wx-here { --around: var(--fill-area); }
 .wx-app .wx-present-chat.wx-on .wx-here { --around: var(--bg-sunken); }
 /* Beside them while it's closed (WxCore's ChatGlance): a face and a count, and for a while the words. */
-.wx-app .wx-header-actions button.wx-glance { flex: none; display: inline-flex; align-items: center; height: 32px; max-width: var(--room, 380px); padding: 0 6px; border: .5px solid var(--border-base); border-radius: 16px; background: var(--glass); color: var(--fg-primary); font-size: 13px; font-weight: 400; cursor: pointer; animation: wx-glance-in .22s ease-in-out; }
+.wx-app .wx-header-actions button.wx-glance { flex: none; display: inline-flex; align-items: center; height: 36px; max-width: var(--room, 380px); padding: 0 6.5px; border: .5px solid var(--border-base); border-radius: 18px; box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.08); background: var(--glass); color: var(--fg-primary); font-size: 13px; font-weight: 400; cursor: pointer; animation: wx-glance-in .22s ease-in-out; }
 @keyframes wx-glance-in { from { opacity: 0; transform: scale(.8); } }
 .wx-app .wx-header-actions button.wx-glance[data-tight] { max-width: none; }
 .wx-app .wx-glance > .wx-avatar { flex: none; }
@@ -1357,7 +1357,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-glance-words:last-child > span::after { content: ""; display: inline-block; width: 7px; }
 .wx-app .wx-glance.wx-status .wx-glance-words { color: var(--fg-secondary); }
 .wx-app .wx-glance:not([data-tight]):is(.wx-open, :hover, :focus-visible) .wx-glance-words { grid-template-columns: 1fr; opacity: 1; }
-.wx-app .wx-glance-count { flex: none; min-width: 20px; height: 20px; margin-left: 8px; padding: 0 5px; border-radius: 10px; background: var(--solid-base); color: var(--on-solid); font-size: 11px; line-height: 20px; font-weight: 700; text-align: center; }
+.wx-app .wx-glance-count { flex: none; min-width: 22px; height: 22px; margin-left: 8px; padding: 0 6px; border-radius: 11px; background: var(--solid-base); color: var(--on-solid); font-size: 12px; line-height: 22px; font-weight: 700; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .wx-app .wx-glance { animation: none !important; } .wx-app .wx-glance-words { transition: none; } }
 
 /* The add field while it writes to the chat. */
@@ -1601,7 +1601,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 /* A list and its open to-do are 2 apart, with smaller corners where they face each other. */
 .wx-pages[data-at] > .wx-detail { margin-left: -14px; }
 .wx-pages[data-at] > .wx-detail .wx-card { border-radius: 8px 16px 16px 8px; }
-.wx-pages[data-at="0"] > main,
+.wx-pages[data-at="0"] > main.wx-main,
 .wx-pages[data-at="1"] > .wx-pane:nth-of-type(1),
 .wx-pages[data-at="2"] > .wx-pane:nth-of-type(2),
 .wx-pages[data-at="3"] > .wx-pane:nth-of-type(3),
@@ -1834,7 +1834,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-chat-status .wx-chat-pill { height: 36px; border-radius: 18px; font-size: 15px; }
   .wx-app .wx-chat-older { min-height: 44px; font-size: 14px; border-radius: 22px; }
   /* Beside the people there's room for a face and a count: the words are a bubble under them. */
-  .wx-app .wx-header-actions button.wx-glance { position: static; max-width: none; overflow: visible; }
+  .wx-app .wx-header-actions button.wx-glance { position: static; height: 40px; border-radius: 20px; max-width: none; overflow: visible; }
   .wx-app .wx-glance .wx-glance-words { position: absolute; right: 0; top: 46px; display: block; width: max-content; max-width: min(300px, calc(100vw - 32px)); padding: 9px 14px; border-radius: 18px; background: var(--bg-raised); box-shadow: 0 6px 24px rgb(0 0 0 / .18); font-size: 15px; line-height: 20px; visibility: hidden; transition: opacity .22s ease-in-out, visibility .22s; }
   .wx-app .wx-glance-words > span { display: block; } .wx-app .wx-glance-words > span::before, .wx-app .wx-glance-words > span::after { display: none !important; }
   .wx-app .wx-glance.wx-open .wx-glance-words { opacity: 1; visibility: visible; }
