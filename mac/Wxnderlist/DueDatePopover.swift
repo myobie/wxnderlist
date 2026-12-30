@@ -325,6 +325,10 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
         repeatEditor.alignment = .leading
         repeatEditor.spacing = 0
         for v in [everyLine, daysLine, resultLine] as [NSView] { v.widthAnchor.constraint(equalTo: repeatEditor.widthAnchor).isActive = true }
+        // Two words: they'd wrap, and only the first would show.
+        fromLabel.usesSingleLineMode = true
+        fromLabel.lineBreakMode = .byClipping
+        fromLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         fromMenu.isBordered = false
         (fromMenu.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         fromMenu.target = self

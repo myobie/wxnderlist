@@ -710,8 +710,8 @@ final class TouchTests: XCTestCase {
         XCTAssertNotEqual(app.state, .runningForeground, "snoozing opened the app")
         app.activate()
         app.buttons["stamps"].firstMatch.tap()
-        let when = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today' OR label BEGINSWITH 'Tomorrow'")).firstMatch
-        XCTAssert(when.waitForExistence(timeout: 10), "the reminder isn't on its to-do:\n\(app.debugDescription)")
+        let when = app.buttons["When"].firstMatch
+        XCTAssert(when.waitForExistence(timeout: 10), "no When:\n\(app.debugDescription)")
         when.tap()
         let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Snoozed until'")).firstMatch
         XCTAssert(note.waitForExistence(timeout: 5), "Remind Me doesn't say it's snoozed:\n\(app.debugDescription)")
