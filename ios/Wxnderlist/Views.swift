@@ -3326,16 +3326,16 @@ struct PeopleButton: View {
             guard let list else { return }
             if !chat { session.sharing = .list(list) } else if session.path.contains(.chat(list)) { session.path = [.list(list)] } else { session.openChat(list) }
         } label: {
-            // Beside its open chat (an iPad, an open folding iPhone): in a capsule in the add field's colour, with a chat
-            // bubble after the faces, as on the Mac. It ends where the faces did.
+            // Beside its open chat (an iPad, an open folding iPhone): smaller, in a capsule in the add field's colour, as
+            // on the Mac. It ends where the faces did.
             let open = chat && (splitNavigation || opensBeside) && list.map { session.path.contains(.chat($0)) } == true
             let rim = 2 * ListPeopleRow.gap   // what the row has on each side of its faces
-            HStack(spacing: 6 - rim) {
-                ListPeopleRow(people: people, swatch: swatch, most: 4).fixedSize()
-                if open { WxImage("bubble.left.fill", size: 16).foregroundStyle(swatch.fgPrimary).transition(.opacity) }
-            }
-            .padding(.trailing, open ? 9 + rim : 0)
-            .background { if open { Capsule().fill(swatch.bgSunken).frame(height: 32).padding(.leading, rim - 2).padding(.trailing, rim).transition(.opacity) } }
+            let scale = open ? AvatarStack.headerOpen.size / AvatarStack.header.size : 1
+            ScaledLayout(scale: scale) { ListPeopleRow(people: people, swatch: swatch, most: 4).fixedSize().scaleEffect(scale) }
+                .padding(.horizontal, open ? AvatarStack.openRoom - rim * scale : 0)
+                .background { if open { Capsule().fill(swatch.bgSunken).frame(height: AvatarStack.openCapsule).transition(.opacity) } }
+                .padding(.horizontal, open ? rim : 0)
+                .frame(height: ListPeopleRow.size)
             .contentShape(Rectangle())
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: open)
         }
