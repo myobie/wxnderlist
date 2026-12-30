@@ -168,6 +168,7 @@ struct Activity: AsyncParsableCommand {
                     case .completed: "completed \"\(item.text)\""
                     case .commented: "commented \"\(item.text)\""
                     case .mentioned: "mentioned you: \"\(item.text)\""
+                    case .answered: "answered you: \"\(item.text)\""
                     case .assigned: "assigned you \"\(item.text)\""
                     case .joined: "joined \(item.listTitle ?? "a list")"
                     case .invited: "invited you to \(item.text)"

@@ -12,7 +12,7 @@ defmodule Wx.ActivityFeedTest do
 
   @fixture Path.expand("../../../fixtures/activity_feed.json", __DIR__) |> File.read!() |> Jason.decode!()
   @history_fixture Path.expand("../../../fixtures/history_feed.json", __DIR__) |> File.read!() |> Jason.decode!()
-  @kinds %{"created" => :created, "completed" => :completed, "commented" => :commented, "mentioned" => :mentioned, "assigned" => :assigned, "joined" => :joined, "invited" => :invited}
+  @kinds %{"created" => :created, "completed" => :completed, "commented" => :commented, "mentioned" => :mentioned, "answered" => :answered, "assigned" => :assigned, "joined" => :joined, "invited" => :invited}
 
   defp utc!(s) do
     {:ok, at, 0} = DateTime.from_iso8601(s)
@@ -26,6 +26,7 @@ defmodule Wx.ActivityFeedTest do
       at: utc!(i["at"]),
       task_id: i["task"],
       list_id: i["list"],
+      message_id: i["message"],
       text: i["text"],
       task_title: i["task_title"],
       list_title: i["list_title"],
@@ -62,6 +63,7 @@ defmodule Wx.ActivityFeedTest do
               }
               |> then(&if(Map.has_key?(want, "done"), do: Map.put(&1, "done", Enum.map(e.lines, fn l -> l.task_done end)), else: &1))
               |> then(&if(Map.has_key?(want, "comments"), do: Map.put(&1, "comments", e.comments), else: &1))
+              |> then(&if(Map.has_key?(want, "message"), do: Map.put(&1, "message", e.message_id), else: &1))
             end
 
           %{"day" => Date.to_iso8601(d.date), "label" => Atom.to_string(d.label), "events" => events}

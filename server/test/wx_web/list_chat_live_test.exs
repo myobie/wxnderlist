@@ -75,6 +75,28 @@ defmodule WxWeb.ListChatLiveTest do
     assert_patch(view, c.path)
   end
 
+  test "Activity: a mention names its list, opens the chat, and reading it there takes it off the bell", c do
+    say!(c.ben, c.list, "The cabin is booked")
+    said = say!(c.ben, c.list, "@Ann can you drive?")
+    {:ok, view, _} = live(c.conn, "/app/smart/today")
+    unread = Wx.Web.unread_activity(c.ann)
+    render_click(view, "open_activity", %{})
+    event = ~s(#activity .wx-act-comment[phx-click="open_chat_from_activity"])
+    head = "#activity .wx-act-head[phx-click=open_chat_from_activity]"
+    assert has_element?(view, head <> " .wx-act-who", "Ben") and has_element?(view, head <> " .wx-act-verb", "mentioned you")
+    refute has_element?(view, head <> " .wx-act-place")
+    assert has_element?(view, event <> " .wx-act-ref-title", "Weekend trip")
+    assert has_element?(view, event <> " .wx-act-bubble", said.text)
+    assert has_element?(view, event <> " .wx-act-link", "Chat")
+    refute render(view) =~ "The cabin is booked"
+
+    view |> element(event) |> render_click()
+    assert_patch(view, c.path <> "?chat=1")
+    refute has_element?(view, "#activity")
+    render_hook(view, "chat_seen", %{"through" => said.id})
+    assert Wx.Web.unread_activity(c.ann) == unread - 1
+  end
+
   test "reading it marks it read, on every device", c do
     last = say!(c.ben, c.list, "Works for me.")
     {:ok, view, _} = live(c.conn, c.path)
