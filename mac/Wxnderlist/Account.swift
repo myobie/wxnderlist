@@ -12,8 +12,16 @@ struct Account: Codable {
     var token: String
     var userID: String
 
-    /// `$WX_APP_HOME`: in releases too, for bin/update-check.
-    static var customDirectory: URL? { ProcessInfo.processInfo.environment["WX_APP_HOME"].map { URL(fileURLWithPath: $0) } }
+    /// `$WX_APP_HOME`: in releases too, for bin/update-check. A unit test that sets none gets
+    /// `unitTestDirectory`.
+    static var customDirectory: URL? {
+        ProcessInfo.processInfo.environment["WX_APP_HOME"].map { URL(fileURLWithPath: $0) } ?? unitTestDirectory
+    }
+
+    /// While the app hosts the unit tests (make mac-test): a temporary folder, so that no test can
+    /// open the data of whoever runs it.
+    private static let unitTestDirectory: URL? = Checks.hostingUnitTests
+        ? FileManager.default.temporaryDirectory.appendingPathComponent("wx-unit-tests-\(UUID().uuidString)") : nil
 
     static var directory: URL {
         customDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Wxnderlist")

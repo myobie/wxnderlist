@@ -496,9 +496,13 @@ defmodule WxWeb.StateOracleTest do
     render_submit(view, "cmd_run", %{})
     assert Repo.get!(Wx.Task, milk.id).list_id == errands.id
 
+    # "Moved to Errands" is only here, for a few seconds: followed, it's gone.
+    view |> element("#moved") |> render_click()
+    assert_patch(view, "/app/lists/#{errands.id}?task=#{milk.id}")
+
     render_hook(view, "key", %{"key" => "command_bar"})
     render_click(view, "cmd_run", %{"id" => "command:theme:Everforest"})
-    html = assert_fresh(view, conn, path <> "?task=#{milk.id}")
+    html = assert_fresh(view, conn, "/app/lists/#{errands.id}?task=#{milk.id}")
     assert html =~ "--bg-base: #{Wx.ColorSystem.resolve(Wx.Theme.get("Everforest").light)["bg.base"]}"
     # Classic's font (rounded) stays: choosing a theme doesn't change it (Everforest's is serif).
     assert html =~ "--font: #{Wx.Theme.fonts()["rounded"]};"
@@ -511,7 +515,7 @@ defmodule WxWeb.StateOracleTest do
     render_hook(view, "key", %{"key" => "command_bar"})
     render_change(view, "cmd_query", %{"q" => "font mono"})
     render_submit(view, "cmd_run", %{})
-    html = assert_fresh(view, conn, path <> "?task=#{milk.id}")
+    html = assert_fresh(view, conn, "/app/lists/#{errands.id}?task=#{milk.id}")
     assert html =~ "--font: #{Wx.Theme.fonts()["mono"]};"
     assert Wx.Web.setting(ann, "appearance", nil) == "dark"
   end

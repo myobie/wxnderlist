@@ -2,7 +2,7 @@ import AppKit
 import WxCore
 
 /// The main window: sidebar, to-dos, detail, with a toolbar for search and sync status.
-final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate, NSPopoverDelegate, UndoActions {
+final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate, NSPopoverDelegate, ToastActions {
     let toast = ToastView()
 
     let model: AppModel
@@ -428,12 +428,13 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     @objc func focusSearch(_ sender: Any?) { CommandBarPanel.toggle(self) }
 
     @objc func showToast(_ note: Notification) {
-        if let new = note.userInfo?["toast"] as? Toast { toast.show(new, palette: model.palette) } else if toast.toast?.kind == .working { toast.dismiss() }
+        if let new = note.userInfo?["toast"] as? Toast { toast.show(new, palette: model.palette) } else if [.working, .moved].contains(toast.toast?.kind) { toast.dismiss() }
     }
 
-    @objc func undoFromToast(_ sender: Any?) {
+    @objc func toastClicked(_ sender: Any?) {
+        let clicked = toast.toast
         toast.dismiss()
-        window?.undoManager?.undo()
+        if let clicked, clicked.kind == .moved { model.follow(clicked) } else { window?.undoManager?.undo() }
     }
 
     /// Search for something (a tapped #tag): its results.

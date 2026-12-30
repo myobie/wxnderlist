@@ -60,7 +60,12 @@ defmodule WxWeb.PaneLive do
 
   defp goes(socket), do: socket
 
-  defp undo(%{assigns: %{undo_completed: [], undo_ids: []}} = socket), do: socket
+  defp undo(%{assigns: %{undo_completed: [], undo_ids: [], moved: nil}} = socket), do: socket
+
+  defp undo(%{assigns: %{moved: %{} = moved}} = socket) do
+    tell(socket, {:undo, moved: moved})
+    assign(socket, moved: nil, undo_timer: nil)
+  end
 
   defp undo(%{assigns: assigns} = socket) do
     tell(socket, {:undo, undo_completed: assigns.undo_completed, undo_ids: assigns.undo_ids})

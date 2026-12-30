@@ -8,6 +8,11 @@ defmodule Wx.ToastTest do
     for c <- @cases["undo"], do: assert(Wx.Toast.undo(c["count"]) == c["words"])
     for c <- @cases["completed"], do: assert(Wx.Toast.sentence("Completed", c["titles"]) == c["message"])
     for c <- @cases["deleted"], do: assert(Wx.Toast.sentence("Deleted", c["titles"]) == c["message"])
+
+    for c <- @cases["moved"] do
+      assert Wx.Toast.moved(c["list"]) == c["words"]
+      assert "#{Wx.Toast.sentence("Moved", c["titles"])} to #{c["list"]}" == c["message"]
+    end
   end
 
   test "how long it stays" do

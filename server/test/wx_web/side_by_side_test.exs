@@ -159,6 +159,20 @@ defmodule WxWeb.SideBySideTest do
     assert_same_as_fresh(view, c.conn, path)
   end
 
+  test "a to-do moved from a list says where it went only when that list isn't open", c do
+    view = open(c.conn, "/app/lists/#{c.garden.id}?beside=#{c.trip.id}")
+    render_hook(view, "drop_on_list", %{"ids" => [c.seeds.id], "list_id" => c.trip.id})
+    settled(view)
+    refute has_element?(view, "#moved")
+    render_hook(pane(view, c.trip), "drop_on_list", %{"ids" => [c.seeds.id], "list_id" => c.books.id})
+    settled(view)
+    assert has_element?(view, "#moved")
+    # And not when the list it went to is another one that's open.
+    render_hook(pane(view, c.trip), "drop_on_list", %{"ids" => [c.tent.id], "list_id" => c.garden.id})
+    settled(view)
+    refute has_element?(view, "#moved")
+  end
+
   test "a list I order by hand takes them where they're dropped in my order", c do
     [first, second] = Web.tasks_in_list(c.ann, c.trip.id)
     {:ok, _} = Web.reorder_privately(c.ann, c.trip.id, second.id, first.id)
