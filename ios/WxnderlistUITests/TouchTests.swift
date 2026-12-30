@@ -1595,6 +1595,21 @@ final class TouchTests: XCTestCase {
         pick("Weekly")
         XCTAssert(element(app, "when-repeat-result").waitForNonExistence(timeout: 5), "the editor stayed after Weekly")
         XCTAssertEqual(repeatMenu.value as? String, "Weekly")
+        // What it counts from: its due date until the day it's completed is picked. Never takes the line away.
+        let from = element(app, "when-counts-from")
+        XCTAssertEqual(from.value as? String, "Due date")
+        from.tap()
+        let completion = app.buttons["Completion date"].firstMatch
+        XCTAssert(completion.waitForExistence(timeout: 5), "no Completion date:\n\(app.debugDescription)")
+        completion.tap()
+        expectation(for: NSPredicate(format: "value == 'Completion date'"), evaluatedWith: from)
+        waitForExpectations(timeout: 5)
+        waitForQuiet(app)
+        if let folder = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("counts-from.png"))
+        }
+        pick("Never")
+        XCTAssert(from.waitForNonExistence(timeout: 5), "Counts from stayed after Never")
     }
 
     @MainActor func testWritingOnAnEmptyPageKeepsTheKeyboard() {

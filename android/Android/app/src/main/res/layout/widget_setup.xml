@@ -8,6 +8,14 @@
     <TextView android:id="@+id/widget_setup_none" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingTop="6dp" android:paddingBottom="18dp" android:minHeight="48dp"
         android:text="@string/widget_no_lists" android:textSize="16sp" android:textColor="@color/widget_secondary" android:visibility="gone" />
+    <LinearLayout android:id="@+id/widget_setup_sort" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
+        android:background="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:orientation="horizontal"
+        android:paddingStart="24dp" android:paddingEnd="24dp">
+        <TextView android:id="@+id/widget_setup_sort_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="@string/widget_sort" android:textSize="16sp" android:textColor="@color/widget_text" />
+        <TextView android:id="@+id/widget_setup_sorted" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textSize="16sp" android:textColor="@color/widget_secondary" />
+    </LinearLayout>
     <ListView android:id="@+id/widget_setup_list" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:divider="@null" android:dividerHeight="0dp" />
 </LinearLayout>

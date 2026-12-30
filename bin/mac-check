@@ -818,7 +818,7 @@ def check_drag_between_groups():
     expect(sections == {"# Today": ["Call Sam", "Milk #shop"], "# Later": ["Book flights"], "# No date": ["Fence #home", "Pay rent"]}, f"by date: {sections}")
     expect(r["group_drops"][1] == "refused", f"Later took a drop: {r['group_drops']}")
     # By starred: dropped on Starred it gets a star; dropped on Not starred the star goes.
-    r, _ = launch("group-drop-starred", made + "toggleStarred:Milk #shop; toggleStarred:Call Sam; wait:800; group:starred; wait:300; dropInGroup:Fence #home|Starred; wait:800; dropInGroup:Call Sam|Not starred; wait:800")
+    r, _ = launch("group-drop-starred", made + "tapStar:Milk #shop; tapStar:Call Sam; wait:800; group:starred; wait:300; dropInGroup:Call Sam|Not starred; wait:800; dropInGroup:Fence #home|Starred; wait:800")
     lines = r["row_lines"]
     expect(lines[0] == "# Starred" and sorted(lines[1:3]) == ["Fence #home", "Milk #shop"] and lines[3:] == ["# Not starred", "Call Sam"], f"by starred: {lines}")
 

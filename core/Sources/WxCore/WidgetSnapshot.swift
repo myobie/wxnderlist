@@ -14,19 +14,37 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         /// The due date, so the widget can work out "today" itself (past midnight
         /// without the app running). Nil in snapshots written before it existed.
         public var due: String?
+        /// Where it is in its list, for Today's and Tomorrow's order (by position across lists, as the
+        /// app's). Nil in older snapshots.
+        public var position: String?
 
-        public init(id: String, title: String, list: String, overdue: Bool, starred: Bool, due: String? = nil) {
+        public init(id: String, title: String, list: String, overdue: Bool, starred: Bool, due: String? = nil, position: String? = nil) {
             self.id = id
             self.title = title
             self.list = list
             self.overdue = overdue
             self.starred = starred
             self.due = due
+            self.position = position
         }
     }
 
-    /// A list for the List widget (the one picked when editing it): its open to-dos in the
-    /// list's order, the first `listItemLimit` of them, and how many are open.
+    /// The Sort By setting of a widget: the order the app shows the list in, or one of its own.
+    public enum Sort: String, Codable, Sendable, CaseIterable {
+        case list, due, alpha, recent
+
+        public var title: String {
+            switch self {
+            case .list: "Same as the List"
+            case .due: "Due Date"
+            case .alpha: "Alphabetically"
+            case .recent: "Newest First"
+            }
+        }
+    }
+
+    /// A list for the List widget (the one picked when editing it): its open to-dos in the order the app
+    /// shows them, those that come first in one of the `Sort`s (`firstOfEach`), and how many are open.
     public struct ListItems: Codable, Sendable, Equatable {
         public var id: String
         public var title: String
@@ -41,6 +59,9 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
             self.items = items
             self.count = count
         }
+
+        /// Its first to-dos in the widget's order, `listItemLimit` at most.
+        public func first(_ sort: Sort) -> [Item] { Array(WidgetSnapshot.sorted(items, sort).prefix(listItemLimit)) }
     }
 
     public init(date: String, items: [Item], count: Int, theme: String? = nil, appearance: String? = nil, font: String? = nil, lists: [ListItems]? = nil, due: [String: Int]? = nil, smart: [ListItems]? = nil) {
@@ -76,9 +97,28 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// overdue ones under the snapshot's own date. Nil in older snapshots.
     public var due: [String: Int]?
 
-    /// The most lists, and to-dos a list, the snapshot keeps (a large widget shows 8).
+    /// The most lists the snapshot keeps, and the most to-dos of one a widget shows (a large one on the iPhone shows 8).
     public static let listLimit = 100
     public static let listItemLimit = 12
+
+    /// `items`, in the order the app shows them, in the widget's order (`ListSort`, as the app's Sort By).
+    static func sorted(_ items: [Item], _ sort: Sort) -> [Item] {
+        ListSort.sorted(items, sort: sort == .list ? nil : sort.rawValue, manualOrder: [], id: \.id, title: \.title, due: \.due)
+    }
+
+    /// The items a widget can need: the first `listItemLimit` in each `Sort`, still in the order they came.
+    static func firstOfEach(_ items: [Item]) -> [Item] {
+        guard items.count > listItemLimit else { return items }
+        let needed = Set(Sort.allCases.flatMap { sorted(items, $0).prefix(listItemLimit).map(\.id) })
+        return items.filter { needed.contains($0.id) }
+    }
+
+    /// Today's order in the app: what's overdue first, then by position across lists.
+    static func byPosition(_ items: [Item]) -> [Item] {
+        // From before positions were kept: as they came (by due date).
+        guard items.allSatisfy({ $0.position != nil }) else { return items }
+        return items.sorted { ($0.overdue ? 0 : 1, $0.position!, $0.id) < ($1.overdue ? 0 : 1, $1.position!, $1.id) }
+    }
 
     /// The list or smart list a widget shows: the one picked, or (none picked, or gone) the Inbox.
     public func list(_ id: String?) -> ListItems? {
@@ -108,7 +148,7 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         let titles = Dictionary(uniqueKeysWithValues: lists.map { ($0.id, $0.isInbox ? "Inbox" : $0.title) })
         let horizon = Store.localDate(addingDays: 7)
         let item = { (t: TaskRecord, list: String) in
-            Item(id: t.id, title: t.title, list: list, overdue: (t.dueDate ?? today) < today, starred: t.starred, due: t.dueDate)
+            Item(id: t.id, title: t.title, list: list, overdue: (t.dueDate ?? today) < today, starred: t.starred, due: t.dueDate, position: t.position)
         }
         // Only what can be ticked: a note, link or file with a date isn't something to do.
         let due = try store.openTodos(dueBy: horizon).filter { titles[$0.listID] != nil }.sorted { a, b in
@@ -117,11 +157,25 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
             return left < right
         }
         let perDay = Dictionary(due.map { (max($0.dueDate ?? today, today), 1) }, uniquingKeysWith: +)
-        // The lists, Inbox first, each with its open to-dos in the list's order.
+        // Enough for each day the snapshot can be asked for, whichever order; then the soonest due.
+        let dueItems = due.map { item($0, titles[$0.listID] ?? "") }
+        var kept = Set((0...7).flatMap { n -> [String] in
+            let day = Store.localDate(addingDays: n)
+            let shown = dueItems.filter { ($0.due ?? today) <= day }.map { item in
+                var item = item
+                item.overdue = (item.due ?? today) < day
+                return item
+            }
+            let next = shown.filter { $0.due == day }
+            return (firstOfEach(byPosition(shown)) + firstOfEach(byPosition(next))).map(\.id)
+        })
+        for item in dueItems where kept.count < limit { kept.insert(item.id) }
+        // The lists, Inbox first, each with its open to-dos as I've chosen to see them (its Sort By).
         let all = lists.filter(\.isInbox) + lists.filter { !$0.isInbox }
+        let open = try store.openTodosByList()
         let listItems = try all.prefix(listLimit).map { list in
-            let open = try store.openTodos(inList: list.id, first: listItemLimit)
-            return ListItems(id: list.id, title: list.isInbox ? "Inbox" : list.sidebarName, emoji: list.emoji, items: open.first.map { item($0, list.displayName) }, count: open.count)
+            let items = try store.sortedAsShown(open[list.id] ?? [], inList: list.id).map { item($0, list.displayName) }
+            return ListItems(id: list.id, title: list.isInbox ? "Inbox" : list.sidebarName, emoji: list.emoji, items: firstOfEach(items), count: items.count)
         }
         // Today and Tomorrow come from `due` (see `on`); a completed to-do has nothing to tick.
         let agents = try store.hasOwnAgents()
@@ -129,10 +183,10 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         let found = try store.smartLists(kinds, today: today)
         let smart = kinds.map { kind in
             let open = (found[kind] ?? []).filter(\.isTodo)
-            return ListItems(id: id(kind), title: kind.title, items: open.prefix(listItemLimit).map { item($0, titles[$0.listID] ?? "") }, count: open.count)
+            return ListItems(id: id(kind), title: kind.title, items: firstOfEach(open.map { item($0, titles[$0.listID] ?? "") }), count: open.count)
         }
         let look = store.appearance()
-        return WidgetSnapshot(date: today, items: due.prefix(limit).map { item($0, titles[$0.listID] ?? "") }, count: perDay[today] ?? 0,
+        return WidgetSnapshot(date: today, items: dueItems.filter { kept.contains($0.id) }, count: perDay[today] ?? 0,
                               theme: look.theme.name, appearance: look.mode.rawValue, font: look.fontChoice, lists: listItems, due: perDay, smart: smart)
     }
 
@@ -156,8 +210,8 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
             return list
         }
         let count = count(on: day) ?? shown.count
-        let next = Store.dayAfter(day), tomorrow = items.filter { $0.due == next }
-        let days = [ListItems(id: Self.id(.today), title: Store.SmartList.today.title, items: shown, count: count),
+        let next = Store.dayAfter(day), tomorrow = Self.byPosition(items.filter { $0.due == next })
+        let days = [ListItems(id: Self.id(.today), title: Store.SmartList.today.title, items: Self.byPosition(shown), count: count),
                     ListItems(id: Self.id(.tomorrow), title: Store.SmartList.tomorrow.title, items: tomorrow, count: due.map { $0[next] ?? 0 } ?? tomorrow.count)]
         return WidgetSnapshot(date: day, items: shown, count: count, theme: theme, appearance: appearance, font: font,
                               lists: lists?.map(dated), due: due, smart: days + (smart ?? []).map(dated))
@@ -218,11 +272,12 @@ extension Store {
         return try read { db in try UserRecord.filter(Column("kind") == "agent" && Column("owner_id") == me).fetchCount(db) > 0 }
     }
 
-    /// The first of a list's open to-dos, in its order, and how many there are.
-    func openTodos(inList listID: String, first limit: Int) throws -> (first: [TaskRecord], count: Int) {
-        try read { db in
-            let open = TaskRecord.filter(Column("list_id") == listID && Column("completed") == false && (Column("kind") == nil || Column("kind") == "todo"))
-            return (try open.order(Column("position"), Column("id")).limit(limit).fetchAll(db), try open.fetchCount(db))
+    /// Every list's open to-dos, each in the shared order.
+    func openTodosByList() throws -> [String: [TaskRecord]] {
+        let open = try read { db in
+            try TaskRecord.filter(Column("completed") == false && (Column("kind") == nil || Column("kind") == "todo"))
+                .order(Column("position"), Column("id")).fetchAll(db)
         }
+        return Dictionary(grouping: open, by: \.listID)
     }
 }

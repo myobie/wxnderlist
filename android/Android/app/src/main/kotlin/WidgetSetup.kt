@@ -12,10 +12,12 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.ImageView
 import android.widget.ListView
+import android.widget.PopupMenu
 import android.widget.TextView
 import org.json.JSONObject
 
-/// Picks what a widget shows: a smart list or a list, the one it shows now ticked. Android opens it
+/// Picks what a widget shows: a smart list or a list, the one it shows now ticked, and over them how
+/// it's sorted (that saves at once, and the lists stay open). Android opens it
 /// when a List widget is added, and from any widget's settings.
 class WidgetSetup : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,6 +44,25 @@ class WidgetSetup : Activity() {
             setResult(RESULT_OK, answer)
             startActivity(TodayWidget.intent(this, null))
             finish()
+        }
+        val sort = findViewById<View>(R.id.widget_setup_sort)
+        sort.visibility = if (choices.isEmpty()) View.GONE else View.VISIBLE
+        val sorted = findViewById<TextView>(R.id.widget_setup_sorted)
+        paint.now("text")?.let(findViewById<TextView>(R.id.widget_setup_sort_title)::setTextColor)
+        paint.now("accent")?.let(sorted::setTextColor)
+        fun now() = TodayWidget.sorts(this, widget)
+        fun show() { sorted.text = paint.font(now().first { it.optBoolean("picked") }.optString("title")) }
+        show()
+        sort.setOnClickListener {
+            val menu = PopupMenu(this, sorted)
+            now().forEachIndexed { i, choice -> menu.menu.add(1, i, i, choice.optString("title")).isChecked = choice.optBoolean("picked") }
+            menu.menu.setGroupCheckable(1, true, true)
+            menu.setOnMenuItemClickListener { item ->
+                TodayWidget.sortBy(this, widget, now()[item.itemId].optString("id"))
+                show()
+                true
+            }
+            menu.show()
         }
         val list = findViewById<ListView>(R.id.widget_setup_list)
         list.adapter = Choices(choices, paint)

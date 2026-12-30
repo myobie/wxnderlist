@@ -61,6 +61,21 @@ import Testing
         #expect(WidgetFace.choices(snapshot, show: nil, day: day).filter(\.picked).map(\.id) == ["inbox"])
     }
 
+    @Test func sortedAsTheWidgetIsSet() {
+        let items = [WidgetSnapshot.Item(id: "1", title: "tent 10", list: "Trip", overdue: false, starred: false),
+                     .init(id: "3", title: "Tent 2", list: "Trip", overdue: false, starred: false, due: "2026-12-01"),
+                     .init(id: "2", title: "Apples", list: "Trip", overdue: false, starred: false, due: "2026-11-20")]
+        let snapshot = WidgetSnapshot(date: day, items: [], count: 0, lists: [.init(id: "trip", title: "Trip", items: items, count: 3)])
+        func ids(_ sort: WidgetSnapshot.Sort) -> [String] { WidgetFace(snapshot, show: "trip", day: day, sort: sort).rows.map(\.id) }
+        #expect(ids(.list) == ["1", "3", "2"])
+        #expect(ids(.due) == ["2", "3", "1"])
+        #expect(ids(.alpha) == ["2", "3", "1"])
+        #expect(ids(.recent) == ["3", "2", "1"])
+        #expect(WidgetFace(snapshot, show: "trip", day: day, sort: .alpha, ticked: ["2"]).rows.map(\.id) == ["3", "1"])
+        #expect(WidgetFace.sorts(.alpha).map(\.title) == ["Same as the List", "Due Date", "Alphabetically", "Newest First"])
+        #expect(WidgetFace.sorts(.alpha).filter(\.picked).map(\.id) == ["alpha"])
+    }
+
     @Test func wholeRowsShareTheRoom() {
         let around = 2 * WidgetFace.margin + WidgetFace.header
         #expect(WidgetFace.room(height: 0) == (1, 30))

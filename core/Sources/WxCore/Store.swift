@@ -488,8 +488,13 @@ public final class Store: Sendable {
     /// A list's to-dos the way I've chosen to see them (`ListSort`): the shared order,
     /// alphabetical, newest first, by due date, or my private manual order.
     public func sortedTasks(inList listID: String) throws -> [TaskRecord] {
+        try sortedAsShown(tasks(inList: listID), inList: listID)
+    }
+
+    /// Some of a list's to-dos (in the shared order) that way.
+    func sortedAsShown(_ tasks: [TaskRecord], inList listID: String) throws -> [TaskRecord] {
         let pref = try preference(forList: listID)
-        return ListSort.sorted(try tasks(inList: listID), sort: pref?.sort, manualOrder: pref?.manualOrder ?? [],
+        return ListSort.sorted(tasks, sort: pref?.sort, manualOrder: pref?.manualOrder ?? [],
                                id: \.id, title: \.title, due: \.dueDate)
     }
 

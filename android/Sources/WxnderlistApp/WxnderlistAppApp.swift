@@ -70,14 +70,19 @@ let logger: Logger = Logger(subsystem: "wxnderlist.app", category: "WxnderlistAp
     }
 
     /// What a widget shows (TodayWidget.kt draws it): WxCore's WidgetFace as JSON. `show`: the id
-    /// picked ("": the Inbox); `ticked`: ids, "," between them.
-    /* SKIP @bridge */public func widgetFace(_ show: String, _ day: String, _ ticked: String) -> String {
-        TodayWidget.json(WidgetFace(WidgetSnapshot.load(base: TodayWidget.base), show: show, day: day, ticked: ticked.split(separator: ",").map(String.init))) ?? "{}"
+    /// picked ("": the Inbox); `sort`: its Sort By ("": as the app shows the list); `ticked`: ids, "," between them.
+    /* SKIP @bridge */public func widgetFace(_ show: String, _ day: String, _ sort: String, _ ticked: String) -> String {
+        TodayWidget.json(WidgetFace(WidgetSnapshot.load(base: TodayWidget.base), show: show, day: day, sort: WidgetSnapshot.Sort(rawValue: sort) ?? .list, ticked: ticked.split(separator: ",").map(String.init))) ?? "{}"
     }
 
     /// What a widget can be set to show, as JSON (WidgetSetup.kt).
     /* SKIP @bridge */public func widgetChoices(_ show: String, _ day: String) -> String {
         TodayWidget.json(WidgetFace.choices(WidgetSnapshot.load(base: TodayWidget.base), show: show, day: day)) ?? "[]"
+    }
+
+    /// A widget's Sort By choices, as JSON (WidgetSetup.kt).
+    /* SKIP @bridge */public func widgetSorts(_ sort: String) -> String {
+        TodayWidget.json(WidgetFace.sorts(WidgetSnapshot.Sort(rawValue: sort) ?? .list)) ?? "[]"
     }
 
     /// How many to-dos fit a widget this high (dp), with the phone's text this much larger, and how
