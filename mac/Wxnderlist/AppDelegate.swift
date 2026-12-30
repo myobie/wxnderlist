@@ -154,12 +154,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// Shows a list, or a to-do in it, in the window `model` belongs to, in front (opened again if it
+    /// Shows a list, or a to-do in it, or its chat, in the window `model` belongs to, in front (opened again if it
     /// was closed or in the Dock); when that window is gone, in the main one.
-    func show(list: String, task: String?, near model: AppModel) {
+    func show(list: String, task: String?, chat: Bool = false, near model: AppModel) {
         let windows = [mainWindow].compactMap { $0 } + otherWindows.compactMap { $0 as? MainWindowController }
         guard let controller = windows.first(where: { $0.model === model }) ?? mainWindow else { return }
-        if let task { controller.model.open(task, in: list) } else { controller.model.selection = .list(list) }
+        if chat { controller.model.open(chat: list) } else if let task { controller.model.open(task, in: list) } else { controller.model.selection = .list(list) }
         if controller.window?.isMiniaturized == true { controller.window?.deminiaturize(nil) }
         controller.showWindow(nil)
     }

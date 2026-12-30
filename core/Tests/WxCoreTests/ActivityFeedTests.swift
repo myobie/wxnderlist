@@ -14,6 +14,7 @@ import Testing
             let at: String
             let task: String?
             let list: String?
+            var message: String?
             let text: String?
             let task_title: String?
             let list_title: String?
@@ -38,6 +39,7 @@ import Testing
             /// Checked only where the case gives them.
             var done: [Bool]?
             var comments: Int?
+            var message: String?
         }
         struct Day: Decodable, Equatable {
             let day: String
@@ -72,6 +74,7 @@ import Testing
                 var item = Store.ActivityItem(kind: try #require(Store.ActivityItem.Kind(rawValue: i.kind)), actorID: i.actor, at: try date(i.at),
                                               taskID: i.task, listID: i.list, text: i.text ?? "", taskTitle: i.task_title, listTitle: i.list_title, unread: i.unread)
                 item.taskDone = i.task_done ?? false
+                item.messageID = i.message
                 item.taskComments = i.task_comments ?? 0
                 return item
             }
@@ -89,7 +92,7 @@ import Testing
                     guard case .relative(let time) = e.time else { fatalError() }
                     return Fixture.Event(actor: e.actorID ?? "", kind: e.kind.rawValue, verb: e.verb, where: e.place, time: time,
                                          unread: e.unread, lines: e.lines.map(\.text), more: e.more,
-                                         done: want?.done == nil ? nil : e.lines.map(\.done), comments: want?.comments == nil ? nil : e.comments)
+                                         done: want?.done == nil ? nil : e.lines.map(\.done), comments: want?.comments == nil ? nil : e.comments, message: e.messageID)
                 })
             }
             #expect(got == c.days, "\(c.name)")

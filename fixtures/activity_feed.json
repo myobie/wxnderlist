@@ -1,5 +1,5 @@
 {
- "description": "The activity popover's events (Mac, iPhone, web): items newest first become events. Same person, same kind, same place (the list for added, completed, assigned and joined; the to-do for comments) within 10 minutes of the event's newest item is one event; a mention is always its own. An event names its verb (with the count when more than one; a comment or mention names no place, its to-do is its line), where, up to three lines (to-do titles, or the comments, newest first) and how many more. Unread when any item is. Days in the person's zone: today, yesterday, or a date; time is now, Nm or Nh today and whole days (1d) before. Invitations are pinned above the days. WxCore (ActivityFeed) and the server (Wx.ActivityFeed) pass the same cases.",
+ "description": "The activity popover's events (Mac, iPhone, web): items newest first become events. Same person, same kind, same place (the list for added, completed, assigned and joined; the to-do for comments) within 10 minutes of the event's newest item is one event; a mention or an agent's answer is always its own, and one from a list's chat (it has a message) names the list where a comment has its to-do. An event names its verb (with the count when more than one; a comment or mention names no place, its to-do is its line), where, up to three lines (to-do titles, or the comments, newest first) and how many more. Unread when any item is. Days in the person's zone: today, yesterday, or a date; time is now, Nm or Nh today and whole days (1d) before. Invitations are pinned above the days. WxCore (ActivityFeed) and the server (Wx.ActivityFeed) pass the same cases.",
  "cases": [
   {
    "name": "Eight completions within ten minutes are one event, three lines and the rest as more",
@@ -745,6 +745,94 @@
         false
        ],
        "comments": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "From a list's chat: each on its own, about the list",
+   "now": "2026-12-11T15:00:00Z",
+   "time_zone": "UTC",
+   "items": [
+    {
+     "kind": "mentioned",
+     "actor": "mia",
+     "at": "2026-12-11T14:58:00Z",
+     "message": "m3",
+     "list": "l1",
+     "text": "@Ann can you pick me up on Friday?",
+     "list_title": "Weekend trip",
+     "unread": true
+    },
+    {
+     "kind": "answered",
+     "actor": "claude",
+     "at": "2026-12-11T14:46:00Z",
+     "message": "m2",
+     "list": "l1",
+     "text": "The rental car is on you.",
+     "list_title": "Weekend trip",
+     "unread": true
+    },
+    {
+     "kind": "answered",
+     "actor": "claude",
+     "at": "2026-12-11T14:45:00Z",
+     "message": "m1",
+     "list": "l1",
+     "text": "I split what's still open.",
+     "list_title": "Weekend trip",
+     "unread": true
+    }
+   ],
+   "invitations": [],
+   "days": [
+    {
+     "day": "2026-12-11",
+     "label": "today",
+     "events": [
+      {
+       "actor": "mia",
+       "kind": "mentioned",
+       "verb": "mentioned you",
+       "where": "Weekend trip",
+       "time": "2m",
+       "unread": true,
+       "lines": [
+        "@Ann can you pick me up on Friday?"
+       ],
+       "more": 0,
+       "comments": 0,
+       "message": "m3"
+      },
+      {
+       "actor": "claude",
+       "kind": "answered",
+       "verb": "answered you",
+       "where": "Weekend trip",
+       "time": "14m",
+       "unread": true,
+       "lines": [
+        "The rental car is on you."
+       ],
+       "more": 0,
+       "comments": 0,
+       "message": "m2"
+      },
+      {
+       "actor": "claude",
+       "kind": "answered",
+       "verb": "answered you",
+       "where": "Weekend trip",
+       "time": "15m",
+       "unread": true,
+       "lines": [
+        "I split what's still open."
+       ],
+       "more": 0,
+       "comments": 0,
+       "message": "m1"
       }
      ]
     }

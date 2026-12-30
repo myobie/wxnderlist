@@ -136,9 +136,7 @@ defmodule Wx.ChatWork do
   def askers(%Message{} = answer, %User{kind: "agent", id: id}) do
     # (As it's set now: a connection's own copy may be older.)
     agent = Repo.get!(User, id)
-    since = DateTime.add(answer.created_at, -@mention_days * 86_400)
-    names = names(answer.list_id)
-    view = view(agent, answer.list_id)
+    since = asked_since(answer)
     before = from m in Message, where: m.list_id == ^answer.list_id and is_nil(m.deleted_at) and m.id < ^answer.id
     said = Repo.all(from m in before, where: m.author_id == ^id, select: map(m, [:answers_id, :created_at]))
 
@@ -151,10 +149,70 @@ defmodule Wx.ChatWork do
           order_by: m.id
       )
 
-    for(m <- asked, state(m, view, names, said, answer.created_at) in [:waiting, :working], do: m.author_id) |> Enum.uniq()
+    for(m <- still_open(answer, asked, view(agent, answer.list_id), names(answer.list_id), said), do: m.author_id) |> Enum.uniq()
   end
 
   def askers(_message, _author), do: []
+
+  defp asked_since(answer), do: DateTime.add(answer.created_at, -@mention_days * 86_400)
+
+  # What was asked before an answer that names no message, and wasn't answered yet.
+  defp still_open(answer, asked, view, names, said) do
+    since = asked_since(answer)
+
+    for m <- asked, m.id < answer.id, DateTime.compare(m.created_at, since) == :gt, state(m, view, names, said, answer.created_at) in [:waiting, :working], do: m
+  end
+
+  @doc """
+  The messages in these lists' chats that are for `user`, newest first: `{:mentioned | :answered, message}`.
+  The same ones `Wx.Notify` tells them of (WxCore's `ChatActivity.swift`; fixtures/list_chat.json, `activity`).
+  """
+  def for_person(%User{} = user, list_ids, limit) do
+    if Messages.on?() and list_ids != [], do: read_for_person(user, list_ids, limit), else: []
+  end
+
+  defp read_for_person(user, list_ids, limit) do
+    mine = from m in Message, where: m.author_id == ^user.id and m.list_id in ^list_ids and is_nil(m.deleted_at)
+
+    # A first pass: texts that may mention me, and agents' messages that answer me or name no message.
+    maybe =
+      Repo.all(
+        from m in Message,
+          join: u in User,
+          on: u.id == m.author_id,
+          left_join: a in subquery(mine),
+          on: a.id == m.answers_id,
+          where: m.list_id in ^list_ids and is_nil(m.deleted_at) and m.author_id != ^user.id,
+          where: ilike(m.text, ^AgentWork.mentions_like(user.name)) or (u.kind == "agent" and (is_nil(m.answers_id) or not is_nil(a.id))),
+          order_by: [desc: m.id],
+          limit: ^(limit * 4),
+          select: {m, u, not is_nil(a.id)}
+      )
+
+    names = maybe |> Enum.map(fn {m, _, _} -> m.list_id end) |> Enum.uniq() |> Map.new(&{&1, names(&1)})
+    # What only an answer that names no message needs.
+    open = for {%{answers_id: nil} = m, %{kind: "agent"} = u, _} <- maybe, uniq: true, do: {u, m.list_id}
+    views = Map.new(open, fn {agent, list_id} -> {{agent.id, list_id}, view(agent, list_id)} end)
+    said = Map.new(Enum.uniq_by(open, fn {agent, _} -> agent.id end), fn {agent, _} -> {agent.id, said(agent.id, list_ids)} end)
+    asked = if open == [], do: %{}, else: Repo.all(where(mine, [m], like(m.text, "%@%"))) |> Enum.group_by(& &1.list_id)
+
+    for {m, author, answers_me?} <- maybe, kind = kind(m, author, answers_me?, user, names[m.list_id], {views, said, asked}), kind != nil do
+      {kind, m}
+    end
+    |> Enum.take(limit)
+  end
+
+  defp kind(m, author, answers_me?, user, names, {views, said, asked}) do
+    cond do
+      asks?(m.text, user.name || "", names) -> :mentioned
+      author.kind != "agent" -> nil
+      m.answers_id != nil -> if(answers_me?, do: :answered)
+      true ->
+        # (`said` has this message and later ones too.)
+        before = for s <- get_in(said, [author.id, m.list_id]) || [], DateTime.compare(s.created_at, m.created_at) == :lt, do: s
+        if still_open(m, asked[m.list_id] || [], views[{author.id, m.list_id}], names, before) != [], do: :answered
+    end
+  end
 
   @doc "`waiting/1` as `user` may see it: the agent itself, or its owner (only lists the owner is in)."
   def waiting_seen_by(%User{id: id}, %User{id: id} = agent), do: waiting(agent)

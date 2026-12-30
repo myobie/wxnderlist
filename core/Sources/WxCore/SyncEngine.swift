@@ -223,23 +223,32 @@ public actor SyncEngine {
     }
 
     public func updateTask(_ id: String, _ mutate: @Sendable (inout TaskRecord) -> Void) throws {
+        try updateTask(id, at: nil, mutate)
+    }
+
+    /// The same, and it goes to a place in the same write (a drop into another group).
+    func updateTask(_ id: String, at place: Place?, _ mutate: @Sendable (inout TaskRecord) -> Void) throws {
         let current = try task(id)
         // Starring or unstarring also moves it (StarPlacement): try the change on a copy to see.
         var tried = current
         mutate(&tried)
-        let starPosition = tried.starred != current.starred ? try starPosition(current, starred: tried.starred) : nil
-        try edit(TaskRecord.self, id) { task in
-            let before = task.title
-            mutate(&task)
-            if let starPosition { task.position = starPosition }
-            // A changed title that's too long ends at the last word that fits (the server refuses
-            // longer ones), the rest at the top of its page; an old long one is left alone.
-            if task.title != before { task.title = TaskRecord.fit(task.title) }
+        let position = try place?.position ?? (tried.starred != current.starred ? starPosition(current, starred: tried.starred) : nil)
+        try store.write { db in
+            for other in place?.respaced ?? [] { try edit(in: db, TaskRecord.self, other.id) { $0.position = other.key } }
+            try edit(in: db, TaskRecord.self, id) { task in
+                let before = task.title
+                mutate(&task)
+                if let position { task.position = position }
+                // A changed title that's too long ends at the last word that fits (the server refuses
+                // longer ones), the rest at the top of its page; an old long one is left alone.
+                if task.title != before { task.title = TaskRecord.fit(task.title) }
+            }
+            if let mine = place?.mine { try edit(in: db, ListPreferenceRecord.self, mine.preference) { $0.manualOrder = mine.order } }
         }
         if tried.title != current.title, let rest = TaskRecord.split(tried.title).rest {
             try writeAtStartOfPage(taskID: id, text: rest)
         }
-        if tried.starred != current.starred { try starInPrivateOrder(current, starred: tried.starred) }
+        if tried.starred != current.starred, place?.mine == nil { try starInPrivateOrder(current, starred: tried.starred) }
     }
 
     public func completeTask(_ id: String, _ completed: Bool = true) throws {

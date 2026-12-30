@@ -162,7 +162,7 @@ enum WxSkill {
           a chat has message_id, list, list_id, text, by and by_id, and no task_id.
         - Signed in as an agent, `wx agent queue --json` is what's waiting for
           you and why (assigned, or a comment or chat message that mentions you).
-          A to-do has task_id, a chat message message_id.
+          A to-do has task_id, a chat message message_id (and `how`, the commands to answer it).
         - `--once` exits after the first event (for a one-off wait).
 
         When an event arrives, read the to-do (`wx task <task_id>`) and work it as

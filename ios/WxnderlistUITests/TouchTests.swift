@@ -848,21 +848,33 @@ final class TouchTests: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists, "the add field took the tap")
     }
 
-    /// Grouped by tag: a to-do held and dragged onto another section's row joins that section
-    /// (its tag changes); dropped among No tag's, the tag goes.
+    /// Grouped by tag: a to-do held and dragged into another section joins it (its tag changes)
+    /// where it was dropped, at the top, between two and at the end; dropped among No tag's, the tag goes.
     @MainActor func testDraggingToAnotherGroup() {
-        let app = launch(then: "add-to:Errands=Fence #home; add-to:Errands=Milk #shop; group:Errands=tag")
-        func drag(_ title: String, to target: XCUIElement) {
-            let row = app.buttons[title].firstMatch
-            XCTAssert(row.waitForExistence(timeout: 10) && target.waitForExistence(timeout: 10), "no \(title) or its target:\n\(app.debugDescription)")
-            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // New ones go on top: #shop is Rice, Milk, Bread, and what's in No tag is below them in the list's own order.
+        let app = launch(then: "add-to:Errands=Oats; add-to:Errands=Bread #shop; add-to:Errands=Milk #shop; add-to:Errands=Rice #shop; add-to:Errands=Jam #cafe; group:Errands=tag")
+        func row(_ title: String) -> XCUIElement { app.buttons[title].firstMatch }
+        func drag(_ title: String, to target: XCUIElement, at y: CGFloat) {
+            XCTAssert(row(title).waitForExistence(timeout: 10) && target.waitForExistence(timeout: 10), "no \(title) or its target:\n\(app.debugDescription)")
+            row(title).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
                 // Moving before the menu is all there (later, the finger picks from the menu).
-                .press(forDuration: 0.6, thenDragTo: target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 1.0)
+                .press(forDuration: 0.6, thenDragTo: target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)), withVelocity: .slow, thenHoldForDuration: 1.0)
         }
-        drag("Fence #home", to: app.buttons["Milk #shop"].firstMatch)
-        XCTAssert(app.buttons["Fence #shop"].firstMatch.waitForExistence(timeout: 10), "its tag didn't change:\n\(app.debugDescription)")
-        drag("Fence #shop", to: app.buttons["stamps"].firstMatch)
-        XCTAssert(app.buttons["Fence"].firstMatch.waitForExistence(timeout: 10), "its tag didn't go:\n\(app.debugDescription)")
+        /// #shop's to-dos from the top, once the drop has settled.
+        func check(_ wanted: [String], _ message: String) {
+            XCTAssert(wanted.allSatisfy { row($0).waitForExistence(timeout: 10) }, "\(message): a tag didn't change:\n\(app.debugDescription)")
+            sleep(2)
+            XCTAssertEqual(wanted.sorted { row($0).frame.minY < row($1).frame.minY }, wanted, message)
+        }
+        drag("Oats", to: row("Rice #shop"), at: 0.2)
+        check(["Oats #shop", "Rice #shop", "Milk #shop", "Bread #shop"], "at the top")
+        drag("stamps", to: row("Milk #shop"), at: 0.2)
+        check(["Oats #shop", "Rice #shop", "stamps #shop", "Milk #shop", "Bread #shop"], "between two")
+        // From the group above, over its last row.
+        drag("Jam #cafe", to: row("Bread #shop"), at: 0.8)
+        check(["Oats #shop", "Rice #shop", "stamps #shop", "Milk #shop", "Bread #shop", "Jam #shop"], "at the end")
+        drag("Jam #shop", to: row("batteries"), at: 0.5)
+        XCTAssert(row("Jam").waitForExistence(timeout: 10), "its tag didn't go:\n\(app.debugDescription)")
     }
 
     /// A list dragged to just under an open folder goes into it (drawn indented, under the folder's name).

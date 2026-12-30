@@ -86,7 +86,7 @@ defmodule Wx.ListChat do
   """
   def status_detail(nil, nil), do: "It may not be running."
   def status_detail(nil, owner), do: "It may not be running. #{owner} can start it."
-  def status_detail(%{online: true}, _owner), do: "It’s connected, so it may be busy."
+  def status_detail(%{online: true}, _owner), do: "It’s connected, so it may be busy or need a new setup."
   def status_detail(%{last_seen: nil}, _owner), do: "It may not be running."
   def status_detail(%{last_seen: seen}, _owner), do: "It may not be running. Last seen #{seen}."
 

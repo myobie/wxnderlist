@@ -6,15 +6,16 @@ defmodule Wx.ActivityFeed do
   - Invitations are pinned above everything, newest first, never grouped.
   - The same person doing the same thing in the same place within 10 minutes
     of the event's newest item is one event. The place is the list for added,
-    completed, assigned and joined, and the to-do for comments. A mention is
-    always its own event.
+    completed, assigned and joined, and the to-do for comments. A mention or
+    an agent's answer is always its own event.
   - An event reads as a sentence (who, the verb with its count, where, when)
     with up to three lines under it (to-do titles, or the comments, newest
     first) and how many more.
   - Events sit under their day in the person's zone: today, yesterday, a date.
     Today's say "now", "2m" or "9h"; earlier ones the days since ("1d", "4d").
   - A comment or mention names no place in its sentence ("Max commented"):
-    its to-do is shown under it, with the comment.
+    its to-do is shown under it, with the comment. A message from a list's chat
+    ("Mia mentioned you", "Claude answered you") does the same with its list.
 
   A to-do's or list's history is drawn the same way: `from_history/1` turns
   `Wx.History` entries into items (added, completed, deleted, commented, and
@@ -32,7 +33,7 @@ defmodule Wx.ActivityFeed do
   `%{invitations: [item], days: [%{date, label, events}]}`. Items are maps with
   `kind` (atom), `actor_id`, `at` (DateTime), `task_id`, `list_id`, `text`,
   `task_title`, `list_title`, `unread`, and optionally `task_done` (the to-do
-  is completed now) and `task_comments` (its comment count). Lines are items.
+  is completed now), `task_comments` (its comment count) and `message_id` (one from the list's chat). Lines are items.
   """
   def build(items, now \\ DateTime.utc_now(), zone \\ "UTC") do
     items = Enum.sort_by(items, & &1.at, {:desc, DateTime})
@@ -74,7 +75,7 @@ defmodule Wx.ActivityFeed do
 
   defp key(item, n) do
     place = if item.kind in @list_places, do: item[:list_id], else: item[:task_id]
-    {item.actor_id, item[:via], item.kind, place, if(item.kind == :mentioned, do: n)}
+    {item.actor_id, item[:via], item.kind, place, if(item.kind in [:mentioned, :answered], do: n)}
   end
 
   defp event([first | _] = items, now, zone, today?) do
@@ -86,9 +87,10 @@ defmodule Wx.ActivityFeed do
       actor_id: first.actor_id,
       via: first[:via],
       verb: verb(first.kind, count),
-      place: if(first.kind in @list_places, do: first[:list_title], else: first[:task_title]) || "",
+      place: if(first.kind in @list_places or first[:message_id], do: first[:list_title], else: first[:task_title]) || "",
       list_id: first[:list_id],
       task_id: if(first.kind in @list_places, do: nil, else: first[:task_id]),
+      message_id: first[:message_id],
       at: first.at,
       time: if(today?, do: relative(first.at, now), else: "#{max(1, Date.diff(now |> local(zone) |> DateTime.to_date(), first.at |> local(zone) |> DateTime.to_date()))}d"),
       unread: Enum.any?(items, & &1.unread),
@@ -112,6 +114,7 @@ defmodule Wx.ActivityFeed do
   defp verb(:changed, n), do: "made #{n} changes in"
   defp verb(:commented, _), do: "commented"
   defp verb(:mentioned, _), do: "mentioned you"
+  defp verb(:answered, _), do: "answered you"
   defp verb(:joined, _), do: "joined"
   defp verb(:invited, _), do: "invited you to"
 

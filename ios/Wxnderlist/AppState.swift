@@ -681,12 +681,18 @@ final class Session {
     }
 
     /// A to-do dragged from one section to another changes so it belongs there (nothing happens
-    /// where that section doesn't take it: false).
+    /// where that section doesn't take it: false). `placed`: where in that section, in views ordered
+    /// by position; elsewhere (nil) the order decides.
     @discardableResult
-    func move(_ id: String, from: String, to section: String, by grouping: Grouping) -> Bool {
+    func move(_ id: String, from: String, to section: String, by grouping: Grouping,
+              placed: (placement: SyncEngine.Placement, order: SyncEngine.PlaceOrder)? = nil) -> Bool {
         guard let task = (try? store.fetch(TaskRecord.self, id: id)) ?? nil,
               let changes = try? store.groupDrop([(task: task, from: from)], on: section, by: grouping), !changes.isEmpty else { return false }
-        perform { try await $0.apply(changes) }
+        if let placed, let change = changes.first {
+            perform { try await $0.apply(change.change, to: change.id, at: placed.placement, in: placed.order) }
+        } else {
+            perform { try await $0.apply(changes) }
+        }
         return true
     }
 
@@ -698,9 +704,10 @@ final class Session {
         UserDefaults.standard.set(sectionFolds.keys.sorted(), forKey: "foldedSections")
     }
 
-    /// Drops of a to-do that nothing took, by id: its grouped row is drawn anew each time (Views' GroupedLine).
-    private(set) var refusedDrops: [String: Int] = [:]
-    func refuseDrop(_ id: String) { refusedDrops[id, default: 0] += 1 }
+    /// Drops of a to-do that didn't leave it where it was dropped (nothing took it, or the sorting
+    /// places it), by id: its grouped row is drawn anew each time (Views' GroupedLine).
+    private(set) var movedDrops: [String: Int] = [:]
+    func drawAnew(_ id: String) { movedDrops[id, default: 0] += 1 }
 
     /// A to-do dragged within its section (GroupReorder), dropped above index `above` there: next to
     /// its neighbours. Today and Tomorrow order by position across lists; another smart list

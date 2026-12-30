@@ -112,6 +112,8 @@ struct ChatStatusBubble: View {
         let late = status.doing == .notPickedUp
         // Only its owner can start it.
         let isMine = status.agent.ownerID == session.me
+        let mine = session.ownAgents.first { $0.id == status.agent.id }
+        let prompt = status.setupPrompt(mine: mine)
         VStack(alignment: .leading, spacing: 0) {
             if case .working(let until) = status.doing {
                 ChatDots(until: until, color: swatch.fgSecondary)
@@ -122,17 +124,22 @@ struct ChatStatusBubble: View {
             }
             if late {
                 TimelineView(.everyMinute) { context in
-                    Text(status.detail(mine: session.ownAgents.first { $0.id == status.agent.id }, isMine: isMine, now: context.date))
+                    Text(status.detail(mine: mine, isMine: isMine, now: context.date))
                         .font(DetailFont.font(15, .regular, .subheadline))
                         .foregroundStyle(swatch.fgSecondary)
                 }
                 .padding(.top, 2)
                 if isMine {
                     Button {
-                        session.settingsPath = [.agents, .agent(status.agent.id)]
-                        session.showSettings = true
+                        if let prompt {
+                            UIPasteboard.general.string = prompt
+                            session.showToast(.done("Copied", message: "Copied the prompt."))
+                        } else {
+                            session.settingsPath = [.agents, .agent(status.agent.id)]
+                            session.showSettings = true
+                        }
                     } label: {
-                        Text("How to start \(status.agent.name)")
+                        (prompt == nil ? Text("How to start \(status.agent.name)") : Text(AgentSetup.copy))
                             .font(DetailFont.font(15, .medium, .subheadline))
                             .foregroundStyle(swatch.fgPrimary)
                             .padding(.horizontal, 14).padding(.vertical, 6)
@@ -141,7 +148,7 @@ struct ChatStatusBubble: View {
                     }
                     .buttonStyle(PressScale())
                     .padding(.top, 8).padding(.bottom, 4)
-                    .accessibilityIdentifier("chat-start-agent")
+                    .accessibilityIdentifier(prompt == nil ? "chat-start-agent" : "chat-copy-setup")
                 }
             }
         }

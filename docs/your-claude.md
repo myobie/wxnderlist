@@ -46,12 +46,13 @@ The setup prompt does this for you. `wx watch` prints a line for each thing that
 
     wx watch -p claude --only assigned,comment,mentioned --assignee me --others --exit-on-event --json
 
-That wakes it for a to-do assigned to it, a comment on one of its to-dos, and an @mention of it in a comment on any to-do it can see (`mentioned`: `--assignee` never leaves a mention out). A message in a list's chat that mentions it wakes it too.
+That wakes it for a to-do assigned to it, a comment on one of its to-dos, and an @mention of it in a comment on any to-do it can see (`mentioned`: `--assignee` never leaves a mention out). A message in a list's chat that mentions it wakes it too, also when `--only` names `comment` and not `mentioned`.
 
 Claude starts it again, then works through `wx agent queue`.
 
 - **Nothing is missed between runs.** What it has seen is kept in the profile's folder, one file for each set of filters, so the next run reports what happened meanwhile. The first run starts from now. Killed at the wrong moment, it may report an event twice.
 - **It compares, it isn't a log.** Something assigned and unassigned between two runs isn't reported. Use the events to know when to look, and the queue to know what's waiting.
+- **App updates.** The app brings a new `wx`. A run that is waiting notices within about a minute and carries on as the new one, in the same process. A `wx` from before this has to be started again once.
 - **Lost output.** The same command with `--last` in place of `--exit-on-event` prints the last run's events again.
 - `--once` exits after one event and keeps nothing, for scripts.
 - Without `--exit-on-event` it runs until stopped. To filter its lines in Claude Code, use `command grep`: Claude Code's own `grep` holds back the last line until another arrives.
@@ -63,7 +64,11 @@ The events and filters are WxCore's `WatchEvent` and `WatchFilter`. `wx skill in
     wx chat claim <message>
     wx chat send <list> "<text>" --answers <message>
 
+An item of `wx agent queue --json` with a `message_id` is a chat message; its `how` has these commands filled in. A script that reads only `task_id` skips them.
+
 Claiming shows everyone in the chat that the agent is working on it. Over MCP these are the `claim` tool with `message`, and the `message` tool with `answers`. An agent only takes messages from the people it takes to-dos from (Settings ▸ Agents).
+
+After five minutes the chat says that the agent hasn't picked the message up. To its owner it also says why that may be: it isn't running (**How to start**), or it is connected but busy or set up long ago (**Copy Setup Prompt**: paste it into the agent to set it up again).
 
 `GET /agents` tells an agent's owner whether it is connected (`online`) and when it last was (`last_seen_at`).
 

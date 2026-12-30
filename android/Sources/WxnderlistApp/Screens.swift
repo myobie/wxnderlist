@@ -2593,7 +2593,7 @@ struct FeedList: View {
         VStack(alignment: .leading, spacing: 0) {
             opener(task: e.taskID) { header(e) }
             switch e.kind {
-            case .commented, .mentioned: comment(e)
+            case .commented, .mentioned, .answered: comment(e)
             case .created, .completed, .assigned, .deleted, .changed: cards(e)
             case .joined, .invited: EmptyView()
             }
@@ -2619,7 +2619,7 @@ struct FeedList: View {
 
     func header(_ e: ActivityFeed.Event) -> some View {
         let colors = session.colors
-        let place = [.commented, .mentioned].contains(e.kind) ? "" : e.place
+        let place = [.commented, .mentioned, .answered].contains(e.kind) ? "" : e.place
         return HStack(alignment: .top, spacing: 0) {
             if let actor = e.actorID { PersonDot(session: session, userID: actor, size: Self.avatar) }
             else { Circle().fill(Color(css: colors.fillBase)).frame(width: Self.avatar, height: Self.avatar) }

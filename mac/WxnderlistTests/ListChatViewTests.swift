@@ -447,6 +447,39 @@ import Testing
         #expect(status.accessibilityLabel() == "Claude: Working on it…")
     }
 
+    /// Your agent as the server describes it, connected or not.
+    func yourAgent(online: Bool) throws {
+        let agents = Agents(model: model)
+        agents.agents = [try Agent(["id": "claude", "revision": 1, "name": "Claude", "email": "claude@example.com", "kind": "agent", "owner_id": "ann", "online": .bool(online),
+                                    "prompts": ["watch": "Set yourself up: wx login -p claude --agent claude --server https://lists.example.org"]])]
+        Agents.shared = agents
+    }
+
+    /// Late, and connected: what runs it may be from before there were chats, so its setup prompt is there to copy.
+    /// Not connected: how to start it.
+    @Test func aLateAgentOffersItsSetup() async throws {
+        let was = Agents.shared
+        defer { Agents.shared = was }
+        try yourAgent(online: true)
+        try says("ann", "@Claude split what is left", ago: 400)
+        model.chatOpen = true
+        await turn()
+        var status = try #require(chat.bubbles.last as? ChatStatusView)
+        #expect(status.line.stringValue == "Claude hasn’t picked this up yet.")
+        #expect(status.detail.stringValue == "It’s connected, so it may be busy or need a new setup.")
+        let copy = try #require(status.start)
+        #expect(copy.title == "Copy Setup Prompt")
+        #expect(TaskLinks.pasteboard.name != .general, "a test never writes to the person's clipboard")
+        TaskLinks.pasteboard.clearContents()
+        copy.performClick(nil)
+        #expect(TaskLinks.pasteboard.string(forType: .string) == "Set yourself up: wx login -p claude --agent claude --server https://lists.example.org")
+
+        try yourAgent(online: false)
+        chat.redraw()
+        status = try #require(chat.bubbles.last as? ChatStatusView)
+        #expect(status.start?.title == "How to start Claude" && status.detail.stringValue == "It may not be running.")
+    }
+
     @Test func whoAMessageNamesIsInTheLinkColour() {
         let palette = model.palette
         let text = ListChatView.text("**Hi** @Claude, can you?", names: ["Ann Avery", "Claude"], palette: palette)
@@ -878,5 +911,44 @@ import Testing
         chat.isLookedAt = { true }
         model.storeChanged()
         #expect(try await until { try self.model.store.unreadMessages(inList: self.list).isEmpty })
+    }
+
+    // MARK: In the activity
+
+    /// Someone mentioning you, and an agent answering you, read like comments: the list where the to-do
+    /// is, the message in a bubble, and "Chat". A click opens the chat.
+    @Test func whatIsMeantForYouIsInTheActivity() async throws {
+        let asked = try says("ann", "@Claude what's still open?", ago: 300)
+        let answer = UUIDv7.generate(now: Date().addingTimeInterval(-200))
+        try model.store.write { [list] db in
+            try MessageRecord(id: answer, revision: 1, listID: list, authorID: "claude", text: "Only the tent.", answersID: asked).insert(db)
+        }
+        try says("ben", "@Ann can you bring the stove?", ago: 100)
+        try says("ben", "Never mind the rest.", ago: 50)
+
+        let activity = ActivityViewController(model: model)
+        _ = activity.view
+        activity.reload()
+        let rows = activity.rows.indices.filter { if case .event(let e, _) = activity.rows[$0] { e.messageID != nil } else { false } }
+        let views = rows.compactMap { activity.tableView(activity.table, viewFor: nil, row: $0) }
+        #expect(views.map(words) == [
+            ["Ben Okafor", "mentioned you", "Weekend trip", "@Ann can you bring the stove?", "Chat"],
+            ["Claude Ann", "answered you", "Weekend trip", "Only the tent.", "Chat"],
+        ])
+        for view in views {
+            #expect(!view.subviews.contains { $0 is ActivityCheckbox })
+            for part in [view.subviews.first { $0 is ActivityBubble }, view.subviews.first { $0 is ActivityLink }] {
+                model.chatOpen = false
+                model.selection = .list(home)
+                try #require(part as? ActivityClickable).onClick?()
+                #expect(model.selection == .list(list) && model.openChat == list)
+            }
+        }
+    }
+
+    /// An activity row's words, without the face and when it was.
+    private func words(_ row: NSView) -> [String] {
+        func texts(_ v: NSView) -> [String] { v is AvatarView ? [] : ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
+        return texts(row).filter { !$0.isEmpty && $0.wholeMatch(of: /now|\d+m/) == nil }
     }
 }

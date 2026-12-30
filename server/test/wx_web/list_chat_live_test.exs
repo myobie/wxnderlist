@@ -75,6 +75,28 @@ defmodule WxWeb.ListChatLiveTest do
     assert_patch(view, c.path)
   end
 
+  test "Activity: a mention names its list, opens the chat, and reading it there takes it off the bell", c do
+    say!(c.ben, c.list, "The cabin is booked")
+    said = say!(c.ben, c.list, "@Ann can you drive?")
+    {:ok, view, _} = live(c.conn, "/app/smart/today")
+    unread = Wx.Web.unread_activity(c.ann)
+    render_click(view, "open_activity", %{})
+    event = ~s(#activity .wx-act-comment[phx-click="open_chat_from_activity"])
+    head = "#activity .wx-act-head[phx-click=open_chat_from_activity]"
+    assert has_element?(view, head <> " .wx-act-who", "Ben") and has_element?(view, head <> " .wx-act-verb", "mentioned you")
+    refute has_element?(view, head <> " .wx-act-place")
+    assert has_element?(view, event <> " .wx-act-ref-title", "Weekend trip")
+    assert has_element?(view, event <> " .wx-act-bubble", said.text)
+    assert has_element?(view, event <> " .wx-act-link", "Chat")
+    refute render(view) =~ "The cabin is booked"
+
+    view |> element(event) |> render_click()
+    assert_patch(view, c.path <> "?chat=1")
+    refute has_element?(view, "#activity")
+    render_hook(view, "chat_seen", %{"through" => said.id})
+    assert Wx.Web.unread_activity(c.ann) == unread - 1
+  end
+
   test "reading it marks it read, on every device", c do
     last = say!(c.ben, c.list, "Works for me.")
     {:ok, view, _} = live(c.conn, c.path)
@@ -200,6 +222,20 @@ defmodule WxWeb.ListChatLiveTest do
     {:ok, bens, _} = live(sign_in(Phoenix.ConnTest.build_conn(), c.ben), c.path <> "?chat=1")
     assert has_element?(bens, ".wx-chat-status", "Ann can start it.")
     refute has_element?(bens, ".wx-chat-status a")
+  end
+
+  test "an agent that's connected but hasn't picked it up: its setup prompt, to copy, for its owner", c do
+    claude = claude!(c.ann, c.list)
+    asked = say!(c.ann, c.list, "@Claude split this")
+    Repo.update!(Ecto.Changeset.change(Repo.get!(Wx.Message, asked.id), created_at: DateTime.add(DateTime.utc_now(), -400) |> DateTime.truncate(:microsecond)))
+    # As a watching `wx` joins (WxWeb.UserChannel).
+    :ok = :pg.join(Wx.Online, claude.id, self())
+    {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
+    assert has_element?(view, ".wx-chat-status", "It’s connected, so it may be busy or need a new setup.")
+    assert has_element?(view, ".wx-chat-status button[data-copy*='--agent #{claude.id}']", "Copy Setup Prompt")
+    refute has_element?(view, ".wx-chat-status a")
+    {:ok, bens, _} = live(sign_in(Phoenix.ConnTest.build_conn(), c.ben), c.path <> "?chat=1")
+    refute has_element?(bens, ".wx-chat-status button")
   end
 
   test "with no agent on the list, your one agent is offered by name and asked first", c do

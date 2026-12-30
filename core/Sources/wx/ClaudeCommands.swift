@@ -94,7 +94,9 @@ struct AgentWorkQueue: AsyncParsableCommand {
                 // A to-do has task_id, a chat message message_id.
                 let tasks = items.tasks.map { i -> JSONValue in ["task_id": .string(i.taskID), "title": .string(i.title), "trigger": .string(i.trigger), "reason": .string(i.reason)] }
                 let messages = chat.map { m -> JSONValue in
-                    ["message_id": .string(m.messageID), "list": .string(m.list), "list_id": .string(m.listID), "text": .string(m.text), "author": .string(m.author), "reason": .string(m.reason)]
+                    ["message_id": .string(m.messageID), "list": .string(m.list), "list_id": .string(m.listID), "text": .string(m.text), "author": .string(m.author), "reason": .string(m.reason),
+                     // For an agent whose wx skill is from before there were chats.
+                     "how": .string("wx chat claim \(m.messageID), then wx chat send \(m.listID) \"<answer>\" --answers \(m.messageID)")]
                 }
                 print(String(decoding: try JSONEncoder.pretty.encode(JSONValue.array(tasks + messages)), as: UTF8.self))
                 return

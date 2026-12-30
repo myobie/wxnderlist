@@ -402,9 +402,14 @@ struct ChatPaneTests {
         #expect(status.detail(mine: nil, isMine: false, now: now) == "It may not be running. Ann can start it.")
         #expect(status.detail(mine: nil, isMine: true, now: now) == "It may not be running.")
         func mine(online: Bool) throws -> WxCore.Agent {
-            try WxCore.Agent(["id": "claude", "revision": 1, "name": "Claude", "email": "claude@example.com", "kind": "agent", "online": .bool(online), "last_seen_at": "2026-12-28T08:12:00.000Z"])
+            try WxCore.Agent(["id": "claude", "revision": 1, "name": "Claude", "email": "claude@example.com", "kind": "agent", "online": .bool(online), "last_seen_at": "2026-12-28T08:12:00.000Z",
+                               "prompts": ["watch": "wx login -p claude --agent claude --server https://lists.example.org"]])
         }
-        #expect(status.detail(mine: try mine(online: true), isMine: true, now: now) == "It’s connected, so it may be busy.")
+        #expect(status.detail(mine: try mine(online: true), isMine: true, now: now) == "It’s connected, so it may be busy or need a new setup.")
+        // Connected: its setup prompt, to copy. Not running, someone else's, or not late: none.
+        #expect(status.setupPrompt(mine: try mine(online: true))?.contains("--agent claude") == true)
+        #expect(status.setupPrompt(mine: try mine(online: false)) == nil && status.setupPrompt(mine: nil) == nil)
+        #expect(ChatStatus(agent: agent, doing: .waiting).setupPrompt(mine: try mine(online: true)) == nil)
         #expect(status.detail(mine: try mine(online: false), isMine: true, now: now, timeZone: utc).hasPrefix("It may not be running. Last seen "))
     }
 

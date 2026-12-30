@@ -23,6 +23,15 @@ import Testing
         }
     }
 
+    /// #home: Paint, Fence; #shop folded; No tag: Milk.
+    @Test func theSectionADropIsIn() throws {
+        let lines = [("home", true), ("home", false), ("home", false), ("shop", true), ("tag", true), ("tag", false)].map { (section: $0.0, isHeading: $0.1) }
+        let drops = (0...6).compactMap { GroupReorder.drop(above: $0, in: lines) }
+        #expect(drops.map(\.section) == ["home", "home", "home", "home", "shop", "tag", "tag"])
+        #expect(drops.map(\.above) == [0, 0, 1, 2, 0, 0, 1])
+        #expect(GroupReorder.drop(above: 0, in: []) == nil)
+    }
+
     @Test func whereADropLands() throws {
         let fixture = try Fixtures.load("group_reorder.json", as: Cases.self)
         for c in fixture.placement {
