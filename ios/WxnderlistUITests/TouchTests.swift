@@ -1667,6 +1667,50 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.keyboards.firstMatch.exists, "the keyboard went")
     }
 
+    /// Writing on a page, the keyboard dragged slowly down, held halfway, back up, then all the way;
+    /// and the phone turned on its side and back: the app keeps answering and comes to rest (heard as
+    /// reports, Dec 21 and 23: it froze both ways).
+    @MainActor func testDraggingTheKeyboardAndTurningThePhoneWhileWriting() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for page in ["short", "long"] {
+            let app = XCUIApplication()
+            let lines = page == "short" ? ["One line"] : (1...30).map { "Some writing for line \($0)." }
+            app.launchEnvironment = [
+                "WX_SERVER_URL": Self.server,
+                "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+                "WX_ROUTE": "task:stamps",
+                "WX_ACTIONS": "new-list:Errands; add-to:Errands=stamps; page:stamps=" + lines.joined(separator: "\\n") + "; route:task:stamps",
+            ]
+            app.launch()
+            waitForAutomation(app, timeout: 90)
+            let text = element(app, "page-text")
+            XCTAssert(text.waitForExistence(timeout: 30), "\(page): no page:\n\(app.debugDescription)")
+            let keys = app.keyboards.firstMatch
+            func write(_ letters: String) {
+                if !keys.exists { text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 12)).tap() }
+                XCTAssert(keys.waitForExistence(timeout: 5), "\(page): no keyboard")
+                app.typeText(letters)
+                XCTAssert((text.value as? String ?? "").contains(letters), "\(page): \(letters) isn't on the page")
+            }
+            write("aa")
+            let screen = app.coordinate(withNormalizedOffset: .zero), height = app.frame.height
+            func drag(from: CGFloat, to: CGFloat) {
+                screen.withOffset(CGVector(dx: 200, dy: from)).press(forDuration: 0.05, thenDragTo: screen.withOffset(CGVector(dx: 200, dy: to)), withVelocity: 250, thenHoldForDuration: 1)
+            }
+            // Into the keyboard and held there, halfway down; let go, it goes or comes back.
+            for down in [0.7, 0.8, 0.95] {
+                drag(from: height * 0.35, to: height * down)
+                waitForQuiet(app)
+                write("b\(Int(down * 100))")
+            }
+            for side in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
+                XCUIDevice.shared.orientation = side
+                waitForQuiet(app)
+            }
+            write("cc")
+        }
+    }
+
     /// A link (or file, or photo) added first: there's a place to write below it, and one above it,
     /// by Return with it selected (Backspace below it) or Write Above in its menu.
     /// (WX_TOUCH_SHOTS: a folder for pictures.)
