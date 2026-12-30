@@ -17,6 +17,7 @@ defmodule WxWeb.ChatView do
   attr :offers, :map, default: nil, doc: "Your agents to add, in a list with none (Wx.AgentOffers)."
   attr :ask, :map, default: nil, doc: "The one picked: asks before it's added."
   attr :editing, :string, default: nil, doc: "The message of yours whose words are in the box."
+  attr :origin, :string, required: true, doc: "This server's address, for an agent's setup prompt."
   attr :mentions, :string, required: true
   attr :owners, :string, required: true
 
@@ -50,7 +51,7 @@ defmodule WxWeb.ChatView do
             </div>
             <span class="wx-chat-who" aria-hidden="true">{who}</span>
           <% end %>
-          <.status :if={run.status} status={run.status} />
+          <.status origin={@origin} :if={run.status} status={run.status} />
           <span :if={!run.mine} class="wx-run-face"><.face user={@users[run.author_id]} users={@users} size={20} id={"chat-face-#{run.id}"} live_until={run.status && run.status.live && run.status.live_until} list={@chat.list_id} /></span>
         </div>
       </div>
@@ -107,6 +108,7 @@ defmodule WxWeb.ChatView do
   defp empty_words(%{agent: agent}), do: {"Talk about this list", "Everyone on it can read along. Type @ to ask #{agent.name}."}
 
   attr :status, :map, required: true
+  attr :origin, :string, required: true
 
   # What an agent does with what it was asked: three dots while it works, else a line.
   defp status(%{status: %{doing: :working}} = assigns) do
@@ -120,7 +122,8 @@ defmodule WxWeb.ChatView do
     <div class={["wx-bubble wx-chat-status", @status.detail && "wx-late"]} role="group" aria-label={@status.name}>
       <p>{@status.text}</p>
       <p :if={@status.detail} class="wx-chat-detail">{@status.detail}</p>
-      <.link :if={@status.detail && @status.mine} patch={"/app/settings/agents/#{@status.agent_id}"} class="wx-chat-pill">How to start {@status.name}</.link>
+      <button :if={@status.setup} type="button" class="wx-chat-pill" data-copy={Wx.Agents.watch_prompt(@status.setup, Wx.Agents.server_address(@origin))} data-copied="Copied the prompt." phx-click={JS.dispatch("wx:copy")}>Copy Setup Prompt</button>
+      <.link :if={@status.detail && @status.mine && !@status.setup} patch={"/app/settings/agents/#{@status.agent_id}"} class="wx-chat-pill">How to start {@status.name}</.link>
     </div>
     """
   end

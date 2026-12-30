@@ -304,9 +304,16 @@ final class ChatStatusView: ChatBubbleView {
             // Only its owner can start it.
             if isMine {
                 let id = status.agent.id
-                start = ChatPill(String(localized: "How to start \(status.agent.name)"), height: 28, fill: palette.bgRaised, palette: palette) { [model] _ in
-                    SettingsWindowController.show(model: model)
-                    SettingsWindowController.shared?.choose(agent: id)
+                if let prompt = status.setupPrompt(mine: mine) {
+                    start = ChatPill(AgentSetup.copy, height: 28, fill: palette.bgRaised, palette: palette) { [model] _ in
+                        TaskLinks.write(prompt, title: nil, to: TaskLinks.pasteboard)
+                        model.say(.done(String(localized: "Copied"), message: String(localized: "Copied the prompt.")))
+                    }
+                } else {
+                    start = ChatPill(String(localized: "How to start \(status.agent.name)"), height: 28, fill: palette.bgRaised, palette: palette) { [model] _ in
+                        SettingsWindowController.show(model: model)
+                        SettingsWindowController.shared?.choose(agent: id)
+                    }
                 }
                 views.append(start!)
             }

@@ -120,6 +120,7 @@ defmodule Wx.ChatPane do
       agent = Enum.find(people, &(&1.id == agent_id))
       owner = with(%{name: name} <- users[agent.owner_id], do: first_name(name), else: (_ -> nil))
       mine = agent.owner_id == user.id
+      seen = if(doing == :not_picked_up and mine, do: seen(agent, clock))
 
       %{
         agent_id: agent_id,
@@ -128,7 +129,9 @@ defmodule Wx.ChatPane do
         live_until: with({:working, until} <- doing, do: DateTime.from_unix!(until, :millisecond), else: (_ -> nil)),
         live: match?({:working, until} when until > ms, doing),
         text: ListChat.status_text(doing, agent.name, owner),
-        detail: if(doing == :not_picked_up, do: ListChat.status_detail(mine && seen(agent, clock) || nil, owner)),
+        detail: if(doing == :not_picked_up, do: ListChat.status_detail(seen, owner)),
+        # Connected and still not picked up: what runs it may be from before there were chats, so its setup prompt is offered.
+        setup: if(seen && seen.online, do: agent),
         mine: mine,
         changes_at:
           case doing do

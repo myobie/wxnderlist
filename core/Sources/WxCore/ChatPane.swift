@@ -118,9 +118,16 @@ public struct ChatStatus: Equatable, Sendable, Identifiable {
         guard isMine else {
             return agent.ownerName.map { String(localized: "It may not be running. \($0) can start it.") } ?? String(localized: "It may not be running.")
         }
-        if mine?.isOnline == true { return String(localized: "It’s connected, so it may be busy.") }
+        if mine?.isOnline == true { return String(localized: "It’s connected, so it may be busy or need a new setup.") }
         guard let seen = mine?.lastSeenAt.flatMap(Store.parseServerTime) else { return String(localized: "It may not be running.") }
         return String(localized: "It may not be running. Last seen \(Self.when(seen, now: now, timeZone: timeZone)).")
+    }
+
+    /// The prompt that sets your own agent up again, when it's connected and still hasn't picked it up: what runs
+    /// it may be from before there were chats. Nil: say how to start it instead.
+    public func setupPrompt(mine: WxCore.Agent?) -> String? {
+        guard doing == .notPickedUp, let mine, mine.id == agent.id, mine.isOnline else { return nil }
+        return mine.codePrompt
     }
 
     /// "8:12" today, "Dec 28" before.

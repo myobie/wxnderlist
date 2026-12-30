@@ -65,8 +65,19 @@ struct Watch: AsyncParsableCommand {
         }
         await coordinator.start()
         await printer.changed()  // what happened since the last --exit-on-event
+        // An app update while it waits: carry on as the new wx. What's been seen is kept on disk, so nothing is missed.
+        let update = exitOnEvent ? ProgramFile(path: ProgramFile.current).map { program in
+            _Concurrency.Task {
+                var program = program
+                while !_Concurrency.Task.isCancelled {
+                    try? await _Concurrency.Task.sleep(for: .seconds(30))
+                    if program.isReplaced(), await program.works() { await printer.become(program) }
+                }
+            }
+        } : nil
         if let banner = Self.banner(lists: lists, email: s.profile.email, json: common.json) { FileHandle.standardError.write(Data(banner.utf8)) }
         await printer.done()
+        update?.cancel()
         observer.cancel()
         await coordinator.stop()
         try await printer.check()
@@ -176,6 +187,14 @@ struct Watch: AsyncParsableCommand {
         func done() async {
             if stopped { return }
             await withCheckedContinuation { finished = $0 }
+        }
+
+        /// Not while something is being printed: that run ends by itself.
+        func become(_ program: ProgramFile) {
+            guard !stopped, !settling else { return }
+            log("watch: wx was updated; carrying on as the new one")
+            program.become()
+            log("watch: couldn't start the new wx (\(String(cString: strerror(errno))))")
         }
 
         private func settle() {
