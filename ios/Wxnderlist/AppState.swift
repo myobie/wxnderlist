@@ -183,6 +183,24 @@ final class Session {
     }
     static let lastPlaceKey = "lastSelection"
 
+    /// The list an open item is in, when it was opened from somewhere else (ListPill).
+    func listElsewhere(_ task: TaskRecord) -> ListRecord? {
+        let under: String? = if case .list(let id)? = path.first { id } else { nil }
+        return ListPill.shows(itemList: task.listID, under: under, open: !path.isEmpty) ? list(task.listID) : nil
+    }
+
+    /// The name of what's behind an open item, where Back goes ("" when it has none, as another item).
+    func nameBehind(_ task: TaskRecord) -> String {
+        guard let at = path.lastIndex(of: .task(task.id)), at > 0 else { return list(task.listID)?.displayName ?? "" }
+        return switch path[at - 1] {
+        case .list(let id): list(id)?.displayName ?? ""
+        case .smart(let kind): kind.title
+        case .saved(let id): name(of: .saved(id))
+        case .search: String(localized: "Search")
+        case .task, .chat, .folderInvitation, .deck: ""
+        }
+    }
+
     /// The lists at hand on an iPhone, in the overview behind the open one (DeckModel.swift).
     var kept: KeptLists<LastPlace>? = Session.readKept()
     let deck = DeckModel()

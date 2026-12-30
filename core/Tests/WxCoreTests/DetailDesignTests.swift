@@ -213,4 +213,29 @@ struct DetailDesignTests {
         for x in [34.0, DetailDesign.textInset, 200] { #expect(!DetailDesign.isOnSubtaskBox(x: x), "x \(x)") }
         #expect(DetailDesign.subtaskBoxReach < DetailDesign.textInset)
     }
+
+    @Test func theListPillShowsOnlyAwayFromTheItemsOwnList() {
+        #expect(ListPill.shows(itemList: "trip", under: nil, open: true))
+        #expect(ListPill.shows(itemList: "trip", under: "home", open: true))
+        #expect(!ListPill.shows(itemList: "trip", under: "trip", open: true))
+        // Sliding away to the home screen, it doesn't appear on its way out.
+        #expect(!ListPill.shows(itemList: "trip", under: nil, open: false))
+    }
+
+    @Test func theListPillNeverTakesRoomFromWhenAndWho() {
+        func place(_ pills: Double, _ natural: Double) -> [Double] {
+            let p = ListPill.place(pills: pills, natural: natural, width: 338, gap: 8)
+            return [p.below ? 1 : 0, p.width]
+        }
+        // All of it fits.
+        #expect(place(160, 80) == [0, 80])
+        #expect(place(250, 80) == [0, 80])
+        // A long name is cut short beside them.
+        #expect(place(160, 400) == [0, 170])
+        #expect(place(234, 400) == [0, 96])
+        // Less than its icon and a few letters: under them, with the whole row.
+        #expect(place(235, 400) == [1, 338])
+        #expect(place(330, 120) == [1, 120])
+        #expect(place(338, 60) == [1, 60])
+    }
 }

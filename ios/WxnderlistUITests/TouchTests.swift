@@ -1380,6 +1380,36 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.buttons["measure"].firstMatch.waitForExistence(timeout: 5), "New to-do didn't add to the list:\n\(app.debugDescription)")
     }
 
+    /// An item opened from a smart list says which list it's in: its pill opens that list, where the item's own
+    /// screen has no pill. Back says where it goes.
+    @MainActor func testTheListPillOpensTheItemsList() {
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "WX_SERVER_URL": Self.server,
+            "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+            "WX_ROUTE": "smart:all",
+            "WX_ACTIONS": "new-list:Errands; route:list:Errands; add:Buy stamps",
+        ]
+        app.launch()
+        let row = app.buttons["Buy stamps"].firstMatch, pill = app.buttons["Open the list Errands"].firstMatch
+        XCTAssert(element(app, "automation-done").waitForExistence(timeout: 60), "not ready")
+        XCTAssert(row.waitForExistence(timeout: 10), "no to-do in All:\n\(app.debugDescription)")
+        row.tap()
+        XCTAssert(pill.waitForExistence(timeout: 10), "no pill:\n\(app.debugDescription)")
+        let toAll = app.buttons["Back to All"].firstMatch
+        XCTAssert(toAll.exists, "Back doesn't say All:\n\(app.debugDescription)")
+        toAll.tap()
+        XCTAssert(toAll.waitForNonExistence(timeout: 10) && row.waitForExistence(timeout: 10), "Back didn't go to All")
+        row.tap()
+        XCTAssert(pill.waitForExistence(timeout: 10), "no pill the second time")
+        pill.tap()
+        XCTAssert(pill.waitForNonExistence(timeout: 10), "the item is still open")
+        XCTAssert(row.waitForExistence(timeout: 10), "the list doesn't show the item:\n\(app.debugDescription)")
+        row.tap()
+        XCTAssert(app.buttons["Back to Errands"].firstMatch.waitForExistence(timeout: 10), "it didn't open in its list:\n\(app.debugDescription)")
+        XCTAssertFalse(pill.exists, "the pill shows in the item's own list")
+    }
+
     /// Pulling a list down leaves its other drags alone: a row's swipe, and scrolling a long list. Scrolled, its small
     /// title is what's pulled.
     @MainActor func testPullingAListLeavesScrollingAndSwipingRowsAlone() {

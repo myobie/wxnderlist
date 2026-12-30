@@ -481,7 +481,8 @@ struct TaskDetailView: View {
     }
 
     /// When and Who, 8 apart, starting where the title's text starts. When
-    /// opens the due plan; Who lists the people it can be assigned to.
+    /// opens the due plan; Who lists the people it can be assigned to. After them,
+    /// the list it's in, when it was opened from somewhere else (ListPill).
     func pills(_ task: TaskRecord, swatch: Swatch) -> some View {
         let today = Store.localDate()
         let overdue = task.dueDate.map { $0 < today && !task.completed } ?? false
@@ -490,7 +491,7 @@ struct TaskDetailView: View {
         let when = DueLabel.summary(due: task.dueDate, reminder: reminder, repeats: false, today: today)
         let set = when != nil || repeats
         let whenColor = !set ? swatch.pills : overdue ? swatch.lateText : swatch.setText
-        return HStack(spacing: D.pillGap) {
+        return WhenWhoRow { HStack(spacing: D.pillGap) {
             Button { session.showDuePlan = true } label: {
                 // Repeat with no date still says When (as on the web: "When ↻").
                 DetailPill(text: when ?? String(localized: "When"), repeats: repeats, textColor: whenColor,
@@ -520,8 +521,21 @@ struct TaskDetailView: View {
             .buttonStyle(.plain)
             .measured("pill-who")
             .accessibilityLabel(task.assigneeID.map { "Assigned to \($0 == session.me ? session.userName($0) : session.member($0).spoken)" } ?? "Who")
-            Spacer(minLength: 0)
         }
+        if let list = session.listElsewhere(task) {
+            // An iPad's list is beside the item, which stays open; an iPhone's list comes back in its place.
+            Button { saveTitle(); session.path = closeDetail == nil ? [.list(list.id)] : [.list(list.id), .task(task.id)] } label: {
+                DetailPill(text: list.displayName, textColor: swatch.pills, fill: swatch.fillArea, leadingPadding: 10) {
+                    WxImage("list.bullet", size: .iconSmall).foregroundStyle(swatch.pills)
+                        .frame(width: D.pillIcon, height: D.pillIcon)
+                }
+            }
+            .buttonStyle(.plain)
+            .measured("pill-list")
+            .accessibilityLabel("Open the list \(list.displayName)")
+        }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, D.titleInset(for: task.kind))
     }
 
@@ -554,7 +568,7 @@ struct TaskDetailView: View {
     /// stays), as Done does in an iPad's keyboard row. Sending empties the field,
     /// puts the keyboard away and shows the comment in the thread.
     func navigation(_ task: TaskRecord, swatch: Swatch, proxy: ScrollViewProxy) -> some View {
-        let listName = session.list(task.listID)?.displayName ?? ""
+        let backName = session.nameBehind(task)
         let empty = comment.text.allSatisfy(\.isWhitespace)
         // "@" and some letters before the caret: the people and to-dos it could be, to tap.
         let offers = writingComment ? MentionChips.offers(comment.text, caret: commentCaret, listID: task.listID, except: task.id, session) : nil
@@ -585,7 +599,7 @@ struct TaskDetailView: View {
                 Button { saveTitle(); goBack() } label: { DetailControl(symbol: "chevron.backward", swatch: swatch) }
                     .buttonStyle(PressScale())
                     .measured("control-back", global: true)
-                    .accessibilityLabel(listName.isEmpty ? "Back" : "Back to \(listName)")
+                    .accessibilityLabel(backName.isEmpty ? "Back" : "Back to \(backName)")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
             if inCard, !writingComment {

@@ -800,6 +800,51 @@ def state_link_item_page_from_another_device():
         stop()
 
 
+def detail_list_pill():
+    # An item opened from a smart list says which list it's in, in a pill after When and Who, whatever those say:
+    # they stay where they are in the item's own list, and the pill goes under them when there's hardly room.
+    email = f"ioscheck-listpill-{TAG}@example.com"
+    cli = cli_as(email, "olistpill")
+    long = "Everything for the summer house by the lake"
+    for l in ["Trip", long]:
+        cli("list", "add", l)
+    shapes = {"Neither": [], "A date": ["--due", "tomorrow"], "A person": ["--assign", email], "Both": ["--due", "tomorrow", "--assign", email]}
+    names = []
+    for l, mark in [("Trip", "short"), (long, "long")]:
+        for shape, options in shapes.items():
+            name = f"{shape}, {mark}"
+            names.append(name)
+            cli("add", l, name)
+            if options:
+                cli("edit", name, *options)
+    fresh = True
+    for name in names:
+        shot = "list-pill-" + name.lower().replace(", ", "-").replace(" ", "-")
+        own = launch(shot + "-own", actions=f"route:task:{name}; measured:pill-when,pill-who", email=email, fresh=fresh)["detail_layout"]
+        fresh = False
+        r = launch(shot, actions=f"route:in:all:{name}; measured:pill-when,pill-who,pill-list", email=email)
+        expect(r["automation_problems"] == [], f"the app couldn't: {r['automation_problems']}")
+        expect(r["open_task"] == name, f"{name} isn't open: {r['open_task']!r}")
+        frames = r["detail_layout"]
+        expect("pill-list" not in own, f"{name}: the pill shows in its own list")
+        for pill in ["pill-when", "pill-who"]:
+            expect(all(abs(a - b) <= 0.5 for a, b in zip(own[pill], frames[pill])), f"{name}: {pill} moved: {own[pill]}, {frames[pill]}")
+        (wx, _, _, _), (x, y, w, h), (lx, ly, lw, lh) = frames["pill-when"], frames["pill-who"], frames["pill-list"]
+        if abs(ly - y) <= 0.5:
+            expect(abs(lx - (x + w + 8)) <= 0.5, f"{name}: the pill isn't after Who: {frames['pill-list']}, {frames['pill-who']}")
+        else:
+            expect(abs(lx - wx) <= 0.5 and abs(ly - (y + h + 8)) <= 0.5, f"{name}: the pill isn't under When: {frames['pill-list']}, {frames['pill-who']}")
+        expect(lx + lw <= frames["card"][2] - 11.5 and abs(lh - h) <= 0.5, f"{name}: the pill is {frames['pill-list']}")
+
+
+def state_list_pill_follows_a_rename():
+    # Its list is renamed on another device while an item of it is open from a smart list.
+    def setup(cli):
+        cli("list", "add", "Trip"); cli("add", "Trip", "Milk")
+    oracle("list-pill", "in:all:Milk", "route:in:all:Milk; wait:1500; remote", setup=setup,
+           remote=lambda cli: cli("list", "rename", "Trip", "Summer trip"))
+
+
 def detail_latest_layout():
     # The open item, with the measures in WxCore's PhoneDetail: the app reports where it
     # drew each part (DetailMeasure, in the sheet's points; the navigation in the screen's) and this
@@ -1011,7 +1056,7 @@ ORACLES = [state_comment_from_another_device, state_overview_from_another_device
            state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_changed_smart_list_from_another_device, state_saved_searches_from_another_device, state_open_saved_search_follows,
            state_search_kept_here, state_smart_list_changed_here, state_tomorrow_comes_and_goes,
            state_theme_from_another_device, state_settings_from_another_device, state_account_from_another_device, state_agents_settings_from_another_device, state_subtasks_from_another_device, state_mixed_from_another_device, due_plan_and_ribbon, state_detail_like_the_mac, state_link_from_another_device, links_on_a_todo, state_home_in_a_serif_theme, state_row_counts_from_another_device,
-           state_presence_of_a_friend, state_chat_from_another_device, state_chat_message_edited, state_chat_glance_from_another_device, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
+           state_presence_of_a_friend, state_list_pill_follows_a_rename, state_chat_from_another_device, state_chat_message_edited, state_chat_glance_from_another_device, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
 
 
 # ── Scenarios ────────────────────────────────────────────────────────────────
@@ -1853,7 +1898,7 @@ def background_refresh():
         expect(ok, f"{message}{why()}")
 
 
-SCENARIOS = ORACLES + [moved_says_where, today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, reminder_snoozed, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
+SCENARIOS = ORACLES + [moved_says_where, today_groups_by_date_when_overdue, critical_flows, detail_list_pill, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, reminder_snoozed, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
                                try_without_an_account, restored_server, diagnostic_report, delete_account, background_refresh]
 
 if __name__ == "__main__":

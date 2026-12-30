@@ -296,3 +296,21 @@ public enum CommentsFold {
         count > 0 && commentsTop >= visibleBottom - 1
     }
 }
+
+/// The list's name after When and Who, in an iPhone's open item: only when it was opened from somewhere
+/// other than its own list (a smart list, a search, another item), where nothing else says which list it's in.
+public enum ListPill {
+    /// At least this much of it shows (its icon and a few letters) beside When and Who; with less room it goes under them.
+    public static let least = 96.0
+
+    /// `under`: the list at the start of the path the item is open in, nil for a smart list or a search.
+    /// `open`: whether the path has anything (it's empty while the item slides away to the home screen).
+    public static func shows(itemList: String, under list: String?, open: Bool) -> Bool { open && list != itemList }
+
+    /// Where it goes and how wide it is: `pills` is how wide When and Who are (they never move or shrink for it),
+    /// `natural` how wide it would like to be, `width` the row's.
+    public static func place(pills: Double, natural: Double, width: Double, gap: Double) -> (below: Bool, width: Double) {
+        let left = width - pills - gap
+        return left >= min(natural, least) ? (false, min(natural, left)) : (true, min(natural, width))
+    }
+}
