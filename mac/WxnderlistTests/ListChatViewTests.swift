@@ -121,6 +121,36 @@ import Testing
         #expect(!model.showsDetail && tasks.peopleRim.isHidden)
     }
 
+    /// Open: smaller faces with the same room all round, ending where they ended. Closed: only the faces.
+    @Test func thePeopleOfAnOpenChatAreInACapsule() async throws {
+        func faces(_ n: Int, _ stack: AvatarStack = .header) -> CGFloat { CGFloat(Double(n) * stack.size - Double(n - 1) * stack.overlap) }
+        for (others, shown) in [(["ben"], 1), (["ben", "claude"], 2), (["ben", "claude", "mia", "cleo"], 3)] {
+            try await model.store.write { [list] db in
+                try db.execute(sql: "DELETE FROM list_memberships WHERE list_id = ? AND user_id != 'ann'", arguments: [list])
+                for id in others {
+                    if try UserRecord.fetchOne(db, key: id) == nil { try UserRecord(id: id, revision: 1, name: id.capitalized, email: "\(id)@example.com").insert(db) }
+                    try MembershipRecord(id: UUIDv7.generate(), revision: 1, userID: id, listID: list, role: "editor", canInvite: false,
+                                         status: "accepted", invitedByID: "ann", sidebarPosition: "a0", privateFolderID: nil).insert(db)
+                }
+            }
+            model.storeChanged()
+            await turn()
+            #expect(tasks.people.frame.width == faces(shown) && tasks.peopleRim.isHidden)
+            // (The list itself gets narrower beside the chat.)
+            #expect(tasks.people.frame.maxX == tasks.menuButton.frame.minX - 10)
+            tasks.peopleClicked()
+            await turn()
+            let capsule = tasks.peopleRim.frame
+            #expect(!tasks.peopleRim.isHidden && capsule.width == faces(shown, .headerOpen) + 2 * AvatarStack.openRoom && capsule.height == 32)
+            #expect(capsule.maxX == tasks.menuButton.frame.minX - 10 && tasks.people.frame == capsule.insetBy(dx: AvatarStack.openRoom, dy: AvatarStack.openRoom))
+            #expect(tasks.people.accessibilityValue() as? String == "Open" && tasks.people.label.hasPrefix("Chat with"))
+            tasks.peopleClicked()
+            await turn()
+            #expect(tasks.people.frame.width == faces(shown))
+            #expect(tasks.people.frame.maxX == tasks.menuButton.frame.minX - 10 && tasks.peopleRim.isHidden && tasks.people.accessibilityValue() == nil)
+        }
+    }
+
     @Test func aToDoTakesItsPlaceAndAnotherListClosesIt() async throws {
         let pack = try await model.engine.createTask(listID: list, title: "Pack the tent").id
         await turn()
@@ -260,7 +290,7 @@ import Testing
             let picture = faced.avatar.convert(faced.avatar.bounds, to: chat)
             #expect(mine.maxX == chat.well.frame.maxX)
             #expect(picture.minX == chat.well.frame.minX && hidden.avatar.isHidden && all[2].avatar.isHidden)
-            #expect(short.minX == picture.minX + face.indent && long.minX == short.minX)
+            #expect(short.minX == picture.minX + face.indent(ChatBubbles.mac) && long.minX == short.minX)
             #expect(long.width <= ChatBubbles.maxWidth(chat: chat.bounds.width) && short.width < long.width)
             #expect(all[1].frame.minY - all[0].frame.maxY == 3 && all[2].frame.minY - all[1].frame.maxY == 18)
             #expect(short.height == 31 && long.height > 31)
@@ -304,7 +334,7 @@ import Testing
         for row in rows {
             let words = row.text.stringValue, cell = try #require(row.text.cell)
             func height(_ width: CGFloat) -> CGFloat { cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 9999)).height }
-            let most = ChatBubbles.maxWidth(chat: chat.bounds.width) - 2 * ChatBubbles.padX + 4
+            let most = ChatBubbles.maxWidth(chat: chat.bounds.width) - 2 * ChatBubbles.mac.padX + 4
             #expect(row.text.frame.height == height(most) && height(row.text.frame.width) == height(most), "\(words)")
             #expect(row.bubble.frame.height == row.text.frame.height + 12 && row.bubble.frame.width <= ChatBubbles.maxWidth(chat: chat.bounds.width), "\(words)")
             #expect(row.contextMenu().items.map(\.title) == ["Copy Text"] && row.text.menu(for: NSEvent())?.items.map(\.title) == ["Copy Text"])
@@ -564,6 +594,8 @@ import Testing
         tasks.addTask()
         #expect(try await until { try self.model.store.messages(inList: self.list).map(\.text) == ["Who drives?"] })
         await turn()
+        // (As it was sent: a busy Mac can take longer to get here than the words show.)
+        tasks.drawGlance(now: try #require(tasks.sentLine).at)
         #expect(tasks.glancePill.glance?.words == "Who drives?")
         // Alone on a list, the chat itself opens: there you can add someone.
         model.selection = .list(home)

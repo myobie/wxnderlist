@@ -57,4 +57,17 @@ struct LinkedTextTests {
             #expect(found == strings(c["titles"]), "\(c["typed"]?.stringValue ?? "")")
         }
     }
+
+    /// A name or a to-do picked for the "@…" typed goes in its place, and a to-do before it stays a link.
+    @Test func whatIsPickedReplacesWhatWasTyped() throws {
+        var linked = LinkedText(markdown: "After [Firewood](wx://task/01a2c3ed-342f-7f86-ba8c-c9f545c96eaa) ask @be now")
+        var caret = "After Firewood ask @be".count
+        caret = linked.write("Ben Okafor", at: try #require(Mention.typing(linked.text, caret: caret)))
+        #expect(linked.markdown == "After [Firewood](wx://task/01a2c3ed-342f-7f86-ba8c-c9f545c96eaa) ask @Ben Okafor now")
+        #expect(String(linked.text.prefix(caret)) == "After Firewood ask @Ben Okafor ")
+
+        linked = LinkedText(markdown: "Take @fi")
+        caret = linked.put("01a2c3ed-342f-7f86-ba8c-c9f545c96eaa", title: "Firewood", at: try #require(Mention.typing(linked.text, caret: 8)))
+        #expect(linked.markdown == "Take [Firewood](wx://task/01a2c3ed-342f-7f86-ba8c-c9f545c96eaa) " && caret == linked.text.count)
+    }
 }

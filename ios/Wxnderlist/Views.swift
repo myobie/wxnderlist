@@ -420,12 +420,20 @@ enum Destination: Hashable {
     /// A search that isn't kept (Session.queryEdit has what it looks for).
     case search
     case task(String)
+    /// A list's chat, by the list's id (after its `.list`).
+    case chat(String)
     /// A shared folder you're invited to (its folder membership): Accept or Decline.
     case folderInvitation(String)
     /// The open list on an iPhone, whichever it is (DeckView): the stack doesn't see one make way for another.
     case deck
 
-    var isTodo: Bool { if case .task = self { true } else { false } }
+    /// What's opened beside a list where there's room (SideBySide): a to-do, or the list's chat.
+    var isBeside: Bool {
+        switch self {
+        case .task, .chat: true
+        case .list, .smart, .saved, .search, .folderInvitation, .deck: false
+        }
+    }
 }
 
 struct HomeView: View {
@@ -472,10 +480,10 @@ struct HomeView: View {
         // Only on an iPad: a large iPhone turned sideways is regular too, and its split view showed only
         // the empty to-do column.
         if pane {
-            // iPad: lists, to-dos and the open to-do side by side (PadPanes), driven by the
+            // iPad: lists, to-dos and the open to-do (or the list's chat) side by side (PadPanes), driven by the
             // same path as the phone (so Spotlight, widgets and links work alike).
             GeometryReader { window in
-                let todos = SideBySide.split(session.path, isTodo: \.isTodo).right
+                let beside = SideBySide.split(session.path, isBeside: \.isBeside).right
                     NavigationSplitView(columnVisibility: $listsShown) {
                         sidebar(selection: Binding(
                             get: { session.path.first },
@@ -507,14 +515,14 @@ struct HomeView: View {
                                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { ToastPlace.shared.listMiddle = $0 }
                                 .onDisappear { ToastPlace.shared.listMiddle = nil }
                                 .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { withAnimation { listsShown = .all } })
-                                // The open to-do; none, and the list has its room (as on the Mac). In the split view's
+                                // The open to-do, or the list's chat; neither, and the list has its room (as on the Mac). In the split view's
                                 // own pane, so where the lists only fit over the rest, all of the rest is dimmed.
-                                if case .task(let id)? = todos.last {
-                                    let writing = cardWriting, beside = PadPanes.todo(window: window.size.width)
+                                if let open = beside.last {
+                                    let writing = cardWriting, usual = PadPanes.todo(window: window.size.width)
                                     let wide = PadPanes.writing(window: window.size.width, lists: window.size.width - list.size.width,
                                                                 above: window.safeAreaInsets.top + PadPanes.cardMargin.top)
                                     // A card on the list's ground, as on the Mac: no border, no shadow.
-                                    NavigationStack { TaskDetailView(taskID: id) }.id(id)
+                                    NavigationStack { screen(open) }.id(open)
                                         // What shows up in it while it slides in (the newest comment) moves with it.
                                         .geometryGroup()
                                         // At the bottom its corners follow the screen's (or its window's), less the
@@ -525,14 +533,14 @@ struct HomeView: View {
                                         .padding(.trailing, writing ? 0 : PadPanes.cardMargin.side)
                                         .padding(.bottom, writing ? 0 : PadPanes.cardMargin.side)
                                         .ignoresSafeArea(.container, edges: .bottom)
-                                        .frame(width: writing ? wide : beside)
+                                        .frame(width: writing ? wide : usual)
                                         .offset(x: writing ? -(window.size.width - wide) / 2 : 0)
                                         // The list keeps its width; the card goes over it.
-                                        .frame(width: beside, alignment: .trailing)
+                                        .frame(width: usual, alignment: .trailing)
                                         .background(alignment: .trailing) { if writing { WritingScrim().frame(width: list.size.width) } }
                                         .background(session.swatch.bgBase.ignoresSafeArea())
                                         // Back only to the to-do it was opened from; its row in the list, tapped again, closes it.
-                                        .environment(\.closeDetail, CloseDetail(goesBack: todos.count > 1) { session.path.removeLast() })
+                                        .environment(\.closeDetail, CloseDetail(goesBack: beside.count > 1) { session.path.removeLast() })
                                         .environment(\.inCard, true)
                                         .environment(\.cardWriting, $cardWriting)
                                         .modifier(SwipeToClose(on: !writing) { session.path = Array(session.path.prefix(1)) })
@@ -545,7 +553,7 @@ struct HomeView: View {
                         .navigationSplitViewColumnWidth(min: PadPanes.rest(window: window.size.width), ideal: window.size.width)
                     }
                     // Opening or closing a to-do moves the list and the card together.
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: todos.isEmpty)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: beside.isEmpty)
                     // Picked from the lists over it: they make way for the list.
                     .onChange(of: session.path.first) {
                         if PadPanes.listsGoOver(window: window.size.width) { withAnimation { listsShown = .detailOnly } }
@@ -587,7 +595,7 @@ struct HomeView: View {
         } else {
             NavigationStack(path: Session.hasDeck && sizeClass != .regular ? deckPath : $session.path) {
                 sidebar(selection: nil)
-                    .navigationDestination(for: Destination.self) { screen($0).modifier(BelowWindowButtons(todo: $0.isTodo)) }
+                    .navigationDestination(for: Destination.self) { screen($0).modifier(BelowWindowButtons(todo: $0.isBeside)) }
             }
             .modifier(WindowButtons())
             // Turned sideways or folded open, there's no overview: it's closed when that's over.
@@ -595,17 +603,17 @@ struct HomeView: View {
         }
     }
 
-    /// A folding iPhone's right half (SideBySide): the open to-do, and those opened from it over it.
+    /// A folding iPhone's right half (SideBySide): the open to-do or the list's chat, and the to-dos opened from it over it.
     @ViewBuilder func rightHalf(_ room: CGFloat) -> some View {
-        if case .task(let id)? = SideBySide.split(session.path, isTodo: \.isTodo).right.first {
+        if let open = SideBySide.split(session.path, isBeside: \.isBeside).right.first {
             NavigationStack(path: Binding(
-                get: { Array(SideBySide.split(session.path, isTodo: \.isTodo).right.dropFirst()) },
-                set: { session.path = SideBySide.rightWent(to: $0, from: session.path, isTodo: \.isTodo) })) {
-                TaskDetailView(taskID: id).safeAreaPadding(.top, room)
-                    .environment(\.closeDetail, CloseDetail { session.path = SideBySide.split(session.path, isTodo: \.isTodo).left })
+                get: { Array(SideBySide.split(session.path, isBeside: \.isBeside).right.dropFirst()) },
+                set: { session.path = SideBySide.rightWent(to: $0, from: session.path, isBeside: \.isBeside) })) {
+                screen(open).safeAreaPadding(.top, room)
+                    .environment(\.closeDetail, CloseDetail { session.path = SideBySide.split(session.path, isBeside: \.isBeside).left })
                     .navigationDestination(for: Destination.self) { screen($0).safeAreaPadding(.top, room).environment(\.closeDetail, nil) }
             }
-            .id(id)
+            .id(open)
         } else {
             ContentUnavailableView("No to-do selected", icon: "checkmark.square")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -623,8 +631,8 @@ struct HomeView: View {
     }
 
     private var leftPath: Binding<[Destination]> {
-        Binding(get: { SideBySide.split(session.path, isTodo: \.isTodo).left },
-                set: { session.path = SideBySide.leftWent(to: $0, from: session.path, isTodo: \.isTodo) })
+        Binding(get: { SideBySide.split(session.path, isBeside: \.isBeside).left },
+                set: { session.path = SideBySide.leftWent(to: $0, from: session.path, isBeside: \.isBeside) })
     }
 
     @ViewBuilder func screen(_ destination: Destination) -> some View {
@@ -636,6 +644,7 @@ struct HomeView: View {
         case .search: TasksView(selection: .search).toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden(true)
         // Keyed by the to-do: replacing one detail with another starts fresh.
         case .task(let id): TaskDetailView(taskID: id).id(id)
+        case .chat(let id): ListChatView(listID: id).id(id)
         case .folderInvitation(let id): FolderInvitationView(membershipID: id).id(id)
         case .deck: DeckView()
         }
@@ -1233,7 +1242,27 @@ struct TasksView: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @CurrentSession var session
     let selection: TaskSelection
-    @State private var newTask = ""
+    /// What's in the add field; a message's to-dos are in it by their titles.
+    @State private var typed = LinkedText()
+    /// Where its caret is, in characters.
+    @State private var typedCaret = 0
+    /// Whether it's a to-do or a message for the list's chat (ListChat.isMessage).
+    @State private var addMode = ListChat.AddMode.auto
+    /// How wide an iPad's name row is: what's new in the chat shows in what the name and the people leave.
+    @State private var titleRowWidth: CGFloat = 0
+    /// How wide its people and its ⋯ are.
+    @State private var titleControls: CGFloat = 0
+    /// The add field's words, as a to-do's.
+    private var newTask: String {
+        get { typed.text }
+        nonmutating set {
+            guard newValue != typed.text else { return }
+            var text = LinkedText()
+            text.edit(to: newValue, caret: newValue.count)
+            typedCaret = newValue.count
+            typed = text
+        }
+    }
     @State private var showCompleted = false
     /// Where the rows end, measured from the top of the list (for the ruled lines).
     /// The big title has scrolled away (the bar shows the name then; never both at once).
@@ -1246,7 +1275,7 @@ struct TasksView: View {
     /// What's been tapped in the add field's chips (typing "tomorrow" alone sets nothing).
     @State private var addChoices = AddChoices()
     @State private var dictation = Dictation()
-    /// Typing in the add field (AddTextField follows it).
+    /// Typing in the add field (WritingField follows it).
     @State private var adding = false
     /// Typing in the search's field (QueryBar).
     @State private var querying = false
@@ -1274,7 +1303,7 @@ struct TasksView: View {
     var belowRows: (() -> Void)? {
         if typing || invitation != nil { return nil }
         return {
-            let sides = SideBySide.split(session.path, isTodo: \.isTodo)
+            let sides = SideBySide.split(session.path, isBeside: \.isBeside)
             if sides.right.isEmpty { if edit == nil { adding = true } } else { session.path = sides.left }
         }
     }
@@ -1617,16 +1646,23 @@ struct TasksView: View {
                 .offset(y: splitNavigation ? -PadPanes.titleLift : 0)
             // The list's options are in the bottom bar, at its right (on an iPad here, as on the Mac).
             HStack(spacing: 10) {
-            if let people {
-                // Who's on it; a tap opens the sharing sheet.
-                Button { if let id = mixedList?.id { session.sharing = .list(id) } } label: {
-                    ListPeopleRow(people: people, swatch: swatch, most: 4).fixedSize()
+            if splitNavigation, let list = glanceList {
+                // What's new in its chat, in what the name leaves: its words only with room for a few.
+                let room = TitleRowLayout.room(in: titleRowWidth, title: TitleRowLayout.width(of: titleDraft ?? title), controls: titleControls,
+                                               leading: showLists == nil ? 0 : PaneButton.size, windowButtons: windowButtons)
+                ChatGlanceReader(listID: list) { glance in
+                    if let glance { ChatGlanceView(listID: list, glance: glance, swatch: swatch, pill: min(380, room)).transition(.opacity) }
                 }
-                .buttonStyle(.plain)
-                .modifier(HiddenInOverview())
-                .accessibilityHint("Shows who it's shared with")
             }
-            if splitNavigation, hasListMenu { ListOptionsMenu(selection: selection, swatch: swatch) }
+            HStack(spacing: 10) {
+                if let people {
+                    // Who's on it; a tap opens the list's chat, or the sharing sheet.
+                    PeopleButton(list: mixedList?.id, people: people, swatch: swatch)
+                    .modifier(HiddenInOverview())
+                }
+                if splitNavigation, hasListMenu { ListOptionsMenu(selection: selection, swatch: swatch) }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleControls = $0 }
             }
             if let showLists {
                 Button { showLists.run() } label: { Image(icon: "sidebar.left").modifier(PaneButton()) }
@@ -1642,6 +1678,7 @@ struct TasksView: View {
         VStack(alignment: .leading, spacing: 12) {
             titleRow
             .padding(.leading, 4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleRowWidth = $0 }
             // In a window of its own: Show Lists beside its close and resize buttons, the name under them.
             .onGeometryChange(for: PadPanes.WindowButtons.self) { .init(corner: $0.containerCornerInsets.topLeading) } action: { windowButtons = $0 }
             // Level with the open to-do's title and the lists' buttons.
@@ -1682,6 +1719,18 @@ struct TasksView: View {
                 field
                 extras
             } else {
+                if let list = glanceList, !writing, !dictation.listening {
+                    AnyView(ChatGlanceReader(listID: list) { glance in
+                        if let glance {
+                            GlassEffectContainer { ChatGlanceView(listID: list, glance: glance, swatch: swatch) }
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .onAppear { ToastPlace.shared.bubbles += 1 }
+                                .onDisappear { ToastPlace.shared.bubbles -= 1 }
+                                .transition(.opacity)
+                        }
+                    })
+                    .padding(.bottom, D.navGap - 8)
+                }
                 extras
                 field
             }
@@ -1692,9 +1741,19 @@ struct TasksView: View {
             .padding(.bottom, splitNavigation ? 0 : writing ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: writing)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: addChips)
+            #if DEBUG
+            .onChange(of: session.chat.typing) { _, typing in typeInAdd(typing) }
+            #endif
     }
 
     @ViewBuilder func addExtras(_ chips: [AddChoices.Chip], _ more: [AddChoices.Chip], writing: Bool) -> some View {
+            // "@…": who it could be. A name first makes it a message for the list's chat.
+            let naming = messageList.flatMap { nameOffers($0) }
+            if let list = messageList, let offers = naming {
+                MentionChips(offers: offers, listID: list, swatch: session.swatch,
+                             pickName: { name in typedCaret = typed.write(name, at: offers.typing) },
+                             pickTask: { task in typedCaret = typed.put(task.id, title: task.title, at: offers.typing) })
+            }
             // "/" typed first: the choices, narrowing as you type (AddSlash); a tap or Return picks one.
             if let choices = slashChoices {
                 slashList(choices)
@@ -1702,12 +1761,12 @@ struct TasksView: View {
                     .transition(.opacity)
             }
             // A link typed or pasted: its page as a card, before it's added.
-            if let address = MixedAdd.previewAddress(newTask) {
+            if !writesMessage, let address = MixedAdd.previewAddress(newTask) {
                 AddLinkCard(address: address, swatch: session.swatch)
                     .padding(.leading, pushed && !writing ? D.navControl + D.navGap : 0)
                     .transition(.opacity)
             }
-            if !chips.isEmpty || !more.isEmpty {
+            if naming == nil, !chips.isEmpty || !more.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(chips, id: \.id) { chip in chipView(chip) }
@@ -1722,17 +1781,24 @@ struct TasksView: View {
     }
 
     func addFieldRow(writing: Bool, swatch: Swatch) -> some View {
+            let message = writesMessage
+            let empty = newTask.allSatisfy(\.isWhitespace)
             // One glass group, as on a to-do: glass on its own draws a softer, thicker rim.
-            GlassEffectContainer(spacing: D.navGap) { HStack(alignment: .bottom, spacing: D.navGap) {
+            return GlassEffectContainer(spacing: D.navGap) { HStack(alignment: .bottom, spacing: D.navGap) {
             if pushed, !writing {
                 Button { dismiss() } label: { DetailControl(symbol: "chevron.backward", swatch: swatch) }
                     .buttonStyle(PressScale())
                     .accessibilityLabel("Back")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
-            HStack(spacing: 10) {
+            HStack(alignment: message ? .bottom : .center, spacing: 10) {
                 // Listening: no + (the field is the words being heard).
                 if dictation.listening {
+                } else if message {
+                    // A message for the list's chat; tapped, it's a to-do after all.
+                    Button { writeToDo() } label: { Image(icon: "bubble.left").foregroundStyle(swatch.link) }
+                        .accessibilityLabel("Write a to-do instead")
+                        .accessibilityIdentifier("add-is-message")
                 } else if mixedList != nil {
                     Menu { addMenuItems } label: { Image(icon: "plus").foregroundStyle(swatch.fgSecondary) }
                         .accessibilityLabel("Add a photo, scan or file")
@@ -1743,9 +1809,10 @@ struct TasksView: View {
                 // (a one-line field closes it, and opening it again is slow when adding several).
                 // A line break at the end adds what's there; pasted lines stay, to add as one page item.
                 // A pasted image (a screenshot) is added as a photo item in a list.
-                AddTextField(text: $newTask, focused: $adding,
-                             placeholder: dictation.listening ? "Listening…" : mixedList != nil ? "Add a to-do, page, link, or file" : "Add a to-do…", swatch: swatch,
-                             pasteImages: mixedList.map { list in { images in
+                WritingField(text: $typed, caret: $typedCaret, focused: $adding,
+                             placeholder: dictation.listening ? "Listening…" : message ? "Message \(title)…" : mixedList != nil ? "Add a to-do, page, link, or file" : "Add a to-do…", swatch: swatch,
+                             message: message ? messageList.map { .init(names: chatNames($0), linkTitle: session.store.linkTitle) } : nil,
+                             pasteImages: message ? nil : mixedList.map { list in { images in
                                  for data in images {
                                      AddedFile.add(session, data: data, name: AddedFile.name("Photo", ext: "jpg"), type: "image/jpeg", to: list.id)
                                  }
@@ -1759,13 +1826,17 @@ struct TasksView: View {
                         #endif
                     }
                     .onChange(of: newTask) { old, text in
+                        addMode = ListChat.mode(addMode, typed: text)
                         // Emptied: a tapped date goes with it.
                         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { addChoices = AddChoices() }
                         guard text.hasSuffix("\n") else { return }
                         newTask = String(text.dropLast())
                         returnInAdd()
                     }
-                if Dictation.available {
+                if message {
+                    ChatSend(empty: empty, swatch: swatch) { sendMessage() }
+                        .frame(height: 24)
+                } else if Dictation.available {
                     Button { toggleDictation() } label: {
                         // Listening: a waveform in the accent colour, pulsing; tap it to stop.
                         if dictation.listening {
@@ -1779,7 +1850,7 @@ struct TasksView: View {
                     .accessibilityLabel(dictation.listening ? "Stop listening" : "Type by voice")
                 }
                 // Said, or typed with the keyboard down: nothing to press Return on, so an add button.
-                if !newTask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, dictation.listening || !adding {
+                if !message, !newTask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, dictation.listening || !adding {
                     Button { add() } label: {
                         // 30 points: larger than .title2.
                         WxImage("arrow.up.circle.fill", size: 42).foregroundStyle(swatch.buttons)
@@ -2092,7 +2163,7 @@ struct TasksView: View {
     /// "/" typed first in a list that takes pages, links and files: the choices that match (AddSlash),
     /// of those this phone has (a camera, the scanner); nil when no list shows.
     var slashChoices: [AddSlash]? {
-        guard mixedList != nil else { return nil }
+        guard mixedList != nil, !writesMessage else { return nil }
         let offered = AddSlash.allCases.filter {
             switch $0 {
             case .camera: UIImagePickerController.isSourceTypeAvailable(.camera)
@@ -2149,10 +2220,79 @@ struct TasksView: View {
 
     /// Return in the add field: the first "/" choice while they show, else add what's typed.
     func returnInAdd() {
-        if let first = slashChoices?.first { chooseSlash(first) } else if slashChoices == nil { add() }
+        if writesMessage { sendMessage() } else if let first = slashChoices?.first { chooseSlash(first) } else if slashChoices == nil { add() }
+    }
+
+    // MARK: Writing to the list's chat
+
+    /// The list whose chat a message from here would go to; nil where you can't write one.
+    var messageList: String? {
+        guard let id = mixedList?.id, (try? session.store.canWriteChat(list: id)) == true else { return nil }
+        return id
+    }
+
+    /// The list whose chat is closed, so that what's new in it shows here.
+    var glanceList: String? {
+        guard let id = mixedList?.id, !session.path.contains(.chat(id)), session.hasChat(id) else { return nil }
+        return id
+    }
+
+    func chatNames(_ list: String) -> [String] { (try? session.store.mentionNames(inList: list, me: session.me)) ?? [] }
+
+    #if DEBUG
+    /// Automation: typed in the add field.
+    func typeInAdd(_ typing: ChatSession.Typing?) {
+        guard let typing, !typing.inChat else { return }
+        session.chat.typing = nil
+        newTask = typing.words
+        adding = true
+    }
+    #endif
+
+    /// What's in the add field is a message, not a to-do.
+    var writesMessage: Bool {
+        guard addMode != .auto || newTask.contains("@"), let list = messageList else { return false }
+        return ListChat.isMessage(newTask, mode: addMode, names: chatNames(list))
+    }
+
+    /// At the field's start (that's what makes it a message), or anywhere in one; to-dos only in one.
+    func nameOffers(_ list: String) -> MentionChips.Offers? {
+        guard adding, addMode != .toDo, let typing = Mention.typing(newTask, caret: typedCaret), typing.start == 0 || writesMessage else { return nil }
+        return MentionChips.offers(newTask, caret: typedCaret, listID: list, agents: false, tasks: writesMessage, session)
+    }
+
+    /// + ▸ Chat: what's typed next is a message. With nobody else on the list, the chat itself: there you can add someone.
+    func writeToChat() {
+        guard let list = messageList else { return }
+        guard (try? session.store.people(inList: list))?.contains(where: { $0 != session.me }) == true else { return session.openChat(list) }
+        addMode = .message
+        adding = true
+    }
+
+    /// The bubble in place of the +: a to-do after all.
+    func writeToDo() {
+        addMode = addMode == .message ? .auto : .toDo
+        // (Its text still starts with someone's name.)
+        if writesMessage { addMode = .toDo }
+        adding = true
+    }
+
+    /// Sends what's typed to the list's chat. You stay in the list, and see it on its way there.
+    func sendMessage() {
+        guard let list = messageList, let text = CommentDraft.toSend(typed.markdown) else { return }
+        newTask = ""
+        addMode = .auto
+        addChoices = AddChoices()
+        adding = false
+        session.chat.sent = ChatGlance.Line(userID: session.me, words: session.store.chatLine(text), at: Date())
+        session.sendMessage(text, to: list)
     }
 
     @ViewBuilder var addMenuItems: some View {
+        if messageList != nil {
+            Button { writeToChat() } label: { Label("Chat", icon: "bubble.left") }
+            Divider()
+        }
         Button {
             newTask = "/page " + newTask.replacingOccurrences(of: #"^/page\s*"#, with: "", options: [.regularExpression, .caseInsensitive])
             adding = true
@@ -2210,6 +2350,7 @@ struct TasksView: View {
 
     /// The add field's chips for what's typed: none for a page or link, none with nothing typed.
     var addChips: [AddChoices.Chip] {
+        if writesMessage { return [] }
         if MixedAdd.parse(newTask, dates: .tapped(nil)).kind != .todo { return [] }
         return addChoices.chips(for: newTask, smartDates: (try? session.store.setting("smart_dates")) != "false", canAssign: assignListID != nil, languages: session.store.dateLanguages())
     }
@@ -2223,6 +2364,7 @@ struct TasksView: View {
 
     /// The … menu's choices: all of them (dates, star, who it's for).
     var addMenu: [AddChoices.Chip] {
+        if writesMessage { return [] }
         if MixedAdd.parse(newTask, dates: .tapped(nil)).kind != .todo { return [] }
         return addChoices.menu(for: newTask, smartDates: (try? session.store.setting("smart_dates")) != "false", canAssign: assignListID != nil, languages: session.store.dateLanguages())
     }
@@ -2363,6 +2505,15 @@ struct TitleRowLayout: Layout {
         return ceil((title as NSString).size(withAttributes: [.font: font]).width) + 4
     }
 
+    /// The room for the chat's pill (10 before the controls) beside the name. (Under 60, not even its face and
+    /// count fit: the name goes on its own line then, so what's new still shows.)
+    static func room(in width: CGFloat, title: CGFloat, controls: CGFloat, leading: CGFloat, windowButtons: PadPanes.WindowButtons) -> CGFloat {
+        let under = windowButtons.width > 0, gap: CGFloat = under ? 8 : 12
+        let before = leading > 0 && !under ? leading + gap : 0, left = width - before - title - controls - gap
+        // The name has a line of its own already: all beside the controls is free.
+        return max(0, (left >= 0 ? left : width - (under ? windowButtons.width + leading : before) - controls - gap) - 10)
+    }
+
     private struct Measured {
         let oneRow: Bool, controls: CGSize, leading: CGSize, title: CGSize, titleX: CGFloat, titleWidth: CGFloat, row: CGFloat, top: CGFloat
         var height: CGFloat { top + (oneRow ? row : row + title.height) }
@@ -2461,7 +2612,7 @@ struct TaskRow: View {
     func open() {
         if splitNavigation, session.path.last == .task(task.id) {
             // The iPad's open to-do, tapped again: its pane closes.
-            session.path = SideBySide.split(session.path, isTodo: \.isTodo).left
+            session.path = SideBySide.split(session.path, isBeside: \.isBeside).left
         } else if beside {
             session.path = [session.path.first ?? .list(task.listID), .task(task.id)]
         } else {
@@ -3155,6 +3306,49 @@ struct SharedMark: View {
                 .accessibilityValue(mark.label)
         } else {
             icon.accessibilityLabel(mark.label)
+        }
+    }
+}
+
+/// Who's on a list, beside its name: a tap opens its chat, or its sharing where it has none.
+struct PeopleButton: View {
+    @CurrentSession var session
+    @Environment(\.splitNavigation) private var splitNavigation
+    @Environment(\.opensBeside) private var opensBeside
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let list: String?
+    let people: [ListPeople.Person]
+    let swatch: Swatch
+
+    var body: some View {
+        let chat = list.map(session.hasChat) ?? false
+        let button = Button {
+            guard let list else { return }
+            if !chat { session.sharing = .list(list) } else if session.path.contains(.chat(list)) { session.path = [.list(list)] } else { session.openChat(list) }
+        } label: {
+            // Beside its open chat (an iPad, an open folding iPhone): smaller, in a capsule in the add field's colour, as
+            // on the Mac. It ends where the faces did.
+            let open = chat && (splitNavigation || opensBeside) && list.map { session.path.contains(.chat($0)) } == true
+            let rim = 2 * ListPeopleRow.gap   // what the row has on each side of its faces
+            let scale = open ? AvatarStack.headerOpen.size / AvatarStack.header.size : 1
+            ScaledLayout(scale: scale) { ListPeopleRow(people: people, swatch: swatch, most: 4).fixedSize().scaleEffect(scale) }
+                .padding(.horizontal, open ? AvatarStack.openRoom - rim * scale : 0)
+                .background { if open { Capsule().fill(swatch.bgSunken).frame(height: AvatarStack.openCapsule).transition(.opacity) } }
+                .padding(.horizontal, open ? rim : 0)
+                .frame(height: ListPeopleRow.size)
+            .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: open)
+        }
+        .buttonStyle(.plain)
+        if chat {
+            let others = people.filter { $0.userID != session.me }.map { session.member($0.userID).plain }
+            button.accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("Chat with \(others.formatted(.list(type: .and)))")
+                .accessibilityValue(list.map { session.path.contains(.chat($0)) } == true ? "Open" : "")
+                .accessibilityIdentifier("listPeople")
+        } else {
+            button.accessibilityHint("Shows who it's shared with")
         }
     }
 }
