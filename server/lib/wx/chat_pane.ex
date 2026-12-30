@@ -74,7 +74,7 @@ defmodule Wx.ChatPane do
 
   defp message(m, names, titles) do
     spans = m.text |> LinkedText.spans(titles) |> named(names)
-    %{id: m.id, author_id: m.author_id, created_at: m.created_at, edited_at: m.edited_at, text: m.text, spans: spans}
+    %{id: m.id, author_id: m.author_id, created_at: m.created_at, edited_at: m.edited_at, text: m.text, plain: Enum.map_join(spans, & &1.text), spans: spans}
   end
 
   # An agent's line is the last bubble of its run when it wrote the last message.
@@ -194,6 +194,22 @@ defmodule Wx.ChatPane do
 
   @doc "A message in one line, without its marks."
   def words(user, text), do: LinkedText.line(text, Web.link_titles(user, LinkedText.ids([text])))
+
+  @doc """
+  A message as an email or a push says it to `user`: `%{author_id, list, words}`, with the to-dos they can see by
+  their titles. nil once it's deleted, or when they aren't on the list (any more).
+  """
+  def said(%User{} = user, message_id) do
+    with true <- Messages.on?(),
+         %Message{deleted_at: nil} = m <- Repo.get(Message, message_id),
+         true <- Reads.member_of_list?(user, m.list_id),
+         %Wx.List{deleted_at: nil} = list <- Repo.get(Wx.List, m.list_id) do
+      titles = Web.link_titles(user, LinkedText.ids([m.text]))
+      %{author_id: m.author_id, list: list, words: m.text |> LinkedText.spans(titles) |> Enum.map_join(& &1.text)}
+    else
+      _ -> nil
+    end
+  end
 
   # Your newest question that isn't answered: which agent, and since when.
   defp last_asked(user, list, people, now, ms) do

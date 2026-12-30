@@ -42,13 +42,16 @@ private struct BubbleGround: ViewModifier {
     }
 }
 
-/// A message: its text as a comment's (links, and Copy Text on a long press). A tap shows who wrote it and when.
+/// A message: its text as a comment's (links, a menu on a long press). A tap shows who wrote it and when.
+/// While it's being changed there's a ring around it.
 struct ChatMessageBubble: View {
     @CurrentSession var session
     let message: ChatPane.Message
     let names: [String]
     let shape: UnevenRoundedRectangle
     let swatch: Swatch
+    let listID: String
+    let canWrite: Bool
 
     var body: some View {
         Text(words)
@@ -57,11 +60,27 @@ struct ChatMessageBubble: View {
             .foregroundStyle(swatch.fgPrimary)
             .fixedSize(horizontal: false, vertical: true)
             .modifier(BubbleGround(fill: message.isMine ? swatch.myBubble : swatch.fillArea, shape: shape))
+            .overlay {
+                if session.chat.writing(listID).edit?.messageID == message.id { shape.inset(by: -1).stroke(swatch.solidBase, lineWidth: 2) }
+            }
             .contentShape(shape)
             .onTapGesture { session.chat.pointed = session.chat.pointed == message.id ? nil : message.id }
             .contentShape(.contextMenuPreview, shape)
             .contextMenu {
                 Button { UIPasteboard.general.string = CommentText.plain(message.text) } label: { Label("Copy Text", icon: "doc.on.doc") }
+                if message.isMine, canWrite {
+                    Button { session.chat.changeWriting(listID) { $0.start(message) } } label: { Label("Edit", icon: "pencil") }
+                    Button(role: .destructive) {
+                        let id = message.id
+                        session.perform { try await $0.deleteMessage(id) }
+                    } label: { Label("Delete Message", icon: "trash") }
+                }
+                // Someone else's: Report Message… (docs/features.md, Report and block).
+                if !message.isMine, let record = (try? session.store.fetch(MessageRecord.self, id: message.id)) ?? nil,
+                   let prompt = ReportPrompt.message(record, store: session.store, me: session.me) {
+                    Divider()
+                    Button(prompt.menuTitle, icon: "exclamationmark.bubble") { session.report(prompt) }
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(message.who(now: Date())): \(CommentText.plain(message.text))")

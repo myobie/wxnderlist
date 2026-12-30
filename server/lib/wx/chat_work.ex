@@ -125,6 +125,37 @@ defmodule Wx.ChatWork do
 
   defp until(state, _message, _agent_id), do: state
 
+  @doc """
+  The people an agent's new message answers: whoever wrote the message it names (`answers_id`), or, when it
+  names none, whoever wrote what it was asked and hadn't answered yet.
+  """
+  def askers(%Message{answers_id: "" <> id, list_id: list_id}, %User{kind: "agent"}) do
+    Repo.all(from u in User, join: m in Message, on: m.author_id == u.id, where: m.id == ^id and m.list_id == ^list_id and is_nil(m.deleted_at) and u.kind == "person", select: u.id)
+  end
+
+  def askers(%Message{} = answer, %User{kind: "agent", id: id}) do
+    # (As it's set now: a connection's own copy may be older.)
+    agent = Repo.get!(User, id)
+    since = DateTime.add(answer.created_at, -@mention_days * 86_400)
+    names = names(answer.list_id)
+    view = view(agent, answer.list_id)
+    before = from m in Message, where: m.list_id == ^answer.list_id and is_nil(m.deleted_at) and m.id < ^answer.id
+    said = Repo.all(from m in before, where: m.author_id == ^id, select: map(m, [:answers_id, :created_at]))
+
+    asked =
+      Repo.all(
+        from m in before,
+          join: u in User,
+          on: u.id == m.author_id and u.kind == "person",
+          where: m.created_at > ^since and ilike(m.text, ^AgentWork.mentions_like(agent.name)),
+          order_by: m.id
+      )
+
+    for(m <- asked, state(m, view, names, said, answer.created_at) in [:waiting, :working], do: m.author_id) |> Enum.uniq()
+  end
+
+  def askers(_message, _author), do: []
+
   @doc "`waiting/1` as `user` may see it: the agent itself, or its owner (only lists the owner is in)."
   def waiting_seen_by(%User{id: id}, %User{id: id} = agent), do: waiting(agent)
 

@@ -184,6 +184,8 @@ struct WritingField: UIViewRepresentable {
     /// In the theme's letters (the list's), or the system's (a to-do's and the chat's).
     var themed = true
     var enabled = true
+    /// What it's written for (the message being changed): with another, the caret goes to the end of its words.
+    var about: String?
     var name = "addField"
     /// Pasted images (JPEG); nil: it takes only text.
     var pasteImages: (([Data]) -> Void)?
@@ -231,7 +233,12 @@ struct WritingField: UIViewRepresentable {
             if view.isFirstResponder { view.reloadInputViews() }
         }
         if view.isEditable != enabled { view.isEditable = enabled; view.isSelectable = enabled }
-        if view.text != text.text { view.show(text.text, caret: caret) }
+        if coordinator.about != about {
+            coordinator.about = about
+            view.show(text.text, caret: text.text.count)
+        } else if view.text != text.text {
+            view.show(text.text, caret: caret)
+        }
         view.colour(coloured, ink: UIColor(swatch.fgPrimary), link: UIColor(swatch.link))
         view.placeholderLabel.isHidden = !text.text.isEmpty
         view.accessibilityLabel = text.text.isEmpty ? placeholder : nil
@@ -288,7 +295,11 @@ struct WritingField: UIViewRepresentable {
         var parent: WritingField
         /// The field is being drawn from its state: what it says of itself meanwhile isn't typing.
         var updating = false
-        init(_ parent: WritingField) { self.parent = parent }
+        var about: String?
+        init(_ parent: WritingField) {
+            self.parent = parent
+            about = parent.about
+        }
 
         func textViewDidChange(_ view: UITextView) {
             guard !updating else { return }

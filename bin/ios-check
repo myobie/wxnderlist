@@ -700,6 +700,20 @@ def state_chat_from_another_device():
     expect(unread == "0", f"unread after it was open: {unread}")
 
 
+def state_chat_message_edited():
+    # A message of mine changed in the box and saved: as a fresh launch draws it, with what was half written back.
+    _, setup = chat_friend("chatedit")
+    def sets_up(cli):
+        setup(cli)
+        cli("sync"); cli("chat", "send", "Trip", "I will")
+    live, fresh, email = oracle("chatedit", "chat:Trip", "route:chat:Trip; wait:1500; edit-message:Trip=I will; wait:1200; write-in:chat=I will, on Friday; wait:800; save-message:Trip; wait:1500; hide-keyboard; wait:1000",
+                                setup=sets_up)
+    expect(not live["automation_problems"] and not fresh["automation_problems"], f"automation: {live['automation_problems']} {fresh['automation_problems']}")
+    expect(live["chat_box"] == "", f"left in the box: {live['chat_box']!r}")
+    texts = sql(f"select string_agg(m.text, '|' order by m.id) from messages m join lists l on l.id = m.list_id join users u on u.id = l.created_by_id where u.email = '{email}'")
+    expect(texts == "Who drives?|I will, on Friday", f"messages on the server: {texts!r}")
+
+
 def state_chat_glance_from_another_device():
     # The chat closed: a new message's words show over the add field, then only its face and count, as at a launch.
     friend, setup = chat_friend("glance")
@@ -997,7 +1011,7 @@ ORACLES = [state_comment_from_another_device, state_overview_from_another_device
            state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_changed_smart_list_from_another_device, state_saved_searches_from_another_device, state_open_saved_search_follows,
            state_search_kept_here, state_smart_list_changed_here, state_tomorrow_comes_and_goes,
            state_theme_from_another_device, state_settings_from_another_device, state_account_from_another_device, state_agents_settings_from_another_device, state_subtasks_from_another_device, state_mixed_from_another_device, due_plan_and_ribbon, state_detail_like_the_mac, state_link_from_another_device, links_on_a_todo, state_home_in_a_serif_theme, state_row_counts_from_another_device,
-           state_presence_of_a_friend, state_chat_from_another_device, state_chat_glance_from_another_device, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
+           state_presence_of_a_friend, state_chat_from_another_device, state_chat_message_edited, state_chat_glance_from_another_device, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
 
 
 # ── Scenarios ────────────────────────────────────────────────────────────────

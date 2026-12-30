@@ -1,17 +1,17 @@
 defmodule Wx.Reports do
   @moduledoc """
-  Reporting an invitation, a comment or a person (docs/features.md, Report and block). A
+  Reporting an invitation, a comment, a message in a list's chat or a person (docs/features.md, Report and block). A
   report is an email to whoever runs the server (`SUPPORT_EMAIL`; on our servers
   support@wxnderlist.app): who reported, who was reported, what (the invitation's
-  list or folder title, the comment's text), when, and the reporter's note.
+  list or folder title, the comment's or message's text), when, and the reporter's note.
   Nothing is stored. Without `SUPPORT_EMAIL` (a self-hosted server that hasn't
   set it) the report is only logged, by kind and ids, never its words.
 
   `block: true` also blocks the person reported (`Wx.Blocks.create/2`).
   Reports are rate-limited (`report` in fixtures/rates.json).
 
-  Params: `kind` ("invitation", "comment" or "person") and its id
-  (`list_membership_id` or `folder_membership_id`, `comment_id`, `user_id`),
+  Params: `kind` ("invitation", "comment", "message" or "person") and its id
+  (`list_membership_id` or `folder_membership_id`, `comment_id`, `message_id`, `user_id`),
   `note` (optional), `block` (optional), and with `block` a `block_id` (the
   new block's UUIDv7; made here when left out).
   """
@@ -77,6 +77,16 @@ defmodule Wx.Reports do
     end
   end
 
+  defp about(reporter, %{"kind" => "message", "message_id" => id}) when is_binary(id) do
+    with [%Wx.Message{} = m] <- if(valid(id) && Wx.Messages.on?(), do: Wx.Messages.by_ids(reporter, [id]), else: []),
+         %User{} = person <- Repo.get(User, m.author_id) do
+      list = Repo.get(Wx.List, m.list_id)
+      {:ok, %{kind: "message", person: person, place: "in the chat of the list “#{list && list.title}”", text: m.text, at: Wx.UUIDv7.timestamp(m.id)}}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
   # Someone you share a list or folder with, or have blocked (they may share nothing with you now).
   defp about(reporter, %{"kind" => "person", "user_id" => id}) when is_binary(id) do
     person =
@@ -91,7 +101,7 @@ defmodule Wx.Reports do
   end
 
   defp about(_reporter, _params),
-    do: {:error, {:invalid, "Say what you're reporting: kind (invitation, comment or person) and its id."}}
+    do: {:error, {:invalid, "Say what you're reporting: kind (invitation, comment, message or person) and its id."}}
 
   defp valid(id), do: Wx.UUIDv7.valid?(id)
 
@@ -123,6 +133,7 @@ defmodule Wx.Reports do
       case about.kind do
         "invitation" -> "An invitation to #{about.place}"
         "comment" -> "A comment #{about.place}"
+        "message" -> "A message #{about.place}"
         "person" -> "A person"
       end
 
@@ -137,7 +148,7 @@ defmodule Wx.Reports do
     Reported: #{person(about.person)}
     Reported by: #{person(reporter)}
     #{if about.at, do: "Sent: #{DateTime.to_iso8601(about.at)}\n", else: ""}Reported at: #{DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()}
-    #{if about.text, do: "\nThe comment:\n#{about.text}\n", else: ""}
+    #{if about.text, do: "\nThe #{about.kind}:\n#{about.text}\n", else: ""}
     Their note: #{if note == "", do: "(none)", else: "\n" <> note}
 
     Server: #{Wx.Emails.url("/")}
@@ -146,6 +157,7 @@ defmodule Wx.Reports do
 
   defp subject(%{kind: "invitation", person: p}), do: "an invitation from #{p.name}"
   defp subject(%{kind: "comment", person: p}), do: "a comment by #{p.name}"
+  defp subject(%{kind: "message", person: p}), do: "a message by #{p.name}"
   defp subject(%{kind: "person", person: p}), do: p.name
 
   defp person(%User{} = u), do: "#{u.name} <#{u.email}> (#{u.kind}, id #{u.id}#{if u.owner_id, do: ", owned by #{u.owner_id}", else: ""})"

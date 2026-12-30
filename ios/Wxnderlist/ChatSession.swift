@@ -4,8 +4,8 @@ import WxCore
 /// What the lists' chats keep while the app runs, besides what's in the store: what's being written,
 /// what's pointed at, and what came in while a list was on screen.
 @MainActor @Observable final class ChatSession {
-    /// Messages being written, by list.
-    private(set) var drafts: [String: LinkedText] = [:]
+    /// What's in each list's message box: a new message, or one being changed.
+    private(set) var writings: [String: ChatWriting] = [:]
     /// The message whose author and time show (tapped).
     var pointed: String?
     /// What was just sent from a list's add field: it shows there for a moment (ChatGlance).
@@ -19,8 +19,17 @@ import WxCore
     @ObservationIgnored private var arrivals = ChatArrivals()
     @ObservationIgnored private var list: String?
 
-    func draft(_ listID: String) -> LinkedText { drafts[listID] ?? LinkedText() }
-    func setDraft(_ text: LinkedText, _ listID: String) { drafts[listID] = text.text.isEmpty ? nil : text }
+    func writing(_ listID: String) -> ChatWriting { writings[listID] ?? ChatWriting() }
+    func changeWriting(_ listID: String, _ change: (inout ChatWriting) -> Void) {
+        let before = writing(listID)
+        var writing = before
+        change(&writing)
+        if writing != before { writings[listID] = writing.isEmpty ? nil : writing }
+    }
+
+    /// The box's words.
+    func draft(_ listID: String) -> LinkedText { writing(listID).text }
+    func setDraft(_ text: LinkedText, _ listID: String) { changeWriting(listID) { $0.text = text } }
 
     /// The path changed. In another list, what's unread was there already.
     func follow(_ path: [Destination]) {
@@ -42,6 +51,11 @@ import WxCore
 extension Session {
     func hasChat(_ listID: String) -> Bool { (try? store.hasChat(list: listID)) == true }
 
+    /// This list's chat is what shows, with no to-do and no sheet over it.
+    func looksAtChat(_ listID: String) -> Bool {
+        path.last == .chat(listID) && sharing == nil && !showSettings && !showActivity && !showCommandBar && reporting == nil
+    }
+
     /// The list with its chat open: over it, or beside it where there's room.
     func openChat(_ listID: String) {
         guard hasChat(listID) else { return }
@@ -50,15 +64,30 @@ extension Session {
 
     /// A list that has no chat any more (you left it, the server's is off) leaves the path.
     func followChat() {
+        // (And a message that's gone, or that you may no longer change, isn't being changed.)
+        for id in chat.writings.keys { chat.changeWriting(id) { $0.follow(store) } }
         guard let at = path.firstIndex(where: { if case .chat(let id) = $0 { !hasChat(id) } else { false } }) else { return }
         path = Array(path[..<at])
     }
 
-    /// Send in the chat: the box empties.
+    /// Send in the chat: the box empties. Or Save, while a message is being changed: what was half written is back.
     func sendDraft(_ listID: String) {
-        guard let text = CommentDraft.toSend(chat.draft(listID).markdown) else { return }
-        chat.setDraft(LinkedText(), listID)
-        sendMessage(text, to: listID)
+        switch chat.writing(listID).action {
+        case .nothing: break
+        case .send(let text):
+            chat.setDraft(LinkedText(), listID)
+            sendMessage(text, to: listID)
+        case .save(let id, let text): saveMessage(id, text, in: listID)
+        case .stop: chat.changeWriting(listID) { $0.stop() }
+        }
+    }
+
+    /// Saves a changed message. If that fails, the box keeps the words, and the reason is shown.
+    private func saveMessage(_ id: String, _ text: String, in listID: String) {
+        perform { [chat] engine in
+            try await engine.editMessage(id, text: text)
+            await MainActor.run { chat.changeWriting(listID) { $0.saved(id, text) } }
+        }
     }
 
     /// Sends a message. One that can't be sent goes back in the chat's box, and the reason is shown.
@@ -69,13 +98,20 @@ extension Session {
             _ = try await engine.addMessage(toList: listID, text: text)
             await MainActor.run { sent.done = true }
         }, then: { [weak self] in
-            guard let self, !sent.done else { return }
-            chat.sent = nil
-            chat.setDraft(LinkedText(markdown: ListChat.putBack(text, in: chat.draft(listID).markdown)), listID)
-            // Sent from the list: its words are in the chat's box now, so that opens.
-            if path == [.list(listID)] { openChat(listID) }
+            if !sent.done { self?.putBack(text, in: listID) }
         })
     }
+
+    /// A message that couldn't be sent, or that the server refused: its words go back in the chat's box.
+    func putBack(_ text: String, in listID: String) {
+        chat.sent = nil
+        chat.changeWriting(listID) { $0.draft = LinkedText(markdown: ListChat.putBack(text, in: $0.draft.markdown)) }
+        // Sent from the list: its words are in the chat's box now, so that opens.
+        if path == [.list(listID)] { openChat(listID) }
+    }
+
+    /// A changed message the server refused: its words go back in the box too.
+    func putBack(_ unsaved: MessageRecord) { chat.changeWriting(unsaved.listID) { $0.putBack(unsaved, in: store) } }
 
     /// Opens a to-do a message or a comment links to, with Back to where it was. True: it's here.
     func openLinked(_ url: URL) -> Bool {

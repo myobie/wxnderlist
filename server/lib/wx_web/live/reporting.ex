@@ -1,7 +1,7 @@
 defmodule WxWeb.Reporting do
   @moduledoc """
   Report or block, on the web (docs/features.md, Report and block): one dialog, opened from
-  an invitation, a person in a sharing sheet, or someone else's comment. It reports
+  an invitation, a person in a sharing sheet, or someone else's comment or chat message. It reports
   through `POST /reports` (with an optional note, and "also block"), or blocks
   through `POST /blocks`, like the apps. `WxWeb.AppLive` holds the session state
   (`reporting`: what's being reported, nil when the dialog is closed) and passes
@@ -16,7 +16,7 @@ defmodule WxWeb.Reporting do
   @doc """
   What `open_report` with these values reports, or nil when it's gone or not
   the user's to report: `%{kind, params, person_id, name, blocked, sent}`.
-  Values: `kind` ("list_invitation", "folder_invitation", "comment" or "person") and `id`.
+  Values: `kind` ("list_invitation", "folder_invitation", "comment", "message" or "person") and `id`.
   """
   def target(%User{} = user, %{"kind" => kind, "id" => id}) when is_binary(id) do
     if Wx.UUIDv7.valid?(id), do: target(user, kind, id)
@@ -40,6 +40,13 @@ defmodule WxWeb.Reporting do
     with %Wx.Comment{author_id: by, list_id: list_id, deleted_at: nil} when by != user.id <- Repo.get(Wx.Comment, id),
          true <- Wx.Sync.Reads.readable_list?(user, list_id),
          do: about(user, %{"kind" => "comment", "comment_id" => id}, by, "comment"),
+         else: (_ -> nil)
+  end
+
+  defp target(user, "message", id) do
+    with true <- Wx.Messages.on?(),
+         [%{author_id: by}] when by != user.id <- Wx.Messages.by_ids(user, [id]),
+         do: about(user, %{"kind" => "message", "message_id" => id}, by, "message"),
          else: (_ -> nil)
   end
 
@@ -114,9 +121,11 @@ defmodule WxWeb.Reporting do
 
   defp intro(%{what: "invitation", name: name}), do: "Report this invitation from #{name} to the people who run Wxnderlist?"
   defp intro(%{what: "comment", name: name}), do: "Report this comment by #{name} to the people who run Wxnderlist?"
+  defp intro(%{what: "message", name: name}), do: "Report this message by #{name} to the people who run Wxnderlist?"
   defp intro(%{what: "person", name: name}), do: "Report #{name} to the people who run Wxnderlist?"
 
   defp what(%{what: "invitation"}), do: "the list or folder's name"
   defp what(%{what: "comment"}), do: "the comment"
+  defp what(%{what: "message"}), do: "the message"
   defp what(%{what: "person"}), do: "when you report"
 end

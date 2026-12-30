@@ -463,7 +463,11 @@ final class Session {
         let engineForRefusals = engine
         Task { [weak self] in
             await engineForRefusals.setRefusalHandler { refusal in
-                DispatchQueue.main.async { self?.showToast(refusal.toast) }
+                DispatchQueue.main.async {
+                    self?.showToast(refusal.toast)
+                    if let unsent = refusal.unsent { self?.putBack(unsent.text, in: unsent.listID) }
+                    if let unsaved = refusal.unsaved { self?.putBack(unsaved) }
+                }
             }
         }
         Task {

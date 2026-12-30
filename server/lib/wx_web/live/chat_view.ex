@@ -6,7 +6,7 @@ defmodule WxWeb.ChatView do
   """
   use WxWeb, :html
 
-  import WxWeb.AppLive, only: [agent_ask: 1, avatar: 1, comment_text: 1, comment_when: 3, member_of: 2]
+  import WxWeb.AppLive, only: [agent_ask: 1, avatar: 1, comment_text: 1, comment_when: 3, member_of: 2, page_menu: 1]
 
   alias Wx.ListChat
 
@@ -16,6 +16,7 @@ defmodule WxWeb.ChatView do
   attr :tz_offset, :integer, required: true
   attr :offers, :map, default: nil, doc: "Your agents to add, in a list with none (Wx.AgentOffers)."
   attr :ask, :map, default: nil, doc: "The one picked: asks before it's added."
+  attr :editing, :string, default: nil, doc: "The message of yours whose words are in the box."
   attr :mentions, :string, required: true
   attr :owners, :string, required: true
 
@@ -38,7 +39,15 @@ defmodule WxWeb.ChatView do
         <div :for={run <- @chat.runs} class={["wx-run", run.mine && "wx-mine"]} id={"run-#{run.id}"}>
           <%= for m <- run.messages do %>
             <% who = who(m, @users, @today, @tz_offset) %>
-            <div class="wx-bubble" id={"message-#{m.id}"} tabindex="0" role="group" aria-label={who}><p class="wx-comment-text"><.comment_text spans={m.spans} /></p></div>
+            <div class={["wx-bubble", @editing == m.id && "wx-editing-this"]} id={"message-#{m.id}"} tabindex="0" role="group" aria-label={who} phx-hook="ChatMessage">
+              <p class="wx-comment-text"><.comment_text spans={m.spans} /></p>
+              <.page_menu dom={"message-#{m.id}"}>
+                <button type="button" role="menuitem" data-copy={m.plain} phx-click={JS.dispatch("wx:copy")}>Copy Text</button>
+                <button :if={run.mine and @chat.can_write} type="button" role="menuitem" phx-click={JS.push("edit_message", value: %{id: m.id}) |> JS.focus(to: "#chat-text")}>Edit</button>
+                <button :if={run.mine and @chat.can_write} type="button" role="menuitem" phx-click="delete_message" phx-value-id={m.id} class="wx-menu-danger">Delete Message</button>
+                <button :if={!run.mine} type="button" role="menuitem" phx-click="open_report" phx-value-kind="message" phx-value-id={m.id}>Report Message…</button>
+              </.page_menu>
+            </div>
             <span class="wx-chat-who" aria-hidden="true">{who}</span>
           <% end %>
           <.status :if={run.status} status={run.status} />
@@ -69,18 +78,21 @@ defmodule WxWeb.ChatView do
         </details>
       </div>
 
-      <form phx-submit="message" id="chat-form" phx-hook="MessageForm" class={["wx-comment-form", !@chat.can_write && "wx-off"]}>
+      <form phx-submit="message" id="chat-form" phx-hook="MessageForm" class={["wx-comment-form", !@chat.can_write && "wx-off", @editing && "wx-editing"]}>
+        <div :if={@editing} class="wx-editing-line"><.icon name="icon-pencil" /><span>Editing your message</span><button type="button" phx-click="stop_editing" aria-label="Stop editing" title="Stop editing (Esc)"><.icon name="icon-hero-x-mark" /></button></div>
         <input type="hidden" name="linked" id="chat-linked" phx-update="ignore" />
         <textarea name="text" id="chat-text" rows="1" placeholder={if @chat.can_write, do: "Message #{@chat.title}…", else: "You can only view this list"} disabled={!@chat.can_write} autocomplete="off" phx-hook="GrowingField" class="wx-growing"
-                  aria-label={"Message #{@chat.title}"} data-list={@chat.list_id} data-agent-offers={@offers && Jason.encode!(@offers.offers)} data-mentions={@mentions} data-mention-owners={@owners}
+                  aria-label={"Message #{@chat.title}"} data-list={@chat.list_id} data-edit={@editing} data-edit-text={@editing && words(@chat, @editing)} data-agent-offers={@offers && Jason.encode!(@offers.offers)} data-mentions={@mentions} data-mention-owners={@owners}
                   aria-autocomplete="list" aria-controls="chat-mentions" phx-mounted={JS.ignore_attributes(["aria-activedescendant", "style"])}></textarea>
-        <button class="wx-send" title="Send (or press Return)">Send</button>
+        <button class="wx-send" title={if @editing, do: "Save (or press Return)", else: "Send (or press Return)"}>{if @editing, do: "Save", else: "Send"}</button>
         <ul id="chat-mentions" class="wx-mentions" role="listbox" aria-label="Mention" phx-update="ignore" hidden></ul>
         <.agent_ask :if={@ask && @ask.task_id == nil} ask={@ask} />
       </form>
     </section>
     """
   end
+
+  defp words(chat, id), do: Enum.find_value(chat.runs, fn run -> Enum.find_value(run.messages, &(&1.id == id && &1.text)) end)
 
   # "Ben · 14:05 · edited"; an agent's says whose it is.
   defp who(message, users, today, offset) do

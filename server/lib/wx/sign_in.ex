@@ -551,6 +551,17 @@ defmodule Wx.Emails do
     |> text_body("#{from_name}: #{text}\n\n#{task_link(task)}" <> @footer)
   end
 
+  def chat_mentioned(user, from_name, said), do: chat(user, "#{from_name} mentioned you in “#{said.list.title}”", from_name, said)
+  def chat_answered(user, from_name, said), do: chat(user, "#{from_name} answered in “#{said.list.title}”", from_name, said)
+
+  # A message in a list's chat (Wx.ChatPane.said/2).
+  defp chat(user, subject, from_name, said) do
+    new()
+    |> to_user(user)
+    |> subject(subject)
+    |> text_body("#{from_name}: #{said.words}\n\n#{url("/app/lists/#{said.list.id}?chat=1")}" <> @footer)
+  end
+
   def assigned(user, from_name, task) do
     due = if task.due_date, do: " (due #{Calendar.strftime(task.due_date, "%a %b %-d")})", else: ""
 

@@ -6,7 +6,7 @@ import WxCore
 /// Reminders as local notifications, reconciled from the synced reminder rows
 /// after every change (so a reminder set on the Mac rings on the phone, even
 /// offline), plus the app badge. Tapping a notification, or a push about a to-do
-/// (docs/push.md), opens the to-do.
+/// or a list's chat (docs/push.md), opens that.
 @MainActor
 final class Notifications: NSObject, @preconcurrency UNUserNotificationCenterDelegate {
     static let shared = Notifications()
@@ -152,30 +152,40 @@ final class Notifications: NSObject, @preconcurrency UNUserNotificationCenterDel
     #endif
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        // The chat it's about is in front of you: it's there already.
+        if let subject = NotificationSubject(notification.request.content.userInfo), let list = subject.listID, subject.isAbout(chat: list),
+           UIApplication.shared.applicationState == .active, session?.looksAtChat(list) == true { return [] }
+        return [.banner, .sound, .list]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        guard let id = info["task_id"] as? String else { return }
-        pending = (id, info["list_id"] as? String, Date())
+        guard let subject = NotificationSubject(response.notification.request.content.userInfo) else { return }
+        pending = TappedNotification(subject)
         openPending()
     }
 
-    /// A tapped notification not opened yet: it launched the app before the
-    /// session started, or it's a push (docs/push.md) about a to-do that
-    /// hasn't synced (its list opens meanwhile). Tried again after each
-    /// change, for a minute.
-    private var pending: (taskID: String, listID: String?, at: Date)?
+    /// The list's chat was read: what's still in Notification Center about it goes.
+    func chatRead(_ listID: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let read = delivered.filter { NotificationSubject($0.request.content.userInfo)?.isAbout(chat: listID) == true }.map(\.request.identifier)
+            if !read.isEmpty { center.removeDeliveredNotifications(withIdentifiers: read) }
+        }
+    }
+
+    /// Not opened yet: tried again after each change.
+    private var pending: TappedNotification?
 
     func openPending() {
-        guard let p = pending, let session else { return }
-        if let task = session.task(p.taskID) {
-            session.path = [.list(task.listID), .task(p.taskID)]
-            pending = nil
-        } else {
-            if let listID = p.listID, session.list(listID) != nil, session.path != [.list(listID)] { session.path = [.list(listID)] }
-            if Date().timeIntervalSince(p.at) > 60 { pending = nil }
+        guard var tapped = pending, let session else { return }
+        let (place, done) = tapped.next(in: session.store)
+        // (Before going there: that can ask again.)
+        pending = done ? nil : tapped
+        switch place {
+        case .task(let id, let list): session.path = [.list(list), .task(id)]
+        case .chat(let list): session.openChat(list)
+        case .list(let list): if session.path != [.list(list)] { session.path = [.list(list)] }
+        case nil: break
         }
     }
 }

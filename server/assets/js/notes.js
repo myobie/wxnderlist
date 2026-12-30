@@ -35,7 +35,8 @@ export function sending(hook, then = () => {}) {
   const field = () => hook.el.querySelector("textarea[name=text]")
   hook.el.addEventListener("submit", () => {
     const f = field()
-    if (!f || !f.value.trim()) return
+    // (An edit stays in its box until it's saved.)
+    if (!f || !f.value.trim() || f.editing) return
     const text = f.linked.markdown
     hook.sent = text
     // After LiveView has read the form (its submit listener is on the window, so it runs after this one).
