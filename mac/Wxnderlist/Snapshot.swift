@@ -403,6 +403,10 @@ enum Snapshot {
                     let done = Self.chooseFromListMenu(controller, path: path)
                     Prompt.automatedAnswer = nil
                     if !done { Snapshot.unhandled.append(step) }
+                case "openItsList":
+                    // Clicks the open item's list pill.
+                    let detail = controller.detail
+                    if detail.listChip.isHidden { Snapshot.unhandled.append(step) } else { detail.listChip.performClick(nil) }
                 case "pressPill":
                     // Clicks a filter pill as the mouse does, by its tag or kind (tag:home, links), or the × (clear).
                     controller.tasks.filterBar.views.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == arg }?.performClick(nil)

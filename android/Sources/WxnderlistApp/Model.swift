@@ -647,12 +647,25 @@ enum Place: Hashable {
     func open(_ route: TaskRoute) {
         guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
         openedAt = Date()
-        openTodo(route.id)
+        openTodo(route.id, from: route.from)
     }
 
     /// A to-do on its own screen: over the lists, or in the right half where there is one.
-    func openTodo(_ id: String) {
-        if beside { openBeside(id) } else { path.append(TaskRoute(id: id)) }
+    /// `from`: the list whose screen it's opened from (nil: a smart list, a search or somewhere else).
+    func openTodo(_ id: String, from: String? = nil) {
+        if beside { openBeside(id, from: from) } else { path.append(TaskRoute(id: id, from: from)) }
+    }
+
+    /// The list an open to-do is in, when it was opened from somewhere else (WxCore ListPill).
+    func listElsewhere(_ task: TaskRecord, from: String?) -> ListRecord? {
+        ListPill.shows(itemList: task.listID, under: from, open: true) ? list(task.listID) : nil
+    }
+
+    /// The list's pill tapped: that list, in place of what was open. In the right half the to-do stays open beside it.
+    func openItsList(_ task: TaskRecord) {
+        path = NavigationPath()
+        path.append(Place.list(task.listID))
+        if beside { openBeside(task.id, from: task.listID) }
     }
 
     // MARK: Side by side (WxCore SideBySide)
@@ -661,10 +674,12 @@ enum Place: Hashable {
     private(set) var beside = false
     /// The to-do in the right half, and what's opened over it there.
     private(set) var rightTask: String?
+    private(set) var rightFrom: String?
     var rightPath = NavigationPath()
 
-    func openBeside(_ id: String?) {
+    func openBeside(_ id: String?, from: String? = nil) {
         rightTask = id
+        rightFrom = from
         rightPath = NavigationPath()
     }
 
@@ -673,8 +688,9 @@ enum Place: Hashable {
         guard now != beside else { return }
         beside = now
         guard !now, let id = rightTask else { return }
+        let from = rightFrom
         openBeside(nil)
-        path.append(TaskRoute(id: id))
+        path.append(TaskRoute(id: id, from: from))
     }
 
     func push<Route: Hashable>(_ route: Route, beside: Bool) {
@@ -1362,7 +1378,7 @@ enum Place: Hashable {
         if tapped.kind == .moved, let id = tapped.items.first?.id, let task = task(id) {
             path = NavigationPath()
             path.append(Place.list(task.listID))
-            return openTodo(id)
+            return openTodo(id, from: task.listID)
         }
         guard tapped.undoes else { return }
         let ids = tapped.items.map(\.id)

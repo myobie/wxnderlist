@@ -313,4 +313,11 @@ public enum ListPill {
         let left = width - pills - gap
         return left >= min(natural, least) ? (false, min(natural, left)) : (true, min(natural, width))
     }
+
+    /// Whether it goes under When and Who where only its drawn width is known (Android): one that took all the
+    /// room beside them may want more. `drawn` is how wide it was last drawn, beside them or under them.
+    public static func below(pills: Double, drawn: Double, width: Double, gap: Double) -> Bool {
+        let cut = drawn >= width - pills - gap - 0.5
+        return place(pills: pills, natural: cut ? .infinity : drawn, width: width, gap: gap).below
+    }
 }

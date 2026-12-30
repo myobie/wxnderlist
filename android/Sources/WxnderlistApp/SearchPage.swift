@@ -138,7 +138,7 @@ struct RightHalf: View {
         let colors = session.colors
         if let id = session.rightTask {
             NavigationStack(path: Binding(get: { session.rightPath }, set: { session.rightPath = $0 })) {
-                TaskScreen(session: session, taskID: id, beside: true)
+                TaskScreen(session: session, taskID: id, from: session.rightFrom, beside: true)
                     .navigationDestination(for: Session.HistorySubject.self) { HistoryScreen(session: session, subject: $0) }
             }
             .slidingScreens()

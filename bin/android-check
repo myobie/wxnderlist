@@ -920,6 +920,59 @@ def agent_offered():
     oracle("offer", "task:Water the roses", setup=setup, touch=touch, expect=("Hi @Robin",))
 
 
+def list_pill():
+    """An item opened from a smart list says which list it's in, in a pill after When and Who, which stay where they are in
+    the item's own list; it goes under them when there's hardly room. A tap goes to that list."""
+    long = "Everything for the summer house by the lake"
+    shapes = {"Neither": [], "Both": ["--due", "tomorrow"], "Crowded": ["--due", "2031-10-28", "--repeat", "week"]}
+
+    def setup(cli):
+        cli("agent", "create", "Research helper", "--agent-profile", f"pill-{uuid.uuid4().hex[:6]}")
+        for l, mark in [("Trip", "short"), (long, "long")]:
+            cli("list", "add", l)
+            cli("agent", "invite", "Research helper", l)
+            for shape, options in shapes.items():
+                cli("add", l, f"{shape}, {mark}")
+                if options:
+                    cli("edit", f"{shape}, {mark}", *options, "--assign", "Research helper" if shape == "Crowded" else "me")
+
+    cli = signed_in("pill", setup)
+
+    def box(words):
+        """Where the first thing whose words start with one of `words` is: left, top, right."""
+        return next(((l, t, r) for t, l, b, r, text, desc, c in screen() if any((text or desc).startswith(w) for w in words)), None)
+
+    for l, mark in [("Trip", "short"), (long, "long")]:
+        for shape in shapes:
+            name = f"{shape}, {mark}"
+            when, who = {"Neither": ("When", "Who"), "Both": ("Tomorrow", "Me"), "Crowded": ("Oct 28", "Research")}[shape]
+            launch(f"list:{l}")
+            settled(f"pill ({name}, its list)", expect=(name,))
+            tap(name)
+            settled(f"pill ({name}, own)", expect=("Add a comment",), absent=(f"Open the list {l}",))
+            own = [box([when]), box([who])]
+            launch(f"in:all:{name}")
+            settled(f"pill ({name})", expect=(f"Open the list {l}",))
+            picture("list-pill-" + name.lower().replace(", ", "-"))
+            now, pill = [box([when]), box([who])], box([f"Open the list {l}"])
+            if None in own + now or own != now:
+                failures.append(f"pill: {name}: When and Who moved: {own}, {now}")
+            elif pill and shape != "Crowded" and not pill[0] > now[1][0]:
+                failures.append(f"pill: {name}: it isn't after Who: {pill}, {now[1]}")
+            elif pill and shape == "Crowded" and not pill[1] > now[1][1] + 40:
+                failures.append(f"pill: {name}: it isn't under When: {pill}, {now[0]}")
+    launch("in:all:Both, short")
+    settled("pill (again)", expect=("Open the list Trip",))
+    tap("Open the list Trip")
+    settled("pill (tapped)", expect=("Neither, short",), absent=("Add a comment", "Neither, long"))
+
+
+def list_pill_renamed():
+    """The item's list is renamed on another device while the item is open from a smart list."""
+    oracle("pillrename", "in:all:Milk", setup=lambda cli: (cli("list", "add", "Trip"), cli("add", "Trip", "Milk")),
+           remote=lambda cli: cli("list", "rename", "Trip", "Summer trip"), expect=("Open the list Summer trip",))
+
+
 def side_by_side():
     """The size of a phone that folds, open: a list and the open to-do beside each other. Folded, the
     to-do is over its list; opened again, beside it."""
@@ -1159,7 +1212,7 @@ def reminder_snoozed():
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
          complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, comment_tap_above, mention,
-         row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, widget_sorted, reminder_snoozed, account_pages, guest_deleted]
+         row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, list_pill, list_pill_renamed, side_by_side, widgets_live_and_fresh, widgets_open, widget_sorted, reminder_snoozed, account_pages, guest_deleted]
 
 
 def main():

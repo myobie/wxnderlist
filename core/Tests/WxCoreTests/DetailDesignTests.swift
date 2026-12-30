@@ -238,4 +238,18 @@ struct DetailDesignTests {
         #expect(place(330, 120) == [1, 120])
         #expect(place(338, 60) == [1, 60])
     }
+
+    /// Drawn again where it was put, it stays there: it never goes back and forth.
+    @Test func theListPillSettlesFromItsDrawnWidth() {
+        for pills in stride(from: 100.0, through: 338, by: 1) {
+            for natural in [40.0, 80, 95, 96, 120, 400] {
+                let left = max(0, 338 - pills - 8)
+                let below = ListPill.below(pills: pills, drawn: min(natural, left), width: 338, gap: 8)
+                let again = ListPill.below(pills: pills, drawn: below ? min(natural, 338) : min(natural, left), width: 338, gap: 8)
+                #expect(again == below, "\(pills) \(natural)")
+                // Where it's put when its own width is known, but for the half point that says it was cut short.
+                if abs(natural - left) > 0.5 { #expect(below == ListPill.place(pills: pills, natural: natural, width: 338, gap: 8).below, "\(pills) \(natural)") }
+            }
+        }
+    }
 }

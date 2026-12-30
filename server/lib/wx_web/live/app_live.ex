@@ -236,6 +236,16 @@ defmodule WxWeb.AppLive do
   defp active(%{task_id: task, chat_open: chat, at: at} = assigns) when task != nil or chat, do: Enum.at(views(assigns), at)
   defp active(assigns), do: if(assigns.active in assigns.beside, do: assigns.active, else: assigns.view)
 
+  # The open item's list, when it's open from somewhere else (as WxCore's ListPill).
+  defp list_elsewhere(%{detail: %{task: task}, lists: lists} = assigns), do: if(Enum.at(views(assigns), assigns.at) != {:list, task.list_id}, do: lists[task.list_id])
+
+  # The address of that list in place of the one the item is open from (or where it's open already), with `task` open.
+  defp its_list(assigns, id, task) do
+    open = views(assigns)
+    views = if {:list, id} in open, do: open, else: List.replace_at(open, assigns.at, {:list, id})
+    address(views, task, Enum.find_index(views, &(&1 == {:list, id})))
+  end
+
   # Each pane's open to-do (or `:chat`): only the list it was opened in has it.
   defp tell_panes(socket) do
     for {view, i} <- Enum.with_index(socket.assigns.beside, 1), pane = socket.assigns.panes[view],
@@ -4357,6 +4367,14 @@ defmodule WxWeb.AppLive do
                   offers={@agent_offers} ask={asking_agent(@agent_ask, @detail, "assign")} />
               </div>
             </details>
+            <%!-- The list it's in, when it's open from a smart list or a search: goes there, the item still open beside it
+                 (on a phone, where it would cover the list, only the list). --%>
+            <%= if own = list_elsewhere(assigns) do %>
+              <.link :for={{id, size, task} <- [{"list-chip", "wx-wide-only", @detail.task.id}, {"list-chip-phone", "wx-phone-only", nil}]} id={id}
+                     patch={its_list(assigns, own.id, task)} class={["wx-chip-list", size]} aria-label={"Open the list " <> title({:list, own.id}, [own], [])}>
+                <.icon name="icon-list-bullet" class="wx-chip-icon" /><span>{title({:list, own.id}, [own], [])}</span>
+              </.link>
+            <% end %>
           </div>
         </div>
 

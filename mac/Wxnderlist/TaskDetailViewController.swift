@@ -17,6 +17,12 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// When and Who as pills on one line under the title (and the title's #tags after them).
     let whenChip = ChipButton(symbol: "calendar")
     let whoChip = ChipButton(symbol: "person")
+    /// The list it's in, after When and Who, when it's open from a smart list or a search (WxCore ListPill).
+    let listChip = ChipButton(symbol: "list.bullet")
+    private lazy var listChipLeft = listChip.leadingAnchor.constraint(equalTo: titleField.leadingAnchor)
+    private lazy var listChipTop = listChip.topAnchor.constraint(equalTo: chipsRow.topAnchor)
+    private lazy var listChipWidth = listChip.widthAnchor.constraint(equalToConstant: ChipButton.height)
+    private lazy var headerBottom = header.bottomAnchor.constraint(equalTo: chipsRow.bottomAnchor, constant: DetailLayout.pillsBottom)
     let chipsRow = NSStackView()
     /// The item's writing with its subtasks, files and links in place.
     let pageHost = NSStackView()
@@ -136,6 +142,9 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         whenChip.action = #selector(showDuePlan(_:))
         whoChip.target = self
         whoChip.action = #selector(showAssignMenu(_:))
+        listChip.target = self
+        listChip.action = #selector(openItsList(_:))
+        listChip.isHidden = true
         chipsRow.setViews([whenChip, whoChip], in: .leading)
         chipsRow.spacing = L.pillsGap
         chipsRow.setClippingResistancePriority(.init(200), for: .horizontal)
@@ -275,7 +284,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         header.layer?.cornerRadius = L.cardRadius - 1
         // The top corners (the header is flipped: its top is its least y).
         header.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        for v in [check, titleField, chipsRow] as [NSView] {
+        for v in [check, titleField, chipsRow, listChip] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             header.addSubview(v)
         }
@@ -298,7 +307,10 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             return PageDrop.perform(pasteboard, on: page, at: nil)
         }
         // The title's height comes from the pane's width, so it's set before the pane lays out at it.
-        root.beforeLayout = { [weak self] in self?.fitTitle() }
+        root.beforeLayout = { [weak self] in
+            self?.fitTitle()
+            self?.fitListChip()
+        }
         latestBubble.onClick = { [weak self] in self?.scrollToComments() }
         latestBubble.isHidden = true
         latestBubble.fade.isHidden = true
@@ -361,7 +373,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             chipsRow.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: L.titlePad + L.pillsTop),
             chipsRow.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
             chipsRow.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -pad),
-            header.bottomAnchor.constraint(equalTo: chipsRow.bottomAnchor, constant: L.pillsBottom),
+            headerBottom, listChipLeft, listChipTop, listChipWidth,
             // The scroll's content starts under the header (it scrolls under it).
             headerRoom.heightAnchor.constraint(equalTo: header.heightAnchor),
             // The controls: 12 from the card's sides and bottom.
@@ -837,8 +849,43 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         whoChip.set(task.assigneeID.map { $0 == model.me ? String(localized: "Me") : model.userName($0) } ?? String(localized: "Who"),
                     isSet: task.assigneeID != nil, warning: false, palette: palette, avatar: task.assigneeID.map { (model, $0) },
                     member: task.assigneeID.flatMap { $0 == model.me ? nil : model.member($0) })
+        drawListChip(task, palette: palette)
         reloadPage(task)
         reloadComments(task)
+    }
+
+    private func drawListChip(_ task: TaskRecord, palette: Palette) {
+        let under: String? = if case .list(let id)? = model.selection { id } else { nil }
+        let list = ListPill.shows(itemList: task.listID, under: under, open: model.selection != nil) ? model.list(task.listID) : nil
+        listChip.isHidden = list == nil
+        if let list {
+            listChip.set(list.displayName, isSet: false, warning: false, palette: palette)
+            let what = String(localized: "Open the list \(list.displayName)")
+            listChip.setAccessibilityTitle(what)
+            listChip.toolTip = what
+        }
+        fitListChip()
+    }
+
+    /// Beside When and Who, cut short if it has to be, or under them when there's hardly room. They never move for it.
+    private func fitListChip() {
+        let L = DetailLayout.self
+        let room = titleWidth + L.titleRight
+        guard room > L.titleRight else { return }
+        let pills = min(room, whenChip.intrinsicContentSize.width + L.pillsGap + whoChip.intrinsicContentSize.width)
+        let at = ListPill.place(pills: pills, natural: listChip.intrinsicContentSize.width, width: room, gap: L.pillsGap)
+        let down = ChipButton.height + L.pillsGap
+        func set(_ c: NSLayoutConstraint, _ to: CGFloat) { if c.constant != to { c.constant = to } }
+        set(listChipWidth, at.width)
+        set(listChipLeft, at.below ? 0 : pills + L.pillsGap)
+        set(listChipTop, at.below ? down : 0)
+        set(headerBottom, L.pillsBottom + (at.below && !listChip.isHidden ? down : 0))
+    }
+
+    /// Goes to the item's list, the item still open.
+    @objc func openItsList(_ sender: Any?) {
+        guard let task else { return }
+        model.go(to: .list(task.listID)).open(task.id, in: task.listID)
     }
 
     /// Only pages' writing changed: nothing else here shows it.
@@ -1349,7 +1396,7 @@ extension TaskDetailViewController {
             "title_tags_in_theme": Hashtags.ranges(in: titleField.stringValue).allSatisfy { r in
                 (titleField.attributedStringValue.attribute(.foregroundColor, at: r.location, effectiveRange: nil) as? NSColor) == palette.link
             },
-            "pill_when": frame(whenChip), "pill_who": frame(whoChip),
+            "pill_when": frame(whenChip), "pill_who": frame(whoChip), "pill_list": shown(listChip) ? frame(listChip) : [], "pill_list_text": shown(listChip) ? listChip.text : "",
             "header": frame(header),
             "scroll": frame(scroll),
             "controls": frame(commentRow), "plus": frame(plusButton), "field": frame(commentWell), "options": frame(optionsButton),

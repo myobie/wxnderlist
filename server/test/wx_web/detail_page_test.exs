@@ -1097,6 +1097,32 @@ defmodule WxWeb.DetailPageTest do
       assert has_element?(view, "#who-chip summary", "Who")
     end
 
+    test "opened from elsewhere, a pill after Who names its list and goes there", %{conn: conn, ann: ann, list: list, task: task, path: path} do
+      {:ok, view, _} = live(conn, path)
+      refute has_element?(view, ".wx-chip-list")
+
+      {:ok, view, _} = live(conn, "/app/smart/all?task=#{task.id}")
+      assert has_element?(view, "#who-chip ~ #list-chip", list.title)
+      assert has_element?(view, "#list-chip[aria-label='Open the list #{list.title}']")
+      # Where the list and the item are beside each other, the item stays open; on a phone it's only the list.
+      view |> element("#list-chip-phone") |> render_click()
+      assert_patch(view, "/app/lists/#{list.id}")
+      {:ok, view, _} = live(conn, "/app/smart/all?task=#{task.id}")
+      view |> element("#list-chip") |> render_click()
+      assert_patch(view, "/app/lists/#{list.id}?task=#{task.id}")
+      assert has_element?(view, "#detail-title", task.title)
+      refute has_element?(view, ".wx-chip-list")
+
+      # Beside other lists: in place of the one it's open from, or to its list when that's open too.
+      other = list!(ann, "Garden")
+      {:ok, view, _} = live(conn, "/app/lists/#{other.id}?beside=all&task=#{task.id}&in=1")
+      view |> element("#list-chip") |> render_click()
+      assert_patch(view, "/app/lists/#{other.id}?beside=#{list.id}&task=#{task.id}&in=1")
+      {:ok, view, _} = live(conn, "/app/lists/#{list.id}?beside=all&task=#{task.id}&in=1")
+      view |> element("#list-chip") |> render_click()
+      assert_patch(view, "/app/lists/#{list.id}?beside=all&task=#{task.id}")
+    end
+
     test "the Who popover offers an agent once it's on the list, drawn as its hexagon", %{conn: conn, ann: ann, list: list, path: path} do
       {:ok, %{agent: claude}} = Wx.Agents.create(ann, "Claude")
       claude = Repo.update!(Ecto.Changeset.change(claude, agent_color: "teal"))

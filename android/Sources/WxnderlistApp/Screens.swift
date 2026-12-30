@@ -364,7 +364,7 @@ struct ListsScreen: View {
                 ListScreen(session: session, place: place)
             }
             .navigationDestination(for: TaskRoute.self) { route in
-                TaskScreen(session: session, taskID: route.id)
+                TaskScreen(session: session, taskID: route.id, from: route.from)
             }
             .navigationDestination(for: TagRoute.self) { route in
                 TagScreen(session: session, tag: route.tag)
@@ -819,7 +819,7 @@ struct ListScreen: View {
                 // within a ForEach from the first one, so with the first group folded (empty) no group's rows showed.
                 ForEach(groupedLines(sections, view, grouping), id: \.id) { line in
                     if let task = line.task {
-                        draggable(TaskLine(session: session, task: task, showList: grouping != .list && !isList,
+                        draggable(TaskLine(session: session, task: task, showList: grouping != .list && !isList, from: listID,
                                            moving: movable ? (place, line.rows) : nil, asked: $asked), id: task.id, rows: movable ? line.rows : nil)
                     } else {
                         groupHeading(line) { withAnimation { session.foldSection(view, grouping, section: line.section) } }
@@ -829,7 +829,7 @@ struct ListScreen: View {
                 let movable = session.canReorder(place)
                 let rows = open.map(\.id)
                 ForEach(shown(open), id: \.id) { task in
-                    draggable(TaskLine(session: session, task: task, showList: !isList, moving: movable ? (place, rows) : nil, asked: $asked),
+                    draggable(TaskLine(session: session, task: task, showList: !isList, from: listID, moving: movable ? (place, rows) : nil, asked: $asked),
                               id: task.id, rows: movable ? rows : nil)
                 }
             }
@@ -854,7 +854,7 @@ struct ListScreen: View {
             }
             if isCompleted ? grouping == .ungrouped : showCompleted {
                 ForEach(done, id: \.id) { task in
-                    TaskLine(session: session, task: task, showList: !isList)
+                    TaskLine(session: session, task: task, showList: !isList, from: listID)
                 }
             }
         }
@@ -1100,6 +1100,8 @@ struct FilterPills: View {
 /// Opens a to-do's detail.
 struct TaskRoute: Hashable {
     let id: String
+    /// The list whose screen it's opened from (nil: a smart list, a search or somewhere else).
+    var from: String? = nil
 }
 
 /// Rows' drawn heights, for where a dragged one lands. Not observed: measuring a row draws nothing again.
@@ -1114,6 +1116,8 @@ struct TaskLine: View {
     let session: Session
     let task: TaskRecord
     var showList = false
+    /// The list whose screen it's on (TaskRoute).
+    var from: String? = nil
     /// Where it can be dragged: the place and the ids it moves among, in their drawn order. A long
     /// press drags it there; let go without moving, or swiped, it shows its menu (which has Move Up and Move Down).
     var moving: (place: Place, rows: [String])? = nil
@@ -1153,7 +1157,7 @@ struct TaskLine: View {
                 switch what {
                 case "box": session.setCompleted(task.id, !task.completed)
                 case "star": session.setStarred(task.id, !task.starred)
-                case "open": session.open(TaskRoute(id: task.id))
+                case "open": session.open(TaskRoute(id: task.id, from: from))
                 default: session.openAddress(what)
                 }
             }
@@ -1179,7 +1183,7 @@ struct TaskLine: View {
                     .frame(width: 28, height: 32)
                     .padding(.trailing, -2)
             }
-            NavigationLink(value: TaskRoute(id: task.id)) {
+            NavigationLink(value: TaskRoute(id: task.id, from: from)) {
                 HStack(spacing: 10) {
                     // The title and details take what the indicators leave (Skip: a weighted frame).
                     HStack(spacing: 10) {
@@ -1359,6 +1363,8 @@ struct FoldSpace: View {
 struct TaskScreen: View {
     let session: Session
     let taskID: String
+    /// The list whose screen it was opened from (TaskRoute).
+    var from: String? = nil
     /// In the right half (SideBySide), not over the lists.
     var beside = false
     // The text fields keep their own text, in views of their own: a key typed redraws only its field,
@@ -1425,8 +1431,8 @@ struct TaskScreen: View {
                         .padding(.top, 5)
                         .accessibilityLabel(Text(task.starred ? "Unstar" : "Star"))
                     }
-                    // When it's due and who it's for, as chips under the title.
-                    HStack(spacing: 8) {
+                    // When it's due and who it's for, as chips under the title, then the list it's in when it was opened from elsewhere.
+                    WhenWhoRow(session: session, list: session.listElsewhere(task, from: from), open: { session.openItsList(task) }) {
                         // The iPhone's pills: set ones in setFill and setText, an overdue date in lateFill and lateText.
                         let today = Store.localDate()
                         let overdue = task.dueDate.map { $0 < today && !task.completed } ?? false
@@ -1462,7 +1468,6 @@ struct TaskScreen: View {
                                 }
                             }
                         }
-                        Spacer()
                     }
                     .padding(.leading, task.kind == .todo ? 36 : 0)
                     ItemPreview(session: session, task: task)
@@ -1484,7 +1489,7 @@ struct TaskScreen: View {
                 // Items linked to this one (WxCore relatedItems), under the page as on the iPhone.
                 let related = session.related(task.id)
                 ForEach(related, id: \.link.id) { entry in
-                    RelatedRow(session: session, entry: entry).pageRow()
+                    RelatedRow(session: session, entry: entry, from: from).pageRow()
                         .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { measured("related:" + entry.link.id, $0) }
                 }
                 if !comments.isEmpty {
@@ -1637,7 +1642,7 @@ struct TaskScreen: View {
     func moveBeside() {
         guard session.beside, !beside, !session.path.isEmpty else { return }
         session.path.removeLast()
-        session.openBeside(taskID)
+        session.openBeside(taskID, from: from)
     }
 
     func close() {
@@ -1829,6 +1834,47 @@ struct CommentField<Plus: View>: View {
 }
 
 /// A chip under a to-do's title (the iPhone's DetailChip): an icon and words, tinted when set.
+/// When and Who, then the list's pill: beside them, cut short when it has to be, or under them when there's hardly
+/// room (WxCore ListPill). When and Who stay where they are.
+struct WhenWhoRow<Pills: View>: View {
+    let session: Session
+    let list: ListRecord?
+    let open: () -> Void
+    @ViewBuilder let pills: () -> Pills
+    /// As drawn: the row, When and Who, and the list's pill.
+    @State var width = 0.0
+    @State var taken = 0.0
+    @State var drawn = 0.0
+
+    var body: some View {
+        let below = list != nil && width > 0 && taken > 0 && drawn > 0 && ListPill.below(pills: taken, drawn: drawn, width: width, gap: 8)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 8) { pills() }
+                    .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { taken = $0 }
+                if !below { pill }
+                Spacer(minLength: 0)
+            }
+            if below { pill }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width = $0 }
+    }
+
+    @ViewBuilder var pill: some View {
+        if let list {
+            Button { open() } label: {
+                DetailChip(session: session, label: list.displayName, text: session.colors.pills, fill: session.colors.fillArea) {
+                    WxImage("list.bullet", size: 20).foregroundStyle(Color(css: session.colors.pills))
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Open the list \(list.displayName)"))
+            .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { drawn = $0 }
+        }
+    }
+}
+
 struct DetailChip<Icon: View>: View {
     let session: Session
     let label: String
@@ -1839,7 +1885,7 @@ struct DetailChip<Icon: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             icon()
-            Text(label).font(.subheadline).fontWeight(.medium).foregroundStyle(Color(css: text))
+            Text(label).font(.subheadline).fontWeight(.medium).foregroundStyle(Color(css: text)).lineLimit(1)
         }
         .padding(.leading, 8)
         .padding(.trailing, 12)
@@ -1853,10 +1899,12 @@ struct DetailChip<Icon: View>: View {
 struct RelatedRow: View {
     let session: Session
     let entry: RelatedItem
+    /// The list whose screen is under both (TaskRoute).
+    var from: String? = nil
 
     var body: some View {
         if let item = entry.item {
-            NavigationLink(value: TaskRoute(id: item.id)) {
+            NavigationLink(value: TaskRoute(id: item.id, from: from)) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text((entry.isFrom ? "Linked from " : "↔ ") + item.title).lineLimit(1)
                     if let list = entry.list?.displayName {

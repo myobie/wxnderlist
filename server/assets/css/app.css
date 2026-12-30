@@ -1012,6 +1012,12 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-chip summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; min-width: 28px; padding: 0 10px 0 6px; border-radius: 8px; background: var(--fill-area); color: var(--pills); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; user-select: none; }
 .wx-app .wx-chip summary::-webkit-details-marker { display: none; }
 .wx-app .wx-chip summary:hover, .wx-app .wx-chip[open] summary { filter: brightness(.97); }
+/* The item's list, when it's open from elsewhere: after When and Who, cut short to fit, or on a row of its own when
+   less than 96 is left (WxCore ListPill: they never move for it). */
+.wx-app .wx-chip-list { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex: 1 1 96px; min-width: 0; max-width: max-content; height: 28px; padding: 0 10px 0 6px; border-radius: 8px; background: var(--fill-area); color: var(--pills); font-size: 13px; font-weight: 500; text-decoration: none; }
+.wx-app .wx-chip-list.wx-phone-only { display: none; }
+.wx-app .wx-chip-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wx-app .wx-chip-list:hover { filter: brightness(.97); }
 .wx-app .wx-chip-icon { width: 16px; height: 16px; flex: none; }
 .wx-app .wx-chip-repeat { font-weight: 400; margin-left: -2px; }
 .wx-app .wx-chip.wx-chip-set > summary { background: var(--set-fill); color: var(--set-text); }
@@ -1811,6 +1817,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-keys .wx-app .wx-detail-sticky:not(:has(.wx-chip[open])) { position: relative; top: 0; }
   .wx-app .wx-chip summary { position: relative; height: 36px; padding: 0 14px 0 10px; border-radius: 10px; font-size: 15px; }
   .wx-app .wx-chip-who.wx-chip-set summary { padding: 0 14px 0 8px; }
+  .wx-app .wx-chip-list.wx-phone-only { position: relative; display: inline-flex; height: 36px; padding: 0 14px 0 10px; border-radius: 10px; font-size: 15px; }
   .wx-app .wx-page-text { font-size: 16px; line-height: 23px; }
   .wx-app .wx-page .wx-subtask { min-height: 44px; padding: 11px 44px 11px 38px; }
   .wx-app .wx-page .wx-subtask .wx-page-more { top: 0; }
@@ -1858,7 +1865,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-add .wx-send { margin-top: -16px; }
 
   /* Small things to tap reach further than they're drawn. */
-  .wx-app :is(.wx-pill, .wx-chip summary, .wx-share, .wx-header-actions .wx-more summary, .wx-add-suggestion, .wx-add-accepted button)::after { content: ""; position: absolute; inset: -4px 0; }
+  .wx-app :is(.wx-pill, .wx-chip summary, .wx-chip-list, .wx-share, .wx-header-actions .wx-more summary, .wx-add-suggestion, .wx-add-accepted button)::after { content: ""; position: absolute; inset: -4px 0; }
   .wx-app .wx-pills .wx-pill.wx-pill-round::after { inset: -4px; }
   .wx-app .wx-send::after { content: ""; position: absolute; inset: -6px -4px; }
 

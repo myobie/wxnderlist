@@ -3264,6 +3264,50 @@ def check_comment_bubble_takes_its_click():
     expect(not page["page_writing"], "a click on the bubble started writing on the page")
 
 
+def check_list_pill():
+    # An item opened from a smart list says which list it's in, in a pill after When and Who, which stay where they
+    # are in the item's own list; it goes under them when there's hardly room. A click goes there, the item still open.
+    email, home = f"maccheck-list-pill-{TAG}@example.com", tempfile.mkdtemp(prefix="wx-mac-check-list-pill-")
+    cli = other(email, "list-pill")
+    long = "Everything for the summer house by the lake"
+    # Its owner's name comes after an agent's: the widest Who.
+    steps = [cli("agent", "create", "Research helper", "--agent-profile", "listpillagent")]
+    for l, mark in [("Trip", "short"), (long, "long")]:
+        steps += [cli("list", "add", l), cli("agent", "invite", "Research helper", l), cli("add", l, f"Neither, {mark}"),
+                  cli("add", l, f"Both, {mark}", "--due", "tomorrow"), cli("edit", f"Both, {mark}", "--assign", email),
+                  cli("add", l, f"Crowded, {mark}", "--due", "2031-10-28"), cli("edit", f"Crowded, {mark}", "--repeat", "week", "--assign", "Research helper")]
+    setup = "; ".join(steps) + "; wait:2500; "
+    for l, mark in [("Trip", "short"), (long, "long")]:
+        for shape in ["Neither", "Both", "Crowded"]:
+            name = f"{shape}, {mark}"
+            shot = "list-pill-" + name.lower().replace(", ", "-")
+            own = run_app(shot + "-own", f"{setup}show:{l}; wait:600; select:{name}; wait:900", home, email)["detail_latest"]
+            setup = ""
+            d = run_app(shot, f"show:all; wait:600; select:{name}; wait:900", home, email)["detail_latest"]
+            expect(own["pill_list"] == [], f"{name}: the pill shows in its own list")
+            expect(d["pill_list_text"] == l, f"{name}: the pill says {d['pill_list_text']!r}")
+            for part in ["title", "pill_when", "pill_who"]:
+                expect(own[part] == d[part], f"{name}: {part} moved: {own[part]}, {d[part]}")
+            (x, y, w, h), (lx, ly, lw, lh) = d["pill_who"], d["pill_list"]
+            if ly == y:
+                expect(abs(lx - (x + w + 8)) <= 0.6, f"{name}: the pill isn't after Who: {d['pill_list']}, {d['pill_who']}")
+            else:
+                expect(shape == "Crowded" and lx == d["pill_when"][0] and ly == y + h + 8, f"{name}: the pill isn't under When: {d['pill_list']}, {d['pill_who']}")
+            expect(lx + lw <= d["card"][2] - 11.4 and lh == 28, f"{name}: the pill is {d['pill_list']}")
+            header = d["header"]
+            expect(abs(header[1] + header[3] - (ly + lh + 20)) <= 0.6, f"{name}: 20 under the pills: header {header}, {d['pill_list']}")
+    r = run_app("list-pill-click", "show:all; wait:600; select:Both, short; wait:900; openItsList:; wait:900", home, email)
+    expect(r["selection"] == "Trip" and r["selected"] == ["Both, short"] and r["detail_open"], f"after a click: {r['selection']}, {r['selected']}")
+    expect(r["detail_latest"]["pill_list"] == [] and r["can_go_back"], f"after a click: {r['detail_latest']['pill_list']}, back {r['can_go_back']}")
+
+
+def state_list_pill_follows_a_rename():
+    # The item's list is renamed on another device while the item is open from a smart list.
+    oracle("list-pill-rename", lambda cli: "; ".join([cli("list", "add", "Trip"), cli("add", "Trip", "Milk"), "wait:2500", "show:all", "wait:600", "select:Milk", "wait:600",
+                                                      cli("list", "rename", "Trip", "Summer trip"), "wait:2500"]),
+           "show:all; wait:600; select:Milk; wait:900")
+
+
 def check_detail_matches_latest():
     # The detail is where the design puts each piece (the card's coordinates, y down from its top;
     # the measures are DetailLayout's, the design's spec): the card 12 from the pane's top, right
@@ -3795,7 +3839,7 @@ def check_use_another_server():
 SCENARIOS = [check_a_move_says_where, check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu, check_drag_within_a_group, check_use_another_server, check_restored_server, check_add_a_device, check_sign_in_window, check_sign_in_window_follows_the_server, check_sign_in_link, check_invitation_is_a_list, check_a_closed_folder_stays_closed, check_scroller_at_the_window_edge, check_folder_invitation_in_the_window, check_leave_a_list_in_a_shared_folder, check_sort_lists_a_to_z, state_folder_closed_while_scrolled, state_todo_moved_away_from_a_short_list, state_todo_moved_away_while_scrolled, check_switch_to_an_empty_list, check_switching_lists_fades, check_new_list_starts_empty, complete_then_reopen, undo_a_checkbox_complete, undo_a_star_click, starring_moves_the_row_at_once, critical_flows, invite_an_address_with_no_account, quitting_keeps_the_last_words, complete_shows_done, cancelled_tick_writes_nothing, keyboard_complete_then_reopen,
              state_comment_here, state_comment_from_another_device, state_page_from_another_device, state_link_from_another_device,
              state_edits_from_another_device, state_complete_from_another_device, state_complete_from_another_device_while_typing, state_delete_open_todo_from_another_device,
-             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_completed_pills_and_groups, state_completed_from_another_device, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_lists_side_by_side, check_a_folders_lists_as_columns, check_a_column_from_the_command_bar, state_lists_side_by_side, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device, check_reminder_snoozed,
+             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_completed_pills_and_groups, state_completed_from_another_device, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_list_pill, state_list_pill_follows_a_rename, check_lists_side_by_side, check_a_folders_lists_as_columns, check_a_column_from_the_command_bar, state_lists_side_by_side, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device, check_reminder_snoozed,
              state_sharing_from_another_device, state_history_window_open, check_history_draws_like_activity, state_selected_list_renamed_from_another_device,
              state_selected_list_deleted_from_another_device, state_show_completed_toggle, state_title_focus_keeps_a_remote_rename, state_title_rename_with_return,
              state_activity_open_while_others_comment, state_sharing_panel_follows_a_rename, state_theme_from_another_device, state_settings_from_another_device, state_account_and_agents_settings_from_another_device,
