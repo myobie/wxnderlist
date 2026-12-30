@@ -110,6 +110,8 @@ struct TaskDetailView: View {
                             .onAppear { ToastPlace.shared.bubbles += 1 }
                             .onDisappear { ToastPlace.shared.bubbles -= 1 }
                         }
+                        // (Worked out by itself: inside this body, a Debug build ran out of the main thread's stack as a
+                        // to-do opened from its list's chat. testNamesAndToDosInTheChat.)
                         OwnBody { navigation(task, swatch: swatch, proxy: proxy) }
                     }
                     .padding(.horizontal, inCard ? PadPanes.cardNavigation : D.navSide(writing: writingComment || writingPage))
@@ -594,7 +596,9 @@ struct TaskDetailView: View {
             // stack working it out as a to-do opened (as the list's add bar did; testCustomRepeat).
             AnyView(
             HStack(alignment: .bottom, spacing: 8) {
-                DetailCommentField(text: $comment, caret: $commentCaret, focused: $writingComment, listID: task.listID, swatch: swatch)
+                WritingField(text: $comment, caret: $commentCaret, focused: $writingComment, placeholder: String(localized: "Add a comment…"), swatch: swatch,
+                             message: .init(names: (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? [], linkTitle: session.store.linkTitle),
+                             maxLines: 6, themed: false, name: "comment-text")
                     // The tap above the field, for VoiceOver.
                     .accessibilityAction(named: "Stop writing") { writingComment = false }
                     // Return is a new line; the button sends.
@@ -1013,25 +1017,9 @@ struct PlusMenu: View {
     }
 }
 
-/// Its content is made in a body of its own, after the one it's in: a part of a big screen that reads
-/// the store then doesn't add to that screen's stack (a Debug build ran out of it as a to-do opened).
+/// What's in it is worked out in a body of its own, not inside the one it's written in: that takes less of the stack.
 struct OwnBody<Content: View>: View {
     @ViewBuilder let content: () -> Content
+
     var body: some View { content() }
-}
-
-/// The to-do's comment field. A view of its own, so the list's people are looked up in its own body (see OwnBody).
-struct DetailCommentField: View {
-    @Environment(Session.self) private var session
-    @Binding var text: LinkedText
-    @Binding var caret: Int
-    @Binding var focused: Bool
-    let listID: String
-    let swatch: Swatch
-
-    var body: some View {
-        WritingField(text: $text, caret: $caret, focused: $focused, placeholder: String(localized: "Add a comment…"), swatch: swatch,
-                     message: .init(names: (try? session.store.mentionNames(inList: listID, me: session.me)) ?? [], linkTitle: session.store.linkTitle),
-                     maxLines: 6, themed: false, name: "comment-text")
-    }
 }

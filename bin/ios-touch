@@ -4,7 +4,7 @@
 # simulator every checkout shares. Output goes to <bin/test-server out>/ios-touch.log.
 #
 #   bin/ios-touch                                   # all of them
-#   bin/ios-touch TouchTests/testTapTheTitleToRenameTheList
+#   bin/ios-touch TouchTests/testTapTheTitleToRenameTheList     # one, or several names
 #
 # WX_CONFIGURATION=Release: a release build, freshly installed, on the hosted server (only
 # testTheReviewersPath knows how: a release build has no launch-time automation).
@@ -49,7 +49,7 @@ LOG="$("$BIN/test-server" out)/ios-touch.log"
 cd "$BIN/../ios"
 xcodegen generate > /dev/null
 ONLY=""
-[ -n "$1" ] && ONLY="-only-testing:WxnderlistUITests/$1"
+for NAME in "$@"; do ONLY="$ONLY -only-testing:WxnderlistUITests/$NAME"; done
 # The tests hand the app this server (TEST_RUNNER_ reaches the test process).
 export TEST_RUNNER_WX_SERVER_URL="$SERVER"
 # By its UDID: a name alone means "on the newest iOS installed", and ours stays on the one it was made with.

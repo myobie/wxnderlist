@@ -217,7 +217,9 @@ enum Automation {
                 if let l = list(named: target, session) { session.chat.setDraft(LinkedText(markdown: value), l.id); session.sendDraft(l.id) }
             case "write-in":
                 // The keyboard in the open chat's box, or a list's add field, with this typed ("write-in:chat=Hi", "write-in:add=@Ben").
+                #if DEBUG
                 session.chat.typing = ChatSession.Typing(inChat: target == "chat", words: value)
+                #endif
             case "tap-message":
                 // A tap on the chat's message with this text: who wrote it, and when.
                 if let l = list(named: target, session), let m = ((try? session.store.messages(inList: l.id)) ?? []).first(where: { $0.text == value }) { session.chat.pointed = m.id }
