@@ -81,7 +81,7 @@ private struct ToastLayer: View {
             let middle = sheetIsUp ? nil : ToastPlace.shared.listMiddle
             ZStack {
                 if let toast {
-                    ToastPill(toast: toast, swatch: swatch) { session.undoToast() }
+                    ToastPill(toast: toast, swatch: swatch) { session.tapToast() }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place($0) }
                         .onDisappear { if session.toast == nil { place(.zero) } }
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
@@ -116,21 +116,21 @@ private struct ToastLayer: View {
     }
 }
 
-/// The message: as small as its words. All of it is the button when there's something to undo.
+/// The message: as small as its words. All of it is the button when there's something to undo, or a to-do to follow to its new list.
 struct ToastPill: View {
     let toast: Toast
     let swatch: Swatch
-    let undo: () -> Void
+    let tap: () -> Void
 
     var body: some View {
         // In a glass container, as the bottom bar's buttons are.
         GlassEffectContainer {
-            if toast.undoes {
-                Button(action: undo) { pill }
+            if toast.isButton {
+                Button(action: tap) { pill }
                     .buttonStyle(PressScale())
-                    .accessibilityLabel(toast.words)
-                    .accessibilityValue(toast.message)
-                    .accessibilityIdentifier("toast-undo")
+                    .accessibilityLabel(toast.undoes ? toast.words : toast.message)
+                    .accessibilityValue(toast.undoes ? toast.message : "")
+                    .accessibilityIdentifier(toast.undoes ? "toast-undo" : "toast-moved")
             } else {
                 pill
                     .accessibilityElement(children: .ignore)
@@ -143,12 +143,12 @@ struct ToastPill: View {
     private var pill: some View {
         HStack(spacing: 6) {
             if let symbol = toast.symbol {
-                WxImage(symbol, size: 18).foregroundStyle(toast.kind == .problem ? swatch.fgDanger : toast.undoes ? swatch.fgPrimary : swatch.fgSecondary)
+                WxImage(symbol, size: 18).foregroundStyle(toast.kind == .problem ? swatch.fgDanger : toast.isButton ? swatch.fgPrimary : swatch.fgSecondary)
             } else {
                 ProgressView().controlSize(.small)
             }
             Text(toast.words)
-                .font(DetailFont.font(PhoneDetail.bubbleText, toast.undoes ? .semibold : .medium))
+                .font(DetailFont.font(PhoneDetail.bubbleText, toast.isButton ? .semibold : .medium))
                 .foregroundStyle(swatch.fgPrimary)
                 .lineLimit(2)
         }

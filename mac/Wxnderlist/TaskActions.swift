@@ -156,10 +156,12 @@ extension TaskListViewController: NSMenuItemValidation, NSMenuDelegate {
         let before = ids.compactMap(model.task).map { ($0.id, $0.listID) }.filter { $0.1 != listID }
         guard !before.isEmpty else { return }
         undoManager?.registerUndo(withTarget: self) { target in
+            target.model.say(nil)
             target.model.perform { engine in for (id, old) in before { try await engine.moveTask(id, toList: old) } }
         }
         undoManager?.setActionName(String(localized: "Move"))
         model.perform { engine in for (id, _) in before { try await engine.moveTask(id, toList: listID) } }
+        model.sayMoved(before.map(\.0), to: listID)
     }
 
     /// ⌘C with to-dos selected copies them as a Markdown task list (`- [ ] title`, `- [x]`

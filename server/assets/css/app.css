@@ -498,7 +498,9 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-row-menu :is(button, a) { display: flex; align-items: center; text-align: left; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--fg-primary); font-size: 14px; font-weight: 500; background: none; }
 .wx-app .wx-row-menu :is(button, a):is(:hover, :focus-visible) { background: var(--fill-base); outline: none; }
 .wx-app .wx-row-menu hr { margin: 4px 6px; border: 0; border-top: .5px solid var(--border-subtle); }
-.wx-app .wx-header-actions button.wx-share { color: var(--fg-primary); background: var(--glass); }
+.wx-app .wx-header-actions button.wx-share { color: var(--fg-primary); }
+/* Flat, in the rows' colour. */
+.wx-app .wx-header-actions :is(button.wx-share, button.wx-glance, .wx-more > summary) { border: 0; background: var(--bg-raised); box-shadow: none; }
 .wx-app .wx-add input { height: 44px; margin: 14px 0 8px; padding: 0 14px; border-radius: 10px; background: var(--bg-sunken); color: var(--fg-primary); font-size: 15px; }
 .wx-app .wx-add input::placeholder { color: var(--fg-secondary); }
 .wx-app .wx-tasks { gap: 2px; }
@@ -1346,18 +1348,21 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-comment-form textarea:disabled + .wx-send { display: none; }
 .wx-app .wx-mention-box { display: inline-block; width: 14px; height: 14px; margin: 0 8px 0 0; border-radius: 3.5px; background: var(--fill-base); vertical-align: -2px; }
 
-/* The list's people, where they open its chat. While it's open they're in a sunken capsule with a chat bubble. */
+/* The list's people, where they open its chat. While it's open they're in a sunken
+   capsule of the same height, smaller, so the capsule shows around them. */
 .wx-app .wx-header-actions button.wx-present-chat { padding: 3px 3px 3px 11px; border-radius: 999px; background: none; cursor: pointer; margin-right: 0; }
 .wx-app .wx-header-actions button.wx-present-chat:hover { background: var(--fill-area); }
-.wx-app .wx-header-actions button.wx-present-chat.wx-on { background: var(--bg-sunken); }
-.wx-app .wx-present-open { display: grid; place-items: center end; width: 0; height: 16px; opacity: 0; overflow: hidden; transition: width .2s ease-in-out, opacity .2s ease-in-out; }
-.wx-app .wx-present-chat.wx-on .wx-present-open { width: 28px; opacity: 1; padding-right: 6px; }
-.wx-app .wx-present-open span { width: 16px; height: 16px; color: var(--fg-primary); }
-@media (prefers-reduced-motion: reduce) { .wx-app .wx-present-open { transition: none; } }
+.wx-app .wx-header-actions button.wx-present-chat.wx-on { padding: 7px 7px 7px 13px; background: var(--bg-sunken); }
+.wx-app .wx-header-actions button.wx-present-chat, .wx-app .wx-present-chat :is(.wx-here, .wx-avatar) { transition: padding .2s ease-in-out, margin .2s ease-in-out, width .2s ease-in-out, height .2s ease-in-out, font-size .2s ease-in-out; }
+.wx-app .wx-present-chat .wx-here { display: flex; }
+.wx-app .wx-present-chat.wx-on .wx-here { margin-left: -6px; }
+/* The avatar's own size is in its style. */
+.wx-app .wx-present-chat.wx-on .wx-avatar { width: 22px !important; height: 22px !important; font-size: 9px !important; }
+@media (prefers-reduced-motion: reduce) { .wx-app .wx-header-actions button.wx-present-chat, .wx-app .wx-present-chat :is(.wx-here, .wx-avatar) { transition: none; } }
 .wx-app .wx-present-chat:is(:hover, .wx-on) .wx-here { --around: var(--fill-area); }
 .wx-app .wx-present-chat.wx-on .wx-here { --around: var(--bg-sunken); }
 /* Beside them while it's closed (WxCore's ChatGlance): a face and a count, and for a while the words. */
-.wx-app .wx-header-actions button.wx-glance { flex: none; display: inline-flex; align-items: center; height: 32px; max-width: var(--room, 380px); padding: 0 6px; border: .5px solid var(--border-base); border-radius: 16px; background: var(--glass); color: var(--fg-primary); font-size: 13px; font-weight: 400; cursor: pointer; animation: wx-glance-in .22s ease-in-out; }
+.wx-app .wx-header-actions button.wx-glance { flex: none; display: inline-flex; align-items: center; height: 36px; max-width: var(--room, 380px); padding: 0 7px; border-radius: 18px; color: var(--fg-primary); font-size: 13px; font-weight: 400; cursor: pointer; animation: wx-glance-in .22s ease-in-out; }
 @keyframes wx-glance-in { from { opacity: 0; transform: scale(.8); } }
 .wx-app .wx-header-actions button.wx-glance[data-tight] { max-width: none; }
 .wx-app .wx-glance > .wx-avatar { flex: none; }
@@ -1367,7 +1372,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-glance-words:last-child > span::after { content: ""; display: inline-block; width: 7px; }
 .wx-app .wx-glance.wx-status .wx-glance-words { color: var(--fg-secondary); }
 .wx-app .wx-glance:not([data-tight]):is(.wx-open, :hover, :focus-visible) .wx-glance-words { grid-template-columns: 1fr; opacity: 1; }
-.wx-app .wx-glance-count { flex: none; min-width: 20px; height: 20px; margin-left: 8px; padding: 0 5px; border-radius: 10px; background: var(--solid-base); color: var(--on-solid); font-size: 11px; line-height: 20px; font-weight: 700; text-align: center; }
+.wx-app .wx-glance-count { flex: none; min-width: 22px; height: 22px; margin-left: 8px; padding: 0 6px; border-radius: 11px; background: var(--solid-base); color: var(--on-solid); font-size: 12px; line-height: 22px; font-weight: 700; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .wx-app .wx-glance { animation: none !important; } .wx-app .wx-glance-words { transition: none; } }
 
 /* The add field while it writes to the chat. */
@@ -1611,7 +1616,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 /* A list and its open to-do are 2 apart, with smaller corners where they face each other. */
 .wx-pages[data-at] > .wx-detail { margin-left: -14px; }
 .wx-pages[data-at] > .wx-detail .wx-card { border-radius: 8px 16px 16px 8px; }
-.wx-pages[data-at="0"] > main,
+.wx-pages[data-at="0"] > main.wx-main,
 .wx-pages[data-at="1"] > .wx-pane:nth-of-type(1),
 .wx-pages[data-at="2"] > .wx-pane:nth-of-type(2),
 .wx-pages[data-at="3"] > .wx-pane:nth-of-type(3),
@@ -1844,7 +1849,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-chat-status .wx-chat-pill { height: 36px; border-radius: 18px; font-size: 15px; }
   .wx-app .wx-chat-older { min-height: 44px; font-size: 14px; border-radius: 22px; }
   /* Beside the people there's room for a face and a count: the words are a bubble under them. */
-  .wx-app .wx-header-actions button.wx-glance { position: static; max-width: none; overflow: visible; }
+  .wx-app .wx-header-actions button.wx-glance { position: static; height: 40px; border-radius: 20px; max-width: none; overflow: visible; }
   .wx-app .wx-glance .wx-glance-words { position: absolute; right: 0; top: 46px; display: block; width: max-content; max-width: min(300px, calc(100vw - 32px)); padding: 9px 14px; border-radius: 18px; background: var(--bg-raised); box-shadow: 0 6px 24px rgb(0 0 0 / .18); font-size: 15px; line-height: 20px; visibility: hidden; transition: opacity .22s ease-in-out, visibility .22s; }
   .wx-app .wx-glance-words > span { display: block; } .wx-app .wx-glance-words > span::before, .wx-app .wx-glance-words > span::after { display: none !important; }
   .wx-app .wx-glance.wx-open .wx-glance-words { opacity: 1; visibility: visible; }

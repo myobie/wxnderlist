@@ -9,7 +9,8 @@ struct ToastTests {
         struct Undo: Decodable { let count: Int, words: String }
         struct Said: Decodable { let titles: [String], message: String }
         struct Stay: Decodable { let kind: String, words: String, seconds: Double }
-        let undo: [Undo], completed: [Said], deleted: [Said], seconds: [Stay]
+        struct Moved: Decodable { let titles: [String], list: String, words: String, message: String }
+        let undo: [Undo], completed: [Said], deleted: [Said], moved: [Moved], seconds: [Stay]
     }
 
     func items(_ titles: [String]) -> [Toast.Item] { titles.enumerated().map { Toast.Item(id: "t\($0.offset)", title: $0.element) } }
@@ -18,6 +19,11 @@ struct ToastTests {
         let file = try Fixtures.load("toast.json", as: File.self)
         for c in file.undo { #expect(Toast.completed(items(Array(repeating: "x", count: c.count))).words == c.words) }
         for c in file.completed { #expect(Toast.completed(items(c.titles)).message == c.message) }
+        for c in file.moved {
+            let moved = Toast.moved(items(c.titles), to: "l1", named: c.list)
+            #expect(moved.words == c.words && moved.message == c.message && moved.listID == "l1")
+            #expect(moved.isButton && !moved.undoes)
+        }
         for c in file.deleted { #expect(Toast.deleted(items(c.titles)).message == c.message) }
     }
 
@@ -25,6 +31,7 @@ struct ToastTests {
         for c in try Fixtures.load("toast.json", as: File.self).seconds {
             let toast: Toast = switch c.kind {
             case "undo": .completed(items(["x"]))
+            case "moved": .moved(items(["x"]), to: "l1", named: "Groceries")
             case "done": .done(c.words)
             default: .problem(c.words)
             }

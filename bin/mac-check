@@ -1823,6 +1823,24 @@ def check_right_click_menus_offer_delete():
     expect(gone("select count(*) from private_folders f join users u on u.id = f.user_id where u.email = '$EMAIL' and f.deleted_at is null") == "0", "the folder is still there")
 
 
+def check_a_move_says_where():
+    # A to-do that moves leaves the list: the message says where to, and a click on it shows the to-do
+    # there, open. Several: their list, with them selected (design feedback, Dec 29).
+    moves = lambda cli: f"{cli('list', 'add', 'Groceries')}; add:Eggs; add:Milk; add:Bread; wait:2500; "
+    r, _ = launch("moved-one", lambda cli: moves(cli) + "dropOnList:Milk|Groceries; wait:600")
+    expect(r["toast"] == "Moved “Milk” to Groceries" and r["selection"] == "Inbox", f"after the move: {r['toast']!r}, showing {r['selection']!r}")
+    r, _ = launch("moved-one-followed", lambda cli: moves(cli) + "dropOnList:Milk|Groceries; wait:600; clickToast; wait:900")
+    expect((r["selection"], r["selected"], r["detail_open"], r["toast"]) == ("Groceries", ["Milk"], True, ""),
+           f"followed: showing {r['selection']!r}, selected {r['selected']}, open {r['detail_open']}, toast {r['toast']!r}")
+    r, _ = launch("moved-two-followed", lambda cli: moves(cli) + "dropOnList:Milk,Eggs|Groceries; wait:600; clickToast; wait:900")
+    expect(r["selection"] == "Groceries" and sorted(r["selected"]) == ["Eggs", "Milk"], f"two followed: showing {r['selection']!r}, selected {r['selected']}")
+    # Undone, the message goes with the move; a list that's on the screen shows the to-do itself.
+    r, _ = launch("moved-undone", lambda cli: moves(cli) + "dropOnList:Milk|Groceries; wait:600; undo; wait:900")
+    expect(r["toast"] == "" and "Milk" in r["ids"], f"undone: toast {r['toast']!r}, rows {list(r['ids'])}")
+    r, _ = launch("moved-beside", lambda cli: moves(cli) + "beside:Groceries; wait:800; dropOnList:Milk|Groceries; wait:600")
+    expect(r["toast"] == "", f"the list is open beside it, and the message says {r['toast']!r}")
+
+
 def check_task_links():
     # Nothing selected: right-click ▸ Copy Link copies the row's wx://task/<id> (as text, and as a URL
     # titled by the to-do) and says so; the detail stays closed. (A run copies to its own pasteboard.)
@@ -3756,7 +3774,7 @@ def check_use_another_server():
     expect("Try it without an account" in d, f"the typed server's answer isn't shown:\n{d}")
 
 
-SCENARIOS = [check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu, check_drag_within_a_group, check_use_another_server, check_restored_server, check_add_a_device, check_sign_in_window, check_sign_in_window_follows_the_server, check_sign_in_link, check_invitation_is_a_list, check_a_closed_folder_stays_closed, check_scroller_at_the_window_edge, check_folder_invitation_in_the_window, check_leave_a_list_in_a_shared_folder, check_sort_lists_a_to_z, state_folder_closed_while_scrolled, state_todo_moved_away_from_a_short_list, state_todo_moved_away_while_scrolled, check_switch_to_an_empty_list, check_switching_lists_fades, check_new_list_starts_empty, complete_then_reopen, undo_a_checkbox_complete, undo_a_star_click, starring_moves_the_row_at_once, critical_flows, invite_an_address_with_no_account, quitting_keeps_the_last_words, complete_shows_done, cancelled_tick_writes_nothing, keyboard_complete_then_reopen,
+SCENARIOS = [check_a_move_says_where, check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu, check_drag_within_a_group, check_use_another_server, check_restored_server, check_add_a_device, check_sign_in_window, check_sign_in_window_follows_the_server, check_sign_in_link, check_invitation_is_a_list, check_a_closed_folder_stays_closed, check_scroller_at_the_window_edge, check_folder_invitation_in_the_window, check_leave_a_list_in_a_shared_folder, check_sort_lists_a_to_z, state_folder_closed_while_scrolled, state_todo_moved_away_from_a_short_list, state_todo_moved_away_while_scrolled, check_switch_to_an_empty_list, check_switching_lists_fades, check_new_list_starts_empty, complete_then_reopen, undo_a_checkbox_complete, undo_a_star_click, starring_moves_the_row_at_once, critical_flows, invite_an_address_with_no_account, quitting_keeps_the_last_words, complete_shows_done, cancelled_tick_writes_nothing, keyboard_complete_then_reopen,
              state_comment_here, state_comment_from_another_device, state_page_from_another_device, state_link_from_another_device,
              state_edits_from_another_device, state_complete_from_another_device, state_complete_from_another_device_while_typing, state_delete_open_todo_from_another_device,
              state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_completed_pills_and_groups, state_completed_from_another_device, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_lists_side_by_side, check_a_folders_lists_as_columns, check_a_column_from_the_command_bar, state_lists_side_by_side, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device,

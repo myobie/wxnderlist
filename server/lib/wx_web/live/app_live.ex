@@ -45,7 +45,7 @@ defmodule WxWeb.AppLive do
      |> assign(reporting: nil)
      # The add field's date to tap ({label, quick}) and the one tapped (it's what the add uses).
      |> assign(add_suggestion: nil, add_accepted: nil, add_declined: nil, add_dates: [], add_typed: false, add_starred: false, add_assignee: nil)
-     |> assign(selected: MapSet.new(), last_clicked: nil, undo_ids: [], undo_completed: [], undo_timer: nil, reminders: [], confirm_delete: nil, row_menu: nil, device_open: false, device: nil, device_problem: nil, activity_open: false, activity_expanded: MapSet.new(), help_open: false, history: nil)
+     |> assign(selected: MapSet.new(), last_clicked: nil, undo_ids: [], undo_completed: [], moved: nil, undo_timer: nil, reminders: [], confirm_delete: nil, row_menu: nil, device_open: false, device: nil, device_problem: nil, activity_open: false, activity_expanded: MapSet.new(), help_open: false, history: nil)
      # Settings: what its address shows (SettingsPage.at/2; nil when it's closed), its sections,
      # and how often this page has read everything again, which is when Settings does too.
      |> assign(settings: nil, settings_nav: [], loads: 0)
@@ -740,6 +740,8 @@ defmodule WxWeb.AppLive do
   defp from_pane(:close, view, _i, socket), do: show_lists(socket, Wx.OpenLists.close(views(socket.assigns), view))
 
   # Completed or deleted there: Undo is one message, for all the lists.
+  defp from_pane({:undo, moved: moved}, _view, _i, socket), do: offer_undo(socket, moved: moved)
+
   defp from_pane({:undo, what}, _view, _i, socket),
     do: socket |> offer_undo(for({key, ids} <- what, do: {key, Enum.uniq(socket.assigns[key] ++ ids)})) |> load()
 
@@ -1217,8 +1219,7 @@ defmodule WxWeb.AppLive do
 
   def handle_event("drop_on_list", %{"list_id" => list_id} = params, socket) do
     ids = dragged(socket, params)
-    for id <- ids, do: Web.update(socket.assigns.current_user, Wx.Task, "tasks", id, %{"list_id" => list_id})
-    {:noreply, socket |> assign(selected: MapSet.new()) |> put_flash(:info, moved_words(ids)) |> load()}
+    socket |> assign(selected: MapSet.new()) |> move_to(ids, list_id)
   end
 
   # Dragged to another section of a grouped list: each to-do changes so it belongs there (Wx.Grouping.change).
@@ -2374,8 +2375,16 @@ defmodule WxWeb.AppLive do
   def handle_event("row_menu_do", _, socket), do: {:noreply, assign(socket, row_menu: nil)}
 
   def handle_event("move_task", %{"list_id" => list_id}, socket) do
-    write(socket, Web.update(socket.assigns.current_user, Wx.Task, "tasks", socket.assigns.task_id, %{"list_id" => list_id}))
+    move_to(socket, [socket.assigns.task_id], list_id)
   end
+
+  # "Moved to Groceries", clicked: that list, with the to-do open (several: only the list).
+  def handle_event("follow_moved", _, %{assigns: %{moved: %{list_id: list_id, ids: ids}}} = socket) do
+    query = if match?([_], ids), do: "?task=#{hd(ids)}", else: ""
+    {:noreply, socket |> offer_undo([]) |> push_patch(to: "/app/lists/#{list_id}#{query}")}
+  end
+
+  def handle_event("follow_moved", _, socket), do: {:noreply, socket}
 
   def handle_event("comment", %{"text" => text} = params, socket) do
     text = String.trim(linked(params, text))
@@ -2673,6 +2682,21 @@ defmodule WxWeb.AppLive do
   defp dragged(_socket, %{"ids" => [_ | _] = ids}), do: Enum.filter(ids, &is_binary/1)
   defp dragged(socket, %{"id" => id}), do: if(MapSet.member?(socket.assigns.selected, id), do: MapSet.to_list(socket.assigns.selected), else: [id])
 
+  # Moves to-dos to a list and says where they went.
+  defp move_to(socket, ids, list_id) do
+    %{current_user: user, lists: lists} = socket.assigns
+
+    results =
+      for id <- ids, %Wx.Task{} = task <- [Wx.Repo.get(Wx.Task, id)], task.list_id != list_id do
+        {task, Web.update(user, Wx.Task, "tasks", id, %{"list_id" => list_id})}
+      end
+
+    moved = for {task, {:ok, _}} <- results, do: task
+    name = title({:list, list_id}, Map.values(lists), [])
+    socket = if moved == [], do: socket, else: offer_undo(socket, moved: %{list_id: list_id, name: name, ids: Enum.map(moved, & &1.id), titles: Enum.map(moved, & &1.title)})
+    write(socket, Enum.find(Enum.map(results, &elem(&1, 1)), {:ok, nil}, &match?({:error, _}, &1)))
+  end
+
   defp moved_words(ids), do: "Moved #{length(ids)} to-do#{if length(ids) == 1, do: "", else: "s"}"
 
   # Whether to-dos dragged from another open list can be dropped in this one.
@@ -2688,11 +2712,18 @@ defmodule WxWeb.AppLive do
     {:noreply, socket |> assign(selected: MapSet.new()) |> offer_undo(undo_ids: socket.assigns.undo_ids ++ deleted) |> load()}
   end
 
-  # Shows Undo for what was just completed (undo_completed) or deleted (undo_ids), for a few seconds; [] takes it away.
-  defp offer_undo(socket, what) do
+  # Shows Undo for what was just completed (undo_completed) or deleted (undo_ids), or where to-dos went (moved),
+  # for a few seconds; [] takes it away. A list on the page shows what moved to it: nothing to say.
+  defp offer_undo(socket, moved: %{list_id: id} = moved) do
+    if {:list, id} in [socket.assigns.view | socket.assigns.beside], do: offer_undo(socket, []), else: show_offer(socket, moved: moved)
+  end
+
+  defp offer_undo(socket, what), do: show_offer(socket, what)
+
+  defp show_offer(socket, what) do
     timer = if Enum.any?(what, fn {_, ids} -> ids != [] end), do: make_ref()
     if timer, do: Process.send_after(self(), {:undo_over, timer}, Wx.Toast.seconds(:undo, "Undo") * 1000)
-    socket |> assign(undo_completed: [], undo_ids: [], undo_timer: timer) |> assign(what)
+    socket |> assign(undo_completed: [], undo_ids: [], moved: nil, undo_timer: timer) |> assign(what)
   end
 
   defp move_selection(socket, [], _), do: {:noreply, socket}
@@ -4505,10 +4536,10 @@ defmodule WxWeb.AppLive do
         <p :if={said = Phoenix.Flash.get(@flash, :info)} class="wx-notice" role="status" id="settings-said">{said}</p>
         <.live_component module={@settings.pane} id="settings-open" at={@settings} current_user={@current_user} token={@token} origin={@origin} loads={@loads} />
         <%!-- Messages go over the dialog, not under it. --%>
-        <.toasts connection flash={@flash} reminders={@reminders} undo_completed={@undo_completed} undo_ids={@undo_ids} confirm_delete={@confirm_delete} tasks={@open ++ @done ++ @elsewhere} />
+        <.toasts connection flash={@flash} reminders={@reminders} undo_completed={@undo_completed} undo_ids={@undo_ids} moved={@moved} confirm_delete={@confirm_delete} tasks={@open ++ @done ++ @elsewhere} />
       </SettingsPage.dialog>
 
-      <.toasts :if={!@settings} connection={false} flash={@flash} reminders={@reminders} undo_completed={@undo_completed} undo_ids={@undo_ids} confirm_delete={@confirm_delete} tasks={@open ++ @done ++ @elsewhere} />
+      <.toasts :if={!@settings} connection={false} flash={@flash} reminders={@reminders} undo_completed={@undo_completed} undo_ids={@undo_ids} moved={@moved} confirm_delete={@confirm_delete} tasks={@open ++ @done ++ @elsewhere} />
       <%!-- "Copied" (interactions.js puts it here: in the theme's colours, over any dialog). --%>
       <div id="copied-note" role="status" phx-update="ignore"></div>
     </div>
@@ -4549,7 +4580,7 @@ defmodule WxWeb.AppLive do
             <%!-- The list's people. Where it has a chat, they open it. --%>
             <div :if={@header_people != [] and !@chat_people} class="wx-present" aria-label="People on this list"><.here_people people={@header_people} users={@users} /></div>
             <button :if={@header_people != [] and @chat_people} type="button" class={["wx-present", "wx-present-chat", @row_chat && "wx-on"]} id={@dom <> "chat-people"} phx-click="toggle_chat"
-                    aria-label={"Chat with " <> in_words(for id <- @chat_people, do: member_of(@users, id).plain)} aria-expanded={to_string(@row_chat)}><.here_people people={@header_people} users={@users} /><span class="wx-present-open"><.icon name="icon-bubble-left-fill" /></span></button>
+                    aria-label={"Chat with " <> in_words(for id <- @chat_people, do: member_of(@users, id).plain)} aria-expanded={to_string(@row_chat)}><.here_people people={@header_people} users={@users} /></button>
             <span id={@dom <> "idle-watch"} phx-hook="Idle" hidden></span>
             <button :if={can_share?(assigns)} phx-click="open_sharing" class="wx-share">Share</button>
             <%!-- A list in a shared folder is shared with the folder's members. --%>
@@ -4877,6 +4908,7 @@ defmodule WxWeb.AppLive do
   attr :reminders, :list, required: true
   attr :undo_completed, :list, required: true
   attr :undo_ids, :list, required: true
+  attr :moved, :map, required: true, doc: "the to-dos just moved and the list they went to; nil: none"
   attr :confirm_delete, :any, required: true
   attr :tasks, :list, required: true, doc: "the rows, for their titles"
   defp toasts(assigns) do
@@ -4894,6 +4926,9 @@ defmodule WxWeb.AppLive do
         </button>
         <button :if={@undo_ids != []} type="button" class="wx-toast" id="undo-delete" phx-click="undo">
           <span class="wx-sr">{undo_sentence("Deleted", @undo_ids, [])}. </span><.icon name="icon-arrow-uturn-backward" class="wx-toast-icon" />{Wx.Toast.undo(length(@undo_ids))}
+        </button>
+        <button :if={@moved} type="button" class="wx-toast" id="moved" phx-click="follow_moved" aria-label={"#{Wx.Toast.sentence("Moved", @moved.titles)} to #{@moved.name}"}>
+          <.icon name="icon-arrow-right" class="wx-toast-icon" /><span class="wx-toast-words">{Wx.Toast.moved(@moved.name)}</span>
         </button>
       </:before>
       <%!-- ⌘⌫ asks here, in place (no browser dialog): Delete has the focus, so Return deletes and Esc doesn't. --%>

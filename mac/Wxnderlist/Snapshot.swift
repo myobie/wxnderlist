@@ -945,6 +945,9 @@ enum Snapshot {
                     else { Snapshot.unhandled.append(step); break }
                     controller.sidebar.drop(tasks: ids, onList: list.id)
                     if parts.count == 3 { controller.tasks.draggingEnded() }
+                case "clickToast":
+                    guard let window = controller.window, !controller.toast.isHidden else { Snapshot.unhandled.append(step); break }
+                    await click(controller.toast.convert(NSPoint(x: controller.toast.bounds.midX, y: controller.toast.bounds.midY), to: nil), in: window)
                 case "dropInGroup":
                     // Drops dragged to-dos on another section of a grouped list, as its drop does ("Paint,Fence|#errands",
                     // or from one heading: "#home>Paint|#errands").
