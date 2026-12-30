@@ -5,7 +5,8 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/wxnderlist"
 import topbar from "../vendor/topbar"
-import {AddMenu, CommentBar, CommentForm, DetailCard, GrowingField, ResetOnSubmit, TitleField, Uploaders, keepDraft} from "./notes"
+import {AddField, AddMenu, CommentBar, CommentForm, DetailCard, GrowingField, ResetOnSubmit, TitleField, Uploaders, keepDraft} from "./notes"
+import {Chat, ChatGlance, MessageForm} from "./chat"
 import {Rows, RowMenu, Sidebar, Keys, Dialog, Idle, Toast} from "./interactions"
 import {Page, PageText, PageBlock} from "./page"
 import {WhenPopover, WhenGrid} from "./when"
@@ -34,7 +35,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken, tz_offset: -new Date().getTimezoneOffset(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, languages: navigator.languages},
   uploaders: Uploaders,
-  hooks: {...colocatedHooks, AddMenu, CommentBar, CommentForm, DetailCard, TitleField, ResetOnSubmit, Rows, RowMenu, Sidebar, Keys, Dialog, Idle, Toast, GrowingField, Page, PageText, PageBlock, WhenPopover, WhenGrid, AgentAvatar, PresenceCapsule, CommandField, Pills, Pages, QueryField},
+  hooks: {...colocatedHooks, AddField, AddMenu, Chat, ChatGlance, MessageForm, CommentBar, CommentForm, DetailCard, TitleField, ResetOnSubmit, Rows, RowMenu, Sidebar, Keys, Dialog, Idle, Toast, GrowingField, Page, PageText, PageBlock, WhenPopover, WhenGrid, AgentAvatar, PresenceCapsule, CommandField, Pills, Pages, QueryField},
   dom: {onBeforeElUpdated(from, to) { keepDraft(from, to); return pagesWillChange(from, to) }},
 })
 

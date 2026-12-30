@@ -236,6 +236,18 @@ defmodule Wx.Web do
 
   def set_grouping(%User{} = user, {:smart, kind}, by), do: set_setting(user, "group_by." <> kind, by)
 
+  @doc "I've read a list's chat up to this message. Never goes back, and writes nothing when it's no news (WxCore's `markChatRead`)."
+  def mark_chat_read(%User{} = user, list_id, through) do
+    pref = list_preference(user, list_id)
+
+    cond do
+      not Wx.UUIDv7.valid?(through) or not Repo.exists?(from m in Wx.Message, where: m.id == ^through and m.list_id == ^list_id) -> {:ok, nil}
+      pref == nil -> api(user, "POST", "list_preferences", %{"id" => new_id(), "list_id" => list_id, "chat_read_through_id" => through})
+      through > (pref.chat_read_through_id || "") -> api(user, "PUT", "list_preferences/#{pref.id}", %{"revision" => pref.revision, "chat_read_through_id" => through})
+      true -> {:ok, nil}
+    end
+  end
+
   @doc """
   Moves a to-do in my own order of its list (only I see it), before `before_id`
   or at the end, like WxCore's `reorderTaskPrivately`.
@@ -774,6 +786,14 @@ defmodule Wx.Web do
     else
       Repo.one(from s in Wx.Setting, where: s.user_id == ^user.id and s.key == ^key and is_nil(s.deleted_at), select: s.value) || default
     end
+  end
+
+  @doc "The titles of these to-dos by id, for links to them: only of lists you're on."
+  def link_titles(%User{} = _user, []), do: %{}
+
+  def link_titles(%User{} = user, ids) do
+    lists = user |> readable_lists() |> Enum.map(& &1.id)
+    Repo.all(from t in Wx.Task, where: t.id in ^ids and t.list_id in ^lists and is_nil(t.deleted_at), select: {t.id, t.title}) |> Map.new()
   end
 
   @doc "Writes one of my settings, like the apps."
