@@ -1844,15 +1844,17 @@ struct WhenWhoRow<Pills: View>: View {
     /// As drawn: the row, When and Who, and the list's pill.
     @State var width = 0.0
     @State var taken = 0.0
-    @State var drawn = 0.0
+    @State var drawn = Double.infinity
 
     var body: some View {
-        let below = list != nil && width > 0 && taken > 0 && drawn > 0 && ListPill.below(pills: taken, drawn: drawn, width: width, gap: 8)
+        // The pill comes once the others are measured, no wider than what they leave: a wider one would squeeze them.
+        let measured = list != nil && width > 0 && taken > 0
+        let below = measured && ListPill.below(pills: taken, drawn: drawn, width: width, gap: 8)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 HStack(spacing: 8) { pills() }
                     .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { taken = $0 }
-                if !below { pill }
+                if measured, !below { pill.frame(maxWidth: max(0, width - taken - 8), alignment: .leading) }
                 Spacer(minLength: 0)
             }
             if below { pill }
@@ -1885,7 +1887,7 @@ struct DetailChip<Icon: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             icon()
-            Text(label).font(.subheadline).fontWeight(.medium).foregroundStyle(Color(css: text)).lineLimit(1)
+            Text(label).font(.subheadline).fontWeight(.medium).foregroundStyle(Color(css: text)).lineLimit(1).truncationMode(.tail)
         }
         .padding(.leading, 8)
         .padding(.trailing, 12)

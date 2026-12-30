@@ -237,6 +237,9 @@ struct DetailDesignTests {
         #expect(place(235, 400) == [1, 338])
         #expect(place(330, 120) == [1, 120])
         #expect(place(338, 60) == [1, 60])
+        // The Mac's text is smaller, and so is the least of it.
+        #expect(!ListPill.place(pills: 170, natural: 400, width: 250, gap: 8, least: ListPill.leastOnMac).below)
+        #expect(ListPill.place(pills: 171, natural: 400, width: 250, gap: 8, least: ListPill.leastOnMac).below)
     }
 
     /// Drawn again where it was put, it stays there: it never goes back and forth.

@@ -945,16 +945,17 @@ def list_pill():
     for l, mark in [("Trip", "short"), (long, "long")]:
         for shape in shapes:
             name = f"{shape}, {mark}"
-            when, who = {"Neither": ("When", "Who"), "Both": ("Tomorrow", "Me"), "Crowded": ("Oct 28", "Research")}[shape]
+            # (A date is written as the device's language has it.)
+            when, who = {"Neither": ("When", "Who"), "Both": ("Tomorrow", "Me"), "Crowded": ("28 Oct", "Research")}[shape]
             launch(f"list:{l}")
             settled(f"pill ({name}, its list)", expect=(name,))
             tap(name)
             settled(f"pill ({name}, own)", expect=("Add a comment",), absent=(f"Open the list {l}",))
-            own = [box([when]), box([who])]
+            own = [box([when, "Oct 28"]), box([who])]
             launch(f"in:all:{name}")
             settled(f"pill ({name})", expect=(f"Open the list {l}",))
             picture("list-pill-" + name.lower().replace(", ", "-"))
-            now, pill = [box([when]), box([who])], box([f"Open the list {l}"])
+            now, pill = [box([when, "Oct 28"]), box([who])], box([f"Open the list {l}"])
             if None in own + now or own != now:
                 failures.append(f"pill: {name}: When and Who moved: {own}, {now}")
             elif pill and shape != "Crowded" and not pill[0] > now[1][0]:

@@ -870,10 +870,10 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// Beside When and Who, cut short if it has to be, or under them when there's hardly room. They never move for it.
     private func fitListChip() {
         let L = DetailLayout.self
-        let room = titleWidth + L.titleRight
-        guard room > L.titleRight else { return }
+        let room = cardWidth - titleLeft.constant - L.cardPadding
+        guard room > 0 else { return }
         let pills = min(room, whenChip.intrinsicContentSize.width + L.pillsGap + whoChip.intrinsicContentSize.width)
-        let at = ListPill.place(pills: pills, natural: listChip.intrinsicContentSize.width, width: room, gap: L.pillsGap)
+        let at = ListPill.place(pills: pills, natural: listChip.intrinsicContentSize.width, width: room, gap: L.pillsGap, least: ListPill.leastOnMac)
         let down = ChipButton.height + L.pillsGap
         func set(_ c: NSLayoutConstraint, _ to: CGFloat) { if c.constant != to { c.constant = to } }
         set(listChipWidth, at.width)
@@ -1616,12 +1616,14 @@ extension TaskDetailViewController {
         drawLatestComment()
     }
 
+    /// The card's width in a pane this wide.
+    private var cardWidth: CGFloat { view.bounds.width - (fillsWindow || inPages ? 0 : DetailLayout.paneInset) }
+
     /// The title field's width in a pane this wide: from the title's left edge (`titleLeft`) to
     /// `titleRight` before the card's padding. Known before the pane lays out.
     var titleWidth: CGFloat {
         let L = DetailLayout.self
-        let card = view.bounds.width - (fillsWindow || inPages ? 0 : L.paneInset)
-        let width = card - titleLeft.constant - (L.cardPadding + L.titleRight)
+        let width = cardWidth - titleLeft.constant - (L.cardPadding + L.titleRight)
         // The constraints place the field's alignment rect; the field itself is a little wider.
         return width > 0 ? titleField.frame(forAlignmentRect: NSRect(x: 0, y: 0, width: width, height: L.titleLine)).width : 0
     }

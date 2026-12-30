@@ -302,6 +302,8 @@ public enum CommentsFold {
 public enum ListPill {
     /// At least this much of it shows (its icon and a few letters) beside When and Who; with less room it goes under them.
     public static let least = 96.0
+    /// The same on the Mac and a wide web page, where the pills' text is smaller.
+    public static let leastOnMac = 72.0
 
     /// `under`: the list at the start of the path the item is open in, nil for a smart list or a search.
     /// `open`: whether the path has anything (it's empty while the item slides away to the home screen).
@@ -309,7 +311,7 @@ public enum ListPill {
 
     /// Where it goes and how wide it is: `pills` is how wide When and Who are (they never move or shrink for it),
     /// `natural` how wide it would like to be, `width` the row's.
-    public static func place(pills: Double, natural: Double, width: Double, gap: Double) -> (below: Bool, width: Double) {
+    public static func place(pills: Double, natural: Double, width: Double, gap: Double, least: Double = ListPill.least) -> (below: Bool, width: Double) {
         let left = width - pills - gap
         return left >= min(natural, least) ? (false, min(natural, left)) : (true, min(natural, width))
     }
