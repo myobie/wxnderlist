@@ -613,8 +613,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         addIcon.isHidden = addField.isHidden
         drawMessageMode()
         for b in [shareButton, menuButton] {
-            b.glass = palette.glass
-            b.border = palette.borderBase
+            // Flat, in the to-dos' own colour.
+            b.glass = palette.bgRaised
+            b.border = .clear
             b.ink = palette.fgPrimary
         }
         shareButton.attributedTitle = NSAttributedString(string: " " + String(localized: "Share"), attributes: [.foregroundColor: palette.fgPrimary, .font: palette.font(14)])
