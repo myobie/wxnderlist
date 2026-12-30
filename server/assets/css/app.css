@@ -498,7 +498,9 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-row-menu :is(button, a) { display: flex; align-items: center; text-align: left; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--fg-primary); font-size: 14px; font-weight: 500; background: none; }
 .wx-app .wx-row-menu :is(button, a):is(:hover, :focus-visible) { background: var(--fill-base); outline: none; }
 .wx-app .wx-row-menu hr { margin: 4px 6px; border: 0; border-top: .5px solid var(--border-subtle); }
-.wx-app .wx-header-actions button.wx-share { color: var(--fg-primary); background: var(--glass); }
+.wx-app .wx-header-actions button.wx-share { color: var(--fg-primary); }
+/* Flat, in the rows' colour. */
+.wx-app .wx-header-actions :is(button.wx-share, button.wx-glance, .wx-more > summary) { border: 0; background: var(--bg-raised); box-shadow: none; }
 .wx-app .wx-add input { height: 44px; margin: 14px 0 8px; padding: 0 14px; border-radius: 10px; background: var(--bg-sunken); color: var(--fg-primary); font-size: 15px; }
 .wx-app .wx-add input::placeholder { color: var(--fg-secondary); }
 .wx-app .wx-tasks { gap: 2px; }
@@ -1347,7 +1349,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-present-chat:is(:hover, .wx-on) .wx-here { --around: var(--fill-area); }
 .wx-app .wx-present-chat.wx-on .wx-here { --around: var(--bg-sunken); }
 /* Beside them while it's closed (WxCore's ChatGlance): a face and a count, and for a while the words. */
-.wx-app .wx-header-actions button.wx-glance { flex: none; display: inline-flex; align-items: center; height: 36px; max-width: var(--room, 380px); padding: 0 6.5px; border: .5px solid var(--border-base); border-radius: 18px; box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.08); background: var(--glass); color: var(--fg-primary); font-size: 13px; font-weight: 400; cursor: pointer; animation: wx-glance-in .22s ease-in-out; }
+.wx-app .wx-header-actions button.wx-glance { flex: none; display: inline-flex; align-items: center; height: 36px; max-width: var(--room, 380px); padding: 0 7px; border-radius: 18px; color: var(--fg-primary); font-size: 13px; font-weight: 400; cursor: pointer; animation: wx-glance-in .22s ease-in-out; }
 @keyframes wx-glance-in { from { opacity: 0; transform: scale(.8); } }
 .wx-app .wx-header-actions button.wx-glance[data-tight] { max-width: none; }
 .wx-app .wx-glance > .wx-avatar { flex: none; }
