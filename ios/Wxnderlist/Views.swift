@@ -2759,7 +2759,7 @@ struct TaskRow: View {
                 // The right side in WxCore's order: the rest, then the date, the assignee next to the star,
                 // 8 apart; the first of RowMeta's steps that fits (numbers go, then icons; new comments stay).
                 // Someone else has it open (or has just left): the presence capsule, its avatars giving way first.
-                let capsule = session.here.capsules[task.id]
+                let capsule = session.rowPresence[task.id]
                 let staying = capsule?.viewers.filter { $0.left == nil || $0.left == capsule?.vanished } ?? []
                 let shown = RowIndicator.shown(content, here: capsule != nil)
                 ViewThatFits(in: .horizontal) {

@@ -9,6 +9,8 @@ final class DeckModel {
     var place: LastPlace?
     /// All lists is the card in the middle.
     var onAll = false
+    /// A swipe let go that hasn't come to rest. Only the dots, and what takes taps, follow it before then.
+    private(set) var going: DeckMove<LastPlace>?
     private(set) var stage = ListDeck.Stage.list
     /// Search, the other cards and the ground behind them are there: from a pull's start until the list is back at rest.
     private(set) var built = false
@@ -39,6 +41,9 @@ final class DeckModel {
     @ObservationIgnored private var last: CFTimeInterval = 0
     /// Where a finger took hold.
     @ObservationIgnored private var held: (depth: Double, y: Double)?
+
+    /// The cards rest where they were going (nil), or go on past the cards made, to this one.
+    @ObservationIgnored var arrived: (Int?) -> Void = { _ in }
 
     init() { pager.moved = { [weak self] in self?.follow() } }
 
@@ -83,20 +88,29 @@ final class DeckModel {
         move()
     }
 
+    /// Let go, on the way to card `page`.
+    func go(to page: Int, of lists: [LastPlace]) {
+        let next = page == self.page ? nil : DeckMove(to: page, of: lists)
+        if going != next { going = next }
+    }
+
     /// The middle is now card `page` of `count`: from where the cards are they slide there, or `slides` already does it.
     func middle(_ page: Int, of count: Int, slides: Bool = false) {
-        let far = max(1, abs(page - self.page))
+        // As many as show on the way there.
+        let far = max(1, Int((abs(Double(page) - pager.contentOffset.x / layout.pitch) - 0.02).rounded(.up)))
         if reach != far { reach = far }
         self.page = page
+        if going != nil { going = nil }
         pager.fit(pitch: layout.pitch, pages: count)
         if !slides { pager.setContentOffset(CGPoint(x: Double(page) * layout.pitch, y: 0), animated: !Self.still && built) }
         follow()
         if !pager.isMoving { rested() }
     }
 
-    /// The cards changed around the middle one, which stays where it is.
-    func sit(_ page: Int, of count: Int) {
-        guard page != self.page || !pager.fits(pitch: layout.pitch, pages: count) else { return }
+    /// The cards changed around the middle one, which stays where it is. `still`: a swipe on its way ends here.
+    func sit(_ page: Int, of count: Int, still: Bool = false) {
+        if still, going != nil { going = nil }
+        guard still || page != self.page || !pager.fits(pitch: layout.pitch, pages: count) else { return }
         self.page = page
         pager.fit(pitch: layout.pitch, pages: count)
         pager.setContentOffset(CGPoint(x: Double(page) * layout.pitch, y: 0), animated: false)
@@ -107,7 +121,13 @@ final class DeckModel {
     private func follow() {
         let now = pager.contentOffset.x / layout.pitch - Double(page)
         let next = abs(now) < 0.0005 ? 0 : now
+        if pager.isSwiped, let on = ListDeck.onward(shift: next, reach: reach) {
+            // Not past the ends, where the cards only give.
+            let to = max(0, min(pager.pages - 1, page + on))
+            if to != page { return arrived(to) }
+        }
         if shift != next { shift = next }
+        if !pager.isMoving, going != nil { return arrived(nil) }
         if !pager.isMoving, link == nil, held == nil { rested() }
     }
 
@@ -117,6 +137,7 @@ final class DeckModel {
         deep = (0, 0)
         pager.isScrollEnabled = false
         held = nil
+        if going != nil { sit(page, of: pager.pages, still: true) }
         if stage != .list { stage = .list }
         if onAll { onAll = false }
         if query != CommandQuery() { query = CommandQuery() }
@@ -191,7 +212,12 @@ final class DeckPager: UIScrollView, UIScrollViewDelegate {
     /// Let go: it will rest at this page.
     var willRest: (Int) -> Void = { _ in }
     private var going = false
-    var isMoving: Bool { isTracking || isDragging || isDecelerating || going }
+    /// Where a swipe that was let go rests.
+    private var rest = 0.0
+    var isMoving: Bool { isSwiped || going }
+    /// A finger moves it, or let go of it.
+    var isSwiped: Bool { isTracking || isDragging || isDecelerating }
+    var pages: Int { Int((contentSize.width / max(1, bounds.width)).rounded()) }
 
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: 100, height: 1))
@@ -222,6 +248,12 @@ final class DeckPager: UIScrollView, UIScrollViewDelegate {
         super.setContentOffset(offset, animated: animated)
     }
 
+    /// A finger comes down while the cards slide: they slide on, but as an animation. In a swipe's own slide the pan would
+    /// begin at once, before it moves sideways, be refused below, and this finger's swipe would be lost.
+    func touched() {
+        if isDecelerating { setContentOffset(CGPoint(x: rest, y: 0), animated: true) }
+    }
+
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         guard gesture === panGestureRecognizer else { return super.gestureRecognizerShouldBegin(gesture) }
         let v = panGestureRecognizer.velocity(in: nil)
@@ -231,6 +263,7 @@ final class DeckPager: UIScrollView, UIScrollViewDelegate {
     func scrollViewDidScroll(_ view: UIScrollView) { moved() }
     func scrollViewWillBeginDragging(_ view: UIScrollView) { going = false }
     func scrollViewWillEndDragging(_ view: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset target: UnsafeMutablePointer<CGPoint>) {
+        rest = target.pointee.x
         willRest(Int((target.pointee.x / max(1, bounds.width)).rounded()))
     }
     func scrollViewDidEndDragging(_ view: UIScrollView, willDecelerate: Bool) { if !willDecelerate { DispatchQueue.main.async { self.moved() } } }
@@ -293,6 +326,8 @@ extension Session {
     /// The path changed: the list that's open is at hand, and the overview makes way for it.
     func followPath() {
         guard Self.hasDeck else { return }
+        // Opened from elsewhere while the cards slide: they don't go on.
+        let stops = deck.going != nil
         guard let place = path.first?.place else {
             if path.isEmpty { deck.reset() }
             return
@@ -312,6 +347,7 @@ extension Session {
         }
         if deck.place != place { deck.place = place }
         guard !movingInDeck else { return }
+        if stops, let pages = deckPages { deck.sit(pages.list, of: pages.count, still: true) }
         if deck.onAll { deck.onAll = false }
         if deck.built { deck.go(.list) }
     }
@@ -346,6 +382,7 @@ extension Session {
 
     /// The overview, from the list (a pull, or VoiceOver's action). Pulling is also how a list is refreshed.
     func pullDeck(to stage: ListDeck.Stage, speed: Double = 0) {
+        finishMove()
         if deck.stage == .list, stage != .list { Task { await syncNow() } }
         // From All lists there's only the list it was opened from to go to.
         if stage == .list, deck.onAll, let pages = deckPages {
@@ -362,8 +399,44 @@ extension Session {
         return (here, lists.count + 1)
     }
 
-    /// To the overview's card `page`, All lists last. `slides`: the finger that swiped there still moves it.
-    func moveDeck(to page: Int, slides: Bool = false) {
+    /// The pager's swipes move the overview. Let go, only the dots change: the open list, and the cards made beside it,
+    /// wait until the cards rest, as making one takes longer than a frame.
+    func followSwipes() {
+        deck.pager.willRest = { [weak self] page in
+            guard let self, let lists = atHand?.open else { return }
+            deck.go(to: page, of: lists)
+        }
+        deck.arrived = { [weak self] page in
+            guard let self else { return }
+            guard let page else { return finishMove() }
+            let going = deck.going
+            middleIs(page, slides: true)
+            // Let go already, and going further.
+            if let going, let lists = atHand?.open { deck.go(to: going.page(in: lists), of: lists) }
+        }
+    }
+
+    /// A swipe that's still sliding is where it's going: whatever is done next is done to the card you see.
+    func finishMove() {
+        guard let going = deck.going, let lists = atHand?.open else { return }
+        middleIs(going.page(in: lists), slides: true)
+    }
+
+    /// To the overview's card `page`, All lists last.
+    func moveDeck(to page: Int) {
+        finishMove()
+        middleIs(page, slides: false)
+    }
+
+    /// The lists at hand changed (one gone on another device).
+    func deckChanged() {
+        let sliding = deck.going != nil
+        finishMove()
+        if let pages = deckPages { deck.sit(deck.onAll ? pages.count - 1 : pages.list, of: pages.count, still: sliding) }
+    }
+
+    /// `slides`: the finger that swiped there still moves it.
+    private func middleIs(_ page: Int, slides: Bool) {
         guard let lists = atHand?.open else { return }
         let to = min(lists.count, max(0, page))
         deck.middle(to, of: lists.count + 1, slides: slides)
@@ -373,6 +446,7 @@ extension Session {
 
     /// A tap in All lists, or a card's ×.
     func changeAtHand(_ change: (inout KeptLists<LastPlace>) -> Void) {
+        finishMove()
         guard var lists = atHand else { return }
         change(&lists)
         // From All lists the cards that come and go are off the screen, and one made in an animation may take no taps.
@@ -386,6 +460,7 @@ extension Session {
 
     /// The overview's four buttons. New to-do, New page and New list go to the list they add to.
     func newToDoFromDeck() {
+        finishMove()
         // Nothing is added to a search: it goes to the Inbox.
         if case .saved? = deck.place, let inbox { path = [.list(inbox.id)] }
         pullDeck(to: .list)
@@ -393,6 +468,7 @@ extension Session {
     }
 
     func newPageFromDeck() {
+        finishMove()
         guard let list = commandContext.addTo else { return }
         runCommand("new-page")
         if deck.place != .list(list.id) { showToast(.done("Added", message: "Added “Untitled page” to \(CommandBar.name(list))")) }
@@ -400,6 +476,7 @@ extension Session {
     }
 
     func newListFromDeck(named title: String) {
+        finishMove()
         let title = title.trimmingCharacters(in: .whitespaces)
         perform { engine in
             let list = try await engine.createList(title: title.isEmpty ? "New List" : title)

@@ -17,6 +17,7 @@ struct DeckView: View {
                     session.swatch.bgSunken.ignoresSafeArea()
                     DeckSearch()
                 }
+                if deck.built { DeckNext() }
                 let places = cards(place)
                 ForEach(places, id: \.place) { card in
                     DeckCard(place: card.place, closes: places.count > 1 || card.closes)
@@ -37,9 +38,7 @@ struct DeckView: View {
             .background { DeckPagerPlace(pager: deck.pager).frame(width: 1, height: 1) }
             .gesture(DeckPan(session: session))
             // A list that goes while the overview is open.
-            .onChange(of: session.atHand?.open) {
-                if let pages = session.deckPages { deck.sit(deck.onAll ? pages.count - 1 : pages.list, of: pages.count) }
-            }
+            .onChange(of: session.atHand?.open) { session.deckChanged() }
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
         }
@@ -61,6 +60,26 @@ struct DeckView: View {
     private func allListsOffset(_ place: LastPlace) -> Double? {
         guard let lists = session.atHand?.open, let here = lists.firstIndex(of: place) else { return nil }
         return session.deck.onAll ? 0 : Double(lists.count - here)
+    }
+}
+
+/// The ground of the card after the one a swipe goes to: its edge comes into view just before the cards rest, when
+/// the card itself is made.
+private struct DeckNext: View {
+    @CurrentSession var session
+
+    var body: some View {
+        let deck = session.deck
+        if let going = deck.going, let lists = session.atHand?.open, let here = deck.place.flatMap(lists.firstIndex) {
+            let middle = deck.onAll ? lists.count : here, to = going.page(in: lists)
+            let next = to + (to > middle ? 1 : -1)
+            if (0...lists.count).contains(next), abs(next - middle) > deck.reach {
+                ListBackground(ground: session.swatch.colors.bgBase)
+                    .modifier(InDeck(offset: Double(next - middle)))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -176,6 +195,7 @@ struct DeckCard: View {
     }
 
     private func open() {
+        session.finishMove()
         // One beside it slides to the middle as it grows.
         if place != session.deck.place || session.deck.onAll, let page = session.atHand?.open.firstIndex(of: place) {
             session.moveDeck(to: page)
@@ -346,6 +366,7 @@ private struct DeckSearch: View {
     }
 
     private func run(_ result: CommandSearch.Result) {
+        session.finishMove()
         if session.deck.query.drills(result) { return }
         let before = session.path
         session.open(result)
@@ -412,7 +433,6 @@ private struct AllLists: View {
         let _ = session.version
         let deck = session.deck, swatch = session.swatch
         let atHand = Set(session.atHand?.open ?? [])
-        let middle = deck.onAll && deck.stage == .overview
         List {
             Section {
                 let smart = (try? session.store.visibleSmartLists()) ?? [], saved = (try? session.store.countedSearches()) ?? []
@@ -458,19 +478,7 @@ private struct AllLists: View {
         .contentMargins(.bottom, 190, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, 52)
         .background(ListBackground(ground: swatch.colors.bgBase))
-        .allowsHitTesting(middle)
-        .overlay {
-            // At a side, a tap brings it to the middle.
-            if !middle {
-                Color.clear.contentShape(Rectangle())
-                    .onTapGesture {
-                        if !deck.onAll { session.moveDeck(to: openListsMost) }
-                        session.pullDeck(to: .overview)
-                    }
-                    .allowsHitTesting(deck.stage != .list)
-            }
-        }
-        .accessibilityHidden(!middle)
+        .modifier(TakesTapsInMiddle())
         .accessibilityAction(.escape) { session.pullDeck(to: .list) }
     }
 
@@ -492,6 +500,32 @@ private struct AllLists: View {
         }
         .toggleStyle(CheckedRow(indent: inFolder ? FolderRow.childIndent : 0))
         .modifier(HomeRowBack(pane: false, open: false, lifts: false, first: first, last: last))
+    }
+}
+
+/// All lists takes taps as the card in the middle, from when a swipe to it is let go. (A modifier of its own: letting
+/// go doesn't draw its rows again.)
+private struct TakesTapsInMiddle: ViewModifier {
+    @CurrentSession var session
+
+    func body(content: Content) -> some View {
+        let deck = session.deck
+        let middle = deck.stage == .overview && (deck.going.map { $0.place == nil } ?? deck.onAll)
+        content
+            .allowsHitTesting(middle)
+            .overlay {
+                // At a side, a tap brings it to the middle.
+                if !middle {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture {
+                            session.finishMove()
+                            if !deck.onAll { session.moveDeck(to: openListsMost) }
+                            session.pullDeck(to: .overview)
+                        }
+                        .allowsHitTesting(deck.stage != .list)
+                }
+            }
+            .accessibilityHidden(!middle)
     }
 }
 
@@ -528,15 +562,17 @@ private struct DeckDots: View {
         let _ = session.version
         let deck = session.deck, swatch = session.swatch
         let lists = session.atHand?.open ?? []
-        let here = deck.place.flatMap(lists.firstIndex) ?? 0
+        // A swipe that was let go shows where it's going.
+        let onAll = deck.going.map { $0.place == nil } ?? deck.onAll
+        let here = (deck.going?.place ?? deck.place).flatMap(lists.firstIndex) ?? 0
         HStack(spacing: 0) {
-            PageDots(names: lists.map(session.name(of:)), page: here, current: UIColor(deck.onAll ? swatch.fgTertiary : swatch.fgPrimary),
+            PageDots(names: lists.map(session.name(of:)), page: here, current: UIColor(onAll ? swatch.fgTertiary : swatch.fgPrimary),
                      others: UIColor(swatch.fgTertiary)) { session.moveDeck(to: $0) }
                 .fixedSize()
             // Its own button: past ten pages the control shows only some, and a last one among them would go.
             Button { session.moveDeck(to: lists.count) } label: {
                 // As big as a dot, and as far from the last one as they are from each other.
-                Circle().strokeBorder(deck.onAll ? swatch.fgPrimary : swatch.fgTertiary, lineWidth: 1.75)
+                Circle().strokeBorder(onAll ? swatch.fgPrimary : swatch.fgTertiary, lineWidth: 1.75)
                     .frame(width: 7.67, height: 7.67)
                     .frame(height: 48)
                     .padding(.leading, 9.25)
@@ -546,7 +582,7 @@ private struct DeckDots: View {
             .buttonStyle(.plain)
             .padding(.trailing, -28)
             .accessibilityLabel("All lists")
-            .accessibilityAddTraits(deck.onAll ? .isSelected : [])
+            .accessibilityAddTraits(onAll ? .isSelected : [])
             .accessibilityIdentifier("deck-all")
         }
         // 48 to tap and slide on, where the glass is 30. 12 from its ends to the first dot (the control has some room itself) and the ring.
@@ -638,7 +674,9 @@ private struct DeckPan: UIGestureRecognizerRepresentable {
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
         let move = pan.translation(in: nil), speed = pan.velocity(in: nil), deck = session.deck
         switch pan.state {
-        case .began: deck.hold(at: pan.location(in: nil).y - move.y)
+        case .began:
+            session.finishMove()
+            deck.hold(at: pan.location(in: nil).y - move.y)
         case .changed: deck.pull(move.y)
         case .ended: session.pullDeck(to: deck.stageAfter(move.y, speed: speed.y), speed: speed.y)
         case .cancelled, .failed:
@@ -656,8 +694,9 @@ private struct DeckPan: UIGestureRecognizerRepresentable {
             // Sideways is the pager's, from anywhere on the deck.
             if let session, let view = gesture.view, session.deck.pager.panGestureRecognizer.view !== view {
                 view.addGestureRecognizer(session.deck.pager.panGestureRecognizer)
-                session.deck.pager.willRest = { [weak session] in session?.moveDeck(to: $0, slides: true) }
+                session.followSwipes()
             }
+            session?.deck.pager.touched()
             return true
         }
 

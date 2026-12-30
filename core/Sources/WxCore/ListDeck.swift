@@ -150,3 +150,30 @@ public struct ListDeck: Equatable, Sendable {
         speed / (depth <= 1 ? pull(at: y) : searchedTop - overviewTop)
     }
 }
+
+/// A swipe let go, on its way to a card: the dots show that card at once, and the rest (the open list, the cards made
+/// beside it) follows when the cards rest. It knows the card's place, as the lists can change on the way.
+public struct DeckMove<Place: Equatable & Sendable>: Equatable, Sendable {
+    /// Nil: All lists, after the last.
+    public let place: Place?
+    private let page: Int
+
+    public init(to page: Int, of open: [Place]) {
+        self.page = max(0, page)
+        place = open.indices.contains(self.page) ? open[self.page] : nil
+    }
+
+    /// Where the card is now; gone, the one in its place.
+    public func page(in open: [Place]) -> Int {
+        guard let place else { return open.count }
+        return open.firstIndex(of: place) ?? max(0, min(page, open.count - 1))
+    }
+}
+
+extension ListDeck {
+    /// How many cards on the middle has to move before the next frame, as more would show than the `reach` cards made
+    /// at each side: a finger that takes the cards on before they rest. Nil: enough are made.
+    public static func onward(shift: Double, reach: Int) -> Int? {
+        abs(shift) > Double(reach) + 0.02 ? Int(shift.rounded()) : nil
+    }
+}
