@@ -18,7 +18,10 @@ import WxCore
         model = try AppModel(account: Account(server: "http://127.0.0.1:9", email: "ann@example.com", token: "none", userID: "me"))
     }
 
-    deinit { try? FileManager.default.removeItem(at: home) }
+    isolated deinit {
+        model.stopListening()
+        try? FileManager.default.removeItem(at: home)
+    }
 }
 
 @MainActor struct PresenceCapsuleTests {

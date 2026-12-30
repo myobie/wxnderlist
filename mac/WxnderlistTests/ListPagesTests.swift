@@ -91,6 +91,7 @@ import WxCore
 
         @MainActor func close() {
             window.close()
+            model.stopListening()
             for (key, was) in defaults { UserDefaults.standard.set(was, forKey: key) }
             Task { [model, home] in
                 while model.writing > 0 { try? await Task.sleep(for: .milliseconds(10)) }
