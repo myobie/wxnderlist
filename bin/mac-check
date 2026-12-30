@@ -1507,6 +1507,11 @@ def check_trash():
     expect([l.split()[-1] for l in r["trashed"][1:]] == ["Socks", "Pack"], f"open, Trip reads {r['trashed']}")
     r, _ = launch("trash-then-item", lambda cli: made(cli, "trashOpen:Milk; wait:500; show:Inbox; wait:300; select:Eggs; wait:500"))
     expect(r["detail_open"] and r["trashed"] == [], f"Eggs's pane still shows the Trash's Milk: {r['trashed']}")
+    # A list's chat and an item of the Trash take turns in the pane.
+    r, _ = launch("trash-after-chat", lambda cli: made(cli, "show:Home; wait:300; openChat; wait:500; trash:; wait:300; trashOpen:Milk; wait:500"))
+    expect(r["trashed"] and not r["chat_shown"], f"after the chat, Milk isn't shown: {r['trashed']}, the chat {r['chat_shown']}")
+    r, _ = launch("trash-then-chat", lambda cli: made(cli, "trashOpen:Milk; wait:500; show:Home; wait:300; openChat; wait:800"))
+    expect(r["detail_open"] and r["chat_shown"] and r["trashed"] == [], f"after the Trash, the chat isn't shown: {r['chat_shown']}, still {r['trashed']}")
     # Put back while it's open, its pane closes; it's in its list, and the Trash leaves the sidebar.
     r, _ = launch("trash-open-put-back", lambda cli: made(cli, "trashOpen:Milk; wait:500; trashPutBack:Milk; wait:1500"))
     expect(not r["detail_open"], f"put back, Milk's pane is still open: {r['trashed']}")
@@ -1517,6 +1522,11 @@ def check_trash():
     r, email = launch("trash-delete", lambda cli: made(cli, "answers:yes; trashDelete:Milk; wait:1500"))
     expect(sql(f"select count(*) from tasks t join users u on u.id = t.created_by_id where u.email = '{email}' and t.title = 'Milk'") == "0", f"Milk is still on the server: {r['trash']}")
     expect(r["trash"] == ["What you delete shows up here for 30 days, and you can put it back."], f"with nothing left the Trash shows {r['trash']}")
+    # Empty Trash, in the header, asks first: told no, everything's still there.
+    r, _ = launch("trash-empty-no", lambda cli: made(cli, "answers:no; trashEmpty; wait:1500"))
+    expect(r["trash"][1:] == ["Milk | 30 days left | put back | delete"], f"told not to, Empty Trash left {r['trash']}")
+    r, email = launch("trash-empty-yes", lambda cli: made(cli, "answers:yes; trashEmpty; wait:1500"))
+    expect(sql(f"select count(*) from tasks t join users u on u.id = t.created_by_id where u.email = '{email}' and t.title = 'Milk'") == "0" and len(r["trash"]) == 1, f"after Empty Trash: {r['trash']}")
 
 
 def state_trash_from_another_device():
