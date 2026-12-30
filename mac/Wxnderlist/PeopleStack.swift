@@ -6,6 +6,8 @@ import WxCore
 final class PeopleStack: NSStackView {
     private(set) var stack: AvatarStack
     var onClick: (() -> Void)?
+    /// The second click of a double-click (the first was a click).
+    var onDoubleClick: (() -> Void)?
     /// What the button does, for the tooltip and VoiceOver.
     var label = "" {
         didSet { toolTip = label; setAccessibilityLabel(label) }
@@ -25,7 +27,39 @@ final class PeopleStack: NSStackView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func clicked() { onClick?() }
+    isolated deinit { stopWatching() }
+
+    private var secondClick: Any?
+
+    /// A click counts at once. It can open the chat, and the people move aside for it, so the second click of a
+    /// double-click lands on something else: it's caught wherever it lands.
+    @objc func clicked() {
+        onClick?()
+        guard onDoubleClick != nil else { return }
+        stopWatching()
+        secondClick = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.takes(event) == true } ? nil : event
+        }
+        Deferred.after(NSEvent.doubleClickInterval, DispatchWorkItem { [weak self, watching = clicks + 1] in
+            if self?.clicks == watching { self?.stopWatching() }
+        })
+        clicks += 1
+    }
+    private var clicks = 0
+
+    /// The next click in the app after one here: whether it was the double-click's second.
+    func takes(_ click: NSEvent) -> Bool {
+        stopWatching()
+        guard click.clickCount == 2, click.window === window else { return false }
+        onDoubleClick?()
+        return true
+    }
+
+    private func stopWatching() {
+        secondClick.map(NSEvent.removeMonitor)
+        secondClick = nil
+    }
+
     override func accessibilityPerformPress() -> Bool { onClick?(); return onClick != nil }
 
     /// The same people, larger or smaller.

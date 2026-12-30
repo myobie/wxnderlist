@@ -167,8 +167,10 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// This list's chat is what you're looking at: open in the window in front, with nothing over it.
+    /// This list's chat is what you're looking at: open in the window in front, with nothing over it,
+    /// or in a window of its own that shows.
     @MainActor static func showsChat(_ listID: String) -> Bool {
+        if NSApp.windows.contains(where: { ($0.windowController as? ChatWindowController).map { $0.listID == listID && $0.isLookedAt } == true }) { return true }
         guard NSApp.isActive, let window = NSApp.keyWindow, window.attachedSheet == nil, let main = window.windowController as? MainWindowController else { return false }
         return main.model.pages.contains { $0.openChat == listID }
     }
@@ -194,7 +196,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         pending = done ? nil : tapped
         switch place {
         case .task(let id, let list): model.open(id, in: list)
-        case .chat(let list): model.open(chat: list)
+        case .chat(let list): if (NSApp.delegate as? AppDelegate)?.showChatWindow(listID: list) != true { model.open(chat: list) }
         case .list(let list): if model.selection != .list(list) { model.selection = .list(list) }
         case nil: break
         }

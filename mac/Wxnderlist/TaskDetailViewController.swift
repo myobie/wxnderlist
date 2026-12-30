@@ -316,7 +316,8 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         chat.translatesAutoresizingMaskIntoConstraints = false
         chat.isHidden = true
         chat.onClose = { [weak self] in
-            self?.model.chatOpen = false
+            // (A window of its own stays: Esc only leaves the box.)
+            if self?.fillsWindow == false { self?.model.chatOpen = false }
             self?.leaveToList()
         }
         card.addSubview(chat)

@@ -171,6 +171,81 @@ import Testing
         #expect(model.selection == .list(list) && model.openChat == list && detail.showsChat)
     }
 
+    /// As a to-do's details do: from below the rows, from beside them, and from a list beside it.
+    @Test func aClickOnEmptySpaceClosesIt() async throws {
+        _ = try await model.engine.createTask(listID: list, title: "Pack the tent")
+        model.chatOpen = true
+        await turn()
+        tasks.table.click(row: -1)
+        await turn()
+        #expect(!model.chatOpen && !model.showsDetail)
+        model.chatOpen = true
+        await turn()
+        tasks.view.layoutSubtreeIfNeeded()
+        let row = tasks.view.convert(tasks.table.rect(ofRow: 0), from: tasks.table)
+        tasks.clicked(at: NSPoint(x: max(2, row.minX - 8), y: row.midY))
+        await turn()
+        #expect(!model.chatOpen && !model.showsDetail)
+        model.toggleBeside(.list(home))
+        await turn()
+        let beside = try #require(model.beside.first)
+        beside.chatOpen = true
+        await turn()
+        tasks.table.click(row: -1)
+        await turn()
+        #expect(!beside.chatOpen && !beside.showsDetail)
+    }
+
+    /// A window of its own (a double-click on the people, or the list's menu): the same chat, for as long as the list has one.
+    @Test func itHasAWindowOfItsOwn() async throws {
+        let pack = try await model.engine.createTask(listID: list, title: "Pack the tent").id
+        try says("claude", "I added [Pack the tent](wx://task/\(pack)).")
+        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list), ownChat = own.detail.chat
+        defer { own.close(); Task { await own.model.stop() } }
+        var opened: [String] = []
+        own.openTask = { opened.append($0.id) }
+        await turn()
+        #expect(own.window?.title == "Weekend trip" && own.detail.showsChat && ownChat.titleLabel.stringValue == "Weekend trip")
+        #expect(!model.chatOpen && model.pages.count == 1)
+        // A linked to-do opens in the lists' window: the chat stays.
+        let row = try #require(ownChat.bubbles.first as? ChatMessageView)
+        #expect(row.text.onLink?(try #require(URL(string: "wx://task/\(pack)"))) == true)
+        #expect(opened == [pack] && own.model.openChat == list)
+        // So does Esc in its box.
+        ownChat.onClose?()
+        await turn()
+        #expect(own.model.openChat == list && own.detail.showsChat)
+        // What comes in shows there; one not in front of you isn't read.
+        try says("ben", "I can get the car", ago: 1)
+        await turn()
+        #expect(ownChat.bubbles.count == 2 && !own.isLookedAt)
+        #expect(try model.store.chatPane(list: list)?.firstUnread != nil)
+        // No chats any more: it has nothing to show.
+        try model.store.setMeta(Store.listChatKey, "off")
+        model.storeChanged()
+        own.model.storeChanged()
+        await turn()
+        #expect(own.model.openChat == nil)
+    }
+
+    /// The first click opens the chat at once, and the people move aside for it: the second counts wherever it lands.
+    @Test func aDoubleClickOnThePeopleIsOneWhereverTheSecondLands() async throws {
+        let people = tasks.people, window = try #require(controller.window)
+        func click(_ count: Int, in window: NSWindow) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1))
+        }
+        var doubles = 0
+        people.onDoubleClick = { doubles += 1 }
+        let was = people.convert(people.bounds, to: nil)
+        people.clicked()
+        await turn()
+        #expect(model.chatOpen && doubles == 0)
+        #expect(!people.convert(people.bounds, to: nil).intersects(was), "the people stayed under the pointer")
+        #expect(people.takes(try click(2, in: window)) && doubles == 1)
+        // A click somewhere else is that thing's own.
+        #expect(!people.takes(try click(1, in: window)) && doubles == 1)
+    }
+
     @Test func aLinkedToDoOpensAndBackReturnsToTheChat() async throws {
         let pack = try await model.engine.createTask(listID: list, title: "Pack the tent").id
         try says("claude", "I added [Pack the tent](wx://task/\(pack)).")
@@ -754,6 +829,33 @@ import Testing
     }
 
     // MARK: Reading
+
+    /// At its end it stays there as the window changes size and the box grows a line; scrolled up, it stays where it is.
+    @Test func itsEndStaysInView() async throws {
+        for i in 0..<40 { try says("ann", "Mine \(i): bread, eggs, tomatoes and whatever else is left from Saturday", ago: 8000 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        let window = try #require(controller.window), clip = chat.scroll.contentView
+        var hidden: CGFloat { chat.content.frame.height - clip.bounds.maxY }
+        #expect(abs(hidden) < 1)
+        for size in [NSSize(width: 1200, height: 560), NSSize(width: 1200, height: 900), NSSize(width: 900, height: 700), NSSize(width: 1200, height: 800)] {
+            window.setContentSize(size)
+            await turn()
+            #expect(abs(hidden) < 1, "\(size): \(hidden)")
+        }
+        let height = clip.bounds.height
+        chat.write("Bread\nEggs\nTomatoes")
+        await turn()
+        #expect(clip.bounds.height < height && abs(hidden) < 1, "a longer draft: \(hidden)")
+        clip.scroll(to: NSPoint(x: 0, y: 300))
+        chat.scroll.reflectScrolledClipView(clip)
+        window.setContentSize(NSSize(width: 1200, height: 560))
+        await turn()
+        #expect(clip.bounds.minY == 300)
+        chat.write("Bread")
+        await turn()
+        #expect(clip.bounds.minY == 300)
+    }
 
     @Test func itOpensAtTheFirstUnreadAndIsReadOnceLookedAt() async throws {
         for i in 0..<60 { try says("ann", "Mine \(i)", ago: 8000 - Double(i)) }

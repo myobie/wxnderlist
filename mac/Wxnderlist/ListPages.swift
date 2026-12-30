@@ -193,13 +193,16 @@ final class ListPagesViewController: NSViewController {
     private struct Shown: Equatable { var lists: [ObjectIdentifier], active: ObjectIdentifier, detail: Int? }
     private var shown: Shown?
 
+    /// Whether a mouse button is held, for tests (someone may be using this Mac while they run).
+    var mouseIsDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+
     /// The list now in use comes into view, with its open to-do.
     private func revealActive() {
         let now = Shown(lists: model.pages.map(ObjectIdentifier.init), active: ObjectIdentifier(model.activePage), detail: detailAfter)
         guard now != shown else { return }
         let was = shown
         // A click in a list that's partly past the edge: the row moves once the click is over, not under it.
-        if let was, was.lists == now.lists, was.detail == now.detail, NSEvent.pressedMouseButtons != 0 {
+        if let was, was.lists == now.lists, was.detail == now.detail, mouseIsDown() {
             return Deferred.after(0.05, DispatchWorkItem { [weak self] in self?.move() })
         }
         shown = now

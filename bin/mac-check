@@ -663,7 +663,7 @@ def check_list_menu():
     trip = lambda cli: "; ".join([cli("list", "add", "Trip"), cli("add", "Trip", "Tent"), "wait:2500", "show:Trip", "wait:600"])
     r, _ = launch("list-menu-trip", trip)
     expect(r["list_menu"] == group_items(LIST_CHOICES, "None") + ["Sort By", "Sort By>Shared Order ✓", "Sort By>Alphabetically", "Sort By>Newest First", "Sort By>Due Date", "Sort By>My Own Order",
-                                                                  "-", "Open in New Window", "-", "Rename…", "Duplicate", "Show History", "Share…", "-", "Copy Link", "Copy as Text", "Share as Text…",
+                                                                  "-", "Open in New Window", "Open Chat in New Window", "-", "Rename…", "Duplicate", "Show History", "Share…", "-", "Copy Link", "Copy as Text", "Share as Text…",
                                                                   "-", "Delete List…"], f"Trip's ⋯ menu: {r['list_menu']}")
     # A right-click on it in the sidebar is the same menu, without Group By and Sort By; with a folder, both can move it there.
     r, email = launch("list-menu-sidebar", lambda cli: "; ".join([cli("folder", "add", "Someday"), trip(cli), "sidebarMenu:Trip"]))

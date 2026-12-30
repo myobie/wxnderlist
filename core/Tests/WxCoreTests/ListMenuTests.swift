@@ -31,6 +31,9 @@ import Testing
                                                ["Copy Link", "Copy as Text", "Share as Text…"], ["Move to Folder", "Move to Shared Folder"], ["Delete List…"]])
         // A right-click on the list is the same, without the open view's Group By and Sort By.
         #expect(ListMenu.sidebarSections(mine, toFolder: true, toSharedFolder: true) == Array(all.dropFirst()))
+        // With a chat, that opens in a window of its own too.
+        #expect(ListMenu.macSections(mine, chat: true)[1].map(\.title) == ["Open in New Window", "Open Chat in New Window"])
+        #expect(ListMenu.sidebarSections(mine, chat: true).first == [.openInNewWindow, .openChatInNewWindow])
         // No folders: nowhere to move to.
         #expect(!ListMenu.macSections(mine).joined().contains(.moveToFolder) && !ListMenu.macSections(mine).joined().contains(.moveToSharedFolder))
         // The Inbox and smart lists: as on the iPhone.
