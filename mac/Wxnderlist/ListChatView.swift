@@ -172,6 +172,14 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         ])
         setAccessibilityElement(false)
         setAccessibilityRole(.group)
+        content.postsFrameChangedNotifications = true
+        scroll.contentView.postsFrameChangedNotifications = true
+        scroll.contentView.postsBoundsChangedNotifications = true
+        for (name, view) in [(NSView.frameDidChangeNotification, content), (NSView.frameDidChangeNotification, scroll.contentView), (NSView.boundsDidChangeNotification, scroll.contentView)] as [(Notification.Name, NSView)] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: view, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { name == NSView.frameDidChangeNotification ? self?.sizeChanged() : self?.scrolled() }
+            })
+        }
         // Your agents (what an empty chat offers, when one was last seen) come from the server; what's read waits until you look.
         for (name, object) in [(Agents.didChange, nil), (NSApplication.didBecomeActiveNotification, nil)] as [(Notification.Name, Any?)] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
@@ -196,7 +204,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         let palette = model.palette
         // (A new name on the list can be one a message names.)
         let themed = drawnTheme != palette.signature || self.pane?.names != pane.names
-        let atEnd = isAtEnd, sent = pane.messages.last.map { $0.isMine && $0.id != self.pane?.messages.last?.id } ?? false
+        let atEnd = showsEnd, sent = pane.messages.last.map { $0.isMine && $0.id != self.pane?.messages.last?.id } ?? false
         self.pane = pane
         drawn = true
         drawnTheme = palette.signature
@@ -492,6 +500,22 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         return scroll.contentView.bounds.maxY >= content.frame.height - 24
     }
 
+    /// It's at its end, or was before its size changed: it's kept there (`sizeChanged`). Scrolled up, it isn't.
+    private var showsEnd = true
+    /// The messages' height and the room for them when that was last looked at.
+    private var sizes: [CGFloat] = []
+
+    /// The window, the box or what's written changed size.
+    private func sizeChanged() {
+        sizes = [content.frame.height, scroll.contentView.frame.height]
+        scroll(to: showsEnd ? .greatestFiniteMagnitude : scroll.contentView.bounds.minY)
+    }
+
+    /// Scrolled. (A size that changes moves it too: that's not someone scrolling.)
+    private func scrolled() {
+        if sizes == [content.frame.height, scroll.contentView.frame.height] { showsEnd = isAtEnd }
+    }
+
     /// The first unread message at the top; all read, the newest at the end.
     private func openAt(_ unread: String?) {
         layoutSubtreeIfNeeded()
@@ -506,8 +530,12 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
     private func scroll(to y: CGFloat) {
         let limit = max(0, content.frame.height - scroll.contentView.bounds.height)
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), limit)))
-        scroll.reflectScrolledClipView(scroll.contentView)
+        let to = NSPoint(x: 0, y: min(max(0, y), limit))
+        if scroll.contentView.bounds.origin != to {
+            scroll.contentView.scroll(to: to)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        showsEnd = isAtEnd
     }
 
     // MARK: Read, heard, last seen

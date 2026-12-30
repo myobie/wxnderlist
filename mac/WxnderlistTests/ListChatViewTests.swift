@@ -830,6 +830,33 @@ import Testing
 
     // MARK: Reading
 
+    /// At its end it stays there as the window changes size and the box grows a line; scrolled up, it stays where it is.
+    @Test func itsEndStaysInView() async throws {
+        for i in 0..<40 { try says("ann", "Mine \(i): bread, eggs, tomatoes and whatever else is left from Saturday", ago: 8000 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        let window = try #require(controller.window), clip = chat.scroll.contentView
+        var hidden: CGFloat { chat.content.frame.height - clip.bounds.maxY }
+        #expect(abs(hidden) < 1)
+        for size in [NSSize(width: 1200, height: 560), NSSize(width: 1200, height: 900), NSSize(width: 900, height: 700), NSSize(width: 1200, height: 800)] {
+            window.setContentSize(size)
+            await turn()
+            #expect(abs(hidden) < 1, "\(size): \(hidden)")
+        }
+        let height = clip.bounds.height
+        chat.write("Bread\nEggs\nTomatoes")
+        await turn()
+        #expect(clip.bounds.height < height && abs(hidden) < 1, "a longer draft: \(hidden)")
+        clip.scroll(to: NSPoint(x: 0, y: 300))
+        chat.scroll.reflectScrolledClipView(clip)
+        window.setContentSize(NSSize(width: 1200, height: 560))
+        await turn()
+        #expect(clip.bounds.minY == 300)
+        chat.write("Bread")
+        await turn()
+        #expect(clip.bounds.minY == 300)
+    }
+
     @Test func itOpensAtTheFirstUnreadAndIsReadOnceLookedAt() async throws {
         for i in 0..<60 { try says("ann", "Mine \(i)", ago: 8000 - Double(i)) }
         let first = try says("ben", "New one", ago: 500)
