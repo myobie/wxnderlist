@@ -131,7 +131,8 @@ struct PaneTop: View {
 
 /// A 40 point place to tap around a button's icon.
 struct PaneButton: ViewModifier {
-    func body(content: Content) -> some View { content.frame(width: 40, height: 40).contentShape(Rectangle()) }
+    func body(content: Content) -> some View { content.frame(width: Self.size, height: Self.size).contentShape(Rectangle()) }
+    static let size: CGFloat = 40
 }
 
 /// The bell, filled while there's activity you haven't seen.

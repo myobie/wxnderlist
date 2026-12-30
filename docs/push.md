@@ -1,8 +1,8 @@
 # Push notifications
 
 Wxnderlist tells you about things that happen in shared lists: an invitation, a to-do
-assigned to you, a comment on a to-do of yours, an @mention, someone joining by
-your invite link. `Wx.Notify` decides who to tell after every write; this is how
+assigned to you, a comment on a to-do of yours, an @mention, an agent answering you in
+a list's chat, someone joining by your invite link. `Wx.Notify` decides who to tell after every write; this is how
 it reaches you.
 
 ## Push or email
@@ -41,7 +41,10 @@ In the apps, WxCore's `SocketTransport` holds the device (`registerPush`,
 A build signed without the push entitlement (`SIGN=local`) gets no token, and Settings
 says "Not available in this build". When Apple refuses a token for another reason it
 says "Couldn't turn on", with a button to try again (`PushSetting`).
-A tap on a push opens the to-do (or its list, if the to-do hasn't synced yet).
+A tap on a push opens the to-do (or its list, if the to-do hasn't synced yet). One about a
+list's chat has a `list_id` and no `task_id`, and opens the chat (`TappedNotification` in WxCore).
+While that chat is in front of you no banner shows, and reading it takes its pushes out of
+Notification Center.
 
 **Environment** comes from how the app was signed, not `#if DEBUG`: a
 development-signed build (Xcode, or `make ios-device` onto a phone, even a Release
@@ -56,7 +59,9 @@ a suffix such as `.dev`), else `APNS_TOPIC`.
 
 A title and body (the same words as the email, shorter), the to-do and list it's
 about (a tap opens the to-do), `thread-id` per list and a collapse id per to-do,
-so a busy to-do shows one notification. No badge: each app works out its own.
+so a busy to-do shows one notification. A message in a list's chat (`chat_mentioned`,
+`chat_answered`) has the list and no to-do; a list's chat shows one notification too.
+Only a mention and an agent's answer to you are told; other messages show in the app. No badge: each app works out its own.
 
 ## Setting it up
 

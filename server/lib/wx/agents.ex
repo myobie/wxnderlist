@@ -77,14 +77,7 @@ defmodule Wx.Agents do
   is only shown when it's made).
   """
   def json(%User{} = agent, server \\ nil) do
-    connector =
-      Repo.one(
-        from u in Wx.McpUrls.McpUrl,
-          where: u.user_id == ^agent.id and u.kind == "mcp" and is_nil(u.revoked_at),
-          order_by: [desc: u.id],
-          limit: 1,
-          select: %{created_at: u.created_at, last_used_at: u.last_used_at}
-      )
+    connector = latest_connector(agent)
 
     agent
     |> Wx.Api.Json.encode()
@@ -103,6 +96,21 @@ defmodule Wx.Agents do
   @doc "Where `wx` (or a token) has signed in as an agent, newest first. A token nobody has used yet isn't one."
   def sign_ins(%User{} = agent) do
     for %{last_used_at: at} = d when at != nil <- Wx.Security.devices(agent), do: %{d | name: if(d.name == "agent runner", do: "A token", else: d.name)}
+  end
+
+  @doc "Whether one of your agents is connected now, and when it was last heard from (nil: never)."
+  def seen(%User{kind: "agent"} = agent) do
+    %{online: Wx.Notify.online?(agent.id), last_seen_at: last_seen(agent, latest_connector(agent))}
+  end
+
+  defp latest_connector(agent) do
+    Repo.one(
+      from u in Wx.McpUrls.McpUrl,
+        where: u.user_id == ^agent.id and u.kind == "mcp" and is_nil(u.revoked_at),
+        order_by: [desc: u.id],
+        limit: 1,
+        select: %{created_at: u.created_at, last_used_at: u.last_used_at}
+    )
   end
 
   # The last time anything signed in as it was heard from: `wx` (connecting or disconnecting), or a

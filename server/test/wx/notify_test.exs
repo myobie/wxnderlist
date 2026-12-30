@@ -3,6 +3,7 @@ defmodule Wx.NotifyTest do
 
   use Oban.Testing, repo: Wx.Repo
   import Swoosh.TestAssertions
+  import Wx.SelfHostedHelpers, only: [setting: 2]
   import Wx.SyncHelpers
   alias Wx.Api.Router
 
@@ -108,6 +109,83 @@ defmodule Wx.NotifyTest do
 
     kinds = for item <- Wx.Web.activity(bob), item.kind in [:commented, :mentioned], do: {item.kind, item.text}
     assert kinds == [{:mentioned, "@bob tent?"}, {:commented, "socks?"}]
+  end
+
+  describe "a list's chat" do
+    setup do
+      setting(:list_chat, true)
+      [ann, bob, cat] = Enum.map(~w(ann bob cat), &user!/1)
+      list = list!(ann, "Weekend trip")
+      share!(ann, list, bob)
+      share!(ann, list, cat)
+      {:ok, %{agent: claude}} = Wx.Agents.create(ann, "Claude")
+      {:ok, _} = Router.call("POST", "list_memberships", %{"id" => Wx.UUIDv7.generate(), "list_id" => list.id, "agent_id" => claude.id, "role" => "editor"}, ann)
+      {:ok, ann: ann, bob: bob, cat: cat, list: list, claude: claude}
+    end
+
+    defp say!(user, list, text, more \\ %{}) do
+      {:ok, %{object: m}} = Router.call("POST", "messages", Map.merge(%{"id" => Wx.UUIDv7.generate(), "list_id" => list.id, "text" => text}, more), user)
+      m
+    end
+
+    test "emails whoever a message mentions, and nobody about the others", c do
+      say!(c.ann, c.list, "The tent is packed")
+      perform_emails()
+      refute_email_sent()
+
+      task = task!(c.ann, c.list, "Book the hut")
+      say!(c.ann, c.list, "@bob can you do wx://task/#{task.id}?")
+      perform_emails()
+
+      assert_email_sent(fn email ->
+        assert email.subject == "ann mentioned you in “Weekend trip”"
+        assert email.to == [{"bob", c.bob.email}]
+        assert email.text_body =~ "ann: @bob can you do Book the hut?"
+        assert email.text_body =~ "/app/lists/#{c.list.id}?chat=1"
+      end)
+
+      refute_email_sent()
+    end
+
+    test "emails whoever asked an agent when it answers, once", c do
+      {:ok, _} = Router.call("PUT", "agents/#{c.claude.id}", %{"pickup_from" => "anyone"}, c.ann)
+      early = say!(c.cat, c.list, "@Claude what's the weather?")
+      say!(c.claude, c.list, "Sunny", %{"answers_id" => early.id})
+      perform_emails()
+      assert_email_sent(subject: "Claude answered in “Weekend trip”", to: [{"cat", c.cat.email}])
+
+      # Two questions, one answer to one of them.
+      mine = say!(c.ann, c.list, "@Claude plan the snacks")
+      say!(c.bob, c.list, "@Claude and the drinks")
+      say!(c.claude, c.list, "Bread and cheese", %{"answers_id" => mine.id})
+      perform_emails()
+      assert_email_sent(subject: "Claude answered in “Weekend trip”", to: [{"ann", c.ann.email}])
+      refute_email_sent()
+
+      # One that names no message answers what's still open; what comes after it is no answer.
+      say!(c.claude, c.list, "Water")
+      say!(c.claude, c.list, "And juice")
+      perform_emails()
+      assert_email_sent(subject: "Claude answered in “Weekend trip”", to: [{"bob", c.bob.email}])
+      refute_email_sent()
+
+      # Answering by name is one email, not two.
+      again = say!(c.ann, c.list, "@Claude more?")
+      say!(c.claude, c.list, "@ann no", %{"answers_id" => again.id})
+      perform_emails()
+      assert_email_sent(subject: "Claude mentioned you in “Weekend trip”")
+      refute_email_sent()
+    end
+
+    test "says nothing about a message deleted before it's sent, or to someone who left", c do
+      m = say!(c.ann, c.list, "@bob oops")
+      {:ok, _} = Router.call("DELETE", "messages/#{m.id}", %{"revision" => m.revision}, c.ann)
+      say!(c.ann, c.list, "@cat bye")
+      member = Wx.Repo.get_by!(Wx.ListMembership, list_id: c.list.id, user_id: c.cat.id)
+      {:ok, _} = Router.call("DELETE", "list_memberships/#{member.id}", %{"revision" => member.revision}, c.ann)
+      perform_emails()
+      refute_email_sent()
+    end
   end
 
   test "nobody is emailed about their own actions, or while connected" do

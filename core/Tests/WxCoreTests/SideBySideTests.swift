@@ -2,7 +2,7 @@ import Testing
 @testable import WxCore
 
 struct SideBySideTests {
-    private let todo: (String) -> Bool = { $0.hasPrefix("todo") }
+    private let beside: (String) -> Bool = { $0.hasPrefix("todo") || $0 == "chat" }
 
     @Test func onlyAnOpenFoldingPhoneWiderThanTallShowsHalves() {
         #expect(SideBySide.shows(width: 951, tall: true))
@@ -21,24 +21,26 @@ struct SideBySideTests {
     }
 
     @Test func theToDosAreOnTheRight() {
-        #expect(SideBySide.split(["list", "todo a", "todo b"], isTodo: todo) == (["list"], ["todo a", "todo b"]))
-        #expect(SideBySide.split(["list"], isTodo: todo) == (["list"], []))
-        #expect(SideBySide.split(["todo a"], isTodo: todo) == ([], ["todo a"]))
-        #expect(SideBySide.split([String](), isTodo: todo) == ([], []))
+        #expect(SideBySide.split(["list", "todo a", "todo b"], isBeside: beside) == (["list"], ["todo a", "todo b"]))
+        #expect(SideBySide.split(["list"], isBeside: beside) == (["list"], []))
+        #expect(SideBySide.split(["todo a"], isBeside: beside) == ([], ["todo a"]))
+        #expect(SideBySide.split([String](), isBeside: beside) == ([], []))
+        // A to-do opened from a message is over the chat: Back returns to it.
+        #expect(SideBySide.split(["list", "chat", "todo a"], isBeside: beside) == (["list"], ["chat", "todo a"]))
     }
 
     @Test func goingSomewhereOnTheLeftClosesTheToDo() {
         let path = ["list", "todo a"]
-        #expect(SideBySide.leftWent(to: [], from: path, isTodo: todo) == [])
-        #expect(SideBySide.leftWent(to: ["other"], from: path, isTodo: todo) == ["other"])
+        #expect(SideBySide.leftWent(to: [], from: path, isBeside: beside) == [])
+        #expect(SideBySide.leftWent(to: ["other"], from: path, isBeside: beside) == ["other"])
         // The same place again isn't going anywhere.
-        #expect(SideBySide.leftWent(to: ["list"], from: path, isTodo: todo) == path)
+        #expect(SideBySide.leftWent(to: ["list"], from: path, isBeside: beside) == path)
     }
 
     @Test func aLinkedToDoOpensOverTheOneOnTheRight() {
         let path = ["list", "todo a"]
-        #expect(SideBySide.rightWent(to: ["todo b"], from: path, isTodo: todo) == ["list", "todo a", "todo b"])
-        #expect(SideBySide.rightWent(to: [], from: ["list", "todo a", "todo b"], isTodo: todo) == path)
+        #expect(SideBySide.rightWent(to: ["todo b"], from: path, isBeside: beside) == ["list", "todo a", "todo b"])
+        #expect(SideBySide.rightWent(to: [], from: ["list", "todo a", "todo b"], isBeside: beside) == path)
     }
 
     /// The iPad's panes: the to-do stays narrow, and in every iPad's window the list has the most room.

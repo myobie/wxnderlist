@@ -46,15 +46,13 @@ class MessageField: NSTextField {
     /// Puts a to-do in place of what was typed to find it.
     func put(_ taskID: String, title: String, at typing: Mention.Typing) {
         follow()
-        show(linked.put(taskID, title: title, at: typing.start..<(typing.start + 1 + typing.query.count)))
+        show(linked.put(taskID, title: title, at: typing))
     }
 
     /// Puts "@Name " in place of what was typed to find it.
     func write(_ name: String, at typing: Mention.Typing) {
         follow()
-        let done = Mention.write(name, in: linked.text, at: typing)
-        linked.edit(to: done.text, caret: done.caret)
-        show(done.caret)
+        show(linked.write(name, at: typing))
     }
 
     func draw(_ palette: Palette, size: CGFloat = 14) {

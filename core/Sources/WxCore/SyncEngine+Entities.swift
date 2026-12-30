@@ -206,8 +206,9 @@ extension SyncEngine {
         let settings = (row as? SettingRecord).map { [$0.key: $0.value] } ?? [:]
         // Nobody chose it: nothing to tell.
         if settings["languages"] != nil { languagesRefused = true; return }
-        let unsent = (row as? MessageRecord).flatMap { $0.revision == 0 ? $0 : nil }
-        refusalHandler?(Refusal(type: R.entityType, settings: settings, reason: Refusal.reason(error), status: error.status, unsent: unsent))
+        let message = row as? MessageRecord, isNew = message?.revision == 0
+        refusalHandler?(Refusal(type: R.entityType, settings: settings, reason: Refusal.reason(error), status: error.status,
+                                unsent: isNew ? message : nil, unsaved: isNew ? nil : message))
     }
 
     /// Writes the synced `time_zone` setting when it isn't `zone` (the

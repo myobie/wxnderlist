@@ -83,7 +83,7 @@ enum Automation {
 
     /// Steps that write on the engine themselves, not through the app's own edits (which ask for a sync).
     static let engineSteps: Set = ["new-list", "new-folder", "add-to", "add-numbered", "complete", "add-link", "star", "write", "page",
-                                   "subtask", "comment", "attach", "remind", "invite", "unblock", "accept", "move", "widget-complete",
+                                   "subtask", "comment", "message", "attach", "remind", "invite", "unblock", "accept", "move", "widget-complete",
                                    "make-agent", "add-agent", "assign"]
 
     static func run(_ session: Session, _ script: Script) async {
@@ -209,6 +209,28 @@ enum Automation {
                 if let t = task(named: target, session) { _ = try? await engine.addSubtask(to: t.id, title: value, completed: false) }
             case "comment":
                 if let t = task(named: target, session) { _ = try? await engine.addComment(to: t.id, text: value) }
+            case "message":
+                // In a list's chat ("message:Trip=Bring socks").
+                if let l = list(named: target, session) { _ = try? await engine.addMessage(toList: l.id, text: value) } else { problems.append("\(step): no such list") }
+            case "send-message":
+                // Typed in the chat's box and sent with Send; one that can't be sent goes back there.
+                if let l = list(named: target, session) { session.chat.setDraft(LinkedText(markdown: value), l.id); session.sendDraft(l.id) }
+            case "write-in":
+                // The keyboard in the open chat's box, or a list's add field, with this typed ("write-in:chat=Hi", "write-in:add=@Ben").
+                session.chat.typing = ChatSession.Typing(inChat: target == "chat", words: value)
+            case "tap-message":
+                // A tap on the chat's message with this text: who wrote it, and when.
+                if let l = list(named: target, session), let m = ((try? session.store.messages(inList: l.id)) ?? []).first(where: { $0.text == value }) { session.chat.pointed = m.id }
+                else { problems.append("\(step): no such message") }
+            case "edit-message":
+                // Edit on a message of mine with this text, as from its menu; "save-message:Trip" is the box's Save.
+                if let l = list(named: target, session), let pane = (try? session.store.chatPane(list: l.id)) ?? nil,
+                   let m = pane.messages.first(where: { $0.text == value && $0.isMine }) { session.chat.changeWriting(l.id) { $0.start(m) } }
+                else { problems.append("\(step): no such message of mine") }
+            case "hide-keyboard":
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            case "save-message":
+                if let l = list(named: target, session), session.chat.writing(l.id).edit != nil { session.sendDraft(l.id) } else { problems.append("\(step): nothing is being changed") }
             case "attach":
                 // A small text file attached to a to-do ("attach:Pack=notes.txt"): its bytes go to storage
                 // through the signed upload URL, as a picked file's do.
@@ -641,6 +663,13 @@ enum Automation {
         endHold()
     }
 
+    /// The open chat's messages and what its agents are doing, as they're drawn.
+    static func chatLines(_ session: Session) -> [String] {
+        guard let id = session.path.lazy.compactMap({ if case .chat(let id) = $0 { id } else { nil } }).first,
+              let pane = (try? session.store.chatPane(list: id)) ?? nil else { return [] }
+        return pane.messages.map { "\($0.author): \(CommentText.plain($0.text))" } + pane.statuses.map { "\($0.agent.name) – \($0.text)" }
+    }
+
     /// Opens a screen by name (WX_ROUTE at the end, or a `route:` action mid-script).
     static func open(route: String?, _ session: Session) async {
         // Setting what's already showing is no change (re-setting would re-present it).
@@ -665,6 +694,9 @@ enum Automation {
             if parts[0] == "all-lists", !session.deck.onAll { session.moveDeck(to: openListsMost) }
         case let r? where r.hasPrefix("task:"):
             if let t = task(named: String(r.dropFirst(5)), session) { go([.list(t.listID), .task(t.id)]) }
+        case let r? where r.hasPrefix("chat:"):
+            // A list's chat, by the list's title.
+            if let l = list(named: String(r.dropFirst(5)), session) { go([.list(l.id), .chat(l.id)]) }
         case let r? where r.hasPrefix("history:"):
             // A to-do's History (its ⋯ menu's History…), by title.
             if let t = task(named: String(r.dropFirst(8)), session) {
@@ -761,7 +793,7 @@ enum Automation {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) { scene.windows.forEach(walk) }
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("automation-drawn.json")
         let scale = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.scale }.first ?? 3
-        try? JSONEncoder().encode(JSONValue.object(["search_fields": .array(fields), "page_fonts": .array(pageFonts), "scale": .number(Double(scale))])).write(to: url, options: .atomic)
+        try? JSONEncoder().encode(JSONValue.object(["search_fields": .array(fields), "page_fonts": .array(pageFonts), "layout": DetailMeasure.report, "scale": .number(Double(scale))])).write(to: url, options: .atomic)
     }
 
     /// Writes what the app knows to Documents/automation-report.json, for checks
@@ -867,6 +899,15 @@ enum Automation {
             }()),
             "focus_add": .bool(session.focusAdd),
             "open_task": .string({ if case .task(let id)? = session.path.last { return session.task(id)?.title ?? "" }; return "" }()),
+            // The chat that's open: its list, its lines as drawn, and what's in the box ("" and none when it's closed);
+            // and what the open list shows of its closed one.
+            "open_chat": .string(session.path.lazy.compactMap { if case .chat(let id) = $0 { session.list(id)?.displayName } else { nil } }.first ?? ""),
+            "chat_lines": .array(chatLines(session).map(JSONValue.string)),
+            "chat_box": .string(session.path.lazy.compactMap { if case .chat(let id) = $0 { session.chat.draft(id).markdown } else { nil } }.first ?? ""),
+            "chat_glance": .string({
+                guard case .list(let id)? = session.path.first, session.path.count == 1, let glance = session.chat.glance(id, store: store, now: Date()) else { return "" }
+                return "\(session.userName(glance.userID)): \(glance.words ?? "") \(glance.unread)"
+            }()),
             "share_lists": .array(SharedInbox.lists().map { .string($0.title) }),
             "spotlight": .number(Double(SpotlightIndex.shared.update(store))),
             "widget": .array((WidgetSnapshot.load()?.items ?? []).map { .string($0.title) }),
