@@ -88,7 +88,7 @@ import WxCore
     func layout(_ pages: ListPagesViewController) -> [String] {
         pages.view.layoutSubtreeIfNeeded()
         return pages.pages.map { "\($0.titleLabel.stringValue) \($0.view.isHidden ? "hidden" : "\(NSStringFromRect($0.view.frame)) \($0.view.layer!.cornerRadius) \($0.titleLabel.frame.minX) \($0.shareButton.isHidden)")" }
-            + [pages.detailHost.isHidden ? "no details" : NSStringFromRect(pages.detailHost.frame)]
+            + [pages.openHost.map { NSStringFromRect($0.frame) } ?? "no details"]
     }
 
     @Test func listsOpenAsCardsAndTheLastOneFillsTheWindow() async throws {
@@ -154,24 +154,68 @@ import WxCore
         defer { f.close() }
         f.toggle("Home")
         #expect(f.told == [true])
-        #expect(f.pages.detailHost.isHidden)
+        #expect(f.pages.openHost == nil)
         try await f.select("Pack", in: "Trip")
-        var trip = try f.page("Trip").view.frame, home = try f.page("Home").view.frame, detail = f.pages.detailHost.frame
-        #expect(!f.pages.detailHost.isHidden && detail.minX == trip.maxX + 2 && home.minX == detail.maxX + 16)
-        #expect(try corners(f.page("Trip").view) == [16, 8] && corners(f.pages.detailHost) == [8, 16] && corners(f.page("Home").view) == [16, 16])
+        var trip = try f.page("Trip").view.frame, home = try f.page("Home").view.frame, detail = try #require(f.pages.openHost).frame
+        #expect(detail.minX == trip.maxX + 2 && home.minX == detail.maxX + 16)
+        #expect(try corners(f.page("Trip").view) == [16, 8] && corners(#require(f.pages.openHost)) == [8, 16] && corners(f.page("Home").view) == [16, 16])
         #expect(f.pages.activeDetail.titleField.stringValue == "Pack")
         // Another list's to-do: the first's isn't selected any more, and the page is beside that list.
         try await f.select("Dishes", in: "Home")
         #expect(f.model.selectedTaskIDs.isEmpty)
-        trip = try f.page("Trip").view.frame; home = try f.page("Home").view.frame; detail = f.pages.detailHost.frame
+        trip = try f.page("Trip").view.frame; home = try f.page("Home").view.frame; detail = try #require(f.pages.openHost).frame
         #expect(home.minX == trip.maxX + 16 && detail.minX == home.maxX + 2)
-        #expect(try corners(f.page("Trip").view) == [16, 16] && corners(f.pages.detailHost) == [8, 16] && corners(f.page("Home").view) == [16, 8])
+        #expect(try corners(f.page("Trip").view) == [16, 16] && corners(#require(f.pages.openHost)) == [8, 16] && corners(f.page("Home").view) == [16, 8])
         #expect(f.pages.activeDetail.titleField.stringValue == "Dishes")
-        #expect(f.pages.detailHost.subviews == [f.pages.activeDetail.view])
+        #expect(f.pages.openHost?.subviews == [f.pages.activeDetail.view])
         // With its list the first and only one, they're in the window's pane.
         f.toggle("Trip")
-        #expect(f.told == [true, false] && f.pages.detailHost.isHidden && !f.pages.detailInPages)
+        #expect(f.told == [true, false] && f.pages.openHost == nil && !f.pages.detailInPages)
         #expect(f.model.selectedTaskIDs == [f.ids["Dishes"]!])
+    }
+
+    /// Opened, closed, or opened in another list instead: an open to-do comes out of its own list's right edge and
+    /// goes back in there, as wide as it is all the way, and nothing overlaps.
+    @Test func detailsComeOutOfTheirListAndGoBackIn() async throws {
+        let f = try await Fixture(width: 1400)
+        Motion.watched = true
+        defer { Motion.watched = false; f.close() }
+        f.toggle("Home")
+        f.pages.place(at: 1)
+        func watch(_ step: String, opens: String?, closes: String?) throws {
+            var widths: [String: [CGFloat]] = [:]
+            for p in stride(from: 0.0, through: 0.95, by: 0.05) {
+                f.pages.place(at: p)
+                var last = 0.0
+                for name in ["Trip", "Home"] {
+                    let page = try f.page(name), host = f.pages.detailHost(of: page.model)
+                    #expect(page.view.frame.minX >= last + 16, "\(step) \(p): \(name) is over what's before it")
+                    last = page.view.frame.maxX
+                    guard !host.isHidden else { continue }
+                    #expect(host.frame.minX >= last && host.frame.minX <= last + 2, "\(step) \(p): \(name)'s to-do isn't at its edge")
+                    #expect(host.subviews.allSatisfy { $0.frame.width == host.full && $0.frame.maxX == host.bounds.maxX }, "\(step) \(p)")
+                    last = max(last, host.frame.maxX)
+                    widths[name, default: []].append(host.frame.width)
+                }
+                #expect(abs(last - (1400 - 16)) <= 1, "\(step) \(p): the row ends at \(last)")
+            }
+            #expect(Set(widths.keys) == Set([opens, closes].compactMap { $0 }), "\(step)")
+            if let opens { #expect(widths[opens] == widths[opens]?.sorted() && widths[opens]!.last! > 300, "\(step)") }
+            if let closes { #expect(widths[closes] == widths[closes]?.sorted(by: >) && widths[closes]!.first! > 300, "\(step)") }
+        }
+        func select(_ title: String?, in list: String) async throws {
+            // Where the move before this one ended.
+            f.pages.place(at: 1)
+            try await f.select(title, in: list)
+        }
+        try await select("Pack", in: "Trip")
+        try watch("the first", opens: "Trip", closes: nil)
+        try await select("Dishes", in: "Home")
+        #expect(f.pages.detailHost(of: f.model).picture != nil)
+        try watch("another list's instead", opens: "Home", closes: "Trip")
+        try await select(nil, in: "Home")
+        #expect(f.pages.openHost == nil)
+        try watch("none", opens: nil, closes: "Home")
     }
 
     /// The first closes: the next one goes on in the first's view as it was.
@@ -342,7 +386,7 @@ import WxCore
         }
         try await f.select("Milk", in: "Shop")
         f.pages.view.layoutSubtreeIfNeeded()
-        let shop = try f.page("Shop").view.frame, detail = f.pages.detailHost.frame
+        let shop = try f.page("Shop").view.frame, detail = try #require(f.pages.openHost).frame
         #expect(shop.minX >= 16 && detail.minX == shop.maxX + 2 && detail.maxX <= 640 - 16)
     }
 
