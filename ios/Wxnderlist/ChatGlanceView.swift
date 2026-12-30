@@ -91,7 +91,6 @@ struct ChatGlanceView: View {
         .padding(.horizontal, 6)
         .frame(height: 32)
         .background(Capsule().fill(swatch.bgRaised))
-        .overlay(Capsule().strokeBorder(swatch.borderBase, lineWidth: 0.5))
         .contentShape(Capsule())
     }
 }
