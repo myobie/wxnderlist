@@ -28,7 +28,6 @@ final class ChatGlancePill: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Self.height / 2
-        layer?.borderWidth = 0.5
         layer?.masksToBounds = true
         label.lineBreakMode = .byTruncatingTail
         label.maximumNumberOfLines = 1
@@ -73,8 +72,7 @@ final class ChatGlancePill: NSView {
             width.constant = 0
             return
         }
-        layer?.backgroundColor = palette.glass.cgColor
-        layer?.borderColor = palette.borderBase.cgColor
+        layer?.backgroundColor = palette.bgRaised.cgColor
         avatar.userID = glance.userID
         avatar.agentTaskID = listID
         avatar.agentStatus = glance.liveUntil == nil ? nil : .working

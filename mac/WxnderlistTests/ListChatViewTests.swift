@@ -663,6 +663,20 @@ import Testing
         #expect(pill.isHidden)
     }
 
+    /// The pill and the buttons beside a list's name: in the to-dos' colour, with no line round them.
+    @Test func whatsBesideTheNameIsFlat() async throws {
+        try says("ben", "Hello", ago: 1)
+        for mode in ["light", "dark"] {
+            try await model.engine.setSetting("appearance", mode)
+            model.storeChanged()
+            await turn()
+            let palette = model.palette, pill = tasks.glancePill
+            #expect(!pill.isHidden && palette.dark == (mode == "dark"))
+            #expect(pill.layer?.borderWidth == 0 && pill.layer?.shadowOpacity == 0 && pill.layer?.backgroundColor == palette.bgRaised.cgColor)
+            for button in [tasks.menuButton, tasks.shareButton] { #expect(button.border == .clear && button.glass == palette.bgRaised) }
+        }
+    }
+
     @Test func aMessageThatWasThereAlreadyDoesntOpen() async throws {
         model.selection = .list(home)
         await turn()
