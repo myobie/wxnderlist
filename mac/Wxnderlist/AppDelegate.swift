@@ -131,6 +131,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watchClose(controller)
     }
 
+    /// A list's chat as a window of its own (its menu, or a double-click on its people). One per list: an open one comes forward.
+    func openChatWindow(listID: String) {
+        guard let model, (try? model.store.hasChat(list: listID)) == true else { return }
+        // The chat moves there: it doesn't stay open beside its list too.
+        for controller in [mainWindow].compactMap({ $0 }) + otherWindows.compactMap({ $0 as? MainWindowController }) {
+            for page in controller.model.pages where page.openChat == listID { page.chatOpen = false }
+        }
+        guard !showChatWindow(listID: listID) else { return }
+        let controller = ChatWindowController(model: AppModel(windowOf: model), listID: listID)
+        controller.openTask = { [weak self] task in self?.show(list: task.listID, task: task.id, near: model) }
+        otherWindows.append(controller)
+        controller.showWindow(nil)
+        watchClose(controller)
+    }
+
+    /// The chat's own window, in front, if it's open.
+    func showChatWindow(listID: String) -> Bool {
+        guard let open = otherWindows.first(where: { ($0 as? ChatWindowController)?.listID == listID }) else { return false }
+        if open.window?.isMiniaturized == true { open.window?.deminiaturize(nil) }
+        open.showWindow(nil)
+        return true
+    }
+
     /// Shows a list, or a to-do in it, in the window `model` belongs to, in front (opened again if it
     /// was closed or in the Dock); when that window is gone, in the main one.
     func show(list: String, task: String?, near model: AppModel) {
@@ -146,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 guard let self, let controller else { return }
                 self.otherWindows.removeAll { $0 === controller }
-                let model = (controller as? MainWindowController)?.model ?? (controller as? DetailWindowController)?.model
+                let model = (controller as? MainWindowController)?.model ?? (controller as? DetailWindowController)?.model ?? (controller as? ChatWindowController)?.model
                 Task { await model?.stop() }
             }
         }

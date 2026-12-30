@@ -196,6 +196,50 @@ import Testing
         #expect(!beside.chatOpen && !beside.showsDetail)
     }
 
+    /// A window of its own (a double-click on the people, or the list's menu): the same chat, for as long as the list has one.
+    @Test func itHasAWindowOfItsOwn() async throws {
+        let pack = try await model.engine.createTask(listID: list, title: "Pack the tent").id
+        try says("claude", "I added [Pack the tent](wx://task/\(pack)).")
+        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list), ownChat = own.detail.chat
+        defer { own.close(); Task { await own.model.stop() } }
+        var opened: [String] = []
+        own.openTask = { opened.append($0.id) }
+        await turn()
+        #expect(own.window?.title == "Weekend trip" && own.detail.showsChat && ownChat.titleLabel.stringValue == "Weekend trip")
+        #expect(!model.chatOpen && model.pages.count == 1)
+        // A linked to-do opens in the lists' window: the chat stays.
+        let row = try #require(ownChat.bubbles.first as? ChatMessageView)
+        #expect(row.text.onLink?(try #require(URL(string: "wx://task/\(pack)"))) == true)
+        #expect(opened == [pack] && own.model.openChat == list)
+        // So does Esc in its box.
+        ownChat.onClose?()
+        await turn()
+        #expect(own.model.openChat == list && own.detail.showsChat)
+        // What comes in shows there; one not in front of you isn't read.
+        try says("ben", "I can get the car", ago: 1)
+        await turn()
+        #expect(ownChat.bubbles.count == 2 && !own.isLookedAt)
+        #expect(try model.store.chatPane(list: list)?.firstUnread != nil)
+        // No chats any more: it has nothing to show.
+        try model.store.setMeta(Store.listChatKey, "off")
+        model.storeChanged()
+        own.model.storeChanged()
+        await turn()
+        #expect(own.model.openChat == nil)
+    }
+
+    @Test func aDoubleClickOnThePeopleIsntAClick() {
+        let people = PeopleStack(TaskListViewController.headerStack)
+        var clicks = 0, doubles = 0
+        people.onClick = { clicks += 1 }
+        people.clicked(count: 2)
+        #expect(clicks == 1)
+        people.onDoubleClick = { doubles += 1 }
+        people.clicked(count: 1)
+        people.clicked(count: 2)
+        #expect(clicks == 2 && doubles == 1)
+    }
+
     @Test func aLinkedToDoOpensAndBackReturnsToTheChat() async throws {
         let pack = try await model.engine.createTask(listID: list, title: "Pack the tent").id
         try says("claude", "I added [Pack the tent](wx://task/\(pack)).")

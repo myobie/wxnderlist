@@ -6,6 +6,8 @@ import WxCore
 final class PeopleStack: NSStackView {
     private(set) var stack: AvatarStack
     var onClick: (() -> Void)?
+    /// The second click of a double-click, instead of a click.
+    var onDoubleClick: (() -> Void)?
     /// What the button does, for the tooltip and VoiceOver.
     var label = "" {
         didSet { toolTip = label; setAccessibilityLabel(label) }
@@ -25,7 +27,10 @@ final class PeopleStack: NSStackView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func clicked() { onClick?() }
+    @objc private func clicked() { clicked(count: NSApp.currentEvent.map { $0.type == .leftMouseUp ? $0.clickCount : 1 } ?? 1) }
+    func clicked(count: Int) {
+        if count == 2, let onDoubleClick { onDoubleClick() } else { onClick?() }
+    }
     override func accessibilityPerformPress() -> Bool { onClick?(); return onClick != nil }
 
     /// The same people, larger or smaller.

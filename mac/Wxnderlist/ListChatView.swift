@@ -22,6 +22,8 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     private let editingIcon = NSImageView(), editingLabel = NSTextField(labelWithString: "")
     let stopEditing = NSButton(title: "", target: nil, action: nil)
     let mentionList = MentionList()
+    /// Opens a to-do a message links to somewhere else (the chat's own window); nil: here, instead of the chat.
+    var openTask: ((TaskRecord) -> Void)?
     /// Esc in the box.
     var onClose: (() -> Void)?
 
@@ -182,7 +184,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
     isolated deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
-    private func redraw() {
+    func redraw() {
         guard !isHidden, let id = model.openChat, let pane = (try? model.store.chatPane(list: id)) ?? nil else { return }
         draw(pane)
     }
@@ -394,8 +396,11 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     /// A to-do opens here (Back comes back to the chat); anything else as in a comment.
     private func open(_ url: URL) -> Bool {
         guard TaskLinks.isTaskLink(url) else { return false }
-        if let id = TaskLink.id(from: url.absoluteString), model.openFromChat(id) { return true }
-        if let window = window?.windowController as? MainWindowController { TaskLinks.open(url, in: window) }
+        if let id = TaskLink.id(from: url.absoluteString) {
+            if let openTask, let task = model.task(id) { openTask(task); return true }
+            if openTask == nil, model.openFromChat(id) { return true }
+        }
+        if let window = window?.windowController as? MainWindowController ?? (NSApp.delegate as? AppDelegate)?.mainWindow { TaskLinks.open(url, in: window) }
         return true
     }
 

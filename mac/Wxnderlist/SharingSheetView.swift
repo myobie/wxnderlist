@@ -34,6 +34,8 @@ final class SharingWindowController: NSWindowController, NSWindowDelegate {
 
     /// The window showing the list (or, for a folder, one of its lists): the sheet belongs to it.
     static func parent(for target: ShareTarget, model: AppModel) -> NSWindow? {
+        // From a chat in a window of its own: there.
+        if let chat = NSApp.windows.first(where: { ($0.windowController as? ChatWindowController)?.model === model && $0.isVisible }) { return chat }
         let mains = NSApp.windows.compactMap { $0.windowController as? MainWindowController }.filter { $0.model === model && $0.window?.isVisible == true }
         let showing = mains.first { main in
             main.model.pages.contains { page in

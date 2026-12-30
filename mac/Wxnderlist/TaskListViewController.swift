@@ -395,6 +395,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         menuButton.setAccessibilityLabel(String(localized: "List options"))
         menuButton.setAccessibilityIdentifier("list-menu")
         people.onClick = { [weak self] in self?.peopleClicked() }
+        people.onDoubleClick = { [weak self] in self?.openChatInNewWindow() }
         glancePill.onClick = { [weak self] in self?.model.chatOpen = true }
         glancePill.onPoint = { [weak self] in self?.pointAtGlance($0) }
         addField.linkTitle = { [model] in model.store.linkTitle($0) }
@@ -736,6 +737,11 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if let selection = model.selection { model.closePage(selection) }
     }
 
+    /// Also a double-click on the people.
+    @objc func openChatInNewWindow() {
+        if let id = model.chatList { (NSApp.delegate as? AppDelegate)?.openChatWindow(listID: id) }
+    }
+
     @objc func openCurrentListInNewWindow() {
         guard let list = openList else { return }
         (NSApp.delegate as? AppDelegate)?.openWindow(showing: .list(list.id))
@@ -868,7 +874,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     func listMenuSections() -> [[NSMenuItem]] {
         guard let subject = listMenuSubject else { return [] }
         let list = openList
-        return ListMenu.macSections(subject, toFolder: list.map { sidebar?.canMoveToFolder($0) == true } ?? false,
+        return ListMenu.macSections(subject, chat: model.chatList != nil, toFolder: list.map { sidebar?.canMoveToFolder($0) == true } ?? false,
                                     toSharedFolder: list.map { sidebar?.canMoveToSharedFolder($0) == true } ?? false).map { section in section.map(menuItem) }
     }
 
@@ -876,6 +882,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let action: Selector? = switch item {
         case .groupBy, .sortBy, .moveToFolder, .moveToSharedFolder: nil
         case .openInNewWindow: #selector(openCurrentListInNewWindow)
+        case .openChatInNewWindow: #selector(openChatInNewWindow)
         case .rename: #selector(renameCurrentList)
         case .duplicate: #selector(duplicateCurrentList)
         case .showHistory: #selector(showCurrentListHistory)
