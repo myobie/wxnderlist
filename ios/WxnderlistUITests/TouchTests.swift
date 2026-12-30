@@ -3015,8 +3015,8 @@ final class TouchTests: XCTestCase {
     }
 
     /// With the keyboard up, every × sits as far above the keyboard as the list's add field does, and
-    /// on the middle line of the field beside it: adding a to-do, renaming the list, writing a
-    /// comment, the page, the to-do's title.
+    /// on the middle line of the field beside it: adding a to-do, renaming the list, writing the page,
+    /// the to-do's title. A comment's field sits there too, with no × beside it.
     /// (The keyboard's frame starts under its row of suggestions, 44 below what's drawn: the add
     /// field is 50 above it, 6 above the suggestions.)
     /// (WX_TOUCH_SHOTS: a folder for a picture of each.)
@@ -3050,8 +3050,17 @@ final class TouchTests: XCTestCase {
         var all = [("adding", add), ("renaming the list", gaps("renaming the list", element(app, "listTitleField"), doubleTap: true))]
         app.buttons["stamps"].firstMatch.tap()
         XCTAssert(app.buttons["Back to Errands"].firstMatch.waitForExistence(timeout: 10), "the to-do didn't open")
-        all += [("a comment", gaps("a comment", element(app, "comment-text"), beside: element(app, "comment-field"))),
-                ("the page", gaps("the page", element(app, "page-end"), beside: element(app, "page-bar"))),
+        // A comment's field has no × beside it: a tap above it puts the keyboard away.
+        element(app, "comment-text").tap()
+        XCTAssert(keyboard.waitForExistence(timeout: 5), "no keyboard for a comment")
+        waitForStill(keyboard)
+        shot("a-comment")
+        XCTAssertFalse(stop.exists, "a × beside a comment's field")
+        // Its Send is on its middle line (the field's own frame, for VoiceOver, is larger than the 48 drawn).
+        XCTAssertEqual(keyboard.frame.minY - (app.buttons["Send"].firstMatch.frame.midY + 24), addGap, accuracy: 0.5, "writing a comment, its field isn't as far above the keyboard as the add field")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+        XCTAssert(keyboard.waitForNonExistence(timeout: 5), "a tap above a comment didn't put the keyboard away")
+        all += [("the page", gaps("the page", element(app, "page-end"), beside: element(app, "page-bar"))),
                 ("the title", gaps("the title", element(app, "detail-title")))]
         for (what, g) in all {
             XCTAssertEqual(g.x, addGap, accuracy: 0.5, "writing \(what), the × is \(g.x) above the keyboard; the add field \(addGap)")
