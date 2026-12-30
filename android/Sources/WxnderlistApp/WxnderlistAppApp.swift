@@ -95,6 +95,13 @@ let logger: Logger = Logger(subsystem: "wxnderlist.app", category: "WxnderlistAp
         Task { @MainActor in await TodayWidget.complete(taskID) }
     }
 
+    /// A reminder's notification was snoozed (ReminderAlarms.kt); its buttons.
+    /* SKIP @bridge */public func snooze(_ reminderID: String, _ choice: String) {
+        guard let snooze = Snooze(rawValue: choice) else { return }
+        Task { @MainActor in await Reminders.snooze(reminderID, snooze) }
+    }
+    /* SKIP @bridge */public func snoozes() -> String { Reminders.snoozes }
+
     /* SKIP @bridge */public func onLowMemory() {
         logger.debug("onLowMemory")
     }

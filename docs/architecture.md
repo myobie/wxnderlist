@@ -343,6 +343,7 @@ Each person sets their own. Lives under the user, so nobody else's devices recei
 | `user_id` | Parent. |
 | `task_id` | The to-do it's for. Unique with `user_id`. |
 | `remind_at` | timestamptz. Oban job scheduled for this time. |
+| `snoozed_until` | timestamptz, null when not snoozed. It rings at the later of the two. A new time clears it, and a repeat's next to-do doesn't get it. |
 
 Someone who has left the to-do's list isn't reminded, and their reminder no longer follows its due date.
 

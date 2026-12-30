@@ -26,6 +26,58 @@ defmodule Wx.RemindersTest do
     assert {:delivered, _} = Reminders.deliver(r.id, DateTime.to_iso8601(moved.remind_at))
   end
 
+  test "a snoozed reminder rings again then; its own time stays, and a new one ends the snooze" do
+    ann = user!("ann")
+    task = task!(ann, list!(ann, "Chores"), "Water plants", %{"due_date" => "2026-11-30", "recurrence_type" => "week"})
+    r = remind!(ann, task, relative(0, "09:00"))
+    until = DateTime.utc_now() |> DateTime.add(600) |> DateTime.truncate(:second)
+    snooze = fn r -> {:ok, %{value: r}} = UserItems.update(ann, :reminder, r.id, %{"revision" => r.revision, "snoozed_until" => DateTime.to_iso8601(until)}); r end
+
+    snoozed = snooze.(r)
+    assert snoozed.remind_at == r.remind_at and snoozed.mode == "relative" and snoozed.day_offset == 0
+    assert Wx.Api.Json.encode(snoozed).snoozed_until == DateTime.to_iso8601(snoozed.snoozed_until)
+    assert_enqueued(worker: Reminders.Job, args: %{reminder_id: r.id, revision: snoozed.revision}, scheduled_at: until)
+    # The job for its own time is an old one now; the snooze's delivers.
+    assert Reminders.deliver(r.id, DateTime.to_iso8601(r.remind_at), r.revision) == :skipped
+    assert {:delivered, _} = Reminders.deliver(r.id, DateTime.to_iso8601(snoozed.snoozed_until), snoozed.revision)
+
+    # An app that doesn't know about snoozing sets another time: that's when it rings.
+    earlier = DateTime.to_iso8601(DateTime.add(until, -300))
+    {:ok, %{value: moved}} = UserItems.update(ann, :reminder, r.id, %{"revision" => snoozed.revision, "remind_at" => earlier})
+    assert moved.snoozed_until == nil
+    assert_enqueued(worker: Reminders.Job, args: %{reminder_id: r.id, revision: moved.revision}, scheduled_at: DateTime.add(until, -300))
+  end
+
+  test "a snooze isn't carried to a repeat's next to-do" do
+    ann = user!("ann")
+    task = task!(ann, list!(ann, "Chores"), "Water plants", %{"due_date" => "2027-11-29", "recurrence_type" => "week"})
+    r = remind!(ann, task, relative(0, "09:00"))
+    {:ok, _} = UserItems.update(ann, :reminder, r.id, %{"revision" => r.revision, "snoozed_until" => "2027-11-29T10:12:00Z"})
+    {:ok, _} = Tasks.update(ann, task.id, %{"revision" => reload(task).revision, "completed" => true})
+    next = Repo.get_by!(Wx.Reminder, task_id: reload(task).next_occurrence_id)
+    assert next.snoozed_until == nil and next.mode == "relative"
+    assert next.remind_at == ~U[2027-12-06 08:00:00.000000Z]
+  end
+
+  test "due later while snoozed, it rings from the new date" do
+    ann = user!("ann")
+    task = task!(ann, list!(ann, "Chores"), "Water plants", %{"due_date" => "2027-11-29"})
+    r = remind!(ann, task, relative(0, "09:00"))
+    {:ok, _} = UserItems.update(ann, :reminder, r.id, %{"revision" => r.revision, "snoozed_until" => "2027-11-29T10:12:00Z"})
+    update_task!(ann, task, %{"due_date" => "2027-12-01"})
+    assert Wx.ReminderRule.rings_at(Repo.get!(Wx.Reminder, r.id)) == ~U[2027-12-01 08:00:00.000000Z]
+  end
+
+  test "the editor says it's snoozed, until it isn't" do
+    r = %Wx.Reminder{remind_at: ~U[2026-12-17 14:00:00Z]}
+    note = &Wx.When.snooze_note(%{r | snoozed_until: &1}, "Europe/Berlin", &2)
+    now = ~U[2026-12-17 14:01:00Z]
+    assert note.(nil, now) == nil
+    assert note.(~U[2026-12-17 14:11:00Z], now) == "Snoozed until 15:11"
+    assert note.(~U[2026-12-17 14:11:00Z], ~U[2026-12-17 14:11:00Z]) == nil
+    assert note.(~U[2026-12-18 08:00:00Z], now) == "Snoozed until Fri, Dec 18 at 09:00"
+  end
+
   test "a completed to-do's reminder isn't sent; reopened before it's due, it is" do
     ann = user!("ann")
     task = task!(ann, list!(ann, "Groceries"), "Milk")

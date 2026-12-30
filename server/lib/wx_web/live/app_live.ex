@@ -4809,6 +4809,7 @@ defmodule WxWeb.AppLive do
         offsets: offsets,
         fixed_day: Date.to_iso8601(fixed_day),
         zone_note: r && zone_note(r, zone),
+        snooze_note: r && Wx.When.snooze_note(r, zone),
         anything: task.due_date || task.recurrence_type || r
       )
 
@@ -4867,6 +4868,7 @@ defmodule WxWeb.AppLive do
               <input type="time" id="when-clock-input" name="time" value={@time} required aria-label="Reminder time" />
             </form>
           </div>
+          <p :if={@snooze_note} class="wx-when-note"><.when_icon name="bell" />{@snooze_note}</p>
           <p :if={@zone_note} class="wx-when-note"><.when_icon name="globe" />{@zone_note}</p>
           <p :if={@problem} class="wx-when-problem" role="alert">{@problem}</p>
         </div>
@@ -5019,7 +5021,7 @@ defmodule WxWeb.AppLive do
   def when_label(%{task: task, reminder: reminder}, today, zone) do
     day = task.due_date && due_label(task.due_date, today)
 
-    case reminder && when_local(reminder, zone) do
+    case reminder && when_local(%{reminder | remind_at: Wx.ReminderRule.rings_at(reminder)}, zone) do
       nil -> day
       {d, t} when d == task.due_date -> "#{day} #{Calendar.strftime(t, "%H:%M")}"
       {d, t} when is_nil(day) -> "#{due_label(d, today)} #{Calendar.strftime(t, "%H:%M")}"

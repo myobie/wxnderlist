@@ -225,9 +225,11 @@ struct DuePlanView: View {
                             .id(Self.pickerID)
                     }
                     let zone = reminder.flatMap { When.zoneNote($0, here: .current) }
+                    let snoozed = reminder.flatMap { When.snoozeNote($0, due: due) }
                     let words = problem ?? (notificationsDenied ? "Notifications are off for Wxnderlist, so this reminder won't alert you." : nil)
-                    if zone != nil || words != nil {
+                    if zone != nil || snoozed != nil || words != nil {
                         VStack(alignment: .leading, spacing: 4) {
+                            if let snoozed { Label(snoozed, icon: "bell").font(.footnote).foregroundStyle(swatch.fgSecondary) }
                             if let zone { Label(zone, icon: "globe").font(.footnote).foregroundStyle(swatch.fgSecondary) }
                             if let words { Text(words).font(.footnote).foregroundStyle(problem != nil ? swatch.fgDanger : swatch.fgSecondary) }
                             if problem == nil, notificationsDenied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {

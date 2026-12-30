@@ -1,7 +1,7 @@
 defmodule Wx.Reminders do
   @moduledoc """
   Reminder delivery. Each write of a reminder schedules an Oban job at
-  `remind_at` for the revision that write leaves. A later write (a new time,
+  `remind_at` (or when it's snoozed until, `Wx.ReminderRule.rings_at/1`) for the revision that write leaves. A later write (a new time,
   or the same time again after another) schedules its own; an older job sees
   the reminder has moved on and does nothing, so moving A → B → A fires once.
   Delivery: a `"reminder"` event on the user's socket, and an email when none
@@ -17,8 +17,10 @@ defmodule Wx.Reminders do
 
   @doc "Schedules delivery for a reminder at `revision` (inside the caller's transaction)."
   def schedule(%Reminder{} = reminder, revision) do
-    %{reminder_id: reminder.id, remind_at: DateTime.to_iso8601(reminder.remind_at), revision: revision}
-    |> __MODULE__.Job.new(scheduled_at: reminder.remind_at)
+    at = ReminderRule.rings_at(reminder)
+
+    %{reminder_id: reminder.id, remind_at: DateTime.to_iso8601(at), revision: revision}
+    |> __MODULE__.Job.new(scheduled_at: at)
     |> Oban.insert!()
   end
 
@@ -52,7 +54,7 @@ defmodule Wx.Reminders do
           # Every change bumps the revision, and a job only delivers its own revision: so each one
           # still to come is scheduled again, even when its time stays (the due date removed).
           row = Repo.get!(Reminder, r.id)
-          if DateTime.compare(row.remind_at, DateTime.utc_now()) == :gt, do: schedule(row, r.revision + 1)
+          if DateTime.compare(ReminderRule.rings_at(row), DateTime.utc_now()) == :gt, do: schedule(row, r.revision + 1)
 
           [r]
       end
@@ -63,7 +65,7 @@ defmodule Wx.Reminders do
   @doc "Delivers a reminder if it's still current (the job's revision), live, not done, and readable."
   def deliver(reminder_id, remind_at, revision \\ nil) do
     with %Reminder{deleted_at: nil} = reminder <- Repo.get(Reminder, reminder_id),
-         true <- DateTime.to_iso8601(reminder.remind_at) == remind_at,
+         true <- DateTime.to_iso8601(ReminderRule.rings_at(reminder)) == remind_at,
          # Jobs from before revisions were recorded match on the time alone.
          true <- is_nil(revision) or reminder.revision == revision,
          # A completed to-do needs no reminder (as the apps' own, and the email).

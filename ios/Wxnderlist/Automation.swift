@@ -224,8 +224,16 @@ enum Automation {
                 }
             case "remind":
                 if let t = task(named: target, session) {
-                    let at = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
+                    // In so many seconds ("Milk=20"), else an hour.
+                    let at = ISO8601DateFormatter().string(from: Date().addingTimeInterval(Double(value) ?? 3600))
                     try? await engine.setReminder(task: t.id, at: at)
+                }
+            case "allow-notifications":
+                Notifications.requestPermission()
+            case "snooze":
+                // As its notification's button ("Milk=snooze-1-hour").
+                if let t = task(named: target, session), let r = (try? store.reminder(forTask: t.id)) ?? nil, let snooze = Snooze(rawValue: value) {
+                    await Notifications.shared.snooze(r.id, snooze)
                 }
             case "invite":
                 // Invite People's Invite with this address in To: (what it would say goes in the report).

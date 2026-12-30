@@ -268,6 +268,20 @@ public enum When {
         return "\(city(set)) time · \(f.string(from: at)) in \(city(here))"
     }
 
+    /// "Snoozed until 10:12", with the day when that isn't today; nil when it isn't snoozed (any more).
+    public static func snoozeNote(_ r: ReminderRecord, due: String?, here: TimeZone = .current, now: Date = Date()) -> String? {
+        guard let until = r.snoozedUntil.flatMap(ReminderRule.parseInstant), until > now,
+              let own = ReminderRule.ownDate(r, due: due), until > own else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = here
+        f.dateFormat = "yyyy-MM-dd"
+        let day = f.string(from: until), today = f.string(from: now)
+        f.dateFormat = "HH:mm"
+        let time = f.string(from: until)
+        return day == today ? "Snoozed until \(time)" : "Snoozed until \(shortDate(day, today: today)) at \(time)"
+    }
+
     /// A stored reminder as a `Summary`, its fixed day and time read in `zone` (the device's).
     public static func summary(of reminder: ReminderRecord?, zone: TimeZone = .current) -> Summary {
         guard let reminder else { return .off }
@@ -342,8 +356,15 @@ public enum ReminderRule {
     }
 
     /// When a stored reminder fires now: a relative one from the to-do's current due date
-    /// (the server's copy may still be on its way after a move), else its instant.
+    /// (the server's copy may still be on its way after a move), else its instant; or when it's
+    /// snoozed until, if that's later.
     public static func effectiveDate(_ reminder: ReminderRecord, due: String?) -> Date? {
+        guard let own = ownDate(reminder, due: due) else { return nil }
+        return max(own, reminder.snoozedUntil.flatMap(parseInstant) ?? own)
+    }
+
+    /// Its own time, snoozed or not.
+    static func ownDate(_ reminder: ReminderRecord, due: String?) -> Date? {
         if reminder.isRelative, let due, let offset = reminder.dayOffset, let time = reminder.localTime,
            let zone = reminder.timeZone.flatMap(TimeZone.init(identifier:)) {
             return resolve(due: due, dayOffset: offset, time: time, zone: zone)

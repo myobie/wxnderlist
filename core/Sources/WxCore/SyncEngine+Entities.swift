@@ -312,6 +312,7 @@ extension SyncEngine {
                 $0.dayOffset = nil
                 $0.localTime = nil
                 $0.timeZone = zoneID
+                $0.snoozedUntil = nil
             }
         } else {
             try insertNew(ReminderRecord(id: UUIDv7.generate(), revision: 0, userID: userID, taskID: taskID, remindAt: at, timeZone: zoneID))
@@ -335,6 +336,7 @@ extension SyncEngine {
                 $0.dayOffset = dayOffset
                 $0.localTime = time
                 $0.timeZone = zone.identifier
+                $0.snoozedUntil = nil
             }
         } else {
             try insertNew(ReminderRecord(id: UUIDv7.generate(), revision: 0, userID: userID, taskID: taskID, remindAt: at,

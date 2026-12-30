@@ -330,6 +330,12 @@ enum Snapshot {
                     if arg == "remind", let when = DueDatePopover.shown?.contentViewController as? DueDatePopover {
                         when.remindRow.performClick(nil)
                     }
+                case "snooze":
+                    // As its notification's button ("Milk=snooze-1-hour").
+                    let of = arg.split(separator: "=").map(String.init)
+                    if of.count == 2, let snooze = Snooze(rawValue: of[1]), let t = task(of[0]), let r = (try? model.store.reminder(forTask: t.id)) ?? nil {
+                        Notifications.shared.snooze(r.id, snooze)
+                    }
                 case "whenRepeat":
                     // Picks in Repeat to-do's menu in the open When popover ("week:2", "" for Never).
                     (DueDatePopover.shown?.contentViewController as? DueDatePopover)?.pickRepeat(value: arg)
@@ -2377,7 +2383,8 @@ extension Snapshot {
         return ["open": true, "custom": custom, "width": due.view.frame.width, "height": due.view.frame.height,
                 "due_days": days.filter(\.isDue).map(\.day), "today_days": days.filter(\.isToday).map(\.day),
                 "days": days.count, "repeat": due.repeatValue,
-                "counts_from": due.fromLine.isHidden ? "" : due.fromMenu.accessibilityValue() as? String ?? "", "remind": due.remindRow.value]
+                "counts_from": due.fromLine.isHidden ? "" : due.fromMenu.accessibilityValue() as? String ?? "", "remind": due.remindRow.value,
+                "remind_note": due.zoneLine.isHidden ? "" : due.zoneNote.stringValue]
     }
 }
 #endif

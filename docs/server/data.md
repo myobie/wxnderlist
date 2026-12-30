@@ -163,6 +163,7 @@ erDiagram
   reminders {
     uuid id PK
     timestamptz remind_at
+    timestamptz snoozed_until
   }
   read_markers {
     uuid id PK

@@ -100,6 +100,10 @@ defmodule Wx.Reminder do
 
   Older clients write `remind_at` alone: that's an instant they chose, so it
   makes the reminder fixed. A write that names neither leaves the rule alone.
+
+  `snoozed_until` is when one put off from its notification rings again: its own
+  time stays, and the later of the two counts (`Wx.ReminderRule.rings_at/1`).
+  A write of its own time that doesn't name it ends the snooze.
   """
   use Wx.Schema
   import Wx.Schema, only: [synced_fields: 0]
@@ -114,6 +118,7 @@ defmodule Wx.Reminder do
     field :day_offset, :integer
     field :local_time, :time
     field :time_zone, :string
+    field :snoozed_until, :utc_datetime_usec
     synced_fields()
   end
 
@@ -121,15 +126,15 @@ defmodule Wx.Reminder do
 
   def create_changeset(reminder, attrs) do
     reminder
-    |> cast(attrs, [:task_id | @rule])
+    |> cast(attrs, [:task_id, :snoozed_until | @rule])
     |> validate_required([:task_id])
     |> validate_rule(attrs)
     |> unique_constraint([:user_id, :task_id], name: :reminders_live_user_task_index)
   end
 
   def changeset(reminder, attrs) do
-    attrs = legacy(attrs)
-    reminder |> cast(attrs, @rule) |> validate_rule(attrs)
+    attrs = attrs |> legacy() |> awake()
+    reminder |> cast(attrs, [:snoozed_until | @rule]) |> validate_rule(attrs)
   end
 
   # `remind_at` without `mode`: an older client's chosen instant.
@@ -137,6 +142,10 @@ defmodule Wx.Reminder do
     do: Map.merge(attrs, %{"mode" => "fixed", "day_offset" => nil, "local_time" => nil})
 
   defp legacy(attrs), do: attrs
+
+  # A new time from a client that doesn't know about snoozing.
+  defp awake(%{"snoozed_until" => _} = attrs), do: attrs
+  defp awake(attrs), do: if(Enum.any?(@rule, &is_map_key(attrs, Atom.to_string(&1))), do: Map.put(attrs, "snoozed_until", nil), else: attrs)
 
   defp validate_rule(changeset, _attrs) do
     changeset = validate_inclusion(changeset, :mode, @modes)

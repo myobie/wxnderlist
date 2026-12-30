@@ -1221,6 +1221,13 @@ def reminders_ring():
     expect(r["pending_notifications"] >= 1, f"no local notification scheduled: {r['pending_notifications']}")
 
 
+def reminder_snoozed():
+    # As its notification's button does: another time to ring, its own kept, and the editor says so.
+    r = launch("snooze", route="task:water the ferns", actions="add:water the ferns; wait:800; remind:water the ferns; wait:1500; snooze:water the ferns=snooze-tomorrow; wait:1500")
+    found = sql(f"select r.snoozed_until > r.remind_at, r.remind_at < now() + interval '1 hour' from reminders r join tasks t on t.id = r.task_id join users u on u.id = r.user_id where u.email = '{ANN}' and t.title = 'water the ferns'")
+    expect(found == "t|t", f"the server has snoozed, its own time kept: {found!r}")
+
+
 def complete_then_reopen():
     # Reopening a just-completed to-do unticks its box.
     # Taps go through the same path as a finger (Session.tapComplete); the row
@@ -1801,7 +1808,7 @@ def background_refresh():
         expect(ok, f"{message}{why()}")
 
 
-SCENARIOS = ORACLES + [moved_says_where, today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
+SCENARIOS = ORACLES + [moved_says_where, today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, reminder_snoozed, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
                                try_without_an_account, restored_server, diagnostic_report, delete_account, background_refresh]
 
 if __name__ == "__main__":

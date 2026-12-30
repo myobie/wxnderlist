@@ -5,11 +5,14 @@ package wxnderlist.app
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -69,12 +72,16 @@ fun Modifier.wxLongPressDrag(onStart: () -> Unit, onMove: (Double) -> Unit, onEn
 }
 
 /// While `on`, a tap here only puts the keyboard away: what's under it doesn't get the tap (it's taken before
-/// it gets there). A finger that moves is a drag, left to the list to scroll.
+/// it gets there). A finger that moves is a drag, left to the list to scroll. With the keyboard already put
+/// away (Back leaves the field its focus), a tap is a tap.
 fun Modifier.wxTapStopsWriting(on: Boolean): Modifier = composed {
     val manager = LocalFocusManager.current
-    if (!on) this else pointerInput(Unit) {
+    val writing = rememberUpdatedState(on)
+    val keyboard = WindowInsets.ime
+    pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!writing.value || keyboard.getBottom(this) <= 0) return@awaitEachGesture
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                 if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
@@ -84,6 +91,18 @@ fun Modifier.wxTapStopsWriting(on: Boolean): Modifier = composed {
                     break
                 }
             }
+        }
+    }
+}
+
+/// Whether the field in here has the focus, each time that changes.
+fun Modifier.wxOnFocus(change: (Boolean) -> Unit): Modifier = composed {
+    val changed = rememberUpdatedState(change)
+    val had = remember { mutableStateOf(false) }
+    onFocusChanged {
+        if (it.hasFocus != had.value) {
+            had.value = it.hasFocus
+            changed.value(it.hasFocus)
         }
     }
 }

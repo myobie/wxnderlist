@@ -215,6 +215,12 @@ public final class Store: Sendable {
             try db.execute(sql: "UPDATE tasks SET revision = -1 WHERE recurrence_type IS NOT NULL AND revision > 0")
             try db.execute(sql: "UPDATE roots SET revision = -1")
         }
+        migrator.registerMigration("v34 snoozed reminders") { db in
+            try db.alter(table: "reminders") { t in t.add(column: "snoozed_until", .text) }
+            // Another device may have snoozed one already: fetch what's mine alone again.
+            try db.execute(sql: "DELETE FROM meta WHERE key = ?", arguments: [SyncEngine.personalKey])
+            try db.execute(sql: "UPDATE roots SET revision = -1")
+        }
         return migrator
     }
 

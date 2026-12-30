@@ -177,7 +177,8 @@ defmodule Wx.Api.Json do
       mode: r.mode,
       day_offset: r.day_offset,
       local_time: r.local_time && r.local_time |> Time.truncate(:second) |> Time.to_iso8601() |> String.slice(0, 5),
-      time_zone: r.time_zone
+      time_zone: r.time_zone,
+      snoozed_until: r.snoozed_until && datetime(r.snoozed_until)
     })
   end
 

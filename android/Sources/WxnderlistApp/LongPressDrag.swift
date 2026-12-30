@@ -21,6 +21,16 @@ extension View {
         return self
         #endif
     }
+
+    /// Says when a field gets and loses the keyboard's focus. Not `.focused`: with it, Skip gives the field the
+    /// focus again after Back, and the keyboard never goes.
+    func onKeyboardFocus(_ change: @escaping (Bool) -> Void) -> some View {
+        #if os(Android)
+        return composeModifier { KeyboardFocusModifier(change: change) }
+        #else
+        return self
+        #endif
+    }
 }
 
 #if SKIP
@@ -40,6 +50,16 @@ struct LongPressDragModifier: ContentModifier {
 
     func modify(view: any View) -> any View {
         view.composeModifier { m in m.wxLongPressDrag(onStart: onStart, onMove: onMove, onEnd: onEnd, onHold: onHold) }
+    }
+}
+
+struct KeyboardFocusModifier: ContentModifier {
+    let change: (Bool) -> Void
+
+    init(change: @escaping (Bool) -> Void) { self.change = change }
+
+    func modify(view: any View) -> any View {
+        view.composeModifier { m in m.wxOnFocus(change) }
     }
 }
 

@@ -1106,9 +1106,53 @@ def widget_sorted():
         failures.append(f"widget sort: not alphabetical: {titles()}")
 
 
+def reminder_snoozed():
+    """A reminder's notification has Snooze buttons; one works with the app not running: it rings again then, and its own time stays."""
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS", check=False)
+    cli = signed_in("snooze", lambda cli: cli("add", "Inbox", "Water the ferns"))
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 20))
+    cli("remind", "Water the ferns", at)
+    time.sleep(6)  # it syncs, and sets the alarm a second after
+    adb("shell", "input", "keyevent", "3")
+    time.sleep(1)
+    adb("shell", "am", "kill", APP)
+    if adb("shell", "pidof", APP, check=False).strip():
+        failures.append("snooze: the app still runs")
+
+    def notification(words, timeout=40):
+        """Where `words` is on the open notification shade."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            adb("shell", "cmd", "statusbar", "expand-notifications")
+            time.sleep(1)
+            adb("shell", "uiautomator", "dump", "/sdcard/shade.xml", check=False)
+            for node in ET.fromstring(adb("exec-out", "cat", "/sdcard/shade.xml")).iter("node"):
+                if (node.get("text") or "").lower() == words.lower():
+                    l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds")))
+                    return (l + r) // 2, (t + b) // 2
+        failures.append(f"snooze: no {words!r} among the notifications")
+
+    if notification("Water the ferns"):
+        spot = notification("1 hour", timeout=10)
+        picture("snooze-notification")
+        if spot:
+            adb("shell", "input", "tap", str(spot[0]), str(spot[1]))
+    adb("shell", "cmd", "statusbar", "collapse")
+    time.sleep(3)
+    scheduled = adb("shell", "dumpsys", "alarm")
+    if "wxnderlist.app.REMIND" not in scheduled:
+        failures.append("snooze: no alarm to ring again")
+    launch("task:Water the ferns")
+    settled("snooze (its to-do)", expect=("Water the ferns", "When"))
+    tap("When")
+    settled("snooze (When)", expect=("Snoozed until",))
+    picture("snooze-when")
+
+
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
          complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, comment_tap_above, mention,
-         row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, widget_sorted, account_pages, guest_deleted]
+         row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, widget_sorted, reminder_snoozed, account_pages, guest_deleted]
 
 
 def main():

@@ -689,6 +689,35 @@ final class TouchTests: XCTestCase {
         XCTAssertEqual(store.allTransactions().map(\.productIdentifier), ["\(bundleID).tip.coffee"])
     }
 
+    /// A reminder's notification, held, has Snooze buttons; one puts it off without opening the app, and
+    /// Remind Me says until when.
+    @MainActor func testSnoozingAReminderFromItsNotification() {
+        let app = launch(then: "allow-notifications; remind:stamps=25")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // Asked only the first time on a simulator.
+        let allow = springboard.alerts.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCUIDevice.shared.press(.home)
+        let banner = springboard.otherElements.matching(NSPredicate(format: "label CONTAINS 'stamps' AND label CONTAINS 'Errands'")).firstMatch
+        XCTAssert(banner.waitForExistence(timeout: 60), "no notification:\n\(springboard.debugDescription)")
+        banner.press(forDuration: 1)
+        let snooze = springboard.buttons["Snooze 1 Hour"].firstMatch
+        XCTAssert(snooze.waitForExistence(timeout: 5), "no Snooze buttons:\n\(springboard.debugDescription)")
+        waitForStill(snooze)
+        keepPicture(springboard, "snooze-notification")
+        snooze.tap()
+        XCTAssert(snooze.waitForNonExistence(timeout: 5), "the notification stayed")
+        XCTAssertNotEqual(app.state, .runningForeground, "snoozing opened the app")
+        app.activate()
+        app.buttons["stamps"].firstMatch.tap()
+        let when = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today' OR label BEGINSWITH 'Tomorrow'")).firstMatch
+        XCTAssert(when.waitForExistence(timeout: 10), "the reminder isn't on its to-do:\n\(app.debugDescription)")
+        when.tap()
+        let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Snoozed until'")).firstMatch
+        XCTAssert(note.waitForExistence(timeout: 5), "Remind Me doesn't say it's snoozed:\n\(app.debugDescription)")
+        keepPicture(app, "snooze-when")
+    }
+
     /// A wx://task/… link opened from elsewhere reaches the app (iOS asks "Open in Wxnderlist?"
     /// first). One to a to-do that isn't in this account says so; bin/ios-check's task_links
     /// opens one that is.

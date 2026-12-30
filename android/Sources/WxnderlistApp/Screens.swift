@@ -1698,7 +1698,6 @@ struct CommentField<Plus: View>: View {
     let task: TaskRecord
     /// Whether the field has the keyboard, for what's above it.
     @Binding var writing: Bool
-    @FocusState var focused: Bool
     /// The + menu's choices (shown while there's nothing written).
     @ViewBuilder let plus: () -> Plus
     @State var newComment = ""
@@ -1781,8 +1780,7 @@ struct CommentField<Plus: View>: View {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Add a comment…", text: $newComment, selection: $selection, axis: .vertical)
                     .lineLimit(6)
-                    .focused($focused)
-                    .onChange(of: focused) { _, now in writing = now }
+                    .onKeyboardFocus { writing = $0 }
                     .padding(.vertical, 13)
                     .onChange(of: newComment) { old, new in caret = Mention.caretAfterEdit(old: old, new: new) }
                 let empty = newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2953,6 +2951,9 @@ struct RemindMe: View {
             Button("Set Reminder") {
                 if set(.fixed(day: Store.localDate(at), time: Self.clock(at))) { picking = false }
             }
+        }
+        if let reminder = (try? session.store.reminder(forTask: task.id)) ?? nil, let note = When.snoozeNote(reminder, due: task.dueDate) {
+            Text(note).font(.footnote).foregroundStyle(Color(css: session.colors.fgSecondary))
         }
         if let problem { Text(problem).font(.footnote).foregroundStyle(Color(css: session.colors.fgDanger)) }
     }

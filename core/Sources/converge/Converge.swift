@@ -512,6 +512,10 @@ struct Harness {
                     let at = ISO8601DateFormatter().string(from: Date().addingTimeInterval(Double(Int.random(in: 3600...86400, using: &rng))))
                     log("\(device.name) sets a reminder on \(task.title)")
                     try await engine.setReminder(task: task.id, at: at)
+                    if Bool.random(using: &rng), let reminder = try device.store.reminder(forTask: task.id) {
+                        log("\(device.name) snoozes it")
+                        try await engine.snooze(reminder: reminder.id, Snooze.allCases.randomElement(using: &rng)!)
+                    }
                 }
             case 148..<164:
                 try await agentStep(user: device.userIndex, roll: roll, lists: lists, tasks: tasks, word: word)

@@ -34,6 +34,10 @@ defmodule Wx.ReminderRule do
   def resolve(%Date{} = due, offset, %Time{} = time, zone) when is_integer(offset),
     do: at(Date.add(due, offset), time, zone)
 
+  @doc "When a reminder fires: its own time, or when it's snoozed until if that's later."
+  def rings_at(%{snoozed_until: %DateTime{} = until, remind_at: at}), do: if(DateTime.compare(until, at) == :gt, do: until, else: at)
+  def rings_at(%{remind_at: at}), do: at
+
   @doc """
   The reminder's fields after its to-do's due date changes to `due`: a
   relative one moves with it; with no due date left it keeps its instant and

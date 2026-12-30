@@ -68,8 +68,8 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
     private let timeRule = NSBox()
     /// "New York time · 00:00 in Berlin": a reminder set in another zone than this Mac's.
     private let zoneIcon = NSImageView()
-    private let zoneNote = NSTextField(labelWithString: "")
-    private let zoneLine = NSStackView()
+    let zoneNote = NSTextField(labelWithString: "")
+    let zoneLine = NSStackView()
     private let note = NSTextField(wrappingLabelWithString: "")
     private let openSettings = NSButton(title: String(localized: "Open Notification Settings"), target: nil, action: nil)
     private let noteLine = NSStackView()
@@ -225,7 +225,6 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
         timePicker.setAccessibilityLabel(String(localized: "Reminder time"))
         dayLine = line([dayMenu, dateLabel, NSView(), dayValue, dayButton], rule: dayRule)
         let timeLine = line([timeLabel, NSView(), timePicker], rule: timeRule)
-        zoneIcon.image = NSImage.icon("globe", pointSize: 10, weight: .medium)
         zoneIcon.symbolConfiguration = .init(pointSize: 10, weight: .medium)
         zoneNote.font = .systemFont(ofSize: 11)
         zoneLine.setViews([zoneIcon, zoneNote], in: .leading)
@@ -508,7 +507,10 @@ final class DueDatePopover: NSViewController, NSPopoverDelegate {
         timePicker.textColor = palette.fgPrimary
         timePicker.font = palette.font(13, .regular)
 
-        let zone = reminder.flatMap { r in When.zoneNote(r, here: .current) }
+        // One line under the time: that it's snoozed, else the other time zone it was set in.
+        let snoozed = reminder.flatMap { r in When.snoozeNote(r, due: due) }
+        let zone = snoozed ?? reminder.flatMap { r in When.zoneNote(r, here: .current) }
+        zoneIcon.image = NSImage.icon(snoozed != nil ? "bell" : "globe", pointSize: 10, weight: .medium)
         zoneLine.isHidden = zone == nil
         zoneNote.stringValue = zone ?? ""
         zoneNote.textColor = palette.fgSecondary

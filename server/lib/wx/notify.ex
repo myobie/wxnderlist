@@ -62,7 +62,7 @@ defmodule Wx.Notify do
 
   @doc "Called by reminder delivery: email when the user has no device connected."
   def reminder(%Wx.Reminder{} = r) do
-    if offline_and_opted_in?(r.user_id, "notify_reminders"), do: enqueue("reminder", %{reminder_id: r.id, at: DateTime.to_iso8601(r.remind_at)})
+    if offline_and_opted_in?(r.user_id, "notify_reminders"), do: enqueue("reminder", %{reminder_id: r.id, at: DateTime.to_iso8601(Wx.ReminderRule.rings_at(r))})
   end
 
   def online?(user_id), do: :pg.get_members(Wx.Online, user_id) != []
