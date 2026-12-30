@@ -223,7 +223,7 @@ struct ListChatView: View {
             // It follows its end (a new message, the keyboard, more lines in the box) until you scroll up.
             .onScrollGeometryChange(for: ChatScroll.self) {
                 ChatScroll(end: $0.contentSize.height, bottom: $0.contentOffset.y + $0.containerSize.height, height: $0.containerSize.height)
-            } action: { _, new in
+            } action: { old, new in
                 #if DEBUG
                 DetailMeasure.frames["chat-scroll"] = CGRect(x: 0, y: new.bottom - new.height, width: new.end, height: new.height)
                 #endif
@@ -234,8 +234,13 @@ struct ListChatView: View {
                     scrolled.opened = true
                     if new.end > new.height, let unread = scrolled.unread ?? pane.firstUnread {
                         scrolled.follows = false
-                        return DispatchQueue.main.async { proxy.scrollTo(unread, anchor: .top) }
+                        return DispatchQueue.main.async {
+                            scrolled.follows = false
+                            proxy.scrollTo(unread, anchor: .top)
+                        }
                     }
+                } else if !scrolled.touched, new.leftItsEnd(since: old) {
+                    scrolled.follows = true
                 }
                 guard !scrolled.touched, let move = new.move(follows: scrolled.follows) else { return }
                 DispatchQueue.main.async { position.scrollTo(edge: move == .end ? .bottom : .top) }

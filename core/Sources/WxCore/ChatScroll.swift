@@ -20,4 +20,10 @@ public struct ChatScroll: Equatable, Sendable {
         if end <= height { return abs(bottom - height) > 0.5 ? .top : nil }
         return follows && bottom < end - 0.5 ? .end : nil
     }
+
+    /// It was at its end, and there's less room now (the keyboard) or more to show (a new message): nothing was
+    /// scrolled, so it follows its end, also where it opened at what's new.
+    public func leftItsEnd(since old: ChatScroll) -> Bool {
+        old.isAtEnd && !isAtEnd && (height != old.height || (end > old.end && abs(bottom - old.bottom) < 1))
+    }
 }

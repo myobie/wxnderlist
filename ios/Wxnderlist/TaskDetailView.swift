@@ -110,7 +110,9 @@ struct TaskDetailView: View {
                             .onAppear { ToastPlace.shared.bubbles += 1 }
                             .onDisappear { ToastPlace.shared.bubbles -= 1 }
                         }
-                        navigation(task, swatch: swatch, proxy: proxy)
+                        // (Worked out by itself: inside this body, a Debug build ran out of the main thread's stack as a
+                        // to-do opened from its list's chat. testNamesAndToDosInTheChat.)
+                        OwnBody { navigation(task, swatch: swatch, proxy: proxy) }
                     }
                     .padding(.horizontal, inCard ? PadPanes.cardNavigation : D.navSide(writing: writingComment || writingPage))
                     // Where the system's bottom search field sits (28 above the screen's bottom, into the
@@ -1006,4 +1008,11 @@ struct PlusMenu: View {
         .measured("control-plus", global: true)
         .accessibilityLabel("Add to this to-do")
     }
+}
+
+/// What's in it is worked out in a body of its own, not inside the one it's written in: that takes less of the stack.
+struct OwnBody<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
 }
