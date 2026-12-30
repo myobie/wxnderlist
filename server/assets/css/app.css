@@ -1619,8 +1619,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-pages[data-lists] > .wx-main { flex: 1 0 var(--list, 280px); min-width: 0; padding: 14px 20px 0; border-radius: 16px; scroll-snap-align: start; }
 .wx-pages[data-lists]:not([data-lists="2"]) > .wx-main { padding: 14px 12px 0; }
 .wx-pages[data-lists] > .wx-detail { flex: 0 0 var(--detail, 300px); scroll-snap-align: start; width: auto; height: auto; min-height: 0; padding: 0; background: none; }
-/* The pages that close, drawn where they were while they fade. */
-.wx-pages.wx-leaving { position: fixed; top: 0; left: 0; width: 0; height: 0; padding: 0; background: none; overflow: visible; pointer-events: none; }
+/* The pages that close: a list fades where it was, an open to-do goes back into its list. */
+.wx-pages.wx-leaving { position: fixed; display: block; padding: 0; background: none; overflow: clip; pointer-events: none; }
 /* A list and its open to-do are 2 apart, with smaller corners where they face each other. */
 .wx-pages[data-at] > .wx-detail { margin-left: -14px; }
 .wx-pages[data-at] > .wx-detail .wx-card { border-radius: 8px 16px 16px 8px; }

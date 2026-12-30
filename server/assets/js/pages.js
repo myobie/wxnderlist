@@ -2,7 +2,11 @@
 // one opens or closes, and come into view when they're past the edge.
 import {PHONE} from "./phone"
 
-const MOVE = {duration: 480, easing: "cubic-bezier(.3, .8, .25, 1)"}
+// From rest, quick in the middle and soft at the end, as on the Mac (WxCore's Glide).
+const share = t => t >= 1 ? 1 : (1 - (1 + 9 * t) * Math.exp(-9 * t)) / (1 - 10 * Math.exp(-9))
+const STEPS = Array.from({length: 41}, (_, i) => share(i / 40))
+const MOVE = {duration: 500, easing: `linear(${STEPS.map(p => p.toFixed(4)).join(", ")})`}
+if (!CSS.supports("animation-timing-function", MOVE.easing)) MOVE.easing = "cubic-bezier(.3, .8, .25, 1)"
 const places = el => (el.dataset.places || "").split(",")
 const pageOf = (pages, place) => pages.querySelector(`:scope > [data-place="${CSS.escape(place)}"]`)
 const adding = page => page?.querySelector("form.wx-add input[name=title]")
@@ -11,14 +15,30 @@ const adding = page => page?.querySelector("form.wx-add input[name=title]")
 let before = null
 
 const pagesOf = el => [...el.children].filter(c => c.matches(".wx-main, .wx-detail"))
-const nameOf = page => page.matches(".wx-detail") ? "detail" : page.dataset.place
+// An open to-do is its list's: opened in another list, it's another page.
+const detailOf = el => el.dataset.at === undefined ? null : `detail of ${places(el)[el.dataset.at]}`
+const nameOf = page => page.matches(".wx-detail") ? detailOf(page.parentElement) : page.dataset.place
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches
+
+// An open to-do comes out from under its list's right edge and goes back in there, as wide as it is all the way:
+// it's cut off at the edge (how much of it: `cut`), and what's out of it moves along. Narrow, it fades, so that no thin
+// strip is left (WxCore's OpenListsLayout.seen).
+const cutOff = cut => `inset(-4px -4px -4px ${cut}px)`
+const cutOf = page => parseFloat(getComputedStyle(page).clipPath.match(/^inset\(\S+ \S+ \S+ (-?[\d.]+)px/)?.[1] ?? 0)
+const seen = out => { const x = Math.min(1, Math.max(0, (out - 12) / 84)); return x * x * (3 - 2 * x) }
+function slide(page, width, from, to) {
+  page.animate(STEPS.map(p => ({opacity: seen(width - (from.cut + (to.cut - from.cut) * p))})), {duration: MOVE.duration, id: "wx-page"})
+  return page.animate([from, to].map(({by, cut}) => ({transform: `translateX(${by}px)`, clipPath: cutOff(cut)})), {...MOVE, id: "wx-page", fill: "forwards"})
+}
+// The ones on their way back in.
+let closing = []
 
 // LiveView is about to change an element (app.js): when that's which lists are open, remember where they are.
 export function pagesWillChange(from, to) {
   if (from.id !== "pages") return
   const was = places(from), will = places(to)
   if (from.dataset.places === to.dataset.places && from.dataset.at === to.dataset.at) return
-  before = {was, several: was.length > 1, rects: new Map(), leaving: []}
+  before = {was, several: was.length > 1, rects: new Map(), leaving: [], detail: detailOf(from)}
   // The first list closed: what was beside it is drawn in its place, as it was.
   if (was[0] !== will[0] && was.indexOf(will[0]) > 0) {
     const page = pageOf(from, will[0])
@@ -26,15 +46,22 @@ export function pagesWillChange(from, to) {
   }
   // No motion without a page that stays, on a phone, or when one list only gets details.
   const stays = was.some(p => will.includes(p))
-  if (!stays || (was.length < 2 && will.length < 2) || matchMedia(PHONE).matches || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (!stays || (was.length < 2 && will.length < 2) || matchMedia(PHONE).matches || reduced()) {
     before.still = true
     return
   }
   for (const page of pagesOf(from)) {
     const rect = page.getBoundingClientRect(), name = nameOf(page)
     if (!rect.width) continue
-    before.rects.set(name, rect)
-    if (name === "detail" ? to.dataset.at === undefined : !will.includes(name)) before.leaving.push(picture(page, rect))
+    const detail = page.matches(".wx-detail"), cut = detail ? Math.max(0, cutOf(page)) : 0
+    before.rects.set(name, {left: rect.left, top: rect.top, right: rect.right, width: rect.width, height: rect.height, cut})
+    if (detail ? name !== detailOf(to) : !will.includes(name)) before.leaving.push({...picture(page, rect), name, rect, cut})
+  }
+  // One that's still on its way in comes out again from there, or goes on.
+  for (const {name, copy, scroll} of closing) {
+    const rect = copy.getBoundingClientRect(), cut = Math.max(0, cutOf(copy))
+    if (name === detailOf(to)) before.rects.set(name, {left: rect.left, top: rect.top, right: rect.right, width: rect.width, height: rect.height, cut})
+    else before.leaving.push({copy, scroll, name, rect, cut})
   }
 }
 
@@ -46,8 +73,10 @@ function picture(page, rect) {
   }
   copy.inert = true
   copy.setAttribute("aria-hidden", "true")
-  Object.assign(copy.style, {position: "fixed", left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, margin: 0, borderRadius: getComputedStyle(page).borderRadius})
-  return {copy, scroll: page.scrollTop}
+  Object.assign(copy.style, {position: "absolute", width: `${rect.width}px`, height: `${rect.height}px`, margin: 0, borderRadius: getComputedStyle(page).borderRadius})
+  const card = copy.querySelector(".wx-card")
+  if (card) card.style.borderRadius = getComputedStyle(page.querySelector(".wx-card")).borderRadius
+  return {copy, scroll: (page.querySelector(".wx-card-body") ?? page).scrollTop}
 }
 
 // How wide the lists are, and the open to-do, in a room this wide (WxCore's OpenListsLayout): all as
@@ -98,6 +127,7 @@ export const Pages = {
   destroyed() {
     this.sizes.disconnect()
     clearTimeout(this.rested)
+    clearTimeout(this.moving)
   },
   size() {
     const several = Number(this.el.dataset.lists) || 0
@@ -138,6 +168,8 @@ export const Pages = {
     const was = before
     before = null
     if (!was) return
+    // Where they go is measured without the move under way.
+    for (const page of pagesOf(this.el)) page.getAnimations().filter(a => a.id === "wx-page").forEach(a => a.cancel())
     this.size()
     this.reveal(this.wanted())
     if (was.first) {
@@ -148,35 +180,61 @@ export const Pages = {
         field.dispatchEvent(new Event("input", {bubbles: true}))
       }
     }
-    if (was.still) return
+    const detail = this.el.querySelector(":scope > .wx-detail"), name = detailOf(this.el)
+    if (was.still) {
+      // With Reduce Motion nothing slides: it fades in at its place.
+      if (reduced() && this.el.dataset.lists && detail && name !== was.detail) detail.animate([{opacity: 0}, {opacity: 1}], {duration: 150, id: "wx-page"})
+      return
+    }
     const edge = this.el.dataset.lists ? this.el.getBoundingClientRect().right : window.innerWidth
     const several = Boolean(this.el.dataset.lists)
     // The ones that open come in from the right together.
     const opened = pagesOf(this.el).filter(p => !was.rects.has(nameOf(p))).map(p => p.getBoundingClientRect().left)
     const first = Math.min(edge, ...opened)
+    // Pages on their way would pull the row to where they are now: it holds still until they've arrived.
+    this.el.style.scrollSnapType = "none"
+    clearTimeout(this.moving)
+    this.moving = setTimeout(() => this.el.style.scrollSnapType = "", MOVE.duration + 50)
+    const starts = new Map(), ends = new Map()
     for (const page of pagesOf(this.el)) {
       const now = page.getBoundingClientRect()
       if (!now.width) continue
+      ends.set(nameOf(page), now)
+      if (page === detail && (name !== was.detail || was.rects.get(name)?.cut)) continue
       const from = was.rects.get(nameOf(page)) ?? {left: edge + now.left - first, top: now.top, width: now.width, height: now.height}
-      page.getAnimations().filter(a => a.id === "wx-page").forEach(a => a.cancel())
-      const detail = page.matches(".wx-detail")
+      starts.set(nameOf(page), from.left + from.width)
       // As wide as it was, growing or narrowing; the margin keeps the others where they'll be.
       const frame = (rect, transform) => ({transform, minWidth: `${rect.width}px`, maxWidth: `${rect.width}px`, marginRight: `${now.width - rect.width}px`, height: `${rect.height}px`, zIndex: 1})
       const start = frame(from, `translate(${from.left - now.left}px, ${from.top - now.top}px)`), end = frame(now, "translate(0, 0)")
       // A list alone has no corners; it gets them, or loses them, on the way.
-      if (!detail && was.several !== several) { start.borderRadius = was.several ? "16px" : "0px"; end.borderRadius = several ? "16px" : "0px" }
+      if (page !== detail && was.several !== several) { start.borderRadius = was.several ? "16px" : "0px"; end.borderRadius = several ? "16px" : "0px" }
       page.animate([start, end], {...MOVE, id: "wx-page"})
     }
-    // What closed fades under the ones that take its room.
+    // One that opens comes out of its list, from where it is if it was on its way back in.
+    if (detail && (name !== was.detail || was.rects.get(name)?.cut)) {
+      const now = ends.get(name), from = was.rects.get(name), edge = from?.right ?? starts.get(places(this.el)[this.el.dataset.at])
+      if (now?.width && edge !== undefined) slide(detail, now.width, {by: edge - now.right, cut: from?.cut ?? now.width}, {by: 0, cut: 0}).finished.then(a => a.cancel(), () => {})
+    }
+    // What closed goes back into its list, or with its list fades under the ones that take its room.
+    document.getElementById("pages-leaving").replaceChildren()
+    closing = []
     if (!was.leaving.length) return
+    const room = several ? this.el.getBoundingClientRect() : {left: 0, top: 0, width: window.innerWidth, height: window.innerHeight}
     const under = document.createElement("div")
     under.className = "wx-pages wx-leaving"
     under.dataset.lists = was.was.length
+    Object.assign(under.style, {left: `${room.left}px`, top: `${room.top}px`, width: `${room.width}px`, height: `${room.height}px`})
     document.getElementById("pages-leaving").append(under)
-    for (const {copy, scroll} of was.leaving) {
-      under.append(copy)
-      copy.scrollTop = scroll
-      copy.animate([{opacity: 1}, {opacity: 0}], {duration: MOVE.duration * .6, easing: "ease-out", fill: "forwards"}).finished.finally(() => under.remove())
+    for (const {copy, scroll, name, rect, cut} of was.leaving) {
+      Object.assign(copy.style, {left: `${rect.left - room.left}px`, top: `${rect.top - room.top}px`})
+      copy.getAnimations().forEach(a => a.cancel())
+      under.append(copy);
+      (copy.querySelector(".wx-card-body") ?? copy).scrollTop = scroll
+      const list = pagesOf(this.el).find(p => p !== detail && name === `detail of ${p.dataset.place}`)
+      if (list) closing.push({name, copy, scroll})
+      const move = list ? slide(copy, rect.width, {by: 0, cut}, {by: ends.get(nameOf(list)).right - rect.right, cut: rect.width})
+        : copy.animate([{opacity: 1}, {opacity: 0}], {duration: MOVE.duration * .6, easing: "ease-out", fill: "forwards"})
+      move.finished.then(() => { copy.remove(); closing = closing.filter(c => c.copy !== copy) }, () => {})
     }
   },
 }

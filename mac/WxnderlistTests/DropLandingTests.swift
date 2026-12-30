@@ -56,6 +56,7 @@ import WxCore
         @MainActor func close() {
             list.endLanding()
             window.close()
+            model.stopListening()
             try? FileManager.default.removeItem(at: home)
         }
     }

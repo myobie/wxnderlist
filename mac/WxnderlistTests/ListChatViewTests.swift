@@ -53,6 +53,7 @@ import Testing
     }
 
     isolated deinit {
+        model.stopListening()
         for (key, was) in defaults { UserDefaults.standard.set(was, forKey: key) }
     }
 
@@ -741,6 +742,7 @@ import Testing
     /// The pill and the buttons beside a list's name: in the to-dos' colour, with no line round them.
     @Test func whatsBesideTheNameIsFlat() async throws {
         try says("ben", "Hello", ago: 1)
+        defer { model.stopListening(); NSApp.appearance = nil }
         for mode in ["light", "dark"] {
             try await model.engine.setSetting("appearance", mode)
             model.storeChanged()

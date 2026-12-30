@@ -48,7 +48,7 @@ import Testing
 
     /// The open to-do stays the first of them, or one above it is first instead: the details close either way.
     @Test(arguments: [[4], [0], [1, 0], [3, 4, 5]]) func theDetailsCloseWhenMoreAreSelected(more: [Int]) async throws {
-        defer { controller.close() }
+        defer { controller.close(); model.stopListening() }
         table.click(row: 2)
         try await settle()
         #expect(selected == ["Item 2"] && !controller.detailItem.isCollapsed)
@@ -65,7 +65,7 @@ import Testing
 
     /// With the title or the page being written in.
     @Test func moreAreSelectedWhileWriting() async throws {
-        defer { controller.close() }
+        defer { controller.close(); model.stopListening() }
         table.click(row: 2)
         try await settle()
         let window = try #require(controller.window)
@@ -85,7 +85,7 @@ import Testing
     /// Dragging several rows, AppKit works out where they are on several threads at once, asking each view
     /// around them whether it's flipped. One that only answers on the main thread stops the app.
     @Test func everyViewSaysWhichWayUpItIsOnAnyThread() throws {
-        defer { controller.close() }
+        defer { controller.close(); model.stopListening() }
         func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
         let root = try #require(controller.window?.contentView?.superview)
         nonisolated(unsafe) let views: [NSObject] = all(root)

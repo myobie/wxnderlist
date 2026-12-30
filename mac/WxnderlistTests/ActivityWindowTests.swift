@@ -75,7 +75,7 @@ import Testing
 
     @Test func theBellFollowsWhileTheWindowIsOpen() async throws {
         let main = MainWindowController(model: model)
-        defer { main.window?.close(); window.close() }
+        defer { main.window?.close(); window.close(); model.stopListening() }
         main.activityWindow = window
         window.orderFrontRegardless()
         func bell(_ symbol: String) async throws -> Bool {
@@ -98,7 +98,7 @@ import Testing
         let app = try #require(NSApp.delegate as? AppDelegate)
         let main = MainWindowController(model: model)
         app.mainWindow = main
-        defer { app.mainWindow = nil; main.window?.close(); window.close() }
+        defer { app.mainWindow = nil; main.window?.close(); window.close(); model.stopListening() }
         try benAdds("Tent")
         let task = try #require(try model.store.activity().first { $0.text == "Tent" }?.taskID)
         window.orderFrontRegardless()

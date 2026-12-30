@@ -33,8 +33,8 @@ import WxCore
 
         func close() {
             Motion.watched = false
-            NSApp.appearance = nil
             f.close()
+            NSApp.appearance = nil
         }
 
         func settle() {

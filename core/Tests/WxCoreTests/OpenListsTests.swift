@@ -185,4 +185,37 @@ struct OpenListsLayoutTests {
             }
         }
     }
+
+    @Test func aThinStripOfAnOpenToDoIsntSeen() {
+        #expect(OpenListsLayout.seen(out: 0) == 0 && OpenListsLayout.seen(out: 12) == 0)
+        #expect(OpenListsLayout.seen(out: 20) < 0.05)
+        // Out all the way it's whole, however narrow it may be.
+        #expect(OpenListsLayout.seen(out: OpenListsLayout.detail.least) == 1)
+    }
+
+    @Test func pagesGlideFromRestToRest() {
+        #expect(Glide.share(after: 0) == 0 && Glide.share(after: Glide.duration) == 1)
+        #expect(Glide.speed(from: 0, to: 300, after: 0) == 0)
+        // Soft at the end: hardly any way is left for the last frame.
+        #expect(1 - Glide.share(after: Glide.duration - 1 / 60) < 0.002)
+        // The speed is what the places say.
+        for t in stride(from: 0.02, through: 0.46, by: 0.04) {
+            func at(_ t: Double) -> Double { 300 * Glide.share(after: t) - 500 * Glide.carry(after: t) }
+            let measured = (at(t + 0.0001) - at(t - 0.0001)) / 0.0002
+            #expect(abs(measured - Glide.speed(from: 0, to: 300, speed: -500, after: t)) < 0.5)
+        }
+    }
+
+    /// Sent back and forth on the way, an open to-do never comes out further than it's wide, nor goes in past its list's edge.
+    @Test func sentBackOnTheWayItNeverSwingsPast() {
+        for step in [0.03, 0.08, 0.17, 0.3] {
+            var at = 0.0, speed = 0.0
+            for turn in 0..<8 {
+                let to = turn % 2 == 0 ? 1.0 : 0
+                func place(_ t: Double) -> Double { at + (to - at) * Glide.share(after: t) + speed * Glide.carry(after: t) }
+                for t in stride(from: 0, through: Glide.duration, by: 0.01) { #expect(place(t) > -0.003 && place(t) < 1.003, "\(step) \(turn) \(t)") }
+                (at, speed) = (place(step), Glide.speed(from: at, to: to, speed: speed, after: step))
+            }
+        }
+    }
 }

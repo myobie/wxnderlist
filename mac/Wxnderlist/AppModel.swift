@@ -819,15 +819,24 @@ final class AppModel {
     }
 
     func stop() async {
+        stopListening()
+        // Sync belongs to the first window's model.
+        if primary == nil { await coordinator.stop() }
+    }
+
+    private var stopped = false
+
+    /// Nothing that happens redraws it any more, nor the lists beside it.
+    func stopListening() {
+        stopped = true
         clock?.invalidate()
         idleTimer?.invalidate()
         pruneTimer?.invalidate()
         observations.forEach(NotificationCenter.default.removeObserver)
         observations = []
         observer?.cancel()
-        for page in beside { await page.stop() }
-        // Sync belongs to the first window's model.
-        if primary == nil { await coordinator.stop() }
+        systemAppearanceObserver = nil
+        for page in beside { page.stopListening() }
     }
 
     /// Coalesces bursts of commits (a walk writes many) into one reload per run loop turn.
@@ -836,7 +845,7 @@ final class AppModel {
         changeToPost = max(changeToPost ?? change, change)
         guard !queued else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, let change = changeToPost else { return }
+            guard let self, !stopped, let change = changeToPost else { return }
             changeToPost = nil
             // Search looks in pages' text, so its results can change with it.
             if change < .everything, !(isSearch && change == .pages) {
