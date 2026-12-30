@@ -4562,7 +4562,7 @@ defmodule WxWeb.AppLive do
             <%!-- The list's people. Where it has a chat, they open it. --%>
             <div :if={@header_people != [] and !@chat_people} class="wx-present" aria-label="People on this list"><.here_people people={@header_people} users={@users} /></div>
             <button :if={@header_people != [] and @chat_people} type="button" class={["wx-present", "wx-present-chat", @row_chat && "wx-on"]} id={@dom <> "chat-people"} phx-click="toggle_chat"
-                    aria-label={"Chat with " <> in_words(for id <- @chat_people, do: member_of(@users, id).plain)} aria-expanded={to_string(@row_chat)}><.here_people people={@header_people} users={@users} /><span class="wx-present-open"><.icon name="icon-bubble-left-fill" /></span></button>
+                    aria-label={"Chat with " <> in_words(for id <- @chat_people, do: member_of(@users, id).plain)} aria-expanded={to_string(@row_chat)}><.here_people people={@header_people} users={@users} /></button>
             <span id={@dom <> "idle-watch"} phx-hook="Idle" hidden></span>
             <button :if={can_share?(assigns)} phx-click="open_sharing" class="wx-share">Share</button>
             <%!-- A list in a shared folder is shared with the folder's members. --%>
