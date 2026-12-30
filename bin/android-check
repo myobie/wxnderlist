@@ -522,6 +522,31 @@ def mention():
     oracle("mention", "task:Tent", setup=shared_trip, touch=touch, expect=("Ask @Ben Brooks today",))
 
 
+def comment_tap_above():
+    """Writing a comment, a tap above the field only puts the keyboard away: it keeps what's typed, and the box tapped isn't ticked."""
+    def touch():
+        tap("Add a comment")
+        time.sleep(1)
+        adb("shell", "input", "text", "Later")
+        if not keyboard_shown():
+            failures.append("comment tap above: no keyboard to put away")
+        tap("Complete")
+        deadline = time.time() + 5
+        while time.time() < deadline and keyboard_shown():
+            time.sleep(0.3)
+        if keyboard_shown():
+            failures.append("comment tap above: the keyboard stayed")
+        settled("comment tap above", expect=("Later", "Complete"), absent=("Mark as Not Done",))
+        # With the keyboard gone, the box works as ever.
+        tap("Complete")
+        settled("comment tap above (ticked)", expect=("Mark as Not Done",))
+        tap("Send")
+        time.sleep(1)
+        hide_keyboard()
+
+    oracle("comment-tap-above", "task:Tent", setup=shared_trip, touch=touch, expect=("Mark as Not Done",))
+
+
 def swipe_hold(label):
     x, y = spot(label)
     adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "900")
@@ -1047,7 +1072,7 @@ def widgets_open():
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, comment_tap_above, mention,
          row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, account_pages, guest_deleted]
 
 

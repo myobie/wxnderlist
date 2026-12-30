@@ -261,6 +261,17 @@ struct TaskDetailView: View {
         }
     }
 
+    /// Writing a comment, a tap anywhere above it only puts the keyboard away: it doesn't also open,
+    /// tick or write on what's under it. In the scrolled content, so a drag still scrolls.
+    @ViewBuilder var tapStopsWriting: some View {
+        if writingComment, !inCard {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { writingComment = false }
+                .accessibilityHidden(true)
+        }
+    }
+
     /// Empty space below the page: a tap there writes on the page (the caret at its end).
     func writeHere(height: CGFloat) -> some View {
         Color.clear
@@ -332,6 +343,7 @@ struct TaskDetailView: View {
                 }
             }
             .padding(.horizontal, D.cardPadding)
+            .overlay { tapStopsWriting }
             .coordinateSpace(.named(Self.contentSpace))
         }
         .scrollDismissesKeyboard(.interactively)
@@ -538,9 +550,10 @@ struct TaskDetailView: View {
     /// comment capsule (52 tall: "Add a comment…" and, at its end, a 36 + for
     /// what goes on the page) · ⋯ (52, the options), 10 apart. Writing a
     /// comment, Back and ⋯ step aside: the capsule is the field (it grows with
-    /// what's typed, up to six lines) with a 40 Send at its end, and an × (52)
-    /// puts the keyboard away (what's typed stays). Return sends; sending empties
-    /// the field, puts the keyboard away and shows the comment in the thread.
+    /// what's typed, up to six lines), the bar's full width, with a 40 Send at its end.
+    /// A tap anywhere above it puts the keyboard away (`tapStopsWriting`; what's typed
+    /// stays), as Done does in an iPad's keyboard row. Sending empties the field,
+    /// puts the keyboard away and shows the comment in the thread.
     func navigation(_ task: TaskRecord, swatch: Swatch, proxy: ScrollViewProxy) -> some View {
         let listName = session.list(task.listID)?.displayName ?? ""
         let empty = comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -591,6 +604,8 @@ struct TaskDetailView: View {
                     .foregroundStyle(swatch.fgPrimary)
                     .focused($writingComment)
                     .accessibilityIdentifier("comment-text")
+                    // The tap above the field, for VoiceOver.
+                    .accessibilityAction(named: "Stop writing") { writingComment = false }
                     .lineLimit(1...6)
                     // Return is a new line; the button sends.
                     .padding(.vertical, (navControl - 22) / 2)
@@ -630,15 +645,7 @@ struct TaskDetailView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("comment-field")
             )
-            if writingComment, inCard {
-                // Done is in the keyboard's row.
-            } else if writingComment {
-                Button { writingComment = false } label: { DetailControl(symbol: "xmark", swatch: swatch) }
-                    .buttonStyle(PressScale())
-                    .measured("control-cancel", global: true)
-                    .accessibilityLabel("Stop writing")
-                    .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
-            } else {
+            if !writingComment {
                 optionsMenu(task, swatch: swatch)
                     .accessibilityIdentifier("detail-more")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))

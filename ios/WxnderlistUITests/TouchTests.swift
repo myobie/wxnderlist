@@ -1003,8 +1003,12 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard for the comment")
         // (Not the keyboard's Send key: the capsule's own.)
         let send = app.buttons.matching(identifier: "comment-send").firstMatch, cancel = app.buttons["Stop writing"].firstMatch
-        XCTAssert(send.waitForExistence(timeout: 5) && cancel.exists, "no Send or ×:\n\(app.debugDescription)")
+        XCTAssert(send.waitForExistence(timeout: 5), "no Send:\n\(app.debugDescription)")
         XCTAssert(back.waitForNonExistence(timeout: 5) && !more.exists, "Back and ⋯ stayed while writing")
+        // No × beside it: the field is as wide as the bar, the same room at both sides.
+        XCTAssertFalse(cancel.exists, "there's still an × beside the field")
+        let capsule = element(app, "comment-field").frame
+        XCTAssert(capsule.minX < 20 && abs(capsule.minX - (app.frame.width - capsule.maxX)) < 1, "the field isn't the full width: \(capsule)")
         XCTAssertFalse(send.isEnabled, "Send works with nothing typed")
         field.typeText("Bring the receipt")
         // Return is a new line, not Send.
@@ -1019,13 +1023,19 @@ final class TouchTests: XCTestCase {
         let left = (field.value as? String) ?? ""
         XCTAssert(left.isEmpty || left == "Add a comment…", "the field kept \(left) after sending")
         XCTAssert(back.waitForExistence(timeout: 5) && more.exists, "Back and ⋯ didn't come back after sending")
-        // × puts the keyboard away and keeps what's typed.
-        field.tap()
-        XCTAssert(cancel.waitForExistence(timeout: 5), "no × the second time")
-        field.typeText("Later")
-        cancel.tap()
-        XCTAssert(((field.value as? String) ?? "").contains("Later"), "× didn't keep what was typed")
-        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "× didn't put the keyboard away")
+        // A tap above the field, on the page, puts the keyboard away and keeps what's typed. It doesn't write on the
+        // page; nor does one on the box complete the to-do.
+        let page = element(app, "page-end")
+        for (n, place) in [page.frame.isEmpty ? CGPoint(x: 200, y: 260) : CGPoint(x: page.frame.midX, y: page.frame.midY), CGPoint(x: 36, y: element(app, "detail-title").frame.midY)].enumerated() {
+            field.tap()
+            XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard, time \(n + 2)")
+            field.typeText("Later")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.x, dy: place.y)).tap()
+            XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap at \(place) didn't put the keyboard away")
+            XCTAssert(((field.value as? String) ?? "").contains("Later"), "the tap didn't keep what was typed")
+            XCTAssert(back.waitForExistence(timeout: 5), "Back didn't come back after a tap at \(place)")
+        }
+        XCTAssertFalse(app.buttons["Reopen"].exists || app.buttons["Undo Complete"].exists, "the tap on the box completed the to-do too")
         XCTAssert(back.waitForExistence(timeout: 5) && more.exists, "Back and ⋯ didn't come back")
         back.tap()
         XCTAssert(app.buttons["batteries"].firstMatch.waitForExistence(timeout: 5) && !back.exists, "Back didn't go to the list:\n\(app.debugDescription)")
@@ -1071,7 +1081,7 @@ final class TouchTests: XCTestCase {
             XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "\(place): no keyboard")
             Thread.sleep(forTimeInterval: 1.5)
             XCTAssert(inView(n), "\(place): Comment \(n) went out of view with the keyboard (it's at \(comment(n)), the field at \(field.frame.minY))")
-            app.buttons["Stop writing"].firstMatch.tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
             XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "\(place): the keyboard stayed")
             Thread.sleep(forTimeInterval: 1)
             XCTAssert(inView(n), "\(place): Comment \(n) went out of view when the keyboard went (it's at \(comment(n)))")

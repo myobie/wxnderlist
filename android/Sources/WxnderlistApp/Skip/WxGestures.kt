@@ -2,6 +2,8 @@
 // Skip writes each Swift file as a .kt of the same name, and this one would replace it.
 package wxnderlist.app
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -9,7 +11,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -62,4 +66,24 @@ fun Modifier.wxLongPressDrag(onStart: () -> Unit, onMove: (Double) -> Unit, onEn
                 }
             )
         }
+}
+
+/// While `on`, a tap here only puts the keyboard away: what's under it doesn't get the tap (it's taken before
+/// it gets there). A finger that moves is a drag, left to the list to scroll.
+fun Modifier.wxTapStopsWriting(on: Boolean): Modifier = composed {
+    val manager = LocalFocusManager.current
+    if (!on) this else pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                if (!change.pressed) {
+                    change.consume()
+                    manager.clearFocus()
+                    break
+                }
+            }
+        }
+    }
 }

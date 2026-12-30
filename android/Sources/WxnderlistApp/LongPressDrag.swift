@@ -12,6 +12,15 @@ extension View {
         return self
         #endif
     }
+
+    /// While a comment is being written (`on`), a tap here only puts the keyboard away, as on the iPhone.
+    func tapStopsWriting(_ on: Bool) -> some View {
+        #if os(Android)
+        return composeModifier { TapStopsWritingModifier(on: on) }
+        #else
+        return self
+        #endif
+    }
 }
 
 #if SKIP
@@ -31,6 +40,14 @@ struct LongPressDragModifier: ContentModifier {
 
     func modify(view: any View) -> any View {
         view.composeModifier { m in m.wxLongPressDrag(onStart: onStart, onMove: onMove, onEnd: onEnd, onHold: onHold) }
+    }
+}
+
+struct TapStopsWritingModifier: ContentModifier {
+    let on: Bool
+
+    func modify(view: any View) -> any View {
+        view.composeModifier { m in m.wxTapStopsWriting(on: on) }
     }
 }
 #endif

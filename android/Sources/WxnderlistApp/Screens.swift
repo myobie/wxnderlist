@@ -1373,6 +1373,8 @@ struct TaskScreen: View {
     @State var subtaskRequest = 0
     /// The page while its caret is in a list: Outdent and Indent show above the comment field.
     @State var listPage: PageOne?
+    /// The comment field has the keyboard: a tap above it puts it away.
+    @State var writingComment = false
     /// How many of the comments' rows are drawn now: none, and the newest shows at the bottom.
     @State var commentsInView = 0
     /// Measured, so the comments start below the fold (WxCore CommentsFold, as on the iPhone): the
@@ -1529,6 +1531,7 @@ struct TaskScreen: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Color(css: colors.bgRaised))
+            .tapStopsWriting(writingComment)
             .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { if CommentsFold.moved(fold.list, $0) { fold.list = $0 } }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
@@ -1549,7 +1552,7 @@ struct TaskScreen: View {
                             withAnimation { proxy.scrollTo("comments", anchor: .top) }
                         }
                     }
-                    CommentField(session: session, task: task, plus: { plusMenu(task) })
+                    CommentField(session: session, task: task, writing: $writingComment, plus: { plusMenu(task) })
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
@@ -1693,6 +1696,9 @@ struct TitleField: View {
 struct CommentField<Plus: View>: View {
     let session: Session
     let task: TaskRecord
+    /// Whether the field has the keyboard, for what's above it.
+    @Binding var writing: Bool
+    @FocusState var focused: Bool
     /// The + menu's choices (shown while there's nothing written).
     @ViewBuilder let plus: () -> Plus
     @State var newComment = ""
@@ -1775,6 +1781,8 @@ struct CommentField<Plus: View>: View {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Add a comment…", text: $newComment, selection: $selection, axis: .vertical)
                     .lineLimit(6)
+                    .focused($focused)
+                    .onChange(of: focused) { _, now in writing = now }
                     .padding(.vertical, 13)
                     .onChange(of: newComment) { old, new in caret = Mention.caretAfterEdit(old: old, new: new) }
                 let empty = newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
