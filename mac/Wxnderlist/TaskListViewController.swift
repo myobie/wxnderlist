@@ -395,6 +395,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         menuButton.setAccessibilityLabel(String(localized: "List options"))
         menuButton.setAccessibilityIdentifier("list-menu")
         people.onClick = { [weak self] in self?.peopleClicked() }
+        people.onDoubleClick = { [weak self] in self?.openChatInNewWindow() }
         glancePill.onClick = { [weak self] in self?.model.chatOpen = true }
         glancePill.onPoint = { [weak self] in self?.pointAtGlance($0) }
         addField.linkTitle = { [model] in model.store.linkTitle($0) }
@@ -406,7 +407,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         peopleRim.wantsLayer = true
         peopleRim.layer?.cornerRadius = AvatarStack.openCapsule / 2
         peopleRim.isHidden = true
-        peopleRim.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(peopleClicked)))
+        peopleRim.addGestureRecognizer(NSClickGestureRecognizer(target: people, action: #selector(PeopleStack.clicked)))
         people.wantsLayer = true
 
         filterBar.spacing = PillButton.gap
@@ -736,6 +737,11 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if let selection = model.selection { model.closePage(selection) }
     }
 
+    /// Also a double-click on the people.
+    @objc func openChatInNewWindow() {
+        if let id = model.chatList { (NSApp.delegate as? AppDelegate)?.openChatWindow(listID: id) }
+    }
+
     @objc func openCurrentListInNewWindow() {
         guard let list = openList else { return }
         (NSApp.delegate as? AppDelegate)?.openWindow(showing: .list(list.id))
@@ -868,7 +874,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     func listMenuSections() -> [[NSMenuItem]] {
         guard let subject = listMenuSubject else { return [] }
         let list = openList
-        return ListMenu.macSections(subject, toFolder: list.map { sidebar?.canMoveToFolder($0) == true } ?? false,
+        return ListMenu.macSections(subject, chat: model.chatList != nil, toFolder: list.map { sidebar?.canMoveToFolder($0) == true } ?? false,
                                     toSharedFolder: list.map { sidebar?.canMoveToSharedFolder($0) == true } ?? false).map { section in section.map(menuItem) }
     }
 
@@ -876,6 +882,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let action: Selector? = switch item {
         case .groupBy, .sortBy, .moveToFolder, .moveToSharedFolder: nil
         case .openInNewWindow: #selector(openCurrentListInNewWindow)
+        case .openChatInNewWindow: #selector(openChatInNewWindow)
         case .rename: #selector(renameCurrentList)
         case .duplicate: #selector(duplicateCurrentList)
         case .showHistory: #selector(showCurrentListHistory)
@@ -1833,7 +1840,7 @@ final class TaskTableView: NSTableView {
         click(row: clicked, afterSelecting: true)
     }
 
-    /// What a plain click does (the mouse, and mac-check): empty space deselects;
+    /// What a plain click does (the mouse, and mac-check): empty space deselects (and closes the chat);
     /// the only selected row deselects once no second click follows (a
     /// double-click opens it); another row is selected.
     func click(row clicked: Int, afterSelecting: Bool = false) {
@@ -1844,6 +1851,8 @@ final class TaskTableView: NSTableView {
             deselectAll(nil)
             // Nor in a list beside this one.
             for page in model?.pages ?? [] where page !== model { page.selectedTaskIDs = [] }
+            // An open chat closes, as a to-do's details do.
+            for page in model?.pages ?? [] { page.chatOpen = false }
             return
         }
         guard afterSelecting || selectedRowIndexes == IndexSet(integer: clicked) else {
@@ -2747,7 +2756,7 @@ extension TaskListViewController {
 
 
 extension TaskListViewController {
-    /// Clicks on the pane's background (not a row, a field or a button) deselect.
+    /// Clicks on the pane's background (not a row, a field or a button) deselect, or close the chat.
     @objc func clickedMargin(_ gesture: NSClickGestureRecognizer) {
         clicked(at: gesture.location(in: view))
     }
@@ -2756,7 +2765,7 @@ extension TaskListViewController {
     func clicked(at point: NSPoint) {
         guard let hit = view.hitTest(view.superview.map { view.convert(point, to: $0) } ?? point) else { return }
         let empty = hit === view || hit === background || hit is NSClipView || hit is NSScrollView
-        if empty, !model.selectedTaskIDs.isEmpty {
+        if empty, !model.selectedTaskIDs.isEmpty || model.pages.contains(where: \.chatOpen) {
             table.click(row: -1)
         }
     }

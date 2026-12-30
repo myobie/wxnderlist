@@ -33,6 +33,7 @@ import WxCore
             }
             model.selection = .list(ids["Trip"]!)
             pages = Self.controller(model)
+            pages.mouseIsDown = { false }
             window = Self.window(pages, width: width, scale: scale)
             pages.onDetail = { [weak self] in self?.told.append($0) }
         }
@@ -361,6 +362,20 @@ import WxCore
         #expect(f.pages.pages.allSatisfy { $0.view.frame.width == 360 })
         // The first is brought back when it's the one in use, at the left edge.
         f.model.activate()
+        #expect(onScreen(f) == ["Trip 16", "Home 392", "Shop 768"])
+    }
+
+    /// A click in a list partly past the edge: the lists move once the button is up.
+    @Test func theListsWaitForTheMouseButton() async throws {
+        let f = try await Fixture(width: 800)
+        defer { f.close() }
+        for list in ["Home", "Shop", "Work"] { f.toggle(list) }
+        var held = true
+        f.pages.mouseIsDown = { held }
+        f.model.activate()
+        #expect(onScreen(f) == ["Home -328", "Shop 48", "Work 424"])
+        held = false
+        for _ in 0..<100 where onScreen(f).first != "Trip 16" { try await Task.sleep(for: .milliseconds(20)) }
         #expect(onScreen(f) == ["Trip 16", "Home 392", "Shop 768"])
     }
 

@@ -15,7 +15,7 @@ public enum ListMenu {
     public enum Item: Equatable, Sendable {
         case groupBy, sortBy, showHistory, share, copyLink, copyAsText, shareAsText
         /// The Mac's alone.
-        case openInNewWindow, rename, duplicate, moveToFolder, moveToSharedFolder
+        case openInNewWindow, openChatInNewWindow, rename, duplicate, moveToFolder, moveToSharedFolder
         case leave(ListLeaving)
         /// The phones', for what a smart list or a search looks for.
         case editQuery, useDefault, saveSearch, deleteSearch
@@ -31,6 +31,7 @@ public enum ListMenu {
             case .copyAsText: "Copy as Text"
             case .shareAsText: "Share as Text…"
             case .openInNewWindow: "Open in New Window"
+            case .openChatInNewWindow: "Open Chat in New Window"
             case .rename: "Rename…"
             case .duplicate: "Duplicate"
             case .moveToFolder: "Move to Folder"
@@ -56,6 +57,7 @@ public enum ListMenu {
             case .copyAsText: "doc.on.doc"
             case .shareAsText: "square.and.arrow.up"
             case .openInNewWindow: "macwindow.badge.plus"
+            case .openChatInNewWindow: "bubble.left"
             case .rename: "pencil"
             case .duplicate: "plus.square.on.square"
             case .moveToFolder: "folder"
@@ -112,13 +114,13 @@ public enum ListMenu {
         return sections(subject) + [standard ? [.editQuery] : [.editQuery, .useDefault]]
     }
 
-    /// The Mac's sections: the iPhone's, with Open in New Window, Rename…, Duplicate and moving to
-    /// a folder (where there's one to move to). The Inbox and smart lists have none of those.
-    public static func macSections(_ subject: Subject, toFolder: Bool = false, toSharedFolder: Bool = false) -> [[Item]] {
+    /// The Mac's sections: the iPhone's, with Open in New Window (and its chat's, where it has one), Rename…,
+    /// Duplicate and moving to a folder (where there's one to move to). The Inbox and smart lists have none of those.
+    public static func macSections(_ subject: Subject, chat: Bool = false, toFolder: Bool = false, toSharedFolder: Bool = false) -> [[Item]] {
         var sections = sections(subject)
         guard case .list(inbox: false, _) = subject, let people = sections.firstIndex(of: [.showHistory, .share]) else { return sections }
         sections[people] = [.rename, .duplicate, .showHistory, .share]
-        sections.insert([.openInNewWindow], at: people)
+        sections.insert(chat ? [.openInNewWindow, .openChatInNewWindow] : [.openInNewWindow], at: people)
         let moves: [Item] = (toFolder ? [.moveToFolder] : []) + (toSharedFolder ? [.moveToSharedFolder] : [])
         if !moves.isEmpty, let text = sections.firstIndex(of: [.copyLink, .copyAsText, .shareAsText]) { sections.insert(moves, at: text + 1) }
         return sections
@@ -126,8 +128,8 @@ public enum ListMenu {
 
     /// A right-click on a list in the Mac's sidebar: its ⋯ menu without Group By and Sort By,
     /// which are about the open view.
-    public static func sidebarSections(_ subject: Subject, toFolder: Bool = false, toSharedFolder: Bool = false) -> [[Item]] {
-        macSections(subject, toFolder: toFolder, toSharedFolder: toSharedFolder).filter { !$0.contains(.sortBy) && !$0.contains(.groupBy) }
+    public static func sidebarSections(_ subject: Subject, chat: Bool = false, toFolder: Bool = false, toSharedFolder: Bool = false) -> [[Item]] {
+        macSections(subject, chat: chat, toFolder: toFolder, toSharedFolder: toSharedFolder).filter { !$0.contains(.sortBy) && !$0.contains(.groupBy) }
     }
 
     /// Sort By's choices, as stored (`list_preferences.sort`), with their words. The Inbox is never
