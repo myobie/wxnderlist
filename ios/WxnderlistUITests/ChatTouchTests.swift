@@ -118,6 +118,16 @@ extension TouchTests {
         XCTAssertEqual(written(app), "", "the box isn't empty")
         XCTAssert(app.keyboards.firstMatch.exists, "sending put the keyboard away")
         keep(app, "chat-sent")
+        // With messages all the way down, a tap on one puts the keyboard away; a drag up in them scrolls.
+        sent.tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap on a message left the keyboard up")
+        box(app).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard the second time")
+        wait("the keyboard covers what was sent", in: app) { inView(sent, app) }
+        let there = sent.frame.minY, middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)), withVelocity: .default, thenHoldForDuration: 0.2)
+        wait("a drag in the messages didn't scroll them", in: app) { !sent.exists || sent.frame.minY > there + 60 }
+        XCTAssert(app.keyboards.firstMatch.exists, "the drag above the keyboard put it away")
         // Pulled down from the messages, past the keyboard's top.
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)), withVelocity: .default, thenHoldForDuration: 0)
@@ -165,6 +175,25 @@ extension TouchTests {
         XCTAssert(message("Buy firewood", in: app).waitForExistence(timeout: 5) && element(app, "comment-text").waitForNonExistence(timeout: 5), "the swipe didn't go back to the chat:\n\(app.debugDescription)")
     }
 
+    /// Nothing written yet: with the keyboard up, a question still goes in the box, and a tap beside them puts it away.
+    @MainActor func testQuestionsWhileWriting() async throws {
+        let app = launch(then: "make-agent:Helper; add-agent:Errands=Helper")
+        element(app, "listPeople").tap()
+        XCTAssert(element(app, "chat-empty").waitForExistence(timeout: 10), "the empty chat didn't open:\n\(app.debugDescription)")
+        box(app).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        // The one lowest down, by the box.
+        let questions = app.buttons.allElementsBoundByIndex.filter { $0.label.hasSuffix("?") && $0.isHittable }
+        let question = try XCTUnwrap(questions.last, "no question:\n\(app.debugDescription)")
+        let words = question.label
+        question.tap()
+        wait("the question isn't in the box", in: app) { written(app).lowercased().contains(words.dropFirst().lowercased()) }
+        XCTAssert(app.keyboards.firstMatch.exists, "a question put the keyboard away")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width - 12, dy: question.frame.midY)).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap beside the questions left the keyboard up")
+        XCTAssertFalse(written(app).isEmpty, "the tap didn't keep what was written")
+    }
+
     /// A tap on a bubble shows who wrote it, and when, under it; another tap hides that. (VoiceOver reads it with
     /// the message, so it's no element of its own: the room under the bubble is compared.)
     @MainActor func testATapOnABubbleSaysWhoAndWhen() async throws {
@@ -185,6 +214,13 @@ extension TouchTests {
         keep(app, "chat-who")
         bubble.tap()
         wait("it stayed after another tap", in: app) { under() == before }
+        // Writing, a tap on it only puts the keyboard away.
+        box(app).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        bubble.tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap on a message left the keyboard up")
+        try await Task.sleep(for: .seconds(0.5))
+        XCTAssertEqual(under(), before, "the tap said who wrote it too")
     }
 
     /// New words over the add field while the chat is closed: a tap opens it.
@@ -242,6 +278,13 @@ extension TouchTests {
         try await say("I will", as: trip.ann, in: trip)
         let app = open(trip, animations: false)
         editsAMessage(app)
+        // The keyboard put away with a tap: the message is still being changed.
+        choose("Edit", on: message("I will on Friday", in: app), app)
+        wait("the message isn't in the box", in: app) { written(app) == "I will on Friday" }
+        app.typeText("?")
+        message("I will on Friday", in: app).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap above the box left the keyboard up")
+        XCTAssert(element(app, "chat-stop-editing").exists && written(app) == "I will on Friday?", "the tap stopped the change: \(written(app))")
     }
 
     @MainActor private func editsAMessage(_ app: XCUIApplication) {
