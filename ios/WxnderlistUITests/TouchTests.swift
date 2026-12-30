@@ -1007,12 +1007,16 @@ final class TouchTests: XCTestCase {
         XCTAssert(back.waitForNonExistence(timeout: 5) && !more.exists, "Back and ⋯ stayed while writing")
         // No × beside it: the field is as wide as the bar, the same room at both sides.
         XCTAssertFalse(cancel.exists, "there's still an × beside the field")
-        let capsule = element(app, "comment-field").frame
-        XCTAssert(capsule.minX < 20 && abs(capsule.minX - (app.frame.width - capsule.maxX)) < 1, "the field isn't the full width: \(capsule)")
+        // (Once the keyboard is up and Back has moved aside: both slide.)
+        let returnKey = app.keyboards.buttons["Return"].firstMatch
+        func wide() -> Bool { field.frame.minX < 40 && send.frame.maxX > app.frame.width - 30 }
+        let settled = Date().addingTimeInterval(10)
+        while Date() < settled, !(wide() && returnKey.frame.maxY <= app.frame.height) { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssert(wide(), "the field isn't the full width: \(field.frame) \(send.frame)")
         XCTAssertFalse(send.isEnabled, "Send works with nothing typed")
         field.typeText("Bring the receipt")
         // Return is a new line, not Send.
-        app.keyboards.buttons["Return"].firstMatch.tap()
+        returnKey.tap()
         field.typeText("and the bag")
         XCTAssertEqual(field.value as? String, "Bring the receipt\nand the bag", "Return didn't make a new line")
         XCTAssert(send.isEnabled, "Send doesn't work with words typed")
@@ -1025,11 +1029,14 @@ final class TouchTests: XCTestCase {
         XCTAssert(back.waitForExistence(timeout: 5) && more.exists, "Back and ⋯ didn't come back after sending")
         // A tap above the field, on the page, puts the keyboard away and keeps what's typed. It doesn't write on the
         // page; nor does one on the box complete the to-do.
-        let page = element(app, "page-end")
-        for (n, place) in [page.frame.isEmpty ? CGPoint(x: 200, y: 260) : CGPoint(x: page.frame.midX, y: page.frame.midY), CGPoint(x: 36, y: element(app, "detail-title").frame.midY)].enumerated() {
+        let title = element(app, "detail-title")
+        for onTheBox in [false, true] {
             field.tap()
-            XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard, time \(n + 2)")
+            XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard again")
             field.typeText("Later")
+            // Where they are now, with the keyboard up: halfway between the title and the field, or the title's box.
+            let place = onTheBox ? CGPoint(x: 36, y: title.frame.midY) : CGPoint(x: app.frame.midX, y: (title.frame.maxY + field.frame.minY) / 2)
+            XCTAssert(place.y > 50 && place.y < field.frame.minY, "\(place) isn't on the screen above the field")
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.x, dy: place.y)).tap()
             XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap at \(place) didn't put the keyboard away")
             XCTAssert(((field.value as? String) ?? "").contains("Later"), "the tap didn't keep what was typed")
