@@ -413,7 +413,7 @@ final class ListPagesViewController: NSViewController {
         let layout = layout(), scrolled = offset(layout)
         func pose(_ place: OpenListsLayout.Place) -> Pose { Pose(frame: NSRect(x: place.x - scrolled, y: top, width: max(0, place.width), height: height), card: 1) }
         var pages = layout.lists.map(pose), detail = layout.detail.map(pose)
-        detail?.full = detail?.frame.width ?? 0
+        if let width = detail?.frame.width { detail?.full = width }
         if let at = layout.detailAfter, !layout.detailCovers {
             pages[at].cutRight = 1
             detail?.cutLeft = 1
@@ -429,7 +429,7 @@ final class ListPagesViewController: NSViewController {
     /// Puts everything where it is at this point of the move. Every step is laid out for its own width,
     /// so rows, fields and buttons narrow and widen with their page. `carry`: how far the speed it began with has taken it.
     func place(at p: CGFloat, carry: CGFloat = 0) {
-        guard canvas.bounds.width > 0 else { return }
+        guard canvas.bounds.width > 0, !waiting else { return }
         progress = p
         carried = carry
         let goal = goal(), many = model.pages.count > 2, top = fullTop, room = canvas.bounds.width
@@ -556,7 +556,8 @@ final class ListPagesViewController: NSViewController {
         let first = ObjectIdentifier(model), next = ObjectIdentifier(staying)
         if detailInPages, let pose = detailsBefore?[first], let host = hosts[first] { fade(host, pose) }
         before?[first] = beside[next].map { pose(of: $0.tasks) }
-        detailsBefore?[first] = detailsBefore?[next]
+        let nextDetail = detailsBefore?[next]
+        detailsBefore?[first] = nextDetail
     }
 
     @objc private func openListsChanged() {
@@ -610,6 +611,8 @@ final class ListPagesViewController: NSViewController {
             if several { move() }
         }
     }
+    /// Another to-do was picked, and the move to it is about to begin: until then everything stays where it's drawn, which is
+    /// where that move starts. (Placed now, it would jump to where it goes, and the closed to-do would be gone.)
     private var waiting = false
     private var movedTo: (pages: [Pose], detail: Pose?)?
     /// When the details last opened (`Canvas.hitTest`), and in which list.
@@ -619,6 +622,7 @@ final class ListPagesViewController: NSViewController {
     /// Moves everything to where it goes now, or puts it there at once.
     private func move() {
         guard isViewLoaded else { return }
+        waiting = false
         let start = before ?? Dictionary(uniqueKeysWithValues: pages.filter { $0.view.frame.width > 0 }.map { (ObjectIdentifier($0.model), pose(of: $0)) })
         let detailsStart = detailsBefore ?? detailPoses()
         // The same lists, sent elsewhere on the way: they keep their speed. (When lists come or go they set off anew.)
@@ -693,6 +697,8 @@ final class ListPagesViewController: NSViewController {
     /// The end of a move, unless it has ended or another has begun since.
     private func arrive(_ move: Int) {
         guard moves == move, from != nil || progress == 1 else { return }
+        // The next move is about to begin from here. (If it turns out there's none, this one ends then.)
+        if waiting { return Deferred.after(0, DispatchWorkItem { [weak self] in self?.arrive(move) }) }
         link?.invalidate()
         link = nil
         from = nil

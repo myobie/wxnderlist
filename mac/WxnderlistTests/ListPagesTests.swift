@@ -62,6 +62,20 @@ import WxCore
             for _ in 0..<3 { await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } } }
         }
 
+        /// The to-do's selected in this list, and the move that begins is looked at before anything else runs: other tests
+        /// can hold the main queue up for longer than a move takes.
+        @MainActor func select(_ title: String?, in list: String, then look: @escaping @MainActor () throws -> Void) async throws {
+            try page(list).model.selectedTaskIDs = title.map { [ids[$0]!] } ?? []
+            try await next(look)
+        }
+
+        /// In the main queue's next turn, right after what's queued already.
+        @MainActor func next(_ look: @escaping @MainActor () throws -> Void) async throws {
+            try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                DispatchQueue.main.async { done.resume(with: Result { try MainActor.assumeIsolated(look) }) }
+            }
+        }
+
         /// Until a list's rows are these (a write takes a moment).
         @MainActor func shows(_ list: String, _ titles: [String]) async throws -> Bool {
             let deadline = ContinuousClock.now + .seconds(5)
@@ -200,22 +214,42 @@ import WxCore
                 #expect(abs(last - (1400 - 16)) <= 1, "\(step) \(p): the row ends at \(last)")
             }
             #expect(Set(widths.keys) == Set([opens, closes].compactMap { $0 }), "\(step)")
-            if let opens { #expect(widths[opens] == widths[opens]?.sorted() && widths[opens]!.last! > 300, "\(step)") }
-            if let closes { #expect(widths[closes] == widths[closes]?.sorted(by: >) && widths[closes]!.first! > 300, "\(step)") }
+            if let opens { #expect(widths[opens] == widths[opens]?.sorted() && widths[opens]?.last ?? 0 > 300, "\(step)") }
+            if let closes { #expect(widths[closes] == widths[closes]?.sorted(by: >) && widths[closes]?.first ?? 0 > 300, "\(step)") }
         }
-        func select(_ title: String?, in list: String) async throws {
+        func select(_ title: String?, in list: String, _ look: @escaping @MainActor () throws -> Void) async throws {
             // Where the move before this one ended.
             f.pages.place(at: 1)
-            try await f.select(title, in: list)
+            try await f.select(title, in: list, then: look)
         }
-        try await select("Pack", in: "Trip")
-        try watch("the first", opens: "Trip", closes: nil)
-        try await select("Dishes", in: "Home")
-        #expect(f.pages.detailHost(of: f.model).picture != nil)
-        try watch("another list's instead", opens: "Home", closes: "Trip")
-        try await select(nil, in: "Home")
-        #expect(f.pages.openHost == nil)
-        try watch("none", opens: nil, closes: "Home")
+        try await select("Pack", in: "Trip") { try watch("the first", opens: "Trip", closes: nil) }
+        try await select("Dishes", in: "Home") {
+            #expect(f.pages.detailHost(of: f.model).picture != nil)
+            try watch("another list's instead", opens: "Home", closes: "Trip")
+        }
+        try await select(nil, in: "Home") {
+            #expect(f.pages.openHost == nil)
+            try watch("none", opens: nil, closes: "Home")
+        }
+    }
+
+    /// A to-do closes, and the row is laid out (or the move before ends) before the move that closes it begins: it's
+    /// still there, as it was, and goes back in from there.
+    @Test func aToDoThatClosesStaysUntilItsMoveBegins() async throws {
+        let f = try await Fixture(width: 1400)
+        Motion.watched = true
+        defer { Motion.watched = false; f.close() }
+        f.toggle("Home")
+        try await f.select("Dishes", in: "Home")
+        f.pages.place(at: 1)
+        let page = try f.page("Home"), host = f.pages.detailHost(of: page.model), was = [page.view.frame, host.frame]
+        page.model.selectedTaskIDs = []
+        f.pages.place(at: 1)
+        #expect(!host.isHidden && [page.view.frame, host.frame] == was)
+        try await f.next {
+            f.pages.place(at: 0.5)
+            #expect(!host.isHidden && host.picture != nil && host.frame.width > 0 && host.frame.width < was[1].width)
+        }
     }
 
     /// The first closes: the next one goes on in the first's view as it was.
