@@ -260,17 +260,6 @@ struct TaskDetailView: View {
         }
     }
 
-    /// Writing a comment, a tap anywhere above it only puts the keyboard away: it doesn't also open,
-    /// tick or write on what's under it. In the scrolled content, so a drag still scrolls.
-    @ViewBuilder var tapStopsWriting: some View {
-        if writingComment, !inCard {
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { writingComment = false }
-                .accessibilityHidden(true)
-        }
-    }
-
     /// Empty space below the page: a tap there writes on the page (the caret at its end).
     func writeHere(height: CGFloat) -> some View {
         Color.clear
@@ -342,9 +331,12 @@ struct TaskDetailView: View {
                 }
             }
             .padding(.horizontal, D.cardPadding)
-            .overlay { tapStopsWriting }
             .coordinateSpace(.named(Self.contentSpace))
         }
+        // Writing a comment, a tap anywhere above it only puts the keyboard away: it doesn't also open, tick or write
+        // on what's under it. A drag still scrolls, and holding a comment still opens its menu.
+        .contentShape(Rectangle())
+        .highPriorityGesture(TapGesture().onEnded { writingComment = false }, including: writingComment && !inCard ? .all : .subviews)
         .scrollDismissesKeyboard(.interactively)
         .scrollPosition($scrollPosition)
         // The comment keyboard keeps what was in view: it comes up as a bottom inset, and the writing
@@ -550,9 +542,9 @@ struct TaskDetailView: View {
     /// what goes on the page) · ⋯ (52, the options), 10 apart. Writing a
     /// comment, Back and ⋯ step aside: the capsule is the field (it grows with
     /// what's typed, up to six lines), the bar's full width, with a 40 Send at its end.
-    /// A tap anywhere above it puts the keyboard away (`tapStopsWriting`; what's typed
-    /// stays), as Done does in an iPad's keyboard row. Sending empties the field,
-    /// puts the keyboard away and shows the comment in the thread.
+    /// A tap anywhere above it puts the keyboard away (what's typed stays), as Done does in
+    /// an iPad's keyboard row. Sending empties the field, puts the keyboard away and shows
+    /// the comment in the thread.
     func navigation(_ task: TaskRecord, swatch: Swatch, proxy: ScrollViewProxy) -> some View {
         let listName = session.list(task.listID)?.displayName ?? ""
         let empty = comment.text.allSatisfy(\.isWhitespace)
