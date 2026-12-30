@@ -1109,9 +1109,11 @@ def widget_sorted():
 def reminder_snoozed():
     """A reminder's notification has Snooze buttons; one works with the app not running: it rings again then, and its own time stays."""
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS", check=False)
+    # Exact alarms, which a person can allow: without them Android rings up to three quarters of the wait late.
+    adb("shell", "appops", "set", APP, "SCHEDULE_EXACT_ALARM", "allow")
     cli = signed_in("snooze", lambda cli: cli("add", "Inbox", "Water the ferns"))
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
-    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 45))
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 35))
     cli("remind", "Water the ferns", at)
     time.sleep(6)  # it syncs, and sets the alarm a second after
     adb("shell", "input", "keyevent", "3")
@@ -1152,6 +1154,7 @@ def reminder_snoozed():
     tap("When")
     settled("snooze (When)", expect=("Snoozed until",))
     picture("snooze-when")
+    adb("shell", "appops", "set", APP, "SCHEDULE_EXACT_ALARM", "default")
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
