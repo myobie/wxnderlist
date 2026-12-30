@@ -1908,7 +1908,7 @@ struct TasksView: View {
             var seen = Set<String>()
             let lines = groups.flatMap { g in
                 [GroupedLine.heading(g)] + (folds.folded(view, grouping, section: g.id) ? [] : g.tasks.map { t in
-                    .row(t, g, id: seen.insert(t.id).inserted ? t.id : g.id + "/" + t.id, drawn: session.refusedDrops[t.id] ?? 0)
+                    .row(t, g, id: seen.insert(t.id).inserted ? t.id : g.id + "/" + t.id, drawn: session.movedDrops[t.id] ?? 0)
                 })
             }
             // Only a folded group's heading has another right under it.
@@ -1925,19 +1925,22 @@ struct TasksView: View {
                 }
                 .onMove { from, to in
                     guard let from = from.first, case .row(let task, let group, _, _) = lines[from] else { return }
-                    let section = group.id, into = lines[max(to - 1, 0)].section
-                    // Within its own section, where the order is by position: next to its neighbours there (GroupReorder).
-                    if into == section, GroupReorder.allowed(smart: smartKind?.rawValue, sort: listSort, grouping: grouping) {
-                        let inSection = lines.enumerated().compactMap { i, line -> (Int, String)? in
-                            if case .row(let t, let g, _, _) = line, g.id == section { (i, t.id) } else { nil }
-                        }
-                        session.reorder(task.id, within: inSection.map(\.1), above: inSection.filter { $0.0 < to }.count,
-                                        smart: smartKind, privately: isList && listSort == "manual")
+                    let section = group.id
+                    guard let drop = GroupReorder.drop(above: to, in: lines.map { ($0.section, $0.isHeading) }) else { return }
+                    let ids = groups.first { $0.id == drop.section }?.tasks.map(\.id) ?? []
+                    // Where the order is by position it goes next to its neighbours there (GroupReorder).
+                    let ordered = GroupReorder.allowed(smart: smartKind?.rawValue, sort: listSort, grouping: grouping)
+                    let privately = isList && listSort == "manual"
+                    if ordered, drop.section == section {
+                        session.reorder(task.id, within: ids, above: drop.above, smart: smartKind, privately: privately)
                         return
                     }
-                    // A drop nothing takes changes no data, so the list would keep the row where it was dropped:
-                    // drawn again, it's where the data says (the to-do's section).
-                    if !session.move(task.id, from: section, to: into, by: grouping) { session.refuseDrop(task.id) }
+                    let order: SyncEngine.PlaceOrder = if let smartKind, smartKind == .today || smartKind == .tomorrow { .smart(smartKind) } else { privately ? .mine : .shared }
+                    let placed = ordered ? GroupReorder.placement(section: ids, dragged: [task.id], above: drop.above).map { ($0, order) } : nil
+                    let taken = session.move(task.id, from: section, to: drop.section, by: grouping, placed: placed)
+                    // Not staying where it was dropped (nothing took it, or the sorting places it), its row is drawn
+                    // anew: the list would keep it there, or cover the one that belongs there until the drop is over.
+                    if !taken || placed == nil { session.drawAnew(task.id) }
                 }
             } else {
                 // Completed and searches: nothing is dragged in them, so its groups needn't be one ForEach. A row that may
@@ -1995,7 +1998,7 @@ struct TasksView: View {
     /// A line of a grouped list: a section's heading, or a to-do in it.
     enum GroupedLine: Identifiable {
         case heading(Session.RowGroup)
-        /// `drawn`: how many drops of it nothing took (each makes it a new row: SwiftUI draws it again).
+        /// `drawn`: how many drops didn't leave it where it was dropped (each makes it a new row: SwiftUI draws it again).
         case row(TaskRecord, Session.RowGroup, id: String, drawn: Int)
 
         var id: String {
