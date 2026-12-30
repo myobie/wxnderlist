@@ -791,6 +791,9 @@ final class LatestCommentBubble: NSView {
         let local = superview.map { convert(point, from: $0) } ?? point
         return !isHiddenOrHasHiddenAncestor && bounds.contains(local) ? self : nil
     }
+    /// The whole click is the bubble's: passed on, the press would start writing on the page, which
+    /// scrolls it and leaves a picture under the pointer.
+    override func mouseDown(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) { onClick?() }
     override func accessibilityPerformPress() -> Bool { onClick?(); return true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
