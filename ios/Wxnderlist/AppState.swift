@@ -228,9 +228,15 @@ final class Session {
         }
     }
     /// Who has each to-do open, and since when (PresenceTimeline): the rows' capsules are drawn
-    /// from it and the time. What has finished leaving is let go of when it has.
-    private(set) var here = PresenceTimeline() {
-        didSet { if here != oldValue { schedulePrune() } }
+    /// from it and the time, each row from its own. What has finished leaving is let go of when it has.
+    let rowPresence = PresenceRows()
+    private var here: PresenceTimeline {
+        get { rowPresence.timeline }
+        set {
+            guard newValue != here else { return }
+            rowPresence.set(newValue)
+            schedulePrune()
+        }
     }
     @ObservationIgnored private var pruning: Task<Void, Never>?
     /// The list presence was last told this copy has open.
@@ -783,6 +789,7 @@ final class Session {
     @ObservationIgnored var willLeave: (() -> Void)?
 
     func wentToBackground() {
+        finishMove()
         willLeave?()
         BackgroundSync.schedule()
         let run = backgroundRun(), coordinator = coordinator, presence = presence

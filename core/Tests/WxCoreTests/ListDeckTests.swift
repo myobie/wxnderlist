@@ -145,4 +145,33 @@ struct ListDeckTests {
         #expect(go(.search, 50, depth: 2) == .search)
         #expect(ListDeck.Stage.search.back == .overview && ListDeck.Stage.list.back == .list)
     }
+
+    @Test func aFingerThatTakesTheCardsPastThoseMadeMovesTheMiddle() {
+        // At rest on the next card, and a little give: the ones made are enough.
+        for shift in [0, 0.5, 1, 1.01, -1, -1.01] { #expect(ListDeck.onward(shift: shift, reach: 1) == nil) }
+        #expect(ListDeck.onward(shift: 1.05, reach: 1) == 1)
+        #expect(ListDeck.onward(shift: -1.4, reach: 1) == -1)
+        #expect(ListDeck.onward(shift: 1.7, reach: 1) == 2)
+        #expect(ListDeck.onward(shift: 1.7, reach: 2) == nil)
+        // From there enough are made again.
+        for shift in stride(from: 1.03, through: 4, by: 0.09) {
+            let on = ListDeck.onward(shift: shift, reach: 1)!
+            #expect(ListDeck.onward(shift: shift - Double(on), reach: 1) == nil)
+        }
+    }
+
+    @Test func aSwipeEndsOnTheCardItWentTo() {
+        let lists = ["a", "b", "c"]
+        let move = DeckMove(to: 1, of: lists)
+        #expect(move.place == "b" && move.page(in: lists) == 1)
+        // The lists change on the way.
+        #expect(move.page(in: ["b", "c"]) == 0)
+        #expect(move.page(in: ["a", "x", "b", "c"]) == 2)
+        // It's gone: the one in its place, or the last.
+        #expect(move.page(in: ["a", "c"]) == 1)
+        #expect(move.page(in: ["a"]) == 0)
+        // All lists is after the last, however many there are.
+        let all = DeckMove(to: 3, of: lists)
+        #expect(all.place == nil && all.page(in: lists) == 3 && all.page(in: ["a"]) == 1)
+    }
 }

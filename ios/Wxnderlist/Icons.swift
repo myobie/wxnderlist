@@ -29,9 +29,22 @@ extension UIImage {
     nonisolated static func icon(_ symbol: String) -> UIImage? {
         guard let drawn = WxIcon.asset(symbol).flatMap({ UIImage(named: $0) }) else { return UIImage(systemName: symbol) }
         let size = CGSize(width: CGFloat.icon, height: CGFloat.icon)
-        return UIGraphicsImageRenderer(size: size).image { _ in drawn.draw(in: CGRect(origin: .zero, size: size)) }
+        let format = UIGraphicsImageRendererFormat.preferred()
+        let key = "\(symbol) \(format.scale)" as NSString
+        if let kept = keptIcons.object(forKey: key) { return kept }
+        let icon = UIGraphicsImageRenderer(size: size, format: format).image { _ in drawn.draw(in: CGRect(origin: .zero, size: size)) }
             .withRenderingMode(.alwaysTemplate)
+        keptIcons.setObject(icon, forKey: key)
+        return icon
     }
+
+    /// Those drawn already: a row's menu asks for its icons each time the row is drawn. They have one size and take
+    /// the tint around them, so only the screen's scale makes another picture. (NSCache is safe from any thread.)
+    nonisolated(unsafe) private static let keptIcons: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 200
+        return cache
+    }()
 }
 
 /// The drawing for an SF Symbol name at a size of its own, `size` points square. Apple's symbol, where we have

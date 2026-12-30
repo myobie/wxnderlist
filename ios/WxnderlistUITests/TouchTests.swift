@@ -1227,6 +1227,55 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.searchFields.firstMatch.waitForExistence(timeout: 5), "Back didn't go to the home screen:\n\(app.debugDescription)")
     }
 
+    /// Swipes and taps that don't wait for the cards to rest: two quick swipes end two cards on, and a tap or a drag up
+    /// right after a swipe is on the card it went to.
+    @MainActor func testTheOverviewsCardsDontMakeYouWait() {
+        let names = ["Films", "Garden", "Groceries", "Kitchen refurb"]
+        let app = launch(then: (names.map { "new-list:\($0); route:list:\($0)" } + ["route:list:Films"]).joined(separator: "; "))
+        let dots = element(app, "deck-dots"), title = element(app, "listTitleField")
+        func card(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "identifier == 'deck-card' AND label == %@", name)).firstMatch }
+        func pull() {
+            waitForStill(app.buttons["Back"].firstMatch)
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 180)), withVelocity: 400, thenHoldForDuration: 0.1)
+            XCTAssert(dots.waitForExistence(timeout: 5), "a pull didn't open the overview:\n\(app.debugDescription)")
+            waitForStill(app.buttons["deck-card"].firstMatch)
+        }
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+        func swipe(_ dx: CGFloat) {
+            let from = middle.withOffset(CGVector(dx: -dx / 2, dy: 0))
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: dx, dy: 0)), withVelocity: 1300, thenHoldForDuration: 0)
+        }
+        /// XCTest waits for the app's animations to end before each touch; here it doesn't.
+        func atOnce(_ touches: () -> Void) {
+            app.setValue(false, forKey: "idleAnimationWaitEnabled")
+            touches()
+            app.setValue(true, forKey: "idleAnimationWaitEnabled")
+        }
+        func opened(_ name: String) {
+            XCTAssert(dots.waitForNonExistence(timeout: 10), "the overview stayed")
+            XCTAssert(title.waitForExistence(timeout: 5) && expectation(title, value: name), "\(name) didn't open, but \(title.value ?? "?")")
+        }
+
+        pull()
+        atOnce { swipe(-150); swipe(-150) }
+        XCTAssert(expectation(dots, value: "Groceries"), "two swipes ended at \(dots.value ?? "?")")
+        waitForStill(card("Groceries"))
+        XCTAssertEqual(card("Groceries").frame.midX, app.frame.midX, accuracy: 2, "Groceries isn't the middle card")
+        // Both beside it are there.
+        XCTAssert(card("Garden").exists && card("Kitchen refurb").exists, "no cards beside it:\n\(app.debugDescription)")
+
+        atOnce { swipe(150); middle.tap() }
+        opened("Garden")
+
+        pull()
+        atOnce {
+            swipe(-150)
+            middle.press(forDuration: 0.01, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: 900, thenHoldForDuration: 0)
+        }
+        opened("Groceries")
+    }
+
     /// The overview's own buttons: New list asks its name and opens it, a card's x takes it out, New to-do types in the
     /// list, and a list found in search opens beside the one it was found from.
     @MainActor func testTheOverviewsButtons() {
