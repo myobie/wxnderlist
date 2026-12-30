@@ -36,6 +36,8 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             view.needsLayout = true
         }
     }
+    /// It's about to be emptied: its to-do closed, and nothing opened instead.
+    var willEmpty: (() -> Void)?
     private lazy var cardBottom = card.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     private lazy var cardTrailing = card.trailingAnchor.constraint(equalTo: view.trailingAnchor)
     /// The card's top: up in the window's top row, or under the toolbar's own strip in full screen.
@@ -782,6 +784,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         if model.selectedTaskIDs.first != task?.id {
             // Finish a title edit first: it's written to the to-do it was made on.
             if titleField.currentEditor() != nil { view.window?.makeFirstResponder(nil) }
+            if !model.showsDetail { willEmpty?() }
             closePage()
             itemPreview.stop()
             shownComments = []

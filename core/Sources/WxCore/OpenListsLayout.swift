@@ -37,6 +37,13 @@ public struct OpenListsLayout: Equatable, Sendable {
     /// How much of a list shows beside details that cover it, and of the next list past the edge.
     public static let edge = 32.0
 
+    /// How much of an open to-do is seen while only this much of its width is out (0 to 1): narrow, it fades, and
+    /// it's gone before only a thin strip is left.
+    public static func seen(out: Double) -> Double {
+        let x = min(1, max(0, (out - 12) / 84))
+        return x * x * (3 - 2 * x)
+    }
+
     /// `detailAfter`: the list the open to-do is in.
     public static func make(width: Double, lists count: Int, detailAfter: Int? = nil) -> OpenListsLayout {
         let details = detailAfter == nil ? 0 : 1
@@ -125,4 +132,31 @@ public struct Settling: Equatable, Sendable {
     }
     /// Less than half a pixel left.
     public func rests(after t: Double) -> Bool { t > 0.05 && abs(offset(after: t) - to) < 0.25 }
+}
+
+/// Pages on their way to new places, all together: from rest, quick in the middle and soft at the end. When
+/// they're sent elsewhere on the way they go on at the speed they have.
+public enum Glide {
+    public static let duration = 0.5
+    static let quickness = 9 / duration
+    private static let whole = 1 - 10 * exp(-9.0)
+
+    /// How much of the way is behind them (0 to 1).
+    public static func share(after t: Double) -> Double {
+        guard t < duration else { return 1 }
+        let x = quickness * max(0, t)
+        return (1 - (1 + x) * exp(-x)) / whole
+    }
+
+    /// How much further they are for the speed they set off with: this many seconds of it.
+    public static func carry(after t: Double) -> Double {
+        t < duration ? max(0, t) * exp(-quickness * max(0, t)) : 0
+    }
+
+    /// How fast one is by then, having set off at `speed` (points a second).
+    public static func speed(from: Double, to: Double, speed: Double = 0, after t: Double) -> Double {
+        guard t < duration else { return 0 }
+        let x = quickness * max(0, t)
+        return ((to - from) * quickness * x / whole + speed * (1 - x)) * exp(-x)
+    }
 }
