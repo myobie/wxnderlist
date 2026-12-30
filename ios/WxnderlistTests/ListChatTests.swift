@@ -66,6 +66,21 @@ import XCTest
         XCTAssertEqual(session.path, [.list(list)], "no chat to open")
     }
 
+    func testTheActivityOpensTheChatAMessageIsIn() async throws {
+        let tent = try await session.engine.createTask(listID: list, title: "Pack the tent").id
+        try session.store.write { [list] db in
+            try CommentRecord(id: UUIDv7.generate(now: Date().addingTimeInterval(-60)), revision: 1, taskID: tent, listID: list, authorID: "ben", text: "The big one", editedAt: nil).insert(db)
+            try MessageRecord(id: UUIDv7.generate(), revision: 1, listID: list, authorID: "ben", text: "@Ann can you bring the stove?").insert(db)
+        }
+        let events = ActivityFeed.build(try session.store.activity()).days.flatMap(\.events)
+        for (kind, place) in [(Store.ActivityItem.Kind.mentioned, Destination.chat(list)), (.commented, .task(tent))] {
+            let e = try XCTUnwrap(events.first { $0.kind == kind })
+            session.path = [.list(other)]
+            session.openFromActivity(task: e.taskID, list: e.listID, chat: e.messageID != nil)
+            XCTAssertEqual(session.path, [.list(list), place])
+        }
+    }
+
     func testWhatIsPointedAtGoesWithTheChat() {
         session.openChat(list)
         session.chat.pointed = "message"
