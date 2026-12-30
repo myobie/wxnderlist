@@ -143,8 +143,22 @@ extension TouchTests {
         cabin.tap()
         element(app, "chat-send").tap()
         XCTAssert(message("@Ben Okafor please Book the cabin", in: app).waitForExistence(timeout: 5), "not sent as picked:\n\(app.debugDescription)")
-        app.buttons["Stop writing"].firstMatch.tap()
-        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "× left the keyboard up")
+        // Writing, the box is as wide as the bar, with nothing beside it. A tap on the to-do above it only puts the
+        // keyboard away, and what's typed stays.
+        app.typeText("Later")
+        let bar = element(app, "chat-box").frame
+        XCTAssertFalse(app.buttons["Stop writing"].exists, "there's an × beside the box")
+        XCTAssert(bar.minX < 20 && abs(bar.minX - (app.frame.width - bar.maxX)) < 1, "the box isn't the full width: \(bar)")
+        keep(app, "chat-writing")
+        message("Buy firewood", in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap above the box left the keyboard up")
+        XCTAssertFalse(element(app, "comment-text").waitForExistence(timeout: 1), "the tap opened the to-do too")
+        XCTAssert(((box(app).value as? String) ?? "").contains("Later"), "the tap didn't keep what was typed")
+        // Under the messages too, where nothing is.
+        box(app).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard the second time")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 120, dy: element(app, "chat-box").frame.minY - 40)).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap under the messages left the keyboard up")
         message("Buy firewood", in: app).tap()
         XCTAssert(element(app, "comment-text").waitForExistence(timeout: 10), "the to-do didn't open:\n\(app.debugDescription)")
         swipeBack(app, y: 0.4)

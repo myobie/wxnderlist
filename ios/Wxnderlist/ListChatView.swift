@@ -215,7 +215,10 @@ struct ListChatView: View {
                 .padding(.top, 9)
                 .padding(.bottom, gap)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: who?.message.id)
+                .overlay { tapStopsWriting }
             }
+            // Under the last message, when they don't fill the screen.
+            .onTapGesture { if writing, !inCard { writing = false } }
             .scrollPosition($position)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.top, for: .alignment)
@@ -326,9 +329,22 @@ struct ListChatView: View {
         .defaultScrollAnchor(.bottom)
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
+        // Beside the questions: those still go in the box.
+        .onTapGesture { if writing, !inCard { writing = false } }
     }
 
     // MARK: Writing
+
+    /// Writing a message, a tap on the messages only puts the keyboard away, as on a to-do's page: it doesn't
+    /// also open or point at what's under it. In the scrolled content, so a drag still scrolls.
+    @ViewBuilder private var tapStopsWriting: some View {
+        if writing, !inCard {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { writing = false }
+                .accessibilityHidden(true)
+        }
+    }
 
     /// Changes what's being written (a name, a to-do, a picked question) and writes on after it.
     private func change(_ edit: (inout LinkedText) -> Int) {
@@ -338,8 +354,8 @@ struct ListChatView: View {
         writing = true
     }
 
-    /// The navigation, as a to-do's: Back and the box on glass, 10 apart. Writing, Back steps aside: Send is at
-    /// the box's end, and an × puts the keyboard away (what's typed stays).
+    /// The navigation, as a to-do's: Back and the box on glass, 10 apart. Writing, Back steps aside: the box
+    /// is the bar's full width, with Send at its end, and a tap above it puts the keyboard away (`tapStopsWriting`; what's typed stays).
     private func bar(_ pane: ChatPane, swatch: Swatch) -> some View {
         let draft = session.chat.draft(listID)
         let empty = draft.text.allSatisfy(\.isWhitespace), editing = pane.canWrite && session.chat.writing(listID).edit != nil
@@ -361,12 +377,6 @@ struct ListChatView: View {
                             .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
                     }
                     box(pane, empty: empty, editing: editing, swatch: swatch)
-                    if writing, !inCard, !editing {
-                        Button { writing = false } label: { DetailControl(symbol: "xmark", swatch: swatch) }
-                            .buttonStyle(PressScale())
-                            .accessibilityLabel("Stop writing")
-                            .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
-                    }
                 }
             }
             // One short, eased movement; none with Reduce Motion.
@@ -423,6 +433,8 @@ struct ListChatView: View {
                          placeholder: pane.canWrite ? String(localized: "Message \(title)…") : String(localized: "You can only view this list"), swatch: swatch,
                          message: .init(names: pane.names, linkTitle: session.store.linkTitle), maxLines: 6, themed: false, enabled: pane.canWrite,
                          about: session.chat.writing(listID).edit?.messageID, name: "chat-text")
+                // The tap above the box, for VoiceOver.
+                .accessibilityAction(named: "Stop writing") { writing = false }
                 .padding(.top, editing ? 10 : (navControl - 22) / 2)
                 .padding(.bottom, (navControl - 22) / 2)
                 .frame(maxWidth: .infinity, minHeight: editing ? nil : navControl, alignment: .leading)
