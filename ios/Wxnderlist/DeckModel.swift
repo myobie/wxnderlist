@@ -212,6 +212,8 @@ final class DeckPager: UIScrollView, UIScrollViewDelegate {
     /// Let go: it will rest at this page.
     var willRest: (Int) -> Void = { _ in }
     private var going = false
+    /// Where a swipe that was let go rests.
+    private var rest = 0.0
     var isMoving: Bool { isSwiped || going }
     /// A finger moves it, or let go of it.
     var isSwiped: Bool { isTracking || isDragging || isDecelerating }
@@ -246,6 +248,12 @@ final class DeckPager: UIScrollView, UIScrollViewDelegate {
         super.setContentOffset(offset, animated: animated)
     }
 
+    /// A finger comes down while the cards slide: they slide on, but as an animation. In a swipe's own slide the pan would
+    /// begin at once, before it moves sideways, be refused below, and this finger's swipe would be lost.
+    func touched() {
+        if isDecelerating { setContentOffset(CGPoint(x: rest, y: 0), animated: true) }
+    }
+
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         guard gesture === panGestureRecognizer else { return super.gestureRecognizerShouldBegin(gesture) }
         let v = panGestureRecognizer.velocity(in: nil)
@@ -255,6 +263,7 @@ final class DeckPager: UIScrollView, UIScrollViewDelegate {
     func scrollViewDidScroll(_ view: UIScrollView) { moved() }
     func scrollViewWillBeginDragging(_ view: UIScrollView) { going = false }
     func scrollViewWillEndDragging(_ view: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset target: UnsafeMutablePointer<CGPoint>) {
+        rest = target.pointee.x
         willRest(Int((target.pointee.x / max(1, bounds.width)).rounded()))
     }
     func scrollViewDidEndDragging(_ view: UIScrollView, willDecelerate: Bool) { if !willDecelerate { DispatchQueue.main.async { self.moved() } } }

@@ -1227,9 +1227,10 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.searchFields.firstMatch.waitForExistence(timeout: 5), "Back didn't go to the home screen:\n\(app.debugDescription)")
     }
 
-    /// Swipes and taps that don't wait for the cards to rest: two quick swipes end two cards on, and a tap or a drag up
-    /// right after a swipe is on the card it went to.
-    @MainActor func testTheOverviewsCardsDontMakeYouWait() {
+    /// Two swipes end two cards on, with the cards beside it there, and a tap or a drag up after a swipe is on the card it
+    /// went to. XCTest leaves about 0.7 s between touches, so the cards have come to rest: what's done before that is in
+    /// DeckSwipeTests.
+    @MainActor func testSwipingBetweenTheOverviewsCards() {
         let names = ["Films", "Garden", "Groceries", "Kitchen refurb"]
         let app = launch(then: (names.map { "new-list:\($0); route:list:\($0)" } + ["route:list:Films"]).joined(separator: "; "))
         let dots = element(app, "deck-dots"), title = element(app, "listTitleField")
@@ -1246,33 +1247,27 @@ final class TouchTests: XCTestCase {
             let from = middle.withOffset(CGVector(dx: -dx / 2, dy: 0))
             from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: dx, dy: 0)), withVelocity: 1300, thenHoldForDuration: 0)
         }
-        /// XCTest waits for the app's animations to end before each touch; here it doesn't.
-        func atOnce(_ touches: () -> Void) {
-            app.setValue(false, forKey: "idleAnimationWaitEnabled")
-            touches()
-            app.setValue(true, forKey: "idleAnimationWaitEnabled")
-        }
         func opened(_ name: String) {
             XCTAssert(dots.waitForNonExistence(timeout: 10), "the overview stayed")
             XCTAssert(title.waitForExistence(timeout: 5) && expectation(title, value: name), "\(name) didn't open, but \(title.value ?? "?")")
         }
 
         pull()
-        atOnce { swipe(-150); swipe(-150) }
+        swipe(-150)
+        swipe(-150)
         XCTAssert(expectation(dots, value: "Groceries"), "two swipes ended at \(dots.value ?? "?")")
         waitForStill(card("Groceries"))
         XCTAssertEqual(card("Groceries").frame.midX, app.frame.midX, accuracy: 2, "Groceries isn't the middle card")
         // Both beside it are there.
         XCTAssert(card("Garden").exists && card("Kitchen refurb").exists, "no cards beside it:\n\(app.debugDescription)")
 
-        atOnce { swipe(150); middle.tap() }
+        swipe(150)
+        middle.tap()
         opened("Garden")
 
         pull()
-        atOnce {
-            swipe(-150)
-            middle.press(forDuration: 0.01, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: 900, thenHoldForDuration: 0)
-        }
+        swipe(-150)
+        middle.press(forDuration: 0.01, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: 900, thenHoldForDuration: 0)
         opened("Groceries")
     }
 

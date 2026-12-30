@@ -696,6 +696,7 @@ private struct DeckPan: UIGestureRecognizerRepresentable {
                 view.addGestureRecognizer(session.deck.pager.panGestureRecognizer)
                 session.followSwipes()
             }
+            session?.deck.pager.touched()
             return true
         }
 
