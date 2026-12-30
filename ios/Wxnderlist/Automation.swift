@@ -222,6 +222,15 @@ enum Automation {
                 // A tap on the chat's message with this text: who wrote it, and when.
                 if let l = list(named: target, session), let m = ((try? session.store.messages(inList: l.id)) ?? []).first(where: { $0.text == value }) { session.chat.pointed = m.id }
                 else { problems.append("\(step): no such message") }
+            case "edit-message":
+                // Edit on a message of mine with this text, as from its menu; "save-message:Trip" is the box's Save.
+                if let l = list(named: target, session), let pane = (try? session.store.chatPane(list: l.id)) ?? nil,
+                   let m = pane.messages.first(where: { $0.text == value && $0.isMine }) { session.chat.changeWriting(l.id) { $0.start(m) } }
+                else { problems.append("\(step): no such message of mine") }
+            case "hide-keyboard":
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            case "save-message":
+                if let l = list(named: target, session), session.chat.writing(l.id).edit != nil { session.sendDraft(l.id) } else { problems.append("\(step): nothing is being changed") }
             case "attach":
                 // A small text file attached to a to-do ("attach:Pack=notes.txt"): its bytes go to storage
                 // through the signed upload URL, as a picked file's do.

@@ -14,11 +14,14 @@ class ChatBubbleView: NSView {
     var fill: NSColor = .clear { didSet { needsDisplay = true } }
     /// The card's colour, around a face that's over the bubble.
     var ground: NSColor = .clear { didSet { needsDisplay = true } }
-    var corners = ChatBubbles.corners(width: 0, above: nil, below: nil, ChatBubbles.mac) { didSet { if corners != oldValue { needsDisplay = true } } }
+    var corners = ChatBubbles.corners(width: 0, above: nil, below: nil, ChatBubbles.mac) { didSet { if corners != oldValue { needsDisplay = true; ring?.needsDisplay = true } } }
     private(set) var face = ChatBubbles.face
     private var place: ChatBubbles.Place?
     /// What shows below it while its run is pointed at (nil: nothing does).
     private(set) var who: NSTextField?
+
+    /// Around the bubble while its message is being changed.
+    private(set) var ring: ChatBubbleRing?
 
     private var bubbleWidth: NSLayoutConstraint!
     private var bubbleSide: NSLayoutConstraint!
@@ -72,6 +75,24 @@ class ChatBubbleView: NSView {
         guard bubbleWidth.constant != width else { return }
         bubbleWidth.constant = width
         needsDisplay = true
+    }
+
+    /// A ring around the bubble in this colour; nil: none.
+    func showRing(_ color: NSColor?) {
+        guard let color else { ring?.removeFromSuperview(); ring = nil; return }
+        let view = ring ?? ChatBubbleRing(self)
+        view.color = color
+        guard ring == nil else { return }
+        ring = view
+        let out = ChatBubbleRing.width
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: -out),
+            view.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: out),
+            view.topAnchor.constraint(equalTo: bubble.topAnchor, constant: -out),
+            view.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: out),
+        ])
     }
 
     /// Who and when, in the gap below: it's outside the view, so nothing moves.
@@ -144,11 +165,41 @@ class ChatBubbleView: NSView {
     override func mouseExited(with event: NSEvent) { onPoint?(false) }
 }
 
-/// A message: its text as a comment's (links, selecting, Copy Text on a right-click).
+/// Outside the bubble's shape, following its corners. (A view of its own: a bubble goes up to its view's edges.)
+final class ChatBubbleRing: NSView {
+    static let width: CGFloat = 1.5
+    var color: NSColor = .clear { didSet { needsDisplay = true } }
+    private weak var bubble: ChatBubbleView?
+
+    init(_ bubble: ChatBubbleView) {
+        self.bubble = bubble
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let bubble else { return }
+        let half = Self.width / 2, c = bubble.corners
+        let corners = ChatBubbles.Corners(nearTop: c.nearTop + half, nearBottom: c.nearBottom + half, farTop: c.farTop + half, farBottom: c.farBottom + half)
+        let path = ChatBubbleView.path(bounds.insetBy(dx: half, dy: half), corners: corners, nearLeft: !bubble.isMine)
+        path.lineWidth = Self.width
+        color.setStroke()
+        path.stroke()
+    }
+}
+
+/// A message: its text as a comment's (links, selecting, a menu on a right-click).
 final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
     let text = CommentTextField(wrappingLabelWithString: "")
     /// Said by VoiceOver: who and when, as of now.
     var spoken: () -> String = { "" }
+    /// What its menu has after Copy Text, as of now.
+    var menuItems: () -> [NSMenuItem] = { [] }
     private var textWidth: NSLayoutConstraint!
     private var fitted: (most: CGFloat, width: CGFloat)?
 
@@ -195,6 +246,7 @@ final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
     func contextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(CommentView.copyItem(text.stringValue))
+        for item in menuItems() { menu.addItem(item) }
         return menu
     }
 

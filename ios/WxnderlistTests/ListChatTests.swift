@@ -73,6 +73,22 @@ import XCTest
         XCTAssertNil(session.chat.pointed)
     }
 
+    /// No banner for what's in front of you: the chat with nothing over it.
+    func testWhetherAChatIsLookedAt() {
+        XCTAssertFalse(session.looksAtChat(list))
+        session.openChat(list)
+        XCTAssertTrue(session.looksAtChat(list))
+        XCTAssertFalse(session.looksAtChat(other))
+        session.sharing = .list(list)
+        XCTAssertFalse(session.looksAtChat(list))
+        session.sharing = nil
+        session.showActivity = true
+        XCTAssertFalse(session.looksAtChat(list))
+        session.showActivity = false
+        session.path.append(.task("t"))
+        XCTAssertFalse(session.looksAtChat(list))
+    }
+
     // MARK: Writing
 
     func testWhatIsHalfWrittenStaysWithItsList() async throws {
@@ -90,6 +106,36 @@ import XCTest
         session.sendDraft(list)
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(try session.store.messages(inList: list).count, 1, "nothing isn't sent")
+    }
+
+    /// A message of mine changed in the box: what was half written waits, and is back.
+    func testAMessageIsChangedInTheBox() async throws {
+        let id = try await session.engine.addMessage(toList: list, text: "I will").id
+        func edit() throws { let m = try XCTUnwrap(session.store.chatPane(list: list)?.messages.first); session.chat.changeWriting(list) { $0.start(m) } }
+        session.chat.setDraft(LinkedText(markdown: "and snacks"), list)
+        try edit()
+        XCTAssertEqual(session.chat.draft(list).text, "I will")
+        session.sendDraft(list)
+        XCTAssertNil(session.chat.writing(list).edit, "nothing changed: it only stops")
+        XCTAssertEqual(session.chat.draft(list).text, "and snacks")
+        // Too long: the words stay, still being changed.
+        try edit()
+        let long = String(repeating: "a", count: 200_000)
+        session.chat.setDraft(LinkedText(markdown: long), list)
+        session.sendDraft(list)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(session.chat.writing(list).edit?.text.text, long)
+        session.chat.setDraft(LinkedText(markdown: "I will, on Friday"), list)
+        session.sendDraft(list)
+        let saved = try await until { session.chat.writing(list).edit == nil }
+        XCTAssertTrue(saved)
+        XCTAssertEqual(try session.store.messages(inList: list).map(\.text), ["I will, on Friday"])
+        XCTAssertEqual(session.chat.draft(list).text, "and snacks")
+        // Deleted elsewhere.
+        try edit()
+        try await session.engine.deleteMessage(id)
+        session.followChat()
+        XCTAssertNil(session.chat.writing(list).edit)
     }
 
     func testARefusedMessageGoesBackInTheBox() async throws {
@@ -133,12 +179,13 @@ import XCTest
             draw()
         }
 
+        var about: String?
         private var field: AnyView {
             AnyView(WritingField(text: Binding { self.text } set: { self.text = $0 }, caret: Binding { self.caret } set: { self.caret = $0 },
                                  focused: Binding { self.focused } set: { self.focused = $0 }, placeholder: "Message…",
                                  swatch: Swatch(appearance: .default, systemDark: false),
                                  message: .init(names: ["Ben Okafor"], linkTitle: { [titles] in titles[$0] }),
-                                 onReturn: returns ? { self.returned += 1 } : nil))
+                                 about: about, onReturn: returns ? { self.returned += 1 } : nil))
         }
 
         func draw() {
@@ -204,6 +251,20 @@ import XCTest
         box.draw()
         XCTAssertEqual(box.view.text, "")
         XCTAssertFalse(box.view.placeholderLabel.isHidden)
+    }
+
+    /// A message to change, and what was half written after it: the caret is at the words' end, wherever it was.
+    func testTheCaretIsAtTheEndOfAMessageToChange() {
+        let box = Box()
+        box.type("Hi")
+        (box.text, box.about) = (LinkedText(markdown: "I’ll bring it."), "message")
+        box.draw()
+        XCTAssertEqual(box.view.caret, 14)
+        box.type("!")
+        XCTAssertEqual(box.text.text, "I’ll bring it.!")
+        (box.text, box.about) = (LinkedText(markdown: "And snacks for the evening"), nil)
+        box.draw()
+        XCTAssertEqual(box.view.caret, 26)
     }
 
     // MARK: Beside an iPad list's name
