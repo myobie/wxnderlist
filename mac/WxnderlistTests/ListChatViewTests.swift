@@ -121,10 +121,9 @@ import Testing
         #expect(!model.showsDetail && tasks.peopleRim.isHidden)
     }
 
-    /// Open: 2, the faces, 6, the bubble (16), 9, ending where the faces ended. Closed: only the faces.
+    /// Open: smaller faces with the same room all round, ending where they ended. Closed: only the faces.
     @Test func thePeopleOfAnOpenChatAreInACapsule() async throws {
-        let stack = AvatarStack.header
-        func faces(_ n: Int) -> CGFloat { CGFloat(Double(n) * stack.size - Double(n - 1) * stack.overlap) }
+        func faces(_ n: Int, _ stack: AvatarStack = .header) -> CGFloat { CGFloat(Double(n) * stack.size - Double(n - 1) * stack.overlap) }
         for (others, shown) in [(["ben"], 1), (["ben", "claude"], 2), (["ben", "claude", "mia", "cleo"], 3)] {
             try await model.store.write { [list] db in
                 try db.execute(sql: "DELETE FROM list_memberships WHERE list_id = ? AND user_id != 'ann'", arguments: [list])
@@ -142,11 +141,12 @@ import Testing
             tasks.peopleClicked()
             await turn()
             let capsule = tasks.peopleRim.frame
-            #expect(!tasks.peopleRim.isHidden && capsule.width == 2 + faces(shown) + 6 + 16 + 9 && capsule.height == 32)
-            #expect(capsule.maxX == tasks.menuButton.frame.minX - 10 && tasks.people.frame.minX == capsule.minX + 2 && tasks.people.frame.midY == capsule.midY)
+            #expect(!tasks.peopleRim.isHidden && capsule.width == faces(shown, .headerOpen) + 2 * AvatarStack.openRoom && capsule.height == 32)
+            #expect(capsule.maxX == tasks.menuButton.frame.minX - 10 && tasks.people.frame == capsule.insetBy(dx: AvatarStack.openRoom, dy: AvatarStack.openRoom))
             #expect(tasks.people.accessibilityValue() as? String == "Open" && tasks.people.label.hasPrefix("Chat with"))
             tasks.peopleClicked()
             await turn()
+            #expect(tasks.people.frame.width == faces(shown))
             #expect(tasks.people.frame.maxX == tasks.menuButton.frame.minX - 10 && tasks.peopleRim.isHidden && tasks.people.accessibilityValue() == nil)
         }
     }
@@ -594,6 +594,8 @@ import Testing
         tasks.addTask()
         #expect(try await until { try self.model.store.messages(inList: self.list).map(\.text) == ["Who drives?"] })
         await turn()
+        // (As it was sent: a busy Mac can take longer to get here than the words show.)
+        tasks.drawGlance(now: try #require(tasks.sentLine).at)
         #expect(tasks.glancePill.glance?.words == "Who drives?")
         // Alone on a list, the chat itself opens: there you can add someone.
         model.selection = .list(home)

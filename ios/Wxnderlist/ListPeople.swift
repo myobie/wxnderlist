@@ -92,6 +92,24 @@ struct ListPeopleRow: View {
     }
 }
 
+/// As much room as what's in it takes once it's scaled (`scaleEffect` alone keeps its full room).
+struct ScaledLayout: Layout {
+    var scale: CGFloat
+    var animatableData: CGFloat {
+        get { scale }
+        set { scale = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: .unspecified)
+    }
+}
+
 /// What of a stacked picture shows: all of it, less (when `cut`) the next picture's disc
 /// and a gap around it.
 struct AvatarCutout: View {
