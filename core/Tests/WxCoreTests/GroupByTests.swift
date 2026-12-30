@@ -15,6 +15,7 @@ struct GroupByTests {
             let due: String?
             let added: String?
             let completed: String?
+            let starred: Bool?
             let assignee: String?
             let assignee_name: String?
             let agent: Bool?
@@ -53,7 +54,7 @@ struct GroupByTests {
     }
 
     static func item(_ i: Cases.Item) -> Grouping.Item {
-        Grouping.Item(id: i.id, title: i.title, listID: i.list ?? "", listTitle: i.list_title ?? "", listRank: i.list_rank ?? 0, dueDate: i.due, addedDay: i.added, completedDay: i.completed,
+        Grouping.Item(id: i.id, title: i.title, listID: i.list ?? "", listTitle: i.list_title ?? "", listRank: i.list_rank ?? 0, dueDate: i.due, addedDay: i.added, completedDay: i.completed, starred: i.starred ?? false,
                                  assigneeID: i.assignee, assigneeName: i.assignee_name, assigneeIsAgent: i.agent ?? false, agentStatus: i.status)
     }
 

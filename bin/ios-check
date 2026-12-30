@@ -1023,7 +1023,7 @@ def day(offset):
     return (datetime.date.today() + datetime.timedelta(days=offset)).isoformat()
 
 
-LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"]
+LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Starred", "Person", "Agent", "Agent status"]
 
 
 def group_items(choices, on):
@@ -1041,13 +1041,17 @@ def list_menu():
     expect(r["group_pill"] == {"label": "Group by", "on": False, "choices": ["None ✓"] + LIST_CHOICES[1:]}, f"the Group by pill: {r['group_pill']}")
     # Grouping from the menu (what its Group By writes) sections the rows, ticked in the submenu.
     r = launch("list-menu-group-tag", route="list:Inbox", actions="group:Inbox=tag; wait:500; route:list:Inbox; wait:300", email=email)
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
     expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"], f"by tag: {r['row_lines']}")
     expect(r["group_pill"]["label"] == "Grouped by tag" and r["group_pill"]["on"] and "Tag ✓" in r["group_pill"]["choices"], f"the pill, grouped: {r['group_pill']}")
     # By date added: all made today, under Today, in their order (the sections are WxCore's, fixtures/grouping.json).
     r = launch("list-menu-group-added", route="list:Inbox", actions="group:Inbox=added; wait:500; route:list:Inbox; wait:300", email=email)
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
     expect(r["row_lines"] == ["# Today", "Call Sam", "Fence #home", "Milk #shop"], f"by date added: {r['row_lines']}")
+    # By starred: starred on top, the rest below.
+    r = launch("list-menu-group-starred", route="list:Inbox", actions="star:Milk #shop; group:Inbox=starred; wait:500; route:list:Inbox; wait:300", email=email)
+    expect(r["row_lines"] == ["# Starred", "Milk #shop", "# Not starred", "Call Sam", "Fence #home"], f"by starred: {r['row_lines']}")
+    expect(r["group_pill"]["label"] == "Grouped by starred" and r["group_pill"]["on"], f"the pill, grouped by starred: {r['group_pill']}")
     # Starred groups by list until something else is picked; its ⋯ is Group By and what it shows.
     r = launch("list-menu-starred", route="smart:starred", actions="star:Milk #shop; star:Call Sam; wait:1500; route:smart:starred; wait:300", email=email)
     expect(r["list_menu"] == group_items(["None", "List", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"], "List") + ["-", "Edit What It Shows…"]

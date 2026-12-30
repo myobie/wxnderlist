@@ -1,5 +1,5 @@
 {
-  "about": "Dragging a to-do from one section of a grouped list to another (WxCore Grouping.change, Wx.Grouping.change): what changes so it leaves `from` and joins `to` (section ids as in grouping.json). item: title, due, assignee, list. change: {title}, {due}, {assignee} or {list} (null: cleared), or null: that section can't be dropped on (nothing you could change puts a to-do there, or it's already there).",
+  "about": "Dragging a to-do from one section of a grouped list to another (WxCore Grouping.change, Wx.Grouping.change): what changes so it leaves `from` and joins `to` (section ids as in grouping.json). item: title, due, assignee, list. change: {title}, {due}, {assignee}, {starred} or {list} (null: cleared), or null: that section can't be dropped on (nothing you could change puts a to-do there, or it's already there).",
   "today": "2026-12-13",
   "cases": [
     {"name": "tag: the old tag becomes the new one, in its place", "by": "tag", "item": {"title": "Buy #home paint today"}, "from": "tag:home", "to": "tag:errands", "change": {"title": "Buy #errands paint today"}},
@@ -11,6 +11,9 @@
     {"name": "tag: to No tag, every tag goes", "by": "tag", "item": {"title": "Paint #home the #weekend fence"}, "from": "tag:home", "to": "tag", "change": {"title": "Paint the fence"}},
     {"name": "tag: to No tag, never an empty title", "by": "tag", "item": {"title": "#home"}, "from": "tag:home", "to": "tag", "change": null},
     {"name": "tag: the same section", "by": "tag", "item": {"title": "Paint #home"}, "from": "tag:home", "to": "tag:home", "change": null},
+    {"name": "starred: dropped on Starred, it gets a star", "by": "starred", "item": {"title": "Paint"}, "from": "starred:no", "to": "starred:yes", "change": {"starred": true}},
+    {"name": "starred: dropped on Not starred, the star goes", "by": "starred", "item": {"title": "Paint", "starred": true}, "from": "starred:yes", "to": "starred:no", "change": {"starred": false}},
+    {"name": "starred: the same section", "by": "starred", "item": {"title": "Paint", "starred": true}, "from": "starred:yes", "to": "starred:yes", "change": null},
     {"name": "date: today", "by": "date", "item": {"title": "Paint", "due": "2026-12-01"}, "from": "date:overdue", "to": "date:today", "change": {"due": "2026-12-13"}},
     {"name": "date: tomorrow", "by": "date", "item": {"title": "Paint"}, "from": "date:none", "to": "date:tomorrow", "change": {"due": "2026-12-14"}},
     {"name": "date: no date", "by": "date", "item": {"title": "Paint", "due": "2026-12-13"}, "from": "date:today", "to": "date:none", "change": {"due": null}},

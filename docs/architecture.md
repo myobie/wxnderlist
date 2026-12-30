@@ -353,7 +353,7 @@ One user's view settings for one list. Only exists once they pick a sort, move s
 | `user_id`, `list_id` | |
 | `sort` | `shared` (default), `alpha`, `recent`, `due` (by due date, no date last), `manual`. |
 | `manual_order` | Array of task ids, used when `sort` is `manual`. Only this user's devices edit it, so a plain array is fine. Tasks not in the array (new, or moved in) show after the ordered ones, newest first, until dragged. |
-| `group_by` | What the list is grouped by: `none`, `tag`, `date`, `added`, `person`, `agent`, `status`. Null until something is picked (the list's default). A write that leaves it out keeps it. |
+| `group_by` | What the list is grouped by: `none`, `tag`, `date`, `added`, `starred`, `person`, `agent`, `status`. Null until something is picked (the list's default). A write that leaves it out keeps it. |
 | `chat_read_through_id` | Last message seen in the list's chat. Unread = messages from others with a greater id, written after this user was invited (their membership's id is smaller). A write that leaves it out keeps it. In a merge the greater id wins, so a chat never becomes unread again. |
 
 ### read_marker

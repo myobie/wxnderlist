@@ -15,6 +15,7 @@ import GRDB
 ///     then earlier years (on the person's day).
 ///   * completed ("Date completed", the Completed smart list only): by the day it was completed,
 ///     with Date added's sections.
+///   * starred: Starred, then "Not starred" (not in the Starred smart list, where all are).
 ///   * person: by who it's assigned to (people and agents, by name), then "Unassigned".
 ///   * agent: to-dos assigned to agents, by agent, then "No agent".
 ///   * status ("Agent status"): agents' to-dos by where the agent is with them (Working,
@@ -26,7 +27,7 @@ import GRDB
 public enum Grouping: String, CaseIterable, Sendable {
     /// Not grouped ("none" in fixtures and on the web; not `.none`, which Optional has too).
     case ungrouped = "none"
-    case list, tag, date, added, completed, person, agent, status
+    case list, tag, date, added, completed, starred, person, agent, status
 
     /// The menu's word.
     public var label: String {
@@ -37,6 +38,7 @@ public enum Grouping: String, CaseIterable, Sendable {
         case .date: "Date"
         case .added: "Date added"
         case .completed: "Date completed"
+        case .starred: "Starred"
         case .person: "Person"
         case .agent: "Agent"
         case .status: "Agent status"
@@ -46,10 +48,11 @@ public enum Grouping: String, CaseIterable, Sendable {
     /// Where the pill is: a list (nil) or a smart list.
     public static func choices(smart: Store.SmartList?) -> [Grouping] {
         switch smart {
-        case nil: [.ungrouped, .tag, .date, .added, .person, .agent, .status]
-        case .agents?: [.status, .agent, .list, .date, .added, .person, .tag, .ungrouped]
-        case .completed?: [.ungrouped, .completed, .list, .tag, .person, .agent]
-        default: [.ungrouped, .list, .tag, .date, .added, .person, .agent, .status]
+        case nil: [.ungrouped, .tag, .date, .added, .starred, .person, .agent, .status]
+        case .agents?: [.status, .agent, .list, .date, .added, .starred, .person, .tag, .ungrouped]
+        case .completed?: [.ungrouped, .completed, .list, .tag, .starred, .person, .agent]
+        case .starred?: [.ungrouped, .list, .tag, .date, .added, .person, .agent, .status]
+        default: [.ungrouped, .list, .tag, .date, .added, .starred, .person, .agent, .status]
         }
     }
 
@@ -138,6 +141,7 @@ public enum Grouping: String, CaseIterable, Sendable {
         public var addedDay: String?
         /// The day it was completed (the same), for grouping by date completed.
         public var completedDay: String?
+        public var starred: Bool
         public var assigneeID: String?
         /// The assignee's name ("Sam", "Claude"; a heading draws whose agent it is after it: `member(ofSection:)`).
         public var assigneeName: String?
@@ -145,10 +149,10 @@ public enum Grouping: String, CaseIterable, Sendable {
         /// An agent's to-do: "working", "queued" or "quiet" (AgentsList.section).
         public var agentStatus: String?
 
-        public init(id: String, title: String, listID: String = "", listTitle: String = "", listRank: Int = 0, dueDate: String? = nil, addedDay: String? = nil, completedDay: String? = nil,
+        public init(id: String, title: String, listID: String = "", listTitle: String = "", listRank: Int = 0, dueDate: String? = nil, addedDay: String? = nil, completedDay: String? = nil, starred: Bool = false,
                     assigneeID: String? = nil, assigneeName: String? = nil, assigneeIsAgent: Bool = false, agentStatus: String? = nil) {
             self.id = id; self.title = title; self.listID = listID; self.listTitle = listTitle; self.listRank = listRank
-            self.dueDate = dueDate; self.addedDay = addedDay; self.completedDay = completedDay; self.assigneeID = assigneeID; self.assigneeName = assigneeName
+            self.dueDate = dueDate; self.addedDay = addedDay; self.completedDay = completedDay; self.starred = starred; self.assigneeID = assigneeID; self.assigneeName = assigneeName
             self.assigneeIsAgent = assigneeIsAgent; self.agentStatus = agentStatus
         }
     }
@@ -199,6 +203,8 @@ public enum Grouping: String, CaseIterable, Sendable {
                 return Grouping.past(item.addedDay, "added", recent)
             case .completed:
                 return Grouping.past(item.completedDay, "completed", recent)
+            case .starred:
+                return item.starred ? ("starred:yes", "Starred", ["0"]) : ("starred:no", "Not starred", ["1"])
             case .person:
                 guard let who = item.assigneeID else { return ("person", "Unassigned", ["1"]) }
                 let name = item.assigneeName ?? ""
@@ -262,7 +268,7 @@ extension Store {
                 : nil
             return Grouping.Item(id: t.id, title: t.title, listID: t.listID, listTitle: titles[t.listID] ?? "", listRank: rank[t.listID] ?? Int.max / 2,
                                  dueDate: t.dueDate, addedDay: grouping == .added ? days.added(t) : nil,
-                                 completedDay: grouping == .completed ? days.completed(t, now: now) : nil, assigneeID: t.assigneeID, assigneeName: assignee?.name, assigneeIsAgent: assignee?.agent ?? false,
+                                 completedDay: grouping == .completed ? days.completed(t, now: now) : nil, starred: t.starred, assigneeID: t.assigneeID, assigneeName: assignee?.name, assigneeIsAgent: assignee?.agent ?? false,
                                  agentStatus: status)
         }
     }

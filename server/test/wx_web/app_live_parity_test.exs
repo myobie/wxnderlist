@@ -98,6 +98,15 @@ defmodule WxWeb.AppLiveParityTest do
       drop.([%{"id" => c.id, "from" => "tag"}], "tag:home")
       assert Repo.get!(Wx.Task, c.id).title == c.title <> " #home"
       assert has_element?(view, "section[data-section='tag:home'] li[data-id='#{c.id}']")
+
+      # Starred on top; dropped there it gets a star, dropped below the star goes.
+      render_click(view, "group", %{"by" => "starred"})
+      drop.([%{"id" => a.id, "from" => "starred:no"}], "starred:yes")
+      assert Repo.get!(Wx.Task, a.id).starred
+      assert has_element?(view, "section[data-section='starred:yes'][data-drops=true]:first-of-type li[data-id='#{a.id}']")
+      assert has_element?(view, "section[data-section='starred:no'] li[data-id='#{c.id}']")
+      drop.([%{"id" => a.id, "from" => "starred:yes"}], "starred:no")
+      refute Repo.get!(Wx.Task, a.id).starred
     end
 
     test "dragging within a group moves it there, in the shared order or mine; not where the order isn't by position", %{conn: conn, ann: ann, list: list, tasks: [c, a, b]} do

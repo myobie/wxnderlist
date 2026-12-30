@@ -496,7 +496,7 @@ def day(offset):
     return (datetime.date.today() + datetime.timedelta(days=offset)).isoformat()
 
 
-LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"]
+LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Starred", "Person", "Agent", "Agent status"]
 
 
 def group_items(choices, on):
@@ -526,7 +526,7 @@ def check_group_pill():
     # No tags, one kind: no row, no pill; the ⋯ still has Group By.
     r, _ = launch("group-pill-none", theme_actions("Classic/light") + "add:Pay rent; add:Call mom; wait:1500")
     expect(r["group_pill"]["pill"] == "" and r["filter_bar"]["row_height"] == 0, f"a pill with nothing to filter: {r['group_pill']} {r['filter_bar']}")
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "None"), f"the ⋯'s Group By: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "None"), f"the ⋯'s Group By: {r['list_menu']}")
 
 
 def check_smart_list_pills():
@@ -641,11 +641,11 @@ def check_list_menu():
     # Grouping from the menu sections the rows, and its pick is ticked in Group By.
     r, _ = launch("list-menu-group-tag", tags + "; group:tag; wait:300")
     expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"], f"by tag: {r['row_lines']}")
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
     # By date added: all made today, under Today, in their order (the sections are WxCore's, fixtures/grouping.json).
     r, _ = launch("list-menu-group-added", tags + "; group:added; wait:300")
     expect(r["row_lines"] == ["# Today", "Call Sam", "Fence #home", "Milk #shop"], f"by date added: {r['row_lines']}")
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
     # Sort By, from the menu: written, and ticked.
     r, _ = launch("list-menu-sort", tags + "; listMenu:Sort By>Alphabetically; wait:1500")
     expect(r["row_lines"] == ["Call Sam", "Fence #home", "Milk #shop"] and "Sort By>Alphabetically ✓" in r["list_menu"], f"sorted A–Z: {r['list_menu']} {r['row_lines']}")
@@ -782,7 +782,7 @@ def check_agents_smart_list():
         r = run_app("agents-mine" + suffix, theme_actions(theme) + "show:agents; wait:1500", home, email)
         expect("Agents" in r["sidebar"] and r["sidebar"].index("Agents") == r["sidebar"].index("Tomorrow") + 1, f"the sidebar: {r['sidebar']}")
         expect(r["filter_bar"]["pills"] == ["My agents", "Everyone's"] and r["filter_bar"]["on"] == "My agents", f"the switcher: {r['filter_bar']}")
-        expect(r["list_menu"] == group_items(["Agent status", "Agent", "List", "Date", "Date added", "Person", "Tag", "None"], "Agent status"), f"the ⋯ menu: {r['list_menu']}")
+        expect(r["list_menu"] == group_items(["Agent status", "Agent", "List", "Date", "Date added", "Starred", "Person", "Tag", "None"], "Agent status"), f"the ⋯ menu: {r['list_menu']}")
         expect(r["row_lines"] == ["# Working", "Find a campsite #travel", "# Queued", "Plan the route"], f"mine: {r['row_lines']}")
         r = run_app("agents-everyone" + suffix, theme_actions(theme) + "show:agents; wait:1000; pressPill:scope:everyone; wait:600", home, email)
         expect(r["filter_bar"]["on"] == "Everyone's", f"the switcher: {r['filter_bar']}")
@@ -817,6 +817,10 @@ def check_drag_between_groups():
     sections = {h: sorted(lines[lines.index(h) + 1:next((i for i in range(lines.index(h) + 1, len(lines)) if lines[i].startswith("# ")), len(lines))]) for h in lines if h.startswith("# ")}
     expect(sections == {"# Today": ["Call Sam", "Milk #shop"], "# Later": ["Book flights"], "# No date": ["Fence #home", "Pay rent"]}, f"by date: {sections}")
     expect(r["group_drops"][1] == "refused", f"Later took a drop: {r['group_drops']}")
+    # By starred: dropped on Starred it gets a star; dropped on Not starred the star goes.
+    r, _ = launch("group-drop-starred", made + "toggleStarred:Milk #shop; toggleStarred:Call Sam; wait:800; group:starred; wait:300; dropInGroup:Fence #home|Starred; wait:800; dropInGroup:Call Sam|Not starred; wait:800")
+    lines = r["row_lines"]
+    expect(lines[0] == "# Starred" and sorted(lines[1:3]) == ["Fence #home", "Milk #shop"] and lines[3:] == ["# Not starred", "Call Sam"], f"by starred: {lines}")
 
 
 def check_drag_within_a_group():
