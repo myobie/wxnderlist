@@ -808,7 +808,12 @@ def detail_list_pill():
     long = "Everything for the summer house by the lake"
     for l in ["Trip", long]:
         cli("list", "add", l)
-    shapes = {"Neither": [], "A date": ["--due", "tomorrow"], "A person": ["--assign", email], "Both": ["--due", "tomorrow", "--assign", email]}
+    # Its owner's name comes after an agent's: the widest Who.
+    cli("agent", "create", "Research helper", "--agent-profile", "olistpillagent")
+    for l in ["Trip", long]:
+        cli("agent", "invite", "Research helper", l)
+    shapes = {"Neither": [], "A date": ["--due", "tomorrow"], "A person": ["--assign", email], "Both": ["--due", "tomorrow", "--assign", email],
+              "Crowded": ["--due", local_day(9), "--repeat", "week", "--assign", "Research helper"]}
     names = []
     for l, mark in [("Trip", "short"), (long, "long")]:
         for shape, options in shapes.items():
@@ -830,6 +835,7 @@ def detail_list_pill():
         for pill in ["pill-when", "pill-who"]:
             expect(all(abs(a - b) <= 0.5 for a, b in zip(own[pill], frames[pill])), f"{name}: {pill} moved: {own[pill]}, {frames[pill]}")
         (wx, _, _, _), (x, y, w, h), (lx, ly, lw, lh) = frames["pill-when"], frames["pill-who"], frames["pill-list"]
+        expect(not name.startswith("Crowded") or ly > y, f"{name}: the pill found room beside {frames['pill-who']}")
         if abs(ly - y) <= 0.5:
             expect(abs(lx - (x + w + 8)) <= 0.5, f"{name}: the pill isn't after Who: {frames['pill-list']}, {frames['pill-who']}")
         else:
