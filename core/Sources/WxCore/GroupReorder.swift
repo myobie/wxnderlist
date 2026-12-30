@@ -19,6 +19,15 @@ public enum GroupReorder {
     /// `GroupMoves`): everywhere but Completed, which only looks back.
     public static func between(smart: String?) -> Bool { smart != "completed" }
 
+    /// The section a drop above line `line` of a grouped list is in (`lines`: headings and to-dos as
+    /// drawn, each with its section), and how many of its to-dos are above it. Right under a heading,
+    /// folded or not, that's the section's top.
+    public static func drop(above line: Int, in lines: [(section: String, isHeading: Bool)]) -> (section: String, above: Int)? {
+        guard !lines.isEmpty else { return nil }
+        let line = max(0, min(line, lines.count)), section = lines[max(line - 1, 0)].section
+        return (section, lines[..<line].count { !$0.isHeading && $0.section == section })
+    }
+
     /// Where the dragged to-dos land when dropped above index `above` of their section
     /// (`section`: its to-dos as drawn; its count: the end). Before the first one there at or
     /// after the drop that isn't being dragged, else after the last one above it; nil when the

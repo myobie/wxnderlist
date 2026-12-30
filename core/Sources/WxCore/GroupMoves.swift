@@ -82,12 +82,26 @@ extension SyncEngine {
     /// Makes a drop's changes (`Store.groupDrop`).
     public func apply(_ changes: [(id: String, change: GroupChange)]) async throws {
         for (id, change) in changes {
+            if case .list(let list) = change { try await moveTask(id, toList: list) } else { try make(change, on: id, at: nil) }
+        }
+    }
+
+    /// Makes one to-do's change and puts it where it was dropped among the section's (`GroupReorder`),
+    /// in one write: no list ever shows it in the new section but in its old place.
+    public func apply(_ change: GroupChange, to id: String, at placement: Placement, in order: PlaceOrder) throws {
+        // Next to a neighbour in its new list, it's next to it in Today too: both go by position.
+        if case .list(let list) = change { return try moveTasks([id], toList: list, placement) }
+        try make(change, on: id, at: place(id, placement, in: order))
+    }
+
+    private func make(_ change: GroupChange, on id: String, at place: Place?) throws {
+        try updateTask(id, at: place) {
             switch change {
-            case .title(let title): try updateTask(id) { $0.title = title }
-            case .due(let day): try updateTask(id) { $0.dueDate = day }
-            case .assignee(let who): try updateTask(id) { $0.assigneeID = who }
-            case .starred(let on): try updateTask(id) { $0.starred = on }
-            case .list(let list): try await moveTask(id, toList: list)
+            case .title(let title): $0.title = title
+            case .due(let day): $0.dueDate = day
+            case .assignee(let who): $0.assigneeID = who
+            case .starred(let on): $0.starred = on
+            case .list(let list): $0.listID = list
             }
         }
     }

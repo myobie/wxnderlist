@@ -102,7 +102,12 @@ extension SyncEngine {
     /// Moves a to-do within my private manual order (only I see it).
     public func reorderTaskPrivately(_ id: String, _ placement: Placement) throws {
         guard let task = try store.fetch(TaskRecord.self, id: id) else { throw EngineError.notFound(id) }
-        var order = try store.sortedTasks(inList: task.listID).map(\.id).filter { $0 != id }
+        try setPreference(listID: task.listID, sort: "manual", manualOrder: try privateOrder(moving: task, placement))
+    }
+
+    /// My own order of a to-do's list, with it moved per `placement`.
+    private func privateOrder(moving task: TaskRecord, _ placement: Placement) throws -> [String] {
+        var order = try store.sortedTasks(inList: task.listID).map(\.id).filter { $0 != task.id }
         let index: Int =
             switch placement {
             case .top: 0
@@ -110,8 +115,39 @@ extension SyncEngine {
             case .before(let target): try order.firstIndex(of: target) ?? { throw EngineError.notFound(target) }()
             case .after(let target): (try order.firstIndex(of: target) ?? { throw EngineError.notFound(target) }()) + 1
             }
-        order.insert(id, at: index)
-        try setPreference(listID: task.listID, sort: "manual", manualOrder: order)
+        order.insert(task.id, at: index)
+        return order
+    }
+
+    /// The order a drop's place is in.
+    public enum PlaceOrder: Sendable, Equatable {
+        /// A list's own (everyone sees it).
+        case shared
+        /// Mine, in a list I order by hand.
+        case mine
+        /// Today's or Tomorrow's, across lists.
+        case smart(Store.SmartList)
+    }
+
+    /// What putting a to-do in a place writes: its position and those that make room, or my own order.
+    struct Place {
+        var position: String?
+        var respaced: [(id: String, key: String)] = []
+        var mine: (preference: String, order: [String])?
+    }
+
+    func place(_ id: String, _ placement: Placement, in order: PlaceOrder) throws -> Place {
+        let task = try task(id)
+        let among: [TaskRecord]
+        switch order {
+        case .mine:
+            guard let preference = try store.preference(forList: task.listID) else { throw EngineError.notFound(task.listID) }
+            return Place(mine: (preference.id, try privateOrder(moving: task, placement)))
+        case .shared: among = try store.tasks(inList: task.listID)
+        case .smart(let kind): among = try store.smartList(kind)
+        }
+        let (position, respaced) = try Self.placing(placement, moving: id, among: among.map { (id: $0.id, key: $0.position) })
+        return Place(position: position, respaced: respaced)
     }
 
     /// Moves to-dos to a list, to a place in it: the first at `placement`, each next one after the one
