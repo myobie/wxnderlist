@@ -261,9 +261,11 @@ final class MCPServer: @unchecked Sendable {
                 }
                 recurrence = parsed
             }
+            let from = a["repeat_from"]?.stringValue
+            if let from, from != "due", from != "completion" { throw ToolError(message: "repeat_from must be due or completion") }
             let title = a["title"]?.stringValue, due = a["due_date"]?.stringValue, starred = a["starred"]?.boolValue
             let finalRecurrence = recurrence
-            if title != nil || due != nil || starred != nil || finalRecurrence != nil {
+            if title != nil || due != nil || starred != nil || finalRecurrence != nil || from != nil {
                 try await engine.updateTask(t.id) { r in
                     if let title { r.title = title }
                     if let due { r.dueDate = due == "none" ? nil : due }
@@ -273,6 +275,8 @@ final class MCPServer: @unchecked Sendable {
                         r.recurrenceInterval = finalRecurrence.interval
                         r.recurrenceDays = finalRecurrence.days
                     }
+                    if let from { r.recurrenceFrom = from == "completion" ? TaskRecord.fromCompletion : nil }
+                    if r.recurrenceType == nil { r.recurrenceFrom = nil }
                 }
             }
             if let completed = a["completed"]?.boolValue { try await engine.completeTask(t.id, completed) }

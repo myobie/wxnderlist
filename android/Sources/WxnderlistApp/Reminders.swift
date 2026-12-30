@@ -25,19 +25,24 @@ enum Reminders {
     /// What should be scheduled now: none when signed out.
     static func wanted(_ session: Session?) -> [[String: Any]] {
         guard let session else { return [] }
-        var wanted: [[String: Any]] = []
-        for r in (try? session.store.fetchAll(ReminderRecord.self)) ?? [] {
-            guard let task = session.task(r.taskID), !task.completed,
-                  let date = ReminderRule.effectiveDate(r, due: task.dueDate), date > Date()
-            else { continue }
-            let list = session.list(task.listID)?.displayName ?? ""
-            wanted.append([
-                "key": "\(r.id)@\(ReminderRule.iso(date))@\(StableHash.fnv1a(task.title + "\n" + list))",
-                "task": task.id, "title": task.title, "list": list,
-                "at": Int64(date.timeIntervalSince1970 * 1000),
-            ])
+        return ((try? ReminderNotice.wanted(session.store)) ?? []).map {
+            ["key": $0.key, "reminder": $0.reminderID, "task": $0.taskID, "title": $0.title, "list": $0.list,
+             "at": Int64($0.at.timeIntervalSince1970 * 1000)]
         }
-        return wanted.sorted { ($0["key"] as? String ?? "") < ($1["key"] as? String ?? "") }
+    }
+
+    /// Snoozed from its notification (ReminderAlarms.kt). Android may have started the app for it, with no
+    /// screen: AppModel opens the account's session either way. Its alarm is set first, then it syncs.
+    static func snooze(_ reminderID: String, _ snooze: Snooze) async {
+        guard let session = AppModel.shared.session else { return }
+        try? await session.engine.snooze(reminder: reminderID, snooze)
+        reconcile(session)
+        await session.coordinator.nudge()
+    }
+
+    /// The notification's buttons: {id, title}, as JSON.
+    nonisolated static var snoozes: String {
+        TodayWidget.json(Snooze.allCases.map { ["id": $0.rawValue, "title": $0.shortTitle] }) ?? "[]"
     }
 
     static func reconcile(_ session: Session?) {

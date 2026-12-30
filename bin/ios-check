@@ -1068,7 +1068,7 @@ def day(offset):
     return (datetime.date.today() + datetime.timedelta(days=offset)).isoformat()
 
 
-LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"]
+LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Starred", "Person", "Agent", "Agent status"]
 
 
 def group_items(choices, on):
@@ -1086,13 +1086,17 @@ def list_menu():
     expect(r["group_pill"] == {"label": "Group by", "on": False, "choices": ["None ✓"] + LIST_CHOICES[1:]}, f"the Group by pill: {r['group_pill']}")
     # Grouping from the menu (what its Group By writes) sections the rows, ticked in the submenu.
     r = launch("list-menu-group-tag", route="list:Inbox", actions="group:Inbox=tag; wait:500; route:list:Inbox; wait:300", email=email)
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
     expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"], f"by tag: {r['row_lines']}")
     expect(r["group_pill"]["label"] == "Grouped by tag" and r["group_pill"]["on"] and "Tag ✓" in r["group_pill"]["choices"], f"the pill, grouped: {r['group_pill']}")
     # By date added: all made today, under Today, in their order (the sections are WxCore's, fixtures/grouping.json).
     r = launch("list-menu-group-added", route="list:Inbox", actions="group:Inbox=added; wait:500; route:list:Inbox; wait:300", email=email)
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
     expect(r["row_lines"] == ["# Today", "Call Sam", "Fence #home", "Milk #shop"], f"by date added: {r['row_lines']}")
+    # By starred: starred on top, the rest below.
+    r = launch("list-menu-group-starred", route="list:Inbox", actions="star:Milk #shop; group:Inbox=starred; wait:500; route:list:Inbox; wait:300", email=email)
+    expect(r["row_lines"] == ["# Starred", "Milk #shop", "# Not starred", "Call Sam", "Fence #home"], f"by starred: {r['row_lines']}")
+    expect(r["group_pill"]["label"] == "Grouped by starred" and r["group_pill"]["on"], f"the pill, grouped by starred: {r['group_pill']}")
     # Starred groups by list until something else is picked; its ⋯ is Group By and what it shows.
     r = launch("list-menu-starred", route="smart:starred", actions="star:Milk #shop; star:Call Sam; wait:1500; route:smart:starred; wait:300", email=email)
     expect(r["list_menu"] == group_items(["None", "List", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"], "List") + ["-", "Edit What It Shows…"]
@@ -1260,6 +1264,13 @@ def reminders_ring():
     r = launch("reminders", route="task:feed the cat", actions="add:feed the cat; wait:800; remind:feed the cat; wait:1500")
     expect(r["reminders"] >= 1, f"no reminder rows: {r}")
     expect(r["pending_notifications"] >= 1, f"no local notification scheduled: {r['pending_notifications']}")
+
+
+def reminder_snoozed():
+    # As its notification's button does: another time to ring, its own kept, and the editor says so.
+    r = launch("snooze", route="task:water the ferns", actions="add:water the ferns; wait:800; remind:water the ferns; wait:1500; snooze:water the ferns=snooze-tomorrow; wait:1500")
+    found = sql(f"select r.snoozed_until > r.remind_at, r.remind_at < now() + interval '1 hour' from reminders r join tasks t on t.id = r.task_id join users u on u.id = r.user_id where u.email = '{ANN}' and t.title = 'water the ferns'")
+    expect(found == "t|t", f"the server has snoozed, its own time kept: {found!r}")
 
 
 def complete_then_reopen():
@@ -1842,7 +1853,7 @@ def background_refresh():
         expect(ok, f"{message}{why()}")
 
 
-SCENARIOS = ORACLES + [moved_says_where, today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
+SCENARIOS = ORACLES + [moved_says_where, today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, reminder_snoozed, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
                                try_without_an_account, restored_server, diagnostic_report, delete_account, background_refresh]
 
 if __name__ == "__main__":

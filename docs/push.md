@@ -13,6 +13,8 @@ it reaches you.
 - **Invitations** are always emailed too (you can't see one otherwise).
 - **Reminders are never pushed.** Each device rings its own, from the synced
   reminder rows (local notifications), even offline. Pushing them too would ring twice.
+  A reminder's notification has Snooze buttons (10 minutes, an hour, tomorrow at 09:00; WxCore's
+  `Snooze`). A snooze syncs (`snoozed_until`), so every device rings again then.
 - `notify_reminders`, `notify_comments` and `notify_activity` turn a kind off for
   push and email alike. `email_notifications` is email's own switch.
 - Agents and guests get no pushes.

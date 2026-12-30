@@ -74,6 +74,17 @@ import WxCore
         now = await stored { $0.days == [2, 5] }
         #expect(!when.repeatEditor.isHidden)
         #expect(when.repeatResult.stringValue == "Every 2 weeks on Tue, Fri")
+
+        // What it counts from: shown while it repeats, the due date until the other is picked; Never takes both away.
+        #expect(!when.fromLine.isHidden && when.fromMenu.accessibilityValue() as? String == "Due date")
+        when.fromMenu.selectItem(at: 2)   // after the pull-down's title: due date, completion date
+        when.pickFrom(when.fromMenu)
+        now = await stored { _ in model.task(task.id)?.repeatsFromCompletion == true }
+        #expect(when.fromMenu.accessibilityValue() as? String == "Completion date")
+        #expect(now.days == [2, 5], "the repeat changed too")
+        when.pickRepeat(value: "")
+        now = await stored { $0.type == nil }
+        #expect(when.fromLine.isHidden && model.task(task.id)?.recurrenceFrom == nil)
         await model.stop()
     }
 }

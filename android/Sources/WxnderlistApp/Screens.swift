@@ -1373,6 +1373,8 @@ struct TaskScreen: View {
     @State var subtaskRequest = 0
     /// The page while its caret is in a list: Outdent and Indent show above the comment field.
     @State var listPage: PageOne?
+    /// The comment field has the keyboard: a tap above it puts it away.
+    @State var writingComment = false
     /// How many of the comments' rows are drawn now: none, and the newest shows at the bottom.
     @State var commentsInView = 0
     /// Measured, so the comments start below the fold (WxCore CommentsFold, as on the iPhone): the
@@ -1529,6 +1531,7 @@ struct TaskScreen: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Color(css: colors.bgRaised))
+            .tapStopsWriting(writingComment)
             .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { if CommentsFold.moved(fold.list, $0) { fold.list = $0 } }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
@@ -1549,7 +1552,7 @@ struct TaskScreen: View {
                             withAnimation { proxy.scrollTo("comments", anchor: .top) }
                         }
                     }
-                    CommentField(session: session, task: task, plus: { plusMenu(task) })
+                    CommentField(session: session, task: task, writing: $writingComment, plus: { plusMenu(task) })
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
@@ -1693,6 +1696,8 @@ struct TitleField: View {
 struct CommentField<Plus: View>: View {
     let session: Session
     let task: TaskRecord
+    /// Whether the field has the keyboard, for what's above it.
+    @Binding var writing: Bool
     /// The + menu's choices (shown while there's nothing written).
     @ViewBuilder let plus: () -> Plus
     @State var newComment = ""
@@ -1775,6 +1780,7 @@ struct CommentField<Plus: View>: View {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Add a comment…", text: $newComment, selection: $selection, axis: .vertical)
                     .lineLimit(6)
+                    .onKeyboardFocus { writing = $0 }
                     .padding(.vertical, 13)
                     .onChange(of: newComment) { old, new in caret = Mention.caretAfterEdit(old: old, new: new) }
                 let empty = newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2938,14 +2944,16 @@ struct RemindMe: View {
             }
             Button("Pick a Day and Time…") { at = Date().addingTimeInterval(3600); picking = true }
         } label: {
-            LabeledContent("Remind Me", value: When.summary(current, due: task.dueDate, recurrenceType: task.recurrenceType,
-                                                             recurrenceInterval: task.recurrenceInterval, today: today))
+            LabeledContent("Remind Me", value: When.summary(current, task: task, today: today))
         }
         if picking {
             DatePicker("Remind me at", selection: $at, displayedComponents: [.date, .hourAndMinute])
             Button("Set Reminder") {
                 if set(.fixed(day: Store.localDate(at), time: Self.clock(at))) { picking = false }
             }
+        }
+        if let reminder = (try? session.store.reminder(forTask: task.id)) ?? nil, let note = When.snoozeNote(reminder, due: task.dueDate) {
+            Text(note).font(.footnote).foregroundStyle(Color(css: session.colors.fgSecondary))
         }
         if let problem { Text(problem).font(.footnote).foregroundStyle(Color(css: session.colors.fgDanger)) }
     }
@@ -3065,29 +3073,35 @@ struct WhenSheet: View {
                     Text(task.dueDate.map { DueLabel.long($0, today: Store.localDate()) } ?? "No Due Date").textCase(nil)
                 }
                 .themedRow(session)
-                // Reminders and repeats belong to a due date: shown once it has one.
-                if task.dueDate != nil {
-                    Section {
-                        RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
-                        let repeating = When.Repeat(task)
-                        Menu {
-                            ForEach(When.repeatChoices, id: \.label) { choice in
-                                Button(choice.label) { customRepeat = false; session.setRepeat(task.id, choice) }
-                            }
-                            Button("Custom…") {
-                                customRepeat = true
-                                let started = repeating.started(due: task.dueDate, today: Store.localDate())
-                                if started != repeating { session.setRepeat(task.id, started) }
-                            }
-                        } label: {
-                            LabeledContent("Repeat", value: repeating.label)
+                // With no due date too, as on the iPhone: a reminder on its own, and a repeat makes it due today.
+                Section {
+                    RemindMe(session: session, task: task, picking: $pickingReminder, at: $reminderAt, problem: $reminderProblem)
+                    let repeating = When.Repeat(task)
+                    Menu {
+                        ForEach(When.repeatChoices, id: \.label) { choice in
+                            Button(choice.label) { customRepeat = false; session.setRepeat(task.id, choice) }
                         }
-                        if customRepeat || repeating.needsEditor {
-                            CustomRepeat(session: session, task: task, repeating: repeating)
+                        Button("Custom…") {
+                            customRepeat = true
+                            let started = repeating.started(due: task.dueDate, today: Store.localDate())
+                            if started != repeating { session.setRepeat(task.id, started) }
+                        }
+                    } label: {
+                        LabeledContent("Repeat", value: repeating.label)
+                    }
+                    if customRepeat || repeating.needsEditor {
+                        CustomRepeat(session: session, task: task, repeating: repeating)
+                    }
+                    if task.recurrenceType != nil {
+                        Menu {
+                            Button(When.countsFromLabel(completed: false)) { session.setRepeatFrom(task.id, completed: false) }
+                            Button(When.countsFromLabel(completed: true)) { session.setRepeatFrom(task.id, completed: true) }
+                        } label: {
+                            LabeledContent(When.countsFrom, value: When.countsFromLabel(completed: task.repeatsFromCompletion))
                         }
                     }
-                    .themedRow(session)
                 }
+                .themedRow(session)
             }
             .settingsPage(session)
             .navigationTitle("When")

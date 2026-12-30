@@ -35,6 +35,10 @@ if [ "$CONFIGURATION" = Release ]; then
   BUNDLE="$(cd "$BIN/.." && cat Signing.xcconfig Signing.local.xcconfig 2>/dev/null | sed -n 's/^WX_BUNDLE_ID *= *//p' | tail -1)"
   xcrun simctl uninstall "$UDID" "$BUNDLE"
 fi
+# Its on-screen keyboard always shows: a simulator that has ever seen this Mac's keyboard hides it.
+for KEY in HardwareKeyboardLastSeen AutomaticMinimizationEnabled; do
+  xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences "$KEY" -bool false
+done
 # A short video in the simulator's photo library, once (testAVideoFromThePhotoLibraryAttaches picks
 # it): the mark is in the simulator's own folder, so erasing the simulator puts it back.
 MEDIA="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/wx-touch-media"

@@ -502,12 +502,20 @@ struct Harness {
                     let type = pick(["day", "week", "month", "year"])!
                     log("\(device.name) makes \(task.title) repeat every \(type)")
                     try await engine.updateTask(task.id) { $0.recurrenceType = type; $0.recurrenceInterval = 1 }
+                    // Half of them counted from the day they're completed, sometimes changed back.
+                    let completed = Bool.random(using: &rng)
+                    log("\(device.name) counts \(task.title) from its \(completed ? "completion" : "due date")")
+                    try await engine.setRepeatFrom(task: task.id, completed: completed)
                 }
             case 142..<144:
                 if let task = pick(tasks) {
                     let at = ISO8601DateFormatter().string(from: Date().addingTimeInterval(Double(Int.random(in: 3600...86400, using: &rng))))
                     log("\(device.name) sets a reminder on \(task.title)")
                     try await engine.setReminder(task: task.id, at: at)
+                    if Bool.random(using: &rng), let reminder = try device.store.reminder(forTask: task.id) {
+                        log("\(device.name) snoozes it")
+                        try await engine.snooze(reminder: reminder.id, Snooze.allCases.randomElement(using: &rng)!)
+                    }
                 }
             case 148..<164:
                 try await agentStep(user: device.userIndex, roll: roll, lists: lists, tasks: tasks, word: word)

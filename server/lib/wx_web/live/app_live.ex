@@ -2219,6 +2219,12 @@ defmodule WxWeb.AppLive do
     if r == current, do: {:noreply, socket}, else: write_repeat(socket, r)
   end
 
+  # What it counts from: its due date, or the day it's completed.
+  def handle_event("repeat_from", %{"from" => from}, socket) when from in ~w(due completed) do
+    params = %{"recurrence_from" => if(from == "completed", do: from)}
+    write(socket, Web.update(socket.assigns.current_user, Wx.Task, "tasks", socket.assigns.task_id, params))
+  end
+
   def handle_event("repeat_day", %{"day" => day}, socket) do
     write_repeat(socket, Wx.When.custom_toggle(repeat_of(socket.assigns.detail.task), String.to_integer(day)))
   end
@@ -5045,7 +5051,8 @@ defmodule WxWeb.AppLive do
         custom: assigns.custom or Wx.When.custom_shown?(repeat_of(task)),
         repeat_label: Wx.When.repeat_label(task.recurrence_type, task.recurrence_interval, task.recurrence_days),
         units: [{"day", "day", "days"}, {"week", "week", "weeks"}, {"month", "month", "months"}, {"year", "year", "years"}],
-        remind_label: Wx.When.summary(rule, task.due_date, task.recurrence_type, task.recurrence_interval, today),
+        # (On weekdays, or counted from the day it's completed, the reminder's weekday changes: none to name.)
+        remind_label: Wx.When.summary(rule, task.due_date, unless(task.recurrence_days || task.recurrence_from, do: task.recurrence_type), task.recurrence_interval, today),
         # The day the reminder fires on, as the day row shows it at its right.
         remind_day: rule && Wx.When.short_date(if(rule.mode == "relative", do: Date.add(task.due_date, rule.day_offset), else: rule.local_date), today),
         rule: rule,
@@ -5053,6 +5060,7 @@ defmodule WxWeb.AppLive do
         offsets: offsets,
         fixed_day: Date.to_iso8601(fixed_day),
         zone_note: r && zone_note(r, zone),
+        snooze_note: r && Wx.When.snooze_note(r, zone),
         anything: task.due_date || task.recurrence_type || r
       )
 
@@ -5111,6 +5119,7 @@ defmodule WxWeb.AppLive do
               <input type="time" id="when-clock-input" name="time" value={@time} required aria-label="Reminder time" />
             </form>
           </div>
+          <p :if={@snooze_note} class="wx-when-note"><.when_icon name="bell" />{@snooze_note}</p>
           <p :if={@zone_note} class="wx-when-note"><.when_icon name="globe" />{@zone_note}</p>
           <p :if={@problem} class="wx-when-problem" role="alert">{@problem}</p>
         </div>
@@ -5147,6 +5156,16 @@ defmodule WxWeb.AppLive do
           </div>
           <p class="wx-when-repeat-result" id="when-repeat-result">{@repeat_label}</p>
         </div>
+        <form :if={@task.recurrence_type} class="wx-when-row wx-when-from" id="when-repeat-from" phx-change="repeat_from">
+          <label class="wx-when-row-label" for="when-repeat-from-select">Counts from</label>
+          <span class="wx-when-menu-value wx-when-repeat">
+            <select id="when-repeat-from-select" name="from">
+              <option value="due" selected={@task.recurrence_from != "completed"}>Due date</option>
+              <option value="completed" selected={@task.recurrence_from == "completed"}>Completion date</option>
+            </select>
+            <.when_icon name="chevrons-up-down" class="wx-when-updown" />
+          </span>
+        </form>
       </section>
     </div>
     """
@@ -5253,7 +5272,7 @@ defmodule WxWeb.AppLive do
   def when_label(%{task: task, reminder: reminder}, today, zone) do
     day = task.due_date && due_label(task.due_date, today)
 
-    case reminder && when_local(reminder, zone) do
+    case reminder && when_local(%{reminder | remind_at: Wx.ReminderRule.rings_at(reminder)}, zone) do
       nil -> day
       {d, t} when d == task.due_date -> "#{day} #{Calendar.strftime(t, "%H:%M")}"
       {d, t} when is_nil(day) -> "#{due_label(d, today)} #{Calendar.strftime(t, "%H:%M")}"

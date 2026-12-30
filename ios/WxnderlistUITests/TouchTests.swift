@@ -689,6 +689,35 @@ final class TouchTests: XCTestCase {
         XCTAssertEqual(store.allTransactions().map(\.productIdentifier), ["\(bundleID).tip.coffee"])
     }
 
+    /// A reminder's notification, held, has Snooze buttons; one puts it off without opening the app, and
+    /// Remind Me says until when.
+    @MainActor func testSnoozingAReminderFromItsNotification() {
+        let app = launch(then: "allow-notifications; remind:stamps=25")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // Asked only the first time on a simulator.
+        let allow = springboard.alerts.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCUIDevice.shared.press(.home)
+        let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'stamps'")).firstMatch
+        XCTAssert(banner.waitForExistence(timeout: 60), "no notification:\n\(springboard.debugDescription)")
+        banner.press(forDuration: 1)
+        let snooze = springboard.buttons["Snooze 1 Hour"].firstMatch
+        XCTAssert(snooze.waitForExistence(timeout: 5), "no Snooze buttons:\n\(springboard.debugDescription)")
+        waitForStill(snooze)
+        keepPicture(springboard, "snooze-notification")
+        snooze.tap()
+        XCTAssert(snooze.waitForNonExistence(timeout: 5), "the notification stayed")
+        XCTAssertNotEqual(app.state, .runningForeground, "snoozing opened the app")
+        app.activate()
+        app.buttons["stamps"].firstMatch.tap()
+        let when = app.buttons["When"].firstMatch
+        XCTAssert(when.waitForExistence(timeout: 10), "no When:\n\(app.debugDescription)")
+        when.tap()
+        let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Snoozed until'")).firstMatch
+        XCTAssert(note.waitForExistence(timeout: 5), "Remind Me doesn't say it's snoozed:\n\(app.debugDescription)")
+        keepPicture(app, "snooze-when")
+    }
+
     /// A wx://task/… link opened from elsewhere reaches the app (iOS asks "Open in Wxnderlist?"
     /// first). One to a to-do that isn't in this account says so; bin/ios-check's task_links
     /// opens one that is.
@@ -1003,12 +1032,20 @@ final class TouchTests: XCTestCase {
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard for the comment")
         // (Not the keyboard's Send key: the capsule's own.)
         let send = app.buttons.matching(identifier: "comment-send").firstMatch, cancel = app.buttons["Stop writing"].firstMatch
-        XCTAssert(send.waitForExistence(timeout: 5) && cancel.exists, "no Send or ×:\n\(app.debugDescription)")
+        XCTAssert(send.waitForExistence(timeout: 5), "no Send:\n\(app.debugDescription)")
         XCTAssert(back.waitForNonExistence(timeout: 5) && !more.exists, "Back and ⋯ stayed while writing")
+        // No × beside it: the field is as wide as the bar, the same room at both sides.
+        XCTAssertFalse(cancel.exists, "there's still an × beside the field")
+        // (Once the keyboard is up and Back has moved aside: both slide.)
+        let returnKey = app.keyboards.buttons["Return"].firstMatch
+        func wide() -> Bool { field.frame.minX < 40 && send.frame.maxX > app.frame.width - 30 }
+        let settled = Date().addingTimeInterval(10)
+        while Date() < settled, !(wide() && returnKey.frame.maxY <= app.frame.height) { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssert(wide(), "the field isn't the full width: \(field.frame) \(send.frame)")
         XCTAssertFalse(send.isEnabled, "Send works with nothing typed")
         field.typeText("Bring the receipt")
         // Return is a new line, not Send.
-        app.keyboards.buttons["Return"].firstMatch.tap()
+        returnKey.tap()
         field.typeText("and the bag")
         XCTAssertEqual(field.value as? String, "Bring the receipt\nand the bag", "Return didn't make a new line")
         XCTAssert(send.isEnabled, "Send doesn't work with words typed")
@@ -1019,13 +1056,22 @@ final class TouchTests: XCTestCase {
         let left = (field.value as? String) ?? ""
         XCTAssert(left.isEmpty || left == "Add a comment…", "the field kept \(left) after sending")
         XCTAssert(back.waitForExistence(timeout: 5) && more.exists, "Back and ⋯ didn't come back after sending")
-        // × puts the keyboard away and keeps what's typed.
-        field.tap()
-        XCTAssert(cancel.waitForExistence(timeout: 5), "no × the second time")
-        field.typeText("Later")
-        cancel.tap()
-        XCTAssert(((field.value as? String) ?? "").contains("Later"), "× didn't keep what was typed")
-        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "× didn't put the keyboard away")
+        // A tap above the field, on the page, puts the keyboard away and keeps what's typed. It doesn't write on the
+        // page; nor does one on the box complete the to-do.
+        let title = element(app, "detail-title")
+        for onTheBox in [false, true] {
+            field.tap()
+            XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard again")
+            field.typeText("Later")
+            // Where they are now, with the keyboard up: halfway between the title and the field, or the title's box.
+            let place = onTheBox ? CGPoint(x: 36, y: title.frame.midY) : CGPoint(x: app.frame.midX, y: (title.frame.maxY + field.frame.minY) / 2)
+            XCTAssert(place.y > 50 && place.y < field.frame.minY, "\(place) isn't on the screen above the field")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.x, dy: place.y)).tap()
+            XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap at \(place) didn't put the keyboard away")
+            XCTAssert(((field.value as? String) ?? "").contains("Later"), "the tap didn't keep what was typed")
+            XCTAssert(back.waitForExistence(timeout: 5), "Back didn't come back after a tap at \(place)")
+        }
+        XCTAssertFalse(app.buttons["Reopen"].exists || app.buttons["Undo Complete"].exists, "the tap on the box completed the to-do too")
         XCTAssert(back.waitForExistence(timeout: 5) && more.exists, "Back and ⋯ didn't come back")
         back.tap()
         XCTAssert(app.buttons["batteries"].firstMatch.waitForExistence(timeout: 5) && !back.exists, "Back didn't go to the list:\n\(app.debugDescription)")
@@ -1071,7 +1117,7 @@ final class TouchTests: XCTestCase {
             XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "\(place): no keyboard")
             Thread.sleep(forTimeInterval: 1.5)
             XCTAssert(inView(n), "\(place): Comment \(n) went out of view with the keyboard (it's at \(comment(n)), the field at \(field.frame.minY))")
-            app.buttons["Stop writing"].firstMatch.tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
             XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "\(place): the keyboard stayed")
             Thread.sleep(forTimeInterval: 1)
             XCTAssert(inView(n), "\(place): Comment \(n) went out of view when the keyboard went (it's at \(comment(n)))")
@@ -1578,6 +1624,21 @@ final class TouchTests: XCTestCase {
         pick("Weekly")
         XCTAssert(element(app, "when-repeat-result").waitForNonExistence(timeout: 5), "the editor stayed after Weekly")
         XCTAssertEqual(repeatMenu.value as? String, "Weekly")
+        // What it counts from: its due date until the day it's completed is picked. Never takes the line away.
+        let from = element(app, "when-counts-from")
+        XCTAssertEqual(from.value as? String, "Due date")
+        from.tap()
+        let completion = app.buttons["Completion date"].firstMatch
+        XCTAssert(completion.waitForExistence(timeout: 5), "no Completion date:\n\(app.debugDescription)")
+        completion.tap()
+        expectation(for: NSPredicate(format: "value == 'Completion date'"), evaluatedWith: from)
+        waitForExpectations(timeout: 5)
+        waitForQuiet(app)
+        if let folder = ProcessInfo.processInfo.environment["WX_TOUCH_SHOTS"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("counts-from.png"))
+        }
+        pick("Never")
+        XCTAssert(from.waitForNonExistence(timeout: 5), "Counts from stayed after Never")
     }
 
     @MainActor func testWritingOnAnEmptyPageKeepsTheKeyboard() {
@@ -1604,6 +1665,50 @@ final class TouchTests: XCTestCase {
         XCTAssert(text.waitForExistence(timeout: 5), "no writing on the page:\n\(app.debugDescription)")
         XCTAssertEqual(text.value as? String, "Hello there")
         XCTAssert(app.keyboards.firstMatch.exists, "the keyboard went")
+    }
+
+    /// Writing on a page, the keyboard dragged slowly down, held halfway, back up, then all the way;
+    /// and the phone turned on its side and back: the app keeps answering and comes to rest (heard as
+    /// reports, Dec 21 and 23: it froze both ways).
+    @MainActor func testDraggingTheKeyboardAndTurningThePhoneWhileWriting() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for page in ["short", "long"] {
+            let app = XCUIApplication()
+            let lines = page == "short" ? ["One line"] : (1...30).map { "Some writing for line \($0)." }
+            app.launchEnvironment = [
+                "WX_SERVER_URL": Self.server,
+                "WX_SIGN_IN_EMAIL": "touch-\(UUID().uuidString.prefix(8).lowercased())@example.com",
+                "WX_ROUTE": "task:stamps",
+                "WX_ACTIONS": "new-list:Errands; add-to:Errands=stamps; page:stamps=" + lines.joined(separator: "\\n") + "; route:task:stamps",
+            ]
+            app.launch()
+            waitForAutomation(app, timeout: 90)
+            let text = element(app, "page-text")
+            XCTAssert(text.waitForExistence(timeout: 30), "\(page): no page:\n\(app.debugDescription)")
+            let keys = app.keyboards.firstMatch
+            func write(_ letters: String) {
+                if !keys.exists { text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 12)).tap() }
+                XCTAssert(keys.waitForExistence(timeout: 5), "\(page): no keyboard")
+                app.typeText(letters)
+                XCTAssert((text.value as? String ?? "").contains(letters), "\(page): \(letters) isn't on the page")
+            }
+            write("aa")
+            let screen = app.coordinate(withNormalizedOffset: .zero), height = app.frame.height
+            func drag(from: CGFloat, to: CGFloat) {
+                screen.withOffset(CGVector(dx: 200, dy: from)).press(forDuration: 0.05, thenDragTo: screen.withOffset(CGVector(dx: 200, dy: to)), withVelocity: 250, thenHoldForDuration: 1)
+            }
+            // Into the keyboard and held there, halfway down; let go, it goes or comes back.
+            for down in [0.7, 0.8, 0.95] {
+                drag(from: height * 0.35, to: height * down)
+                waitForQuiet(app)
+                write("b\(Int(down * 100))")
+            }
+            for side in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
+                XCUIDevice.shared.orientation = side
+                waitForQuiet(app)
+            }
+            write("cc")
+        }
     }
 
     /// A link (or file, or photo) added first: there's a place to write below it, and one above it,

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Dragging a to-do to another section of a grouped list: what changes on it, so it leaves the
-/// section it was in and joins the one it's dropped on (another tag, date, person or list). One
+/// section it was in and joins the one it's dropped on (another tag, date, person or list, or starred). One
 /// rule for every client: `fixtures/group_moves.json`, which the web's `Wx.Grouping.change` passes too.
 public enum GroupChange: Equatable, Sendable {
     case title(String)
@@ -10,6 +10,7 @@ public enum GroupChange: Equatable, Sendable {
     /// Who it's assigned to (nil: nobody).
     case assignee(String?)
     case list(String)
+    case starred(Bool)
 }
 
 extension Grouping {
@@ -34,6 +35,7 @@ extension Grouping {
             case "date:none": return .due(nil)
             default: return nil
             }
+        case .starred: return to == "starred:yes" ? .starred(true) : to == "starred:no" ? .starred(false) : nil
         case .person: return to == "person" ? .assignee(nil) : after("person:").map { .assignee($0) }
         case .agent: return to == "agent" ? .assignee(nil) : after("agent:").map { .assignee($0) }
         case .status: return to == "status" ? .assignee(nil) : nil
@@ -84,6 +86,7 @@ extension SyncEngine {
             case .title(let title): try updateTask(id) { $0.title = title }
             case .due(let day): try updateTask(id) { $0.dueDate = day }
             case .assignee(let who): try updateTask(id) { $0.assigneeID = who }
+            case .starred(let on): try updateTask(id) { $0.starred = on }
             case .list(let list): try await moveTask(id, toList: list)
             }
         }

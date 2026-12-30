@@ -30,8 +30,9 @@ public struct WidgetFace: Codable, Sendable, Equatable {
     public var link: String?
 
     /// `show`: the id picked (a list's, or a smart list's, `WidgetSnapshot.id`), nil for the Inbox.
+    /// `sort`: the widget's Sort By.
     /// `ticked`: ticked in the widget since the snapshot was written.
-    public init(_ snapshot: WidgetSnapshot?, show: String?, day: String, ticked: [String] = []) {
+    public init(_ snapshot: WidgetSnapshot?, show: String?, day: String, sort: WidgetSnapshot.Sort = .list, ticked: [String] = []) {
         var snapshot = snapshot
         for id in ticked { snapshot?.remove(id) }
         // An empty snapshot (signed out) has no lists, and no days either.
@@ -45,7 +46,7 @@ public struct WidgetFace: Codable, Sendable, Equatable {
         title = list.title
         emoji = list.emoji
         count = list.count
-        rows = list.items.prefix(WidgetSnapshot.listItemLimit).map { Row(id: $0.id, title: $0.title, overdue: $0.overdue, starred: $0.starred) }
+        rows = list.first(sort).map { Row(id: $0.id, title: $0.title, overdue: $0.overdue, starred: $0.starred) }
         empty = rows.isEmpty ? Self.nothing(smart) : nil
         link = smart.map { "wxnderlist://smart/\($0.rawValue)" } ?? "wxnderlist://list/\(list.id)"
     }
@@ -59,6 +60,11 @@ public struct WidgetFace: Codable, Sendable, Equatable {
         guard let snapshot, snapshot.lists?.isEmpty == false else { return [] }
         let shown = snapshot.on(day), picked = shown.list(show)?.id
         return ((shown.smart ?? []) + (shown.lists ?? [])).map { Choice(id: $0.id, title: $0.title, emoji: $0.emoji, picked: $0.id == picked) }
+    }
+
+    /// A widget's Sort By choices (their ids are `WidgetSnapshot.Sort`'s), the one it has ticked.
+    public static func sorts(_ sort: WidgetSnapshot.Sort) -> [Choice] {
+        WidgetSnapshot.Sort.allCases.map { Choice(id: $0.rawValue, title: $0.title, picked: $0 == sort) }
     }
 
     // MARK: Room (Android's, in dp)

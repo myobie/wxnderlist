@@ -1071,6 +1071,8 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-when-updown { position: absolute; right: 2px; width: 15px; height: 15px; pointer-events: none; }
 .wx-app .wx-when-offset { color: var(--buttons); }
 .wx-app .wx-when-repeat { margin-left: auto; color: var(--fg-secondary); }
+/* Counts from: under Repeat's words, past its icon. */
+.wx-app .wx-when-from .wx-when-row-label { margin-left: 26px; }
 /* Repeat ▸ Custom…: Every [n] [unit], weekday buttons for weeks, and what it makes. */
 .wx-app .wx-when-custom { border-top: 1px solid var(--fill-base); padding-bottom: 10px; }
 .wx-app .wx-when-every { width: 46px; height: 32px; margin-right: 8px; padding: 0 6px; border: none; border-radius: 8px; background: var(--fill-base); color: var(--fg-primary); font: inherit; font-size: 15px; text-align: center; font-variant-numeric: tabular-nums; }

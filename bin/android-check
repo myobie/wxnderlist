@@ -132,11 +132,11 @@ def settled(name, expect=(), absent=(), timeout=30):
 
 
 def tap(label, timeout=15, last=False):
-    """Taps the first (or `last`) thing on screen whose text or description is `label`."""
+    """Taps the first (or `last`) thing on screen whose text or description is `label` (a field's words may end in "…")."""
     deadline = time.time() + timeout
     while time.time() < deadline:
         for t, l, b, r, text, desc, _ in sorted(screen(), key=lambda e: e[0], reverse=last):
-            if label in (text, desc):
+            if label in (text, desc) or text == label + "…":
                 adb("shell", "input", "tap", str((l + r) // 2), str((t + b) // 2))
                 return
         time.sleep(0.5)
@@ -520,6 +520,32 @@ def mention():
         hide_keyboard()
 
     oracle("mention", "task:Tent", setup=shared_trip, touch=touch, expect=("Ask @Ben Brooks today",))
+
+
+def comment_tap_above():
+    """Writing a comment, a tap above the field only puts the keyboard away: it keeps what's typed, and the box tapped isn't ticked."""
+    def touch():
+        tap("Add a comment")
+        time.sleep(1)
+        adb("shell", "input", "text", "Later")
+        if not keyboard_shown():
+            failures.append("comment tap above: no keyboard to put away")
+        tap("Complete")
+        deadline = time.time() + 5
+        while time.time() < deadline and keyboard_shown():
+            time.sleep(0.3)
+        if keyboard_shown():
+            failures.append("comment tap above: the keyboard stayed")
+        settled("comment tap above", expect=("Later", "Complete"), absent=("Mark as Not Done",))
+        # With the keyboard gone, the box works as ever.
+        tap("Complete")
+        settled("comment tap above (ticked)", expect=("Mark as Not Done",))
+        tap("Mark as Not Done")
+        tap("Send")
+        time.sleep(1)
+        hide_keyboard()
+
+    oracle("comment-tap-above", "task:Tent", setup=shared_trip, touch=touch, expect=("Complete",))
 
 
 def swipe_hold(label):
@@ -964,6 +990,11 @@ def show_widgets(spec):
     settled("widgets (there)", expect=("Add a To-Do",))
 
 
+def set_up_widget():
+    """The first widget's settings (WidgetSetup.kt), as holding it on a home screen offers them."""
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY.replace(".MainActivity", ".WidgetHost"), "--ez", "WX_WIDGET_SETTINGS", "true")
+
+
 def signed_in(name, setup):
     """Ann, with what `setup` makes, signed in to the app: another device's command line, as `oracle` has it."""
     profile = f"{name}-{uuid.uuid4().hex[:6]}"
@@ -1046,9 +1077,89 @@ def widgets_open():
     hide_keyboard()
 
 
+def widget_sorted():
+    """A widget's settings: Sort by, the one it has ticked; picking another sorts the widget and saves at once."""
+    def setup(cli):
+        cli("list", "add", "Camping")
+        for title in ("Tent", "Apples", "Map"):   # the last added is first
+            cli("add", "Camping", title)
+
+    signed_in("widgetsort", setup)
+    settled("widget sort (list there)", expect=("Camping",))
+    time.sleep(2)
+    show_widgets("list 379x200 Camping; add 180x80")
+
+    def titles():
+        return [s[4] for s in settled("widget sort", expect=("Tent", "Apples", "Map")) if s[4] in ("Tent", "Apples", "Map")]
+
+    if titles() != ["Map", "Apples", "Tent"]:
+        failures.append(f"widget sort: not in the list's order: {titles()}")
+    set_up_widget()
+    settled("widget sort (settings)", expect=("Show in the widget", "Sort by", "Same as the List", "Camping"))
+    picture("widget-settings")
+    tap("Same as the List")
+    settled("widget sort (choices)", expect=("Due Date", "Alphabetically", "Newest First"))
+    tap("Alphabetically")
+    settled("widget sort (picked)", expect=("Sort by", "Alphabetically", "Camping"), absent=("Same as the List",))
+    adb("shell", "input", "keyevent", "4")
+    if titles() != ["Apples", "Map", "Tent"]:
+        failures.append(f"widget sort: not alphabetical: {titles()}")
+
+
+def reminder_snoozed():
+    """A reminder's notification has Snooze buttons; one works with the app not running: it rings again then, and its own time stays."""
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS", check=False)
+    # Exact alarms, which a person can allow: without them Android rings up to three quarters of the wait late.
+    adb("shell", "appops", "set", APP, "SCHEDULE_EXACT_ALARM", "allow")
+    cli = signed_in("snooze", lambda cli: cli("add", "Inbox", "Water the ferns"))
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 35))
+    cli("remind", "Water the ferns", at)
+    time.sleep(6)  # it syncs, and sets the alarm a second after
+    adb("shell", "input", "keyevent", "3")
+    time.sleep(1)
+    # Android only stops one it holds in its cache, a while after leaving it.
+    deadline = time.time() + 25
+    while adb("shell", "pidof", APP, check=False).strip() and time.time() < deadline:
+        adb("shell", "am", "kill", APP)
+        time.sleep(1)
+    if adb("shell", "pidof", APP, check=False).strip():
+        failures.append("snooze: the app still runs")
+
+    def notification(words, timeout=60):
+        """Where `words` is on the open notification shade."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            adb("shell", "cmd", "statusbar", "expand-notifications")
+            time.sleep(1)
+            adb("shell", "uiautomator", "dump", "/sdcard/shade.xml", check=False)
+            for node in ET.fromstring(adb("exec-out", "cat", "/sdcard/shade.xml")).iter("node"):
+                if (node.get("text") or "") == words:
+                    l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds")))
+                    return (l + r) // 2, (t + b) // 2
+        failures.append(f"snooze: no {words!r} among the notifications")
+
+    if notification("Water the ferns"):
+        spot = notification("1 hour", timeout=10)
+        picture("snooze-notification")
+        if spot:
+            adb("shell", "input", "tap", str(spot[0]), str(spot[1]))
+    adb("shell", "cmd", "statusbar", "collapse")
+    time.sleep(3)
+    scheduled = adb("shell", "dumpsys", "alarm")
+    if "wxnderlist.app.REMIND" not in scheduled:
+        failures.append("snooze: no alarm to ring again")
+    launch("task:Water the ferns")
+    settled("snooze (its to-do)", expect=("Water the ferns", "When"))
+    tap("When")
+    settled("snooze (When)", expect=("Snoozed until",))
+    picture("snooze-when")
+    adb("shell", "appops", "set", APP, "SCHEDULE_EXACT_ALARM", "default")
+
+
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
-         row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, account_pages, guest_deleted]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, comment_tap_above, mention,
+         row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, widget_sorted, reminder_snoozed, account_pages, guest_deleted]
 
 
 def main():

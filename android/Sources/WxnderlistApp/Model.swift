@@ -914,6 +914,11 @@ enum Place: Hashable {
         perform { try await $0.setRepeat(task: id, choice.type, choice.interval) }
     }
 
+    /// What its repeat counts from: its due date, or the day it's completed.
+    func setRepeatFrom(_ id: String, completed: Bool) {
+        perform { try await $0.setRepeatFrom(task: id, completed: completed) }
+    }
+
     /// Repeat ▸ Custom…'s repeat (WxCore When.Repeat); an undated to-do becomes due today.
     func setRepeat(_ id: String, _ r: When.Repeat) {
         perform { try await $0.setRepeat(task: id, r.type, r.interval, days: r.days) }

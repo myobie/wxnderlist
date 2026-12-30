@@ -88,6 +88,47 @@ struct WidgetActionsTests {
         #expect(after?.count == 1)
     }
 
+    /// A widget follows the list's Sort By in the app, and has the first to-dos of each of its own
+    /// orders, however long the list is.
+    @Test func aWidgetSortsAsTheListOrItsOwnWay() async throws {
+        let engine = try SyncEngine(store: try Store(), transport: NoServer(), userID: "me")
+        let trip = try await engine.createList(title: "Trip")
+        // Made in this order, each at the top; every 7th due, the later made the sooner.
+        var made: [TaskRecord] = []
+        for i in 1...60 {
+            made.append(try await engine.createTask(listID: trip.id, title: "Item \((i * 37) % 61)", dueDate: i % 7 == 0 ? Store.localDate(addingDays: 100 - i) : nil))
+        }
+        func ids(_ sort: WidgetSnapshot.Sort) throws -> [String] { try #require(WidgetSnapshot.make(engine.store).list(trip.id)).first(sort).map(\.id) }
+        func first(_ sort: String?) throws -> [String] {
+            Array(ListSort.sorted(try engine.store.tasks(inList: trip.id), sort: sort, manualOrder: [], id: \.id, title: \.title, due: \.dueDate).prefix(12)).map(\.id)
+        }
+        #expect(try ids(.list) == first(nil) && ids(.due) == first("due") && ids(.alpha) == first("alpha") && ids(.recent) == first("recent"))
+        #expect(try Set([ids(.list), ids(.due), ids(.alpha)]).count == 3, "the orders don't differ")
+        #expect(try WidgetSnapshot.make(engine.store).list(trip.id)?.count == 60)
+        // The list sorted another way in the app: the widget shows it that way.
+        try await engine.setSort(listID: trip.id, "alpha")
+        #expect(try ids(.list) == first("alpha") && ids(.recent) == first("recent"))
+    }
+
+    /// Today in the app's order: what's overdue first, then by position across lists; or by due date.
+    @Test func todaysWidgetSortsAsTheApp() async throws {
+        let engine = try SyncEngine(store: try Store(), transport: NoServer(), userID: "me")
+        let home = try await engine.createList(title: "Home")
+        let today = Store.localDate(), tomorrow = Store.localDate(addingDays: 1)
+        // (The last made is first in its list.)
+        for (title, day) in [("Rent", 0), ("Late", -1), ("Dishes", 0), ("Later still", -5), ("Bins", 1), ("Ants", 1)] {
+            _ = try await engine.createTask(listID: home.id, title: title, dueDate: Store.localDate(addingDays: day))
+        }
+        let made = try WidgetSnapshot.make(engine.store)
+        func titles(_ kind: Store.SmartList, _ day: String, _ sort: WidgetSnapshot.Sort) -> [String]? { made.on(day).list(WidgetSnapshot.id(kind))?.first(sort).map(\.title) }
+        #expect(titles(.today, today, .list) == ["Later still", "Late", "Dishes", "Rent"])
+        #expect(titles(.today, today, .alpha) == ["Dishes", "Late", "Later still", "Rent"])
+        #expect(titles(.tomorrow, today, .list) == ["Ants", "Bins"])
+        // Past midnight, without the app: what was today's is overdue, above the new day's.
+        #expect(titles(.today, tomorrow, .list) == ["Later still", "Dishes", "Late", "Rent", "Ants", "Bins"])
+        #expect(titles(.today, tomorrow, .due) == ["Later still", "Late", "Dishes", "Rent", "Ants", "Bins"])
+    }
+
     /// A widget can show a smart list: Today and Tomorrow on the day it's showing, the others as the app has them.
     @Test func aWidgetShowsASmartList() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("widget-smart-\(UUID().uuidString)")

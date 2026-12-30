@@ -170,7 +170,7 @@ struct DuePlanView: View {
         case let .fixed(day, _): day
         case .off: due ?? today
         }
-        let value = When.summary(summary, due: due, recurrenceType: task.recurrenceType, recurrenceInterval: task.recurrenceInterval, recurrenceDays: task.recurrenceDays, today: today)
+        let value = When.summary(summary, task: task, today: today)
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 WxImage("bell").foregroundStyle(swatch.buttons)
@@ -225,9 +225,11 @@ struct DuePlanView: View {
                             .id(Self.pickerID)
                     }
                     let zone = reminder.flatMap { When.zoneNote($0, here: .current) }
+                    let snoozed = reminder.flatMap { When.snoozeNote($0, due: due) }
                     let words = problem ?? (notificationsDenied ? "Notifications are off for Wxnderlist, so this reminder won't alert you." : nil)
-                    if zone != nil || words != nil {
+                    if zone != nil || snoozed != nil || words != nil {
                         VStack(alignment: .leading, spacing: 4) {
+                            if let snoozed { Label(snoozed, icon: "bell").font(.footnote).foregroundStyle(swatch.fgSecondary) }
                             if let zone { Label(zone, icon: "globe").font(.footnote).foregroundStyle(swatch.fgSecondary) }
                             if let words { Text(words).font(.footnote).foregroundStyle(problem != nil ? swatch.fgDanger : swatch.fgSecondary) }
                             if problem == nil, notificationsDenied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
@@ -378,8 +380,38 @@ struct DuePlanView: View {
                     .padding(.trailing, 12)
                     .overlay(alignment: .top) { Rectangle().fill(swatch.fillBase).frame(height: 1).padding(.leading, 45) }
             }
+            if task.recurrenceType != nil {
+                countsFrom(task, swatch: swatch)
+                    .frame(minHeight: Self.rowHeight)
+                    .padding(.leading, 45)
+                    .padding(.trailing, 12)
+                    .overlay(alignment: .top) { Rectangle().fill(swatch.fillBase).frame(height: 1).padding(.leading, 45) }
+            }
         }
         .background(RoundedRectangle(cornerRadius: 16).fill(swatch.bgRaised))
+    }
+
+    /// What a repeat counts from, a menu as Repeat's: its due date, or the day it's completed.
+    func countsFrom(_ task: TaskRecord, swatch: Swatch) -> some View {
+        let id = task.id, completed = task.repeatsFromCompletion
+        return HStack(spacing: 0) {
+            Text(When.countsFrom).foregroundStyle(swatch.fgPrimary).layoutPriority(1)
+                .accessibilityHidden(true)
+            Spacer(minLength: 8)
+            Menu {
+                Picker(When.countsFrom, selection: Binding(get: { completed }, set: { picked in
+                    session.perform { try await $0.setRepeatFrom(task: id, completed: picked) }
+                })) {
+                    ForEach([false, true], id: \.self) { Text(When.countsFromLabel(completed: $0)).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                menuValue(When.countsFromLabel(completed: completed), ink: swatch.fgSecondary, chevron: swatch.fgSecondary, swatch: swatch)
+            }
+            .accessibilityLabel(When.countsFrom)
+            .accessibilityValue(When.countsFromLabel(completed: completed))
+            .accessibilityIdentifier("when-counts-from")
+        }
     }
 
     /// Custom…'s editor: Every [n] [unit]; for weeks the seven days; the repeat in words.

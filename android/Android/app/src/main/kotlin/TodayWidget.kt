@@ -54,7 +54,7 @@ open class TodayWidget : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) {
         val edit = prefs(context).edit()
-        for (id in ids) edit.remove("show_$id")
+        for (id in ids) edit.remove("show_$id").remove("sort_$id")
         edit.apply()
     }
 
@@ -118,6 +118,20 @@ open class TodayWidget : AppWidgetProvider() {
             return (0 until all.length()).mapNotNull { all.optJSONObject(it) }
         }
 
+        private fun sort(context: Context, widget: Int): String = prefs(context).getString("sort_$widget", "") ?: ""
+
+        /// A widget's Sort By choices (WxCore's WidgetFace.sorts): {id, title, picked}.
+        internal fun sorts(context: Context, widget: Int): List<JSONObject> {
+            val all = JSONArray(WxnderlistAppAppDelegate.shared.widgetSorts(sort(context, widget)))
+            return (0 until all.length()).mapNotNull { all.optJSONObject(it) }
+        }
+
+        /// A widget sorted by `choice` (WidgetSetup).
+        internal fun sortBy(context: Context, widget: Int, choice: String) {
+            prefs(context).edit().putString("sort_$widget", choice).apply()
+            AppWidgetManager.getInstance(context).updateAppWidget(widget, views(context, widget))
+        }
+
         /// A widget set to show `choice` (WidgetSetup).
         internal fun choose(context: Context, widget: Int, choice: String) {
             prefs(context).edit().putString("show_$widget", choice).apply()
@@ -128,7 +142,7 @@ open class TodayWidget : AppWidgetProvider() {
         /// The widget at each size Android may show it (upright and on its side), with the rows that fit.
         private fun views(context: Context, widget: Int): RemoteViews {
             val ticked = prefs(context).getStringSet("ticked", emptySet()) ?: emptySet()
-            val face = JSONObject(WxnderlistAppAppDelegate.shared.widgetFace(shown(context, widget), day(), ticked.joinToString(",")))
+            val face = JSONObject(WxnderlistAppAppDelegate.shared.widgetFace(shown(context, widget), day(), sort(context, widget), ticked.joinToString(",")))
             return sized(context, widget) { views(context, face, it) }
         }
 

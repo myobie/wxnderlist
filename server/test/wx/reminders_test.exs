@@ -26,6 +26,58 @@ defmodule Wx.RemindersTest do
     assert {:delivered, _} = Reminders.deliver(r.id, DateTime.to_iso8601(moved.remind_at))
   end
 
+  test "a snoozed reminder rings again then; its own time stays, and a new one ends the snooze" do
+    ann = user!("ann")
+    task = task!(ann, list!(ann, "Chores"), "Water plants", %{"due_date" => "2026-11-30", "recurrence_type" => "week"})
+    r = remind!(ann, task, relative(0, "09:00"))
+    until = DateTime.utc_now() |> DateTime.add(600) |> DateTime.truncate(:second)
+    snooze = fn r -> {:ok, %{value: r}} = UserItems.update(ann, :reminder, r.id, %{"revision" => r.revision, "snoozed_until" => DateTime.to_iso8601(until)}); r end
+
+    snoozed = snooze.(r)
+    assert snoozed.remind_at == r.remind_at and snoozed.mode == "relative" and snoozed.day_offset == 0
+    assert Wx.Api.Json.encode(snoozed).snoozed_until == DateTime.to_iso8601(snoozed.snoozed_until)
+    assert_enqueued(worker: Reminders.Job, args: %{reminder_id: r.id, revision: snoozed.revision}, scheduled_at: until)
+    # The job for its own time is an old one now; the snooze's delivers.
+    assert Reminders.deliver(r.id, DateTime.to_iso8601(r.remind_at), r.revision) == :skipped
+    assert {:delivered, _} = Reminders.deliver(r.id, DateTime.to_iso8601(snoozed.snoozed_until), snoozed.revision)
+
+    # An app that doesn't know about snoozing sets another time: that's when it rings.
+    earlier = DateTime.to_iso8601(DateTime.add(until, -300))
+    {:ok, %{value: moved}} = UserItems.update(ann, :reminder, r.id, %{"revision" => snoozed.revision, "remind_at" => earlier})
+    assert moved.snoozed_until == nil
+    assert_enqueued(worker: Reminders.Job, args: %{reminder_id: r.id, revision: moved.revision}, scheduled_at: DateTime.add(until, -300))
+  end
+
+  test "a snooze isn't carried to a repeat's next to-do" do
+    ann = user!("ann")
+    task = task!(ann, list!(ann, "Chores"), "Water plants", %{"due_date" => "2027-11-29", "recurrence_type" => "week"})
+    r = remind!(ann, task, relative(0, "09:00"))
+    {:ok, _} = UserItems.update(ann, :reminder, r.id, %{"revision" => r.revision, "snoozed_until" => "2027-11-29T10:12:00Z"})
+    {:ok, _} = Tasks.update(ann, task.id, %{"revision" => reload(task).revision, "completed" => true})
+    next = Repo.get_by!(Wx.Reminder, task_id: reload(task).next_occurrence_id)
+    assert next.snoozed_until == nil and next.mode == "relative"
+    assert next.remind_at == ~U[2027-12-06 08:00:00.000000Z]
+  end
+
+  test "due later while snoozed, it rings from the new date" do
+    ann = user!("ann")
+    task = task!(ann, list!(ann, "Chores"), "Water plants", %{"due_date" => "2027-11-29"})
+    r = remind!(ann, task, relative(0, "09:00"))
+    {:ok, _} = UserItems.update(ann, :reminder, r.id, %{"revision" => r.revision, "snoozed_until" => "2027-11-29T10:12:00Z"})
+    update_task!(ann, task, %{"due_date" => "2027-12-01"})
+    assert Wx.ReminderRule.rings_at(Repo.get!(Wx.Reminder, r.id)) == ~U[2027-12-01 08:00:00.000000Z]
+  end
+
+  test "the editor says it's snoozed, until it isn't" do
+    r = %Wx.Reminder{remind_at: ~U[2026-12-17 14:00:00Z]}
+    note = &Wx.When.snooze_note(%{r | snoozed_until: &1}, "Europe/Berlin", &2)
+    now = ~U[2026-12-17 14:01:00Z]
+    assert note.(nil, now) == nil
+    assert note.(~U[2026-12-17 14:11:00Z], now) == "Snoozed until 15:11"
+    assert note.(~U[2026-12-17 14:11:00Z], ~U[2026-12-17 14:11:00Z]) == nil
+    assert note.(~U[2026-12-18 08:00:00Z], now) == "Snoozed until Fri, Dec 18 at 09:00"
+  end
+
   test "a completed to-do's reminder isn't sent; reopened before it's due, it is" do
     ann = user!("ann")
     task = task!(ann, list!(ann, "Groceries"), "Milk")
@@ -106,6 +158,103 @@ defmodule Wx.RemindersTest do
     t = reload(task)
     {:ok, _} = Tasks.update(ann, t.id, %{"revision" => t.revision, "recurrence_type" => nil, "recurrence_interval" => nil})
     assert reload(task).recurrence_days == nil
+  end
+
+  # --- Counted from the day it's completed (fixtures/when.json next_due has the dates) ---
+
+  defp complete!(user, task) do
+    result = update_task!(user, task, %{"completed" => true})
+    {Enum.find(result.changes, &match?(%Wx.Task{completed: false}, &1)), result}
+  end
+
+  test "a repeat counts from its due date until it's told to count from completion; the next one counts the same way" do
+    ann = user!("ann")
+    today = Date.utc_today()
+    due = Date.add(today, -10)
+    task = task!(ann, list!(ann, "Home"), "Water plants", %{"due_date" => Date.to_iso8601(due), "recurrence_type" => "week", "recurrence_interval" => 1})
+    assert task.recurrence_from == nil and Wx.Api.Json.encode(task).recurrence_from == nil
+    {next, _} = complete!(ann, task)
+    assert {next.due_date, next.recurrence_from} == {Date.add(due, 7), nil}
+
+    update_task!(ann, next, %{"recurrence_from" => "completed"})
+    assert Wx.Api.Json.encode(reload(next)).recurrence_from == "completed"
+    {third, _} = complete!(ann, next)
+    assert {third.due_date, third.recurrence_from, third.recurrence_type, third.recurrence_interval} == {Date.add(today, 7), "completed", "week", 1}
+    # And back.
+    update_task!(ann, third, %{"recurrence_from" => nil})
+    {fourth, _} = complete!(ann, third)
+    assert fourth.due_date == Date.add(today, 14)
+  end
+
+  test "set in the same write that completes it, it counts; completed again after reopening, there's still one next to-do" do
+    ann = user!("ann")
+    task = task!(ann, list!(ann, "Home"), "Filters", %{"due_date" => "2020-01-31", "recurrence_type" => "month", "recurrence_interval" => 3})
+    %{changes: changes} = update_task!(ann, task, %{"completed" => true, "recurrence_from" => "completed"})
+    next = Enum.find(changes, &match?(%Wx.Task{completed: false}, &1))
+    assert next.due_date == Date.shift(Date.utc_today(), month: 3)
+    update_task!(ann, task, %{"completed" => false})
+    assert {nil, _} = complete!(ann, task)
+    assert Repo.aggregate(where(Wx.Task, list_id: ^task.list_id), :count) == 2
+  end
+
+  test "the day it's completed is the day where the person who completes it is" do
+    ann = user!("ann")
+    bob = user!("bob")
+    # Never the same day in both: 25 hours apart.
+    for {who, zone} <- [{ann, "Pacific/Pago_Pago"}, {bob, "Pacific/Kiritimati"}], do: {:ok, _} = Wx.Api.Router.call("POST", "settings", %{"id" => UUIDv7.generate(), "key" => "time_zone", "value" => zone}, who)
+    {early, late} = {elem(Wx.Web.today(ann), 0), elem(Wx.Web.today(bob), 0)}
+    assert Date.compare(early, late) == :lt
+    list = list!(ann, "Home")
+    share!(ann, list, bob)
+    chore = fn -> task!(ann, list, "Sweep", %{"due_date" => "2020-01-06", "recurrence_type" => "day", "recurrence_interval" => 1, "recurrence_from" => "completed"}) end
+    assert elem(complete!(ann, chore.()), 0).due_date == Date.add(early, 1)
+    assert elem(complete!(bob, chore.()), 0).due_date == Date.add(late, 1)
+  end
+
+  test "only a repeat counts from anything: Never drops it, \"due\" is the usual, and nothing else is taken" do
+    ann = user!("ann")
+    list = list!(ann, "Home")
+    assert task!(ann, list, "Once", %{"recurrence_from" => "completed"}).recurrence_from == nil
+    task = task!(ann, list, "Weekly", %{"due_date" => "2027-01-04", "recurrence_type" => "week", "recurrence_interval" => 1, "recurrence_from" => "completed"})
+    # An app that doesn't know it changes the repeat: it stays.
+    update_task!(ann, task, %{"recurrence_type" => "month", "recurrence_interval" => 2})
+    assert reload(task).recurrence_from == "completed"
+    assert {:error, {:invalid, _}} = Tasks.update(ann, task.id, %{"revision" => reload(task).revision, "recurrence_from" => "creation"})
+    update_task!(ann, task, %{"recurrence_from" => "due"})
+    assert reload(task).recurrence_from == nil
+    update_task!(ann, task, %{"recurrence_from" => "completed"})
+    update_task!(ann, task, %{"recurrence_type" => nil, "recurrence_interval" => nil})
+    assert reload(task).recurrence_from == nil
+  end
+
+  test "counted from completion, reminders move as the due date did" do
+    ann = user!("ann")
+    bob = user!("bob")
+    list = list!(ann, "Home")
+    share!(ann, list, bob)
+    today = Date.utc_today()
+    due = Date.add(today, -10)
+    task = task!(ann, list, "Water plants", %{"due_date" => Date.to_iso8601(due), "recurrence_type" => "week", "recurrence_interval" => 1, "recurrence_from" => "completed"})
+    remind!(ann, task, relative(-1, "18:00", "Etc/UTC"))
+    remind!(bob, task, %{"remind_at" => "#{Date.add(due, -2)}T08:00:00Z", "time_zone" => "Etc/UTC"})
+    {next, _} = complete!(ann, task)
+    assert next.due_date == Date.add(today, 7)
+    carried = Wx.Reminder |> where(task_id: ^next.id) |> Repo.all() |> Map.new(&{&1.user_id, &1})
+    # The day before, and two days before, as they were.
+    assert DateTime.compare(carried[ann.id].remind_at, DateTime.new!(Date.add(today, 6), ~T[18:00:00])) == :eq
+    assert DateTime.compare(carried[bob.id].remind_at, DateTime.new!(Date.add(today, 5), ~T[08:00:00])) == :eq
+    # Both are still to come, so both ring.
+    for r <- Map.values(carried), do: assert_enqueued(worker: Reminders.Job, args: %{reminder_id: r.id, revision: r.revision})
+  end
+
+  test "several repeats completed at once each count their own way" do
+    ann = user!("ann")
+    list = list!(ann, "Home")
+    today = Date.utc_today()
+    [a, b] = for from <- [nil, "completed"], do: task!(ann, list, "Chore", %{"due_date" => Date.to_iso8601(Date.add(today, -3)), "recurrence_type" => "day", "recurrence_interval" => 1, "recurrence_from" => from})
+    {:ok, _} = Tasks.update_many(ann, for(t <- [a, b], do: %{"id" => t.id, "revision" => t.revision, "completed" => true}))
+    next = fn t -> Repo.get!(Wx.Task, reload(t).next_occurrence_id).due_date end
+    assert {next.(a), next.(b)} == {Date.add(today, -2), Date.add(today, 1)}
   end
 
   # --- Relative and fixed reminders (fixtures/when.json has the arithmetic) ---

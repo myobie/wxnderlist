@@ -13,6 +13,8 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,12 +22,19 @@ import java.lang.ref.WeakReference
 
 /// Reminders as notifications. The app's Swift (Reminders.swift) sends every future reminder
 /// (`schedule`); each is an alarm, and when it goes off this shows the to-do's title and list, a
-/// tap opening the to-do. What's scheduled is kept, so a restart (or an update) sets the alarms
+/// tap opening the to-do, its buttons putting it off (WxCore's Snooze). What's scheduled is kept, so a restart (or an update) sets the alarms
 /// again. Exact alarms where Android allows them; otherwise Android picks a moment near it.
 class ReminderAlarms : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             REMIND -> show(context, intent)
+            SNOOZE -> {
+                context.getSystemService(NotificationManager::class.java)?.cancel(intent.getIntExtra("notification", 0))
+                WxnderlistAppAppDelegate.shared.snooze(intent.getStringExtra("reminder").orEmpty(), intent.getStringExtra("choice").orEmpty())
+                // Kept running a moment, for it to be saved and sent.
+                val pending = goAsync()
+                Handler(Looper.getMainLooper()).postDelayed({ pending.finish() }, 8000)
+            }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
                 for (item in items(prefs(context).getString("scheduled", null))) set(context, item)
@@ -35,6 +44,7 @@ class ReminderAlarms : BroadcastReceiver() {
 
     companion object {
         private const val REMIND = "wxnderlist.app.REMIND"
+        private const val SNOOZE = "wxnderlist.app.SNOOZE"
         private const val CHANNEL = "reminders"
         /// The open screen, to ask to show notifications.
         var activity: WeakReference<Activity>? = null
@@ -72,6 +82,7 @@ class ReminderAlarms : BroadcastReceiver() {
                 .setData(Uri.parse("wxnderlist-reminder:" + Uri.encode(item.optString("key"))))
                 .putExtra("task", item.optString("task")).putExtra("title", item.optString("title"))
                 .putExtra("list", item.optString("list")).putExtra("key", item.optString("key"))
+                .putExtra("reminder", item.optString("reminder"))
             return PendingIntent.getBroadcast(context, 0, intent, flags or PendingIntent.FLAG_IMMUTABLE)
         }
 
@@ -101,7 +112,7 @@ class ReminderAlarms : BroadcastReceiver() {
             val key = intent.getStringExtra("key").orEmpty()
             val open = Intent(Intent.ACTION_VIEW, Uri.parse("wxnderlist://task/" + intent.getStringExtra("task")))
                 .setClass(context, MainActivity::class.java)
-            val notification = NotificationCompat.Builder(context, CHANNEL)
+            val builder = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle(intent.getStringExtra("title"))
                 .setContentText(intent.getStringExtra("list"))
@@ -109,8 +120,15 @@ class ReminderAlarms : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(context, key.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-                .build()
-            manager.notify(key.hashCode(), notification)
+            for (snooze in items(WxnderlistAppAppDelegate.shared.snoozes())) {
+                val id = snooze.optString("id")
+                val tap = Intent(context, ReminderAlarms::class.java).setAction(SNOOZE)
+                    // Each button its own: Android tells intents apart by their data.
+                    .setData(Uri.parse("wxnderlist-snooze:" + Uri.encode("$id $key")))
+                    .putExtra("reminder", intent.getStringExtra("reminder")).putExtra("choice", id).putExtra("notification", key.hashCode())
+                builder.addAction(0, snooze.optString("title"), PendingIntent.getBroadcast(context, 0, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            }
+            manager.notify(key.hashCode(), builder.build())
         }
     }
 }
