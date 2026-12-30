@@ -179,13 +179,13 @@ import XCTest
             draw()
         }
 
-        var about: String?
+        var about: String?, saysStop = false
         private var field: AnyView {
             AnyView(WritingField(text: Binding { self.text } set: { self.text = $0 }, caret: Binding { self.caret } set: { self.caret = $0 },
                                  focused: Binding { self.focused } set: { self.focused = $0 }, placeholder: "Message…",
                                  swatch: Swatch(appearance: .default, systemDark: false),
                                  message: .init(names: ["Ben Okafor"], linkTitle: { [titles] in titles[$0] }),
-                                 about: about, onReturn: returns ? { self.returned += 1 } : nil))
+                                 about: about, saysStop: saysStop, onReturn: returns ? { self.returned += 1 } : nil))
         }
 
         func draw() {
@@ -226,6 +226,23 @@ import XCTest
             XCTAssertEqual(box.colour(at: range.location), UIColor(colour), part)
             XCTAssertEqual(box.colour(at: NSMaxRange(range) - 1), UIColor(colour), part)
         }
+    }
+
+    /// With no × beside the field, VoiceOver puts the keyboard away with an action, while there's one to put away.
+    func testVoiceOverCanStopWriting() throws {
+        let box = Box()
+        (box.saysStop, box.focused) = (true, true)
+        box.draw()
+        let stop = try XCTUnwrap(box.view.accessibilityCustomActions?.first)
+        XCTAssertEqual(stop.name, "Stop writing")
+        XCTAssertEqual(stop.actionHandler?(stop), true)
+        XCTAssertFalse(box.focused)
+        box.draw()
+        XCTAssertNil(box.view.accessibilityCustomActions)
+        // The add field has its ×.
+        (box.saysStop, box.focused) = (false, true)
+        box.draw()
+        XCTAssertNil(box.view.accessibilityCustomActions)
     }
 
     func testReturnIsANewLineOrAdds() {

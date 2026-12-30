@@ -187,6 +187,8 @@ struct WritingField: UIViewRepresentable {
     /// What it's written for (the message being changed): with another, the caret goes to the end of its words.
     var about: String?
     var name = "addField"
+    /// No button beside it puts the keyboard away (a tap above it does): VoiceOver has an action for it.
+    var saysStop = false
     /// Pasted images (JPEG); nil: it takes only text.
     var pasteImages: (([Data]) -> Void)?
     /// Return typed (the keyboard's blue key, or a hardware keyboard's), wherever the cursor is:
@@ -243,6 +245,11 @@ struct WritingField: UIViewRepresentable {
         view.placeholderLabel.isHidden = !text.text.isEmpty
         view.accessibilityLabel = text.text.isEmpty ? placeholder : nil
         view.pasteImages = pasteImages
+        // On the text view itself: it's what VoiceOver reads, not the SwiftUI view around it.
+        view.accessibilityCustomActions = saysStop && focused ? [UIAccessibilityCustomAction(name: String(localized: "Stop writing")) { [weak coordinator] _ in
+            coordinator?.parent.focused = false
+            return true
+        }] : nil
         // Focus follows the binding (after this update: a responder change inside one warns).
         if focused != view.isFirstResponder {
             let focus = focused
