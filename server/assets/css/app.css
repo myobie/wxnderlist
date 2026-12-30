@@ -615,7 +615,7 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 
 /* Mixed lists: pills, kind marks, related items. */
 /* The Trash (WxWeb.TrashPage). */
-.wx-trash-nothing { margin: 0 2px; font-size: 13px; color: var(--fg-secondary); }
+.wx-app .wx-trash { padding-top: 14px; } .wx-trash-nothing { margin: 0 2px; font-size: 13px; color: var(--fg-secondary); }
 .wx-trash ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .wx-trash li { border-radius: var(--row-radius); background: var(--bg-raised); color: var(--fg-primary); }
 .wx-trash-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 7px 14px 7px 13px; text-align: left; cursor: pointer; }
