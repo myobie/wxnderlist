@@ -44,4 +44,12 @@ import Testing
         #expect(try await works(text) == false)
         #expect(ProgramFile.current != nil)
     }
+
+    @Test func theNameItWasCalledByIsFoundAsAShellDoes() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = try program("wx")
+        #expect(ProgramFile.called("wx", in: "/nowhere:\(folder.path)") == file.path)
+        #expect(ProgramFile.called(file.path, in: "") == file.path)
+        #expect(ProgramFile.called("wx", in: "/nowhere") == nil && ProgramFile.called("", in: folder.path) == nil)
+    }
 }

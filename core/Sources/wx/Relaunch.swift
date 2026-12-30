@@ -84,7 +84,17 @@ struct ProgramFile {
         guard _NSGetExecutablePath(&buffer, &size) == 0 else { return nil }
         return String(cString: buffer)
         #else
-        return try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")
+        // /proc/self/exe has followed the links already, so the name it was called by comes first.
+        return called(CommandLine.arguments.first ?? "", in: ProcessInfo.processInfo.environment["PATH"] ?? "")
+            ?? (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe"))
         #endif
+    }
+
+    /// The program a shell runs for this name: a path as it is, else the first on the PATH.
+    static func called(_ name: String, in path: String) -> String? {
+        guard !name.isEmpty else { return nil }
+        let folders = name.contains("/") ? [] : path.split(separator: ":").map(String.init)
+        let files = name.contains("/") ? [URL(fileURLWithPath: name).path] : folders.map { "\($0)/\(name)" }
+        return files.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 }
