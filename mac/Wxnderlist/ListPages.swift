@@ -816,6 +816,8 @@ final class ListPagesViewController: NSViewController {
             // A double-click's second click, on what moved under the pointer as the first opened the details: it's the row's.
             if controller.detailInPages, let event = NSApp.currentEvent, event.type == .leftMouseDown, event.clickCount == 2,
                event.timestamp - controller.openedAt < NSEvent.doubleClickInterval { return self }
+            // Or as the first closed them.
+            if TaskTableView.closedByFirstClick(NSApp.currentEvent) != nil { return self }
             let inside = superview.map { convert(point, from: $0) } ?? point
             // The edge of a list the details cover: a click there closes them.
             if detailOver, let open = controller.openHost, NSApp.currentEvent?.type == .leftMouseDown, bounds.contains(inside), !open.frame.contains(inside) { return self }
@@ -824,7 +826,7 @@ final class ListPagesViewController: NSViewController {
 
         override func mouseDown(with event: NSEvent) {
             guard let controller else { return super.mouseDown(with: event) }
-            if event.clickCount == 2, let id = controller.model.activePage.selectedTaskIDs.first {
+            if event.clickCount == 2, let id = TaskTableView.closedByFirstClick(event) ?? controller.model.activePage.selectedTaskIDs.first {
                 (NSApp.delegate as? AppDelegate)?.openDetailWindow(taskID: id)
                 return
             }

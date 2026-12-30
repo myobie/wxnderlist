@@ -1810,7 +1810,16 @@ final class TaskTableView: NSTableView {
         }
         list?.draggingMoved(session, to: screenPoint)
     }
-    private var pendingDeselect: DispatchWorkItem?
+    /// The to-do a click just closed. A second click right after makes it a double-click, which opens its window;
+    /// the rows under the pointer may have moved by then (`ListPagesViewController.Canvas`).
+    private(set) static var closed: (id: String, at: TimeInterval)?
+
+    /// The to-do a mouse-down is the second click on, if the first one closed it.
+    static func closedByFirstClick(_ event: NSEvent?) -> String? {
+        guard let closed, let event, event.type == .leftMouseDown, event.clickCount == 2,
+              event.timestamp - closed.at < NSEvent.doubleClickInterval else { return nil }
+        return closed.id
+    }
 
     /// To have nothing selected: click the selected to-do
     /// again, or the empty space below the rows. (Esc does it too.)
@@ -1822,7 +1831,6 @@ final class TaskTableView: NSTableView {
         let plain = event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty
         let wasOnlySelection = plain && event.clickCount == 1 && clicked >= 0 && selectedRowIndexes == IndexSet(integer: clicked)
         if clicked < 0, plain { return click(row: -1) }
-        pendingDeselect?.cancel()
         // A #tag in the title is a link. The table gets the clicks on its rows' text, not the row. Held and moved, it's a drag.
         if plain, event.clickCount == 1, clicked >= 0, let cell = view(atColumn: 0, row: clicked, makeIfNecessary: false) as? TaskCell,
            let tag = cell.tag(at: cell.convert(event.locationInWindow, from: nil)) {
@@ -1841,11 +1849,9 @@ final class TaskTableView: NSTableView {
     }
 
     /// What a plain click does (the mouse, and mac-check): empty space deselects (and closes the chat);
-    /// the only selected row deselects once no second click follows (a
-    /// double-click opens it); another row is selected.
+    /// the only selected row deselects at once (`closed`: a second click opens its window);
+    /// another row is selected.
     func click(row clicked: Int, afterSelecting: Bool = false) {
-        pendingDeselect?.cancel()
-        pendingDeselect = nil
         if clicked < 0 {
             window?.makeFirstResponder(self)
             deselectAll(nil)
@@ -1859,12 +1865,9 @@ final class TaskTableView: NSTableView {
             selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
             return
         }
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, self.selectedRowIndexes == IndexSet(integer: clicked) else { return }
-            self.deselectAll(nil)
-        }
-        pendingDeselect = item
-        Deferred.after(NSEvent.doubleClickInterval, item)
+        guard selectedRowIndexes == IndexSet(integer: clicked) else { return }
+        Self.closed = model?.selectedTaskIDs.first.map { ($0, ProcessInfo.processInfo.systemUptime) }
+        deselectAll(nil)
     }
     /// The ruled lines below the last row (the design's empty state); nil hides them.
     var ruleColor: NSColor? { didSet { if ruleColor != oldValue { ruledLines.color = ruleColor } } }

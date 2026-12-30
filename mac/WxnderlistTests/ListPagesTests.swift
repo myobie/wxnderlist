@@ -253,6 +253,24 @@ import WxCore
         }
     }
 
+    /// A click on the open to-do closes it at once. A second one right after is a double-click on that to-do, wherever its row is by then.
+    @Test func aClickOnTheOpenToDoClosesItAtOnce() async throws {
+        let f = try await Fixture(width: 1400)
+        defer { f.close() }
+        f.toggle("Home")
+        try await f.select("Dishes", in: "Home")
+        let page = try f.page("Home"), row = try #require(page.table.selectedRowIndexes.first)
+        page.table.click(row: row)
+        #expect(page.model.selectedTaskIDs.isEmpty)
+        func click(_ count: Int, after seconds: TimeInterval) -> NSEvent? {
+            NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime + seconds,
+                               windowNumber: 0, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
+        }
+        #expect(TaskTableView.closedByFirstClick(click(2, after: 0)) == f.ids["Dishes"])
+        #expect(TaskTableView.closedByFirstClick(click(1, after: 0)) == nil)
+        #expect(TaskTableView.closedByFirstClick(click(2, after: NSEvent.doubleClickInterval + 0.1)) == nil)
+    }
+
     /// The first closes: the next one goes on in the first's view as it was.
     @Test func theNextListBecomesTheFirstAsItWas() async throws {
         let f = try await Fixture()
