@@ -149,11 +149,21 @@ import Testing
         #expect(woken.map(\.messageID) == ["n02"])
         #expect(woken[0].title == "Weekend trip" && woken[0].text == "@Claude plan the snacks" && woken[0].taskID == "" && woken[0].byID == "ann")
 
-        // A mark saved by a wx from before chats: what's there isn't news.
+        // An agent set up before chats watches comments only: it hears a message to it, and no other.
+        let older = events.filter(WatchFilter(kinds: [.assigned, .comment], notByID: "claude", assigneeIDs: ["claude"]).matches)
+        #expect(older.map(\.messageID) == ["n02"] && older[0].kind == .mentioned)
+        #expect(events.filter(WatchFilter(kinds: [.assigned], notByID: "claude").matches).isEmpty)
+
+        // A mark saved by a wx from before chats: what's there isn't news, but for what still waits for me.
+        try say("n05", "ann", "@Claude and the tent?")
+        try store.write { db in
+            try MessageRecord(id: "n06", revision: 1, listID: "l1", authorID: "claude", text: "Snacks are planned", answersID: "n02").insert(db)
+            try db.execute(sql: "UPDATE messages SET picked_up = '{\"claude\":\"2026-12-29T10:00:00.000Z\"}' WHERE id = 'n01'")
+        }
         var old = try #require(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(mark)).objectValue)
         old["messages"] = nil
         let before = try JSONDecoder().decode(WatchMark.self, from: JSONEncoder().encode(JSONValue.object(old)))
-        #expect(WatchEvent.between(before, try store.watchSnapshot()).isEmpty)
+        #expect(WatchEvent.between(before, try store.watchSnapshot()).map(\.messageID) == ["n05", "n05"])
     }
 
     /// Each set of filters has its own mark, the same one in every run (a fixed value: it names a file).

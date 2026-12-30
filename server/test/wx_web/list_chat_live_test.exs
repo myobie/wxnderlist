@@ -202,6 +202,20 @@ defmodule WxWeb.ListChatLiveTest do
     refute has_element?(bens, ".wx-chat-status a")
   end
 
+  test "an agent that's connected but hasn't picked it up: its setup prompt, to copy, for its owner", c do
+    claude = claude!(c.ann, c.list)
+    asked = say!(c.ann, c.list, "@Claude split this")
+    Repo.update!(Ecto.Changeset.change(Repo.get!(Wx.Message, asked.id), created_at: DateTime.add(DateTime.utc_now(), -400) |> DateTime.truncate(:microsecond)))
+    # As a watching `wx` joins (WxWeb.UserChannel).
+    :ok = :pg.join(Wx.Online, claude.id, self())
+    {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
+    assert has_element?(view, ".wx-chat-status", "It’s connected, so it may be busy or need a new setup.")
+    assert has_element?(view, ".wx-chat-status button[data-copy*='--agent #{claude.id}']", "Copy Setup Prompt")
+    refute has_element?(view, ".wx-chat-status a")
+    {:ok, bens, _} = live(sign_in(Phoenix.ConnTest.build_conn(), c.ben), c.path <> "?chat=1")
+    refute has_element?(bens, ".wx-chat-status button")
+  end
+
   test "with no agent on the list, your one agent is offered by name and asked first", c do
     {:ok, %{agent: robin}} = Agents.create(c.ann, "Robin")
     {:ok, view, _} = live(c.conn, c.path <> "?chat=1")

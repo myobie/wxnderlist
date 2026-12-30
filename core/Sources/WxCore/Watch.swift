@@ -13,6 +13,8 @@ public struct WatchSnapshot: Sendable {
     /// Messages in lists' chats, by id, and the ones that mention me.
     public var messages: [String: MessageRecord]
     public var messagesToMe: Set<String>
+    /// Those of them I haven't picked up or answered.
+    public var messagesWaiting: Set<String>
     /// The lists' titles: a message has no to-do to name it by.
     public var listTitles: [String: String]
 
@@ -35,9 +37,10 @@ public struct WatchSnapshot: Sendable {
     }
 
     public init(tasks: [TaskRecord], comments: [CommentRecord], invitations: [Invitation] = [], mentioningMe: Set<String> = [],
-                messages: [MessageRecord] = [], messagesToMe: Set<String> = [], listTitles: [String: String] = [:]) {
+                messages: [MessageRecord] = [], messagesToMe: Set<String> = [], messagesWaiting: Set<String> = [], listTitles: [String: String] = [:]) {
         self.messages = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
         self.messagesToMe = messagesToMe
+        self.messagesWaiting = messagesWaiting
         self.listTitles = listTitles
         self.mentioningMe = mentioningMe
         self.tasks = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
@@ -58,7 +61,7 @@ public struct WatchMark: Codable, Sendable, Equatable {
     public var tasks: [String: Item]
     public var comments: Set<String>
     public var invitations: Set<String>
-    /// Nil in one saved before there were chats: what's in them then isn't new.
+    /// Nil in one saved before there were chats: what's in them then isn't new, but for what waits for me.
     public var messages: Set<String>?
 
     public init(_ snapshot: WatchSnapshot) {
@@ -97,9 +100,11 @@ extension Store {
             if names[m.listID] == nil { names[m.listID] = try mentionNames(inList: m.listID, me: me ?? "") }
             if ChatWork.asks(m.text, name: myName, names: names[m.listID] ?? []) { messagesToMe.insert(m.id) }
         }
+        let answered = Set(messages.filter { $0.authorID == me }.compactMap(\.answersID))
+        let waiting = Set(messages.filter { messagesToMe.contains($0.id) && !answered.contains($0.id) && $0.pickedUp?[me ?? ""] == nil }.map(\.id))
         let titles = messages.isEmpty ? [:] : Dictionary(try fetchAll(ListRecord.self).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         return WatchSnapshot(tasks: try fetchAll(TaskRecord.self), comments: comments, invitations: invitations, mentioningMe: mentioningMe,
-                             messages: messages, messagesToMe: messagesToMe, listTitles: titles)
+                             messages: messages, messagesToMe: messagesToMe, messagesWaiting: waiting, listTitles: titles)
     }
 }
 
@@ -195,7 +200,7 @@ public struct WatchEvent: Sendable, Equatable {
                                          byID: comment.authorID, assigneeID: task?.assigneeID, commentID: id, text: comment.text))
             }
         }
-        for (id, message) in new.messages.sorted(by: { $0.key < $1.key }) where old.messages.map({ !$0.contains(id) }) ?? false {
+        for (id, message) in new.messages.sorted(by: { $0.key < $1.key }) where old.messages.map({ !$0.contains(id) }) ?? new.messagesWaiting.contains(id) {
             for kind in new.messagesToMe.contains(id) ? [Kind.message, .mentioned] : [.message] {
                 var event = WatchEvent(kind: kind, taskID: "", listID: message.listID, title: new.listTitles[message.listID] ?? "", byID: message.authorID, text: message.text)
                 event.messageID = id
@@ -238,7 +243,10 @@ public struct WatchFilter: Sendable, Equatable {
     public func matches(_ event: WatchEvent) -> Bool {
         // An invitation is to a list you aren't in yet, so naming lists doesn't leave it out.
         if let listIDs, event.kind != .invited, !listIDs.contains(event.listID) { return false }
-        if let kinds, !kinds.contains(event.kind) { return false }
+        // Whoever watches comments hears a chat message to them too: agents set up before there were chats, or
+        // before `mentioned`, watch for comments only.
+        let kindIsWatched = kinds.map { $0.contains(event.kind) || (event.kind == .mentioned && event.messageID != nil && $0.contains(.comment)) } ?? true
+        if !kindIsWatched { return false }
         if let byIDs, !event.byID.map(byIDs.contains).orFalse { return false }
         if let notByID, event.byID == notByID { return false }
         // A mention is of me whoever the to-do is assigned to (or nobody): --assignee doesn't leave it out.

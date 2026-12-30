@@ -4498,7 +4498,7 @@ defmodule WxWeb.AppLive do
       <%!-- Or the list's chat, in the same place. --%>
       <aside :if={@chat} class="wx-detail" id={"chat-#{@chat.list_id}"}>
         <.back to={address([@view | @beside], nil, 0)} id="back-from-chat">{@chat.title}</.back>
-        <WxWeb.ChatView.chat chat={@chat} users={@users} today={@today} tz_offset={@tz_offset} editing={@chat_editing} offers={@agent_offers} ask={@agent_ask}
+        <WxWeb.ChatView.chat chat={@chat} origin={@origin} users={@users} today={@today} tz_offset={@tz_offset} editing={@chat_editing} offers={@agent_offers} ask={@agent_ask}
           mentions={mention_names(@chat, @users, @current_user)} owners={mention_owners(@chat, @users, @current_user)} />
       </aside>
       </div>
