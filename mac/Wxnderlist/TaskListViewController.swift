@@ -96,8 +96,11 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     let menuButton = GlassButton()
     /// The list's people: a click opens its chat (Share on a server without chats).
     let people = PeopleStack(TaskListViewController.headerStack)
-    /// Round them while the chat is open.
+    /// Round them while the chat is open: a capsule in the add field's colour. They're smaller then.
     let peopleRim = NSView()
+    private lazy var peopleTrailing = people.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -10)
+    /// The list whose people were last drawn, and whether its chat was open: only a change of that is animated.
+    private var peopleDrawn: (list: String?, open: Bool) = (nil, false)
     /// What's new in the list's chat, beside them (ChatGlancePill.swift). Session state: when its words
     /// came, whether the pointer is on it, and what was just sent from the add field.
     lazy var glancePill = ChatGlancePill(model: model)
@@ -401,7 +404,10 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         sendButton.target = self
         sendButton.action = #selector(addTask)
         peopleRim.wantsLayer = true
-        peopleRim.layer?.cornerRadius = Self.headerAvatar / 2 + 2
+        peopleRim.layer?.cornerRadius = AvatarStack.openCapsule / 2
+        peopleRim.isHidden = true
+        peopleRim.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(peopleClicked)))
+        people.wantsLayer = true
 
         filterBar.spacing = PillButton.gap
         filterBar.isHidden = true
@@ -471,7 +477,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             shareButton.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -8),
             shareButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             shareButton.heightAnchor.constraint(equalToConstant: 32),
-            people.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -10),
+            peopleTrailing,
             people.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             glancePill.trailingAnchor.constraint(equalTo: people.leadingAnchor, constant: -10),
             glancePill.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
@@ -480,8 +486,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             nameList.leadingAnchor.constraint(equalTo: addField.leadingAnchor, constant: -4),
             nameList.trailingAnchor.constraint(lessThanOrEqualTo: addWell.trailingAnchor),
             nameList.topAnchor.constraint(equalTo: addWell.bottomAnchor, constant: 4),
-            peopleRim.topAnchor.constraint(equalTo: people.topAnchor, constant: -2), peopleRim.bottomAnchor.constraint(equalTo: people.bottomAnchor, constant: 2),
-            peopleRim.leadingAnchor.constraint(equalTo: people.leadingAnchor, constant: -2), peopleRim.trailingAnchor.constraint(equalTo: people.trailingAnchor, constant: 2),
+            peopleRim.centerYAnchor.constraint(equalTo: people.centerYAnchor), peopleRim.heightAnchor.constraint(equalToConstant: AvatarStack.openCapsule),
+            peopleRim.leadingAnchor.constraint(equalTo: people.leadingAnchor, constant: -AvatarStack.openRoom),
+            peopleRim.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -10),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: people.leadingAnchor, constant: -12),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: menuButton.leadingAnchor, constant: -12),
             addWell.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: Self.addBelowTitle),
@@ -633,17 +640,66 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         drawGlance()
     }
 
-    /// The people are drawn pressed while the list's chat is open.
+    /// While the list's chat is open its people are smaller, in a capsule that ends where they did.
     func drawPeopleRim() {
-        let palette = model.palette
-        peopleRim.isHidden = people.isHidden || model.openChat == nil
-        peopleRim.layer?.backgroundColor = (palette.dark ? palette.fillHoverOnSelected : palette.fillPressed).cgColor
-        people.setAccessibilityValue(peopleRim.isHidden ? nil : String(localized: "Open"))
-        if peopleRim.isHidden == glancePill.isHidden { drawGlance() }
+        let palette = model.palette, open = !people.isHidden && model.openChat != nil
+        peopleRim.layer?.backgroundColor = palette.bgSunken.cgColor
+        people.setAccessibilityValue(open ? String(localized: "Open") : nil)
+        // What's new shows only while the chat is closed.
+        defer { if open != glancePill.isHidden { drawGlance() } }
+        let was = peopleDrawn
+        peopleDrawn = (model.chatList, open)
+        guard was != peopleDrawn else { return }
+        let before = people.frame
+        people.resize(open ? .headerOpen : Self.headerStack, model: model)
+        peopleTrailing.constant = -10 - (open ? AvatarStack.openRoom : 0)
+        people.layer?.removeAnimation(forKey: "size")
+        // Another list's people are drawn as they are; only opening and closing moves.
+        guard was.list == peopleDrawn.list, !Motion.reduced, Motion.animates(in: view.window) else {
+            // (Through the animator, so one still running ends.)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                peopleRim.animator().alphaValue = 1
+            }
+            peopleRim.alphaValue = 1
+            peopleRim.isHidden = !open
+            return
+        }
+        view.layoutSubtreeIfNeeded()
+        scalePeople(from: before)
+        if open, peopleRim.isHidden { peopleRim.alphaValue = 0; peopleRim.isHidden = false }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            peopleRim.animator().alphaValue = open ? 1 : 0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.peopleDrawn.open else { return }
+                self.peopleRim.isHidden = true
+            }
+        })
+    }
+
+    /// The people are at their new size and place already: they're drawn from where they were to there.
+    private func scalePeople(from before: NSRect) {
+        guard let layer = people.layer, before.height > 0, people.frame.height > 0 else { return }
+        let now = people.frame, scale = before.height / now.height
+        // Round their middle, wherever the layer's own anchor is.
+        let anchor = layer.anchorPoint, bounds = layer.bounds
+        let x = bounds.width * (0.5 - anchor.x), y = bounds.height * (0.5 - anchor.y)
+        var from = CATransform3DMakeTranslation(before.midX - now.midX + x, before.midY - now.midY + y, 0)
+        from = CATransform3DScale(from, scale, scale, 1)
+        from = CATransform3DTranslate(from, -x, -y, 0)
+        let animation = CABasicAnimation(keyPath: "transform")
+        animation.fromValue = from
+        animation.toValue = CATransform3DIdentity
+        animation.duration = 0.2
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(animation, forKey: "size")
     }
 
     /// Opens the list's chat, or closes it; Share where there's none.
-    func peopleClicked() {
+    @objc func peopleClicked() {
         guard model.chatList != nil else { return shareCurrentList() }
         model.chatOpen.toggle()
         if !model.chatOpen { view.window?.makeFirstResponder(table) }

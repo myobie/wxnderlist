@@ -219,6 +219,16 @@ defmodule Wx.Push do
     end
   end
 
+  def note(%{"kind" => kind, "message_id" => id, "to" => to}) when kind in ~w(chat_mentioned chat_answered) do
+    with %User{} = user <- Repo.get(User, to),
+         %{} = said <- Wx.ChatPane.said(user, id) do
+      did = if kind == "chat_mentioned", do: "mentioned you", else: "answered"
+      note(kind, to, "#{name(said.author_id)} #{did} in #{said.list.title}", said.words, nil, said.list.id, said.list.id)
+    else
+      _ -> nil
+    end
+  end
+
   def note(%{"kind" => "assigned", "task_id" => id, "to" => to}) do
     with %Wx.Task{deleted_at: nil, assignee_id: ^to} = task <- Repo.get(Wx.Task, id),
          %User{} = user <- Repo.get(User, to),

@@ -4,7 +4,7 @@ import WxCore
 /// A list's chat, in the detail pane over a to-do's details: the list's name and people with a +
 /// (sharing), its messages in bubbles, what the agents are doing, and a box to write in.
 /// What it shows is `ChatPane` (WxCore), read from the store each time. Of its own it keeps the
-/// scroll and the box's height; what's being written is the model's (`AppModel.chatDraft`).
+/// scroll and the box's height; what's being written is the model's (`AppModel.chatWriting`).
 final class ListChatView: NSView, NSTextFieldDelegate {
     let model: AppModel
     let titleLabel = NSTextField(labelWithString: "")
@@ -17,6 +17,10 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     let well = FieldWell()
     let field = MessageField()
     let send = NSButton(title: "", target: nil, action: nil)
+    /// At the top of the box while a message of yours is being changed: that it is, and an × to stop.
+    let editing = NSStackView()
+    private let editingIcon = NSImageView(), editingLabel = NSTextField(labelWithString: "")
+    let stopEditing = NSButton(title: "", target: nil, action: nil)
     let mentionList = MentionList()
     /// Esc in the box.
     var onClose: (() -> Void)?
@@ -36,6 +40,8 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     /// Beside the bubbles: the faces start where the box does, and yours end where it does.
     static let side = DetailLayout.cardPadding
     static let maxHeight: CGFloat = 140
+    /// The room the line about changing a message takes, over the words.
+    static let editingHeight: CGFloat = 22
 
     private struct Row {
         var message: ChatPane.Message
@@ -68,7 +74,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
         content.orientation = .vertical
         content.alignment = .leading
-        content.spacing = ChatBubbles.gap
+        content.spacing = ChatBubbles.mac.gap
         // (Below the last there's room for who and when.)
         content.edgeInsets = NSEdgeInsets(top: Self.headerBelow, left: Self.side, bottom: 16, right: Self.side)
         scroll.automaticallyAdjustsContentInsets = false
@@ -101,7 +107,19 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         send.target = self
         send.action = #selector(sendMessage)
         send.setContentCompressionResistancePriority(.required, for: .horizontal)
-        for v in [field, send] as [NSView] {
+        editingIcon.image = NSImage.icon("pencil", side: 16)
+        stopEditing.image = NSImage.icon("xmark", String(localized: "Stop editing"), side: 16)
+        stopEditing.imagePosition = .imageOnly
+        stopEditing.isBordered = false
+        stopEditing.toolTip = String(localized: "Stop editing")
+        stopEditing.setAccessibilityLabel(String(localized: "Stop editing"))
+        stopEditing.target = self
+        stopEditing.action = #selector(stopEditingMessage)
+        editing.orientation = .horizontal
+        editing.spacing = 6
+        editing.setViews([editingIcon, editingLabel], in: .leading)
+        editing.setViews([stopEditing], in: .trailing)
+        for v in [field, send, editing] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             well.addSubview(v)
         }
@@ -139,6 +157,12 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             field.leadingAnchor.constraint(equalTo: well.leadingAnchor, constant: L.commentFieldLeft),
             field.trailingAnchor.constraint(equalTo: send.leadingAnchor, constant: -6),
             send.trailingAnchor.constraint(equalTo: well.trailingAnchor, constant: -10),
+            editing.topAnchor.constraint(equalTo: well.topAnchor, constant: 8),
+            editing.leadingAnchor.constraint(equalTo: field.leadingAnchor),
+            editing.trailingAnchor.constraint(equalTo: send.trailingAnchor),
+            editing.heightAnchor.constraint(equalToConstant: 16),
+            stopEditing.widthAnchor.constraint(equalToConstant: 16),
+            stopEditing.heightAnchor.constraint(equalToConstant: 16),
             send.centerYAnchor.constraint(equalTo: well.bottomAnchor, constant: -L.controls / 2),
             mentionList.leadingAnchor.constraint(equalTo: well.leadingAnchor),
             mentionList.trailingAnchor.constraint(lessThanOrEqualTo: well.trailingAnchor),
@@ -214,6 +238,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
     private func drawRows(_ pane: ChatPane, palette: Palette, themed: Bool, now: Date) {
         var kept: [String: Row] = [:]
+        let edited = model.chatWriting(pane.listID).edit?.messageID
         for message in pane.messages {
             var row = rows[message.id] ?? Row(message: message, view: makeRow(message))
             if rows[message.id] == nil || row.message != message || themed {
@@ -224,6 +249,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
                 row.view.draw(Self.text(message.text, names: pane.names, palette: palette))
                 row.view.spoken = { message.who(now: Date()) }
             }
+            row.view.showRing(message.id == edited ? palette.solidBase : nil)
             kept[message.id] = row
         }
         rows = kept
@@ -250,7 +276,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         places = ChatBubbles.places(pane.messages.map(\.authorID) + pane.statuses.map(\.id))
         for (i, view) in views.enumerated() {
             view.place(places[i], face: face)
-            content.setCustomSpacing(places[i].isLast ? ChatBubbles.gap : ChatBubbles.joinedGap, after: view)
+            content.setCustomSpacing(places[i].isLast ? ChatBubbles.mac.gap : ChatBubbles.mac.joinedGap, after: view)
             // The run's face looks as its agent does: at work or not, wherever in the run it is.
             let status = pane.statuses.first { $0.id == view.avatar.userID && lines[$0.id] === views[run(of: i).upperBound] }
             view.avatar.agentTaskID = pane.listID
@@ -288,7 +314,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         let widths = views.map { $0.fit(most) }
         for (i, view) in views.enumerated() {
             view.setWidth(widths[i])
-            view.corners = ChatBubbles.corners(width: widths[i], above: places[i].isFirst ? nil : widths[i - 1], below: places[i].isLast ? nil : widths[i + 1])
+            view.corners = ChatBubbles.corners(width: widths[i], above: places[i].isFirst ? nil : widths[i - 1], below: places[i].isLast ? nil : widths[i + 1], ChatBubbles.mac)
         }
     }
 
@@ -296,7 +322,47 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         let view = ChatMessageView(model: model, isMine: message.isMine), id = message.id
         view.onPoint = { [weak self] pointing in self?.point(at: pointing ? id : nil, from: id) }
         view.text.onLink = { [weak self] in self?.open($0) ?? false }
+        view.menuItems = { [weak self] in self?.menuItems(id) ?? [] }
         return view
+    }
+
+    /// A message's menu after Copy Text: your own, while you may write, can be changed or deleted; someone else's, reported.
+    private func menuItems(_ id: String) -> [NSMenuItem] {
+        guard let pane, let message = pane.messages.first(where: { $0.id == id }) else { return [] }
+        if message.isMine {
+            guard pane.canWrite else { return [] }
+            return [ClosureMenuItem(title: String(localized: "Edit")) { [weak self] in self?.edit(message) },
+                    ClosureMenuItem(title: String(localized: "Delete Message")) { [weak self] in self?.delete(id) }.drawnAsDanger(model.palette)]
+        }
+        let record = (try? model.store.fetch(MessageRecord.self, id: id)) ?? nil
+        return ReportDialog.item(record.flatMap { ReportPrompt.message($0, store: model.store, me: model.me) }, model: model).map { [.separator(), $0] } ?? []
+    }
+
+    /// Its words go in the box, with the caret at their end.
+    func edit(_ message: ChatPane.Message) {
+        guard let pane, pane.canWrite else { return }
+        model.editMessage(message, in: pane.listID)
+        editingChanged()
+    }
+
+    @objc func stopEditingMessage() {
+        guard let pane else { return }
+        model.stopEditingMessage(in: pane.listID)
+        editingChanged()
+    }
+
+    /// The box has other words now: drawn at once, to go on writing.
+    private func editingChanged() {
+        mentionTyping = nil
+        mentionList.hide()
+        redraw()
+        takeKeys()
+        field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+    }
+
+    private func delete(_ id: String) {
+        guard Prompt.confirm(String(localized: "Delete this message?"), message: "", button: String(localized: "Delete")) else { return }
+        model.perform { try await $0.deleteMessage(id) }
     }
 
     /// The message under the pointer.
@@ -448,6 +514,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         guard markedThrough != pane.messages.last?.id else { return }
         markedThrough = pane.messages.last?.id
         model.perform { try await $0.markChatRead(list: id) }
+        Notifications.shared.chatRead(id)
     }
 
     lazy var isLookedAt: () -> Bool = { [weak self] in self?.window != nil && (NSApp.isActive || Checks.running) }
@@ -483,8 +550,13 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         let words = pane.canWrite ? String(localized: "Message \(pane.title)…") : String(localized: "You can only view this list")
         field.placeholderAttributedString = NSAttributedString(string: words, attributes: [
             .foregroundColor: pane.canWrite ? palette.detailActions : palette.fgTertiary, .font: palette.font(14), .paragraphStyle: line])
-        // Another list's, or one that couldn't be sent: what's written comes from the model.
+        // Another list's, a message that's being changed, or one that couldn't be sent: what's written comes from the model.
         let draft = pane.canWrite ? model.chatDraft(pane.listID) : ""
+        editing.isHidden = !isEditing
+        editingLabel.attributedStringValue = NSAttributedString(string: String(localized: "Editing your message"), attributes: DetailLayout.attributes(
+            palette.font(12), line: 16, color: palette.fgSecondary, wraps: false))
+        editingIcon.contentTintColor = palette.fgSecondary
+        stopEditing.contentTintColor = palette.fgSecondary
         if field.markdown != draft {
             field.markdown = draft
             // (A bare link in it is a title now: kept that way, or each drawing would write it again.)
@@ -494,10 +566,13 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         fitBox()
     }
 
+    /// A message of yours is being changed in the box.
+    private var isEditing: Bool { pane.map { $0.canWrite && model.chatWriting($0.listID).edit != nil } ?? false }
+
     private func drawSend() {
         let palette = model.palette
         send.isHidden = field.stringValue.allSatisfy(\.isWhitespace)
-        send.attributedTitle = NSAttributedString(string: String(localized: "Send"), attributes: [.foregroundColor: palette.buttons, .font: palette.font(13, .semibold)])
+        send.attributedTitle = NSAttributedString(string: isEditing ? String(localized: "Save") : String(localized: "Send"), attributes: [.foregroundColor: palette.buttons, .font: palette.font(13, .semibold)])
     }
 
     override func layout() {
@@ -515,8 +590,9 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             return ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height)
         }
         let pad = max(0, (DetailLayout.controls - height("X")) / 2)
-        if fieldTop.constant != pad { fieldTop.constant = pad; fieldBottom.constant = -pad }
-        let wanted = min(max(DetailLayout.controls, height(text.isEmpty ? "X" : text) + 2 * pad), Self.maxHeight)
+        let above = isEditing ? Self.editingHeight : 0
+        if fieldTop.constant != pad + above || fieldBottom.constant != -pad { fieldTop.constant = pad + above; fieldBottom.constant = -pad }
+        let wanted = min(max(DetailLayout.controls, height(text.isEmpty ? "X" : text) + 2 * pad), Self.maxHeight) + above
         if wellHeight.constant != wanted { wellHeight.constant = wanted }
     }
 
@@ -547,15 +623,23 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         drawMentions()
     }
 
+    /// Send, or Save while a message is being changed.
     @objc func sendMessage() {
         mentionTyping = nil
         mentionList.hide()
-        let text = field.markdown.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let pane, pane.canWrite, !text.isEmpty else { return }
-        field.markdown = ""
-        drawSend()
-        fitBox()
-        model.sendMessage(text, to: pane.listID)
+        guard let pane, pane.canWrite else { return }
+        model.setChatDraft(field.markdown, pane.listID)
+        switch model.chatWriting(pane.listID).action {
+        case .nothing: break
+        case .send(let text):
+            model.setChatDraft("", pane.listID)
+            field.markdown = ""
+            drawSend()
+            fitBox()
+            model.sendMessage(text, to: pane.listID)
+        case .save(let id, let text): model.saveMessage(id, text, in: pane.listID)
+        case .stop: stopEditingMessage()
+        }
     }
 
     /// The people and to-dos "@…" at the caret could be, as a list above the box.
@@ -611,6 +695,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             if up || down { mentionList.move(down ? 1 : -1); return true }
             if escapes { mentionTyping = nil; mentionList.hide(); return true }
         }
+        if escapes, isEditing { stopEditingMessage(); return true }
         if escapes { onClose?(); return true }
         if selector == #selector(NSResponder.insertLineBreak(_:)) || selector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:))
             || (returns && TaskDetailViewController.returnAddsLine(NSApp.currentEvent?.modifierFlags ?? [])) {

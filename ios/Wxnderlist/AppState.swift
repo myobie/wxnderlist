@@ -173,6 +173,7 @@ final class Session {
             tellPresence()
             savePlace()
             followPath()
+            chat.follow(path)
             // Asking to leave a list is about that list on screen: going elsewhere drops the question.
             if let id = askingToLeave, !path.contains(.list(id)) { askingToLeave = nil }
             // A search's changes are gone when you leave it, but with a to-do it found open over it.
@@ -271,7 +272,9 @@ final class Session {
         for d in path {
             switch d {
             case .list(let id): listID = id
-            case .task(let id): taskID = id; if listID == nil { listID = task(id)?.listID }
+            case .chat(let id): listID = id
+            // (One of another list, opened from a message: there, only its list would know it.)
+            case .task(let id): if let list = task(id)?.listID, list == listID ?? list { (listID, taskID) = (list, id) }
             case .smart, .saved, .search, .folderInvitation, .deck: break
             }
         }
@@ -417,6 +420,8 @@ final class Session {
     var showCommandBar = false
     /// The filter pill chosen above each list, and Today (session state; by list id, or "smart:today").
     var itemFilters: [String: ItemFilter] = [:]
+    /// The lists' chats: what's being written, what's pointed at, what came in (ListChatView).
+    var chat = ChatSession()
     /// The Agents smart list's switcher: my agents' to-dos or everyone's (session state).
     var agentsScope: AgentsList.Scope = .mine
     /// A section of the to-do detail to scroll to ("files", "comments").
@@ -458,7 +463,11 @@ final class Session {
         let engineForRefusals = engine
         Task { [weak self] in
             await engineForRefusals.setRefusalHandler { refusal in
-                DispatchQueue.main.async { self?.showToast(refusal.toast) }
+                DispatchQueue.main.async {
+                    self?.showToast(refusal.toast)
+                    if let unsent = refusal.unsent { self?.putBack(unsent.text, in: unsent.listID) }
+                    if let unsaved = refusal.unsaved { self?.putBack(unsaved) }
+                }
             }
         }
         Task {
@@ -556,6 +565,7 @@ final class Session {
             if change == .everything || change == .pages && !searchQuery.isEmpty {
                 version += 1
                 followKeptQuery()
+                followChat()
                 Notifications.shared.reconcile()
                 publishSoon()
             } else if change == .pages {

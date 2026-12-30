@@ -1,4 +1,6 @@
 import {attach as attachMentions} from "./mentions"
+import {keepMessage} from "./chat"
+import {link} from "./linked_text"
 import {PHONE, onTop} from "./phone"
 // The detail's and the add field's small hooks: clearing a form once what it
 // submitted was written, the add field's + menu, uploads, the comment bar and
@@ -28,33 +30,34 @@ export const ResetOnSubmit = {
   }
 }
 
+// Sending clears a form's box at once; what was sent is kept until the write answers.
+export function sending(hook, then = () => {}) {
+  const field = () => hook.el.querySelector("textarea[name=text]")
+  hook.el.addEventListener("submit", () => {
+    const f = field()
+    // (An edit stays in its box until it's saved.)
+    if (!f || !f.value.trim() || f.editing) return
+    const text = f.linked.markdown
+    hook.sent = text
+    // After LiveView has read the form (its submit listener is on the window, so it runs after this one).
+    setTimeout(() => { if (f.linked.markdown === text) f.linked.set("") }, 0)
+  })
+  hook.handleEvent("written", ({ok}) => {
+    const sent = hook.sent
+    if (sent === undefined) return
+    hook.sent = undefined
+    if (ok) return then()
+    const f = field()
+    if (f) f.linked.set(f.value.trim() ? sent.trim() + "\n" + f.linked.markdown : sent.trim())
+  })
+}
+
 // The comment box: sending clears it at once, as the iPhone does (WxCore CommentDraft): what was
 // sent is kept until the write answers, and a failed one puts it back (before anything typed since).
 // Once the new comment is drawn, the whole of it scrolls into view: its bottom above the box, or,
 // taller than the room, its top under the title and pills.
 export const CommentForm = {
-  mounted() {
-    const field = () => this.el.querySelector("textarea[name=text]")
-    this.el.addEventListener("submit", () => {
-      const f = field()
-      const text = f ? f.value.trim() : ""
-      if (!text) return
-      this.sent = text
-      // After LiveView has read the form (its submit listener is on the window, so it runs after this one).
-      setTimeout(() => { if (f.value.trim() === text) { f.value = ""; f.dispatchEvent(new Event("input")) } }, 0)
-    })
-    this.handleEvent("written", ({ok}) => {
-      const sent = this.sent
-      if (sent === undefined) return
-      this.sent = undefined
-      const f = field()
-      if (!ok) {
-        if (f) { f.value = f.value.trim() ? sent + "\n" + f.value : sent; f.dispatchEvent(new Event("input")) }
-        return
-      }
-      requestAnimationFrame(() => CommentForm.reveal(this.el.closest(".wx-card") || document))
-    })
-  },
+  mounted() { sending(this, () => requestAnimationFrame(() => CommentForm.reveal(this.el.closest(".wx-card") || document))) },
   // The newest comment, all of it in the card's scroller (nothing moves when it already is).
   reveal(card) {
     const s = card.querySelector(".wx-card-body")
@@ -92,9 +95,19 @@ export const AddMenu = {
     this.close = () => setOpen(false)
     let before = ""
     this.el.addEventListener("click", e => {
+      // The bubble a message has in its place: a to-do after all.
+      if (e.target.closest(".wx-add-to-do")) {
+        this.pushEvent("add_mode", {mode: "to_do", text: field()?.value || ""})
+        return field()?.focus()
+      }
       if (e.target.closest(".wx-add-menu-button")) { setOpen(menu()?.hidden); return }
       const item = e.target.closest("[id$=add-menu] button")
       if (!item) return
+      if (item.dataset.message !== undefined) {
+        setOpen(false)
+        this.pushEvent("add_mode", {mode: "message"})
+        return field()?.focus()
+      }
       if (item.dataset.page !== undefined) {
         setOpen(false)
         const f = field()
@@ -169,6 +182,7 @@ export const CommentBar = {
 // focused field alone. Another to-do's box starts empty.
 export function keepDraft(from, to) {
   if (from.id === "comment-text" && from.dataset.task === to.dataset.task) to.value = from.value
+  if (from.id === "chat-text" && from.dataset.list === to.dataset.list) to.value = from.value
 }
 
 export const GrowingField = {
@@ -178,9 +192,13 @@ export const GrowingField = {
       this.el.style.height = this.el.scrollHeight + "px"
     }
     this.el.addEventListener("input", fit)
+    // A comment's or a message's to-dos are by their titles.
+    const sent = this.el.form?.querySelector("input[name=linked]"), ask = (event, payload, then) => this.pushEvent(event, payload, then)
+    if (sent) this.el.linked = link(this.el, sent, ask, markdown => keepMessage(this.el, markdown))
+    this.of = this.el.dataset.task
     // A comment's @-mentions: its list of names takes the keys first while it shows.
     const list = this.el.dataset.mentions && this.el.form && this.el.form.querySelector(".wx-mentions")
-    const mentions = list && attachMentions(this.el, list, agent => this.pushEvent("ask_agent", {agent, for: "mention"}))
+    const mentions = list && attachMentions(this.el, list, agent => this.pushEvent("ask_agent", {agent, for: "mention"}), sent ? todosFor(ask, this.el) : {})
     const mentionKeys = mentions ? mentions.keys : () => false
     if (mentions) this.handleEvent("mention", ({name}) => mentions.mention(name))
     this.el.addEventListener("keydown", e => {
@@ -192,7 +210,33 @@ export const GrowingField = {
     })
     fit()
   },
-  updated() { this.el.dispatchEvent(new Event("input")) }
+  updated() {
+    // (Another to-do's box starts empty.)
+    if (this.el.linked && this.of !== this.el.dataset.task) this.el.linked.set("")
+    this.of = this.el.dataset.task
+    this.el.dispatchEvent(new Event("input"))
+  }
+}
+
+// "@" finds the list's to-dos too (mentions.js).
+const todosFor = (ask, field) => ({
+  todos: (query, then) => ask("task_offers", {query}, ({tasks}) => then(tasks)),
+  put: (id, title, start, end) => field.linked.put(id, title, start, end),
+})
+
+// The add field: "@" at its start offers who a message is to (that's what makes it one); in a message, anywhere, and
+// the to-dos too. Only a message has its to-dos by their titles.
+export const AddField = {
+  mounted() {
+    const form = this.el.form, ask = (event, payload, then) => this.pushEvent(event, payload, then)
+    const writes = () => form.classList.contains("wx-add-message")
+    this.el.linked = link(this.el, form.querySelector("input[name=linked]"), (event, payload, then) => writes() && ask(event, payload, then))
+    const {todos, put} = todosFor(ask, this.el)
+    const mentions = attachMentions(this.el, form.querySelector(".wx-mentions"), () => {}, {
+      todos: (query, then) => writes() && todos(query, then), put, when: t => this.el.dataset.mentions && !form.dataset.toDo && (t.start === 0 || writes()),
+    })
+    this.el.addEventListener("keydown", e => mentions.keys(e))
+  }
 }
 
 // The detail's title: it wraps and grows with what's typed, but it's one line of

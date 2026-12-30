@@ -3,6 +3,7 @@ defmodule Wx.MessagesTest do
   # Not async: LIST_CHAT is the app's setting.
   use Wx.DataCase, async: false
 
+  import Swoosh.TestAssertions
   import Wx.SyncHelpers
   import Wx.SelfHostedHelpers, only: [setting: 2]
   alias Wx.{Backup, DeletedAtSweeper, Message, Repo, UUIDv7}
@@ -231,5 +232,20 @@ defmodule Wx.MessagesTest do
       setting(:list_chat, false)
       assert Wx.Messages.joined() == %{}
     end
+  end
+
+  test "someone else's message can be reported, with its text; never one you can't read", c do
+    m = say!(c.ann, c.list, "something nasty")
+    assert {:ok, %{sent: true}} = Router.request("POST", "reports", %{"kind" => "message", "message_id" => m.id, "note" => "Rude"}, c.bob)
+
+    assert_email_sent(fn email ->
+      assert email.subject == "Report: a message by ann"
+      assert email.text_body =~ "A message in the chat of the list “Weekend trip” was reported."
+      assert email.text_body =~ "The message:\nsomething nasty"
+    end)
+
+    assert {:error, 404, _} = Router.request("POST", "reports", %{"kind" => "message", "message_id" => m.id}, user!("cat"))
+    assert {:error, 422, _} = Router.request("POST", "reports", %{"kind" => "message", "message_id" => m.id}, c.ann)
+    refute_email_sent()
   end
 end

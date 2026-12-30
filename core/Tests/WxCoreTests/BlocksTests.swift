@@ -221,6 +221,12 @@ struct ReportPromptTests {
         #expect(comment.privacy == "We'll see who you are, who you're reporting, the comment and your note. They won't know you reported them.")
         #expect(!comment.alsoBlockByDefault && comment.alsoBlockTitle == "Also block Ann")
 
+        #expect(ReportPrompt.message(MessageRecord(id: "m1", revision: 1, listID: "l", authorID: "me", text: "hi"), store: store, me: "me") == nil)
+        let message = try #require(ReportPrompt.message(MessageRecord(id: "m2", revision: 1, listID: "l", authorID: "ann", text: "hi"), store: store, me: "me"))
+        #expect(message.menuTitle == "Report Message…" && message.title == "Report Message" && message.personID == "ann" && !message.alsoBlockByDefault)
+        #expect(message.intro == "Report this message by Ann to the people who run Wxnderlist?")
+        #expect(message.privacy == "We'll see who you are, who you're reporting, the message and your note. They won't know you reported them.")
+
         let invite = try #require(ReportPrompt(target: .listInvitation("m1"), personID: "ann", name: "Ann", me: "me", blocked: false))
         #expect(invite.menuTitle == "Report or Block…" && invite.alsoBlockByDefault)
         #expect(invite.intro == "Report this invitation from Ann to the people who run Wxnderlist?")
@@ -251,6 +257,12 @@ struct ReportPromptTests {
         let count = sent.count
         #expect(try await again.send(engine, note: "", alsoBlock: false, blockOnly: true))
         #expect(await server.sent.count == count)
+
+        // A message in a chat.
+        let message = try #require(ReportPrompt(target: .message("m2"), personID: "ann", name: "Ann", me: "me", blocked: true))
+        _ = try await message.send(engine, note: "rude", alsoBlock: false)
+        sent = await server.sent
+        #expect(sent.last?.1 == "/reports" && sent.last?.2["kind"] == "message" && sent.last?.2["message_id"] == "m2" && sent.last?.2["note"] == "rude")
 
         // Block without reporting.
         let bob = try #require(ReportPrompt(target: .person("bob"), personID: "bob", name: "Bob", me: "me", blocked: false))

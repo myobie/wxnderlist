@@ -92,6 +92,70 @@ defmodule Wx.ChatWork do
     |> Enum.group_by(& &1.list_id)
   end
 
+  @doc """
+  What each agent on a list is doing with each of these messages of its chat, for drawing it: per message id,
+  `{agent id, state}`, where `:working` is `{:working, until}`: when its eyes stop moving, in milliseconds.
+  `people`: everyone on the list.
+  """
+  def work(list_id, people, messages, now) do
+    agents = Enum.filter(people, &(&1.kind == "agent"))
+    asking = Enum.filter(messages, &String.contains?(&1.text, "@"))
+
+    if agents == [] or asking == [] do
+      %{}
+    else
+      names = Enum.map(people, &(&1.name || ""))
+      views = for a <- agents, do: {view(a, list_id), a.id |> said([list_id]) |> Map.get(list_id, [])}
+
+      for m <- asking, into: %{} do
+        {m.id, for({agent, said} <- views, state = state(m, agent, names, said, now), state != :none, do: {agent.id, until(state, m, agent.id)})}
+      end
+    end
+  end
+
+  defp until(:working, message, agent_id) do
+    at =
+      case DateTime.from_iso8601(message.picked_up[agent_id] || "") do
+        {:ok, at, _} -> DateTime.to_unix(at, :millisecond)
+        _ -> 0
+      end
+
+    {:working, at + AgentWork.window_seconds() * 1000}
+  end
+
+  defp until(state, _message, _agent_id), do: state
+
+  @doc """
+  The people an agent's new message answers: whoever wrote the message it names (`answers_id`), or, when it
+  names none, whoever wrote what it was asked and hadn't answered yet.
+  """
+  def askers(%Message{answers_id: "" <> id, list_id: list_id}, %User{kind: "agent"}) do
+    Repo.all(from u in User, join: m in Message, on: m.author_id == u.id, where: m.id == ^id and m.list_id == ^list_id and is_nil(m.deleted_at) and u.kind == "person", select: u.id)
+  end
+
+  def askers(%Message{} = answer, %User{kind: "agent", id: id}) do
+    # (As it's set now: a connection's own copy may be older.)
+    agent = Repo.get!(User, id)
+    since = DateTime.add(answer.created_at, -@mention_days * 86_400)
+    names = names(answer.list_id)
+    view = view(agent, answer.list_id)
+    before = from m in Message, where: m.list_id == ^answer.list_id and is_nil(m.deleted_at) and m.id < ^answer.id
+    said = Repo.all(from m in before, where: m.author_id == ^id, select: map(m, [:answers_id, :created_at]))
+
+    asked =
+      Repo.all(
+        from m in before,
+          join: u in User,
+          on: u.id == m.author_id and u.kind == "person",
+          where: m.created_at > ^since and ilike(m.text, ^AgentWork.mentions_like(agent.name)),
+          order_by: m.id
+      )
+
+    for(m <- asked, state(m, view, names, said, answer.created_at) in [:waiting, :working], do: m.author_id) |> Enum.uniq()
+  end
+
+  def askers(_message, _author), do: []
+
   @doc "`waiting/1` as `user` may see it: the agent itself, or its owner (only lists the owner is in)."
   def waiting_seen_by(%User{id: id}, %User{id: id} = agent), do: waiting(agent)
 

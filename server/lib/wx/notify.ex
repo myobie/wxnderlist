@@ -7,6 +7,8 @@ defmodule Wx.Notify do
     * assigned a to-do, a comment on a to-do you created or are assigned, or
       a comment that @mentions you anywhere you can read ("Ann mentioned
       you on …"): emailed when none of your devices is connected
+    * a message in a list's chat that @mentions you, or an agent's answer to one of
+      yours: the same (nobody hears about the others: they show in the app)
     * reminders: emailed at delivery when none of your devices is connected
 
   Email is off with the `email_notifications` setting (invitations still go
@@ -42,6 +44,12 @@ defmodule Wx.Notify do
     for to <- Enum.uniq([task && task.assignee_id, task && task.created_by_id]), to, to != actor.id, to not in mentioned do
       tell(to, "notify_comments", "comment", %{comment_id: c.id, to: to})
     end
+  end
+
+  defp notify(%Wx.Message{revision: 1} = m, actor) do
+    mentioned = for u <- Wx.Mention.mentioned_members(m.list_id, m.text), u.kind == "person", u.id != actor.id, do: u.id
+    for to <- mentioned, do: tell(to, "notify_comments", "chat_mentioned", %{message_id: m.id, to: to})
+    for to <- Wx.ChatWork.askers(m, actor), to not in mentioned, do: tell(to, "notify_comments", "chat_answered", %{message_id: m.id, to: to})
   end
 
   defp notify(%Wx.Task{assignee_id: to, assigned_by_id: by, assigned_at: %DateTime{} = at} = t, actor)
@@ -196,6 +204,17 @@ defmodule Wx.Notify do
          %User{} = to <- Repo.get(User, to_id),
          true <- Wx.Sync.Reads.member_of_list?(to, task.list_id) do
       Wx.Emails.mentioned(to, name(c.author_id), task, c.text)
+    else
+      _ -> nil
+    end
+  end
+
+  def build(%{"kind" => kind, "message_id" => id, "to" => to_id}) when kind in ~w(chat_mentioned chat_answered) do
+    with %User{} = to <- Repo.get(User, to_id),
+         %{} = said <- Wx.ChatPane.said(to, id) do
+      if kind == "chat_mentioned",
+        do: Wx.Emails.chat_mentioned(to, name(said.author_id), said),
+        else: Wx.Emails.chat_answered(to, name(said.author_id), said)
     else
       _ -> nil
     end

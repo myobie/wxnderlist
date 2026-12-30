@@ -65,6 +65,7 @@ What Wxnderlist does, and where: on the Mac, the iPhone and iPad, and the web. "
 | Links across lists | Mac · iPhone · web | "Link an Item" links two items, in the same list or another one you can see. Someone who can't see the other list sees "An item in a list you can't see", never its title. The other item shows "Linked from <item> in <list>" to people who can see that list. See [architecture.md](architecture.md#item_link). |
 | Files | Mac · iPhone · Android · web | Attach from disk, camera or share sheet. Pictures have thumbnails; Quick Look on the Mac and iPhone. Download in an item's ⋯ (Download All when it has several files): on the Mac, copies in Downloads (right-click a file for only that one); on the iPhone, iOS then asks where they go; on Android, in the phone's Downloads folder; on the web, when there are several. |
 | Comments | Mac · iPhone · web · Android | On each item, with unread badges. You can edit your own. Write `@John` to get John's attention: typing `@` offers the list's people, ↑ and ↓ choose (Mac, web), and Return or Tab takes the name. On a phone, a tap anywhere above the field puts the keyboard away and keeps what's typed. |
+| Chat in a list | Mac · iPhone · iPad · web · `wx` | On a server with `LIST_CHAT=on`. Everyone on a list can talk about it: click or tap the list's people. Yours are on the right, everyone else's beside their face; pointing at a message (a tap on the iPhone) shows who wrote it and when. `@` names a person or an agent, or links one of the list's to-dos. While the chat is closed, a new message shows for 8 seconds beside the people (over the add field on the iPhone, under them on the web on a phone), then only its face and how many are unread. Chat in the add field's + menu, or a name first, writes a message from the list. In your message's menu (a right-click; a long press on a phone), Edit puts its words in the message box to change and save, and Delete Message deletes it. Someone who can only view reads along. |
 | Assign | Mac · iPhone · web · Android | To one member of a shared list, or an agent. In a list with no agents, it offers yours ("Add Robin…"), or making one, and so does typing @ in a comment. It asks before the agent is added. WxCore `AgentOffer`, `Wx.AgentOffers`, `fixtures/agent_offers.json`. |
 | Move | Mac · iPhone · web | Drag onto a list in the sidebar, or from the detail. It stays the same to-do, with its comments and links. |
 | Reorder | Mac · iPhone · web | Drag. |
@@ -95,7 +96,7 @@ What Wxnderlist does, and where: on the Mac, the iPhone and iPad, and the web. "
 | Notifications | Mac · iPhone | Pushes for invitations, assignments, comments, mentions and joins, when the server has them set up ([push.md](push.md)). Reminders ring on the device itself. |
 | Email | Mac · iPhone · web | The same events, for people without a device that gets pushes; invitations are always emailed. |
 | Notification settings | Mac · iPhone · web | Email on or off, and separately reminders, comments and mentions, and activity in shared lists. |
-| Report and block | Mac · iPhone · web · Android | Block a person; report an invitation, a comment or a person. |
+| Report and block | Mac · iPhone · web · Android | Block a person; report an invitation, a comment, a chat message or a person. |
 
 ### Report and block
 
@@ -120,11 +121,12 @@ What Wxnderlist does, and where: on the Mac, the iPhone and iPad, and the web. "
 
 - `invitation`, with `list_membership_id` or `folder_membership_id` (your own invitation);
 - `comment`, with `comment_id` (one you can read);
+- `message`, with `message_id` (one in a list's chat you can read);
 - `person`, with `user_id` (someone you share a list or folder with, or have blocked).
 
 It also takes a `note` (up to 2,000 characters) and `block: true` (with a `block_id`), which blocks the person reported; for an invitation, whoever sent it. You can't report yourself.
 
-A report is an email to the server's `SUPPORT_EMAIL`. It says who reported (the reply-to is them); who was reported (name, email, id, and whether it's a person or an agent, and whose); the list or folder's name, or the comment's text and its to-do; when it was sent or written, and when it was reported; and the note. Nothing is stored. Without `SUPPORT_EMAIL`, a report is only logged, by kind and ids. The reply's `sent` says which happened. Reports are rate-limited: 20 an hour per person, 60 per network.
+A report is an email to the server's `SUPPORT_EMAIL`. It says who reported (the reply-to is them); who was reported (name, email, id, and whether it's a person or an agent, and whose); the list or folder's name, or the comment's text and its to-do, or the chat message's text and its list; when it was sent or written, and when it was reported; and the note. Nothing is stored. Without `SUPPORT_EMAIL`, a report is only logged, by kind and ids. The reply's `sent` says which happened. Reports are rate-limited: 20 an hour per person, 60 per network.
 
 **Where it is.** "Report or Block…" is on an invitation, on a person in the sharing sheet (never yourself), and as "Report Comment…" on someone else's comment (right-click, or press and hold on the iPhone). The dialog has a note, "Also block …", Report, and Block without reporting. Settings ▸ Account ▸ Blocked People (there once you've blocked someone) lists who you've blocked, with Unblock. The web's dialog is `WxWeb.Reporting`; the Mac and iPhone draw WxCore's `ReportPrompt` and `BlockedPeople`. `wx` and MCP have no commands for it.
 

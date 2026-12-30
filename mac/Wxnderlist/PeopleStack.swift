@@ -4,13 +4,14 @@ import WxCore
 /// A list's people as overlapping pictures, each cut out of the one before it: the list's header, and its
 /// chat's. One button: a click anywhere on it.
 final class PeopleStack: NSStackView {
-    let stack: AvatarStack
+    private(set) var stack: AvatarStack
     var onClick: (() -> Void)?
     /// What the button does, for the tooltip and VoiceOver.
     var label = "" {
         didSet { toolTip = label; setAccessibilityLabel(label) }
     }
     private var drawn: [String] = []
+    private var shown: (ids: [String], here: [String: Bool]) = ([], [:])
 
     init(_ stack: AvatarStack) {
         self.stack = stack
@@ -27,10 +28,20 @@ final class PeopleStack: NSStackView {
     @objc private func clicked() { onClick?() }
     override func accessibilityPerformPress() -> Bool { onClick?(); return onClick != nil }
 
+    /// The same people, larger or smaller.
+    func resize(_ stack: AvatarStack, model: AppModel) {
+        guard stack != self.stack else { return }
+        self.stack = stack
+        spacing = -CGFloat(stack.overlap)
+        drawn = []
+        show(shown.ids, here: shown.here, model: model)
+    }
+
     /// `here`: who has the list open now, and whether they're idle (a ring round their picture).
     func show(_ ids: [String], here: [String: Bool] = [:], model: AppModel) {
         let agents = Set(ids.filter { (try? model.store.fetch(UserRecord.self, id: $0))??.isAgent == true })
         let key = ids.map { "\($0):\(here[$0].map { $0 ? "idle" : "here" } ?? "away"):\(agents.contains($0))" }
+        shown = (ids, here)
         guard key != drawn else { return }
         drawn = key
         arrangedSubviews.forEach { $0.removeFromSuperview() }
