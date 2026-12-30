@@ -127,6 +127,7 @@ export const Pages = {
   destroyed() {
     this.sizes.disconnect()
     clearTimeout(this.rested)
+    clearTimeout(this.moving)
   },
   size() {
     const several = Number(this.el.dataset.lists) || 0
@@ -190,6 +191,10 @@ export const Pages = {
     // The ones that open come in from the right together.
     const opened = pagesOf(this.el).filter(p => !was.rects.has(nameOf(p))).map(p => p.getBoundingClientRect().left)
     const first = Math.min(edge, ...opened)
+    // Pages on their way would pull the row to where they are now: it holds still until they've arrived.
+    this.el.style.scrollSnapType = "none"
+    clearTimeout(this.moving)
+    this.moving = setTimeout(() => this.el.style.scrollSnapType = "", MOVE.duration + 50)
     const starts = new Map(), ends = new Map()
     for (const page of pagesOf(this.el)) {
       const now = page.getBoundingClientRect()
