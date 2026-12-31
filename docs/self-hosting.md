@@ -88,7 +88,7 @@ Adding someone makes a sign-in link. Send it to them. It can be used once and ex
 - There's no Sign in with Apple, and no trying it without an account.
 - On a server from before there were admins, everyone keeps their account. Make yourself an admin with `bin/self-host add you@example.com --admin`.
 
-An address can ask for five codes an hour.
+An address can ask for five emails in ten minutes; after that it still gets a new one whenever the last one has stopped working.
 
 ## Connecting the apps
 

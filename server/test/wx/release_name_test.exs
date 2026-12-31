@@ -23,4 +23,15 @@ defmodule Wx.ReleaseNameTest do
     fly = %{"FLY_APP_NAME" => "wx", "FLY_PRIVATE_IP" => "fdaa::2", "FLY_IMAGE_REF" => "registry/wx:deployment-1"}
     assert node_named(fly) == "name wx-1@fdaa::2"
   end
+
+  test "a server's files, the temporary ones too, are only for the user it runs as" do
+    mode = fn command ->
+      {out, 0} = System.cmd("sh", ["-c", "umask 022; . rel/env.sh.eex; umask"], env: [{"RELEASE_COMMAND", command}])
+      out |> String.trim() |> String.to_integer(8)
+    end
+
+    for command <- ~w(start start_iex daemon daemon_iex), do: assert(mode.(command) == 0o077)
+    # The other commands can run as someone else (root, in the container).
+    assert mode.("rpc") == 0o022
+  end
 end
