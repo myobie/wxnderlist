@@ -21,10 +21,7 @@ defmodule Wx.Export do
     lists = Enum.uniq_by(Reads.lists_by_ids(user, direct_ids) ++ folder_lists, & &1.id)
     list_ids = Enum.map(lists, & &1.id)
 
-    children = fn schema ->
-      schema |> where([r], r.list_id in ^list_ids and is_nil(r.deleted_at)) |> order_by([r], r.id) |> Repo.all()
-    end
-
+    children = &rows(&1, list_ids)
     own = fn schema -> schema |> where([r], r.user_id == ^user.id and is_nil(r.deleted_at)) |> Repo.all() end
 
     %{
@@ -48,6 +45,13 @@ defmodule Wx.Export do
       links: encode(children.(Wx.Link)),
       pages: Enum.map(children.(Wx.Page), &Map.delete(Json.encode(&1), :body))
     }
+  end
+
+  @doc "These lists' rows of a kind, but not what was on a deleted to-do: its rows stay as they were until it's swept."
+  def rows(schema, list_ids) do
+    live = from r in schema, where: r.list_id in ^list_ids and is_nil(r.deleted_at), order_by: r.id
+    on_a_task? = schema != Wx.Task and :task_id in schema.__schema__(:fields)
+    Repo.all(if on_a_task?, do: join(live, :inner, [r], t in Wx.Task, on: t.id == r.task_id and is_nil(t.deleted_at)), else: live)
   end
 
   defp encode(rows), do: Enum.map(rows, &Json.encode/1)

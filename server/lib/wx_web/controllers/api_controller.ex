@@ -53,10 +53,9 @@ defmodule WxWeb.ApiController do
     zip = Path.join(System.tmp_dir!(), "wx-upload-#{Wx.UUIDv7.generate()}.wxbackup")
 
     try do
+      # One at a time for a person, the reading too: it can be gigabytes.
       with %{} = user <- conn.assigns[:current_user] || :unauthorized,
-           {:ok, file} <- File.open(zip, [:write, :binary]),
-           {:ok, conn} <- read_all(conn, file, 0) |> tap(fn _ -> File.close(file) end),
-           {:ok, counts} <- Wx.Backup.restore(user, zip) do
+           {:ok, counts, conn} <- Wx.Backup.alone(user, fn -> receive_backup(conn, user, zip) end) do
         json(conn, %{restored: counts})
       else
         :unauthorized -> conn |> put_status(401) |> json(%{error: "unauthorized"})
@@ -67,6 +66,13 @@ defmodule WxWeb.ApiController do
     after
       File.rm(zip)
     end
+  end
+
+  defp receive_backup(conn, user, zip) do
+    with {:ok, file} <- File.open(zip, [:write, :binary]),
+         {:ok, conn} <- read_all(conn, file, 0) |> tap(fn _ -> File.close(file) end),
+         {:ok, counts} <- Wx.Backup.unpack(user, zip),
+         do: {:ok, counts, conn}
   end
 
   defp read_all(conn, file, so_far) do

@@ -1128,12 +1128,12 @@ defmodule Wx.MCP do
   defp image?(f), do: f.content_type in @images
   defp text?(f), do: String.starts_with?(f.content_type || "", "text/") or f.content_type in @texts
 
-  # Only files in lists you've joined, and not deleted.
+  # Only files in lists you've joined, not deleted, nor their to-do.
   defp find_file(id, user) do
     joined = user |> readable_lists() |> MapSet.new(& &1.id)
 
-    case Wx.UUIDv7.valid?(id) && Repo.get(Wx.Attachment, id) do
-      %Wx.Attachment{deleted_at: nil} = f -> if MapSet.member?(joined, f.list_id), do: {:ok, f}, else: {:error, "No file \"#{id}\""}
+    case Wx.UUIDv7.valid?(id) && Wx.ListItems.by_ids(user, :file, [id]) do
+      [f] -> if MapSet.member?(joined, f.list_id), do: {:ok, f}, else: {:error, "No file \"#{id}\""}
       _ -> {:error, "No file \"#{id}\""}
     end
   end

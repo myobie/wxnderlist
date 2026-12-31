@@ -173,6 +173,32 @@ defmodule Wx.BackupTest do
     assert {:error, 413, %{message: "That backup unpacks to more than 10 MB."}} = Backup.restore(carol, file!(zip))
   end
 
+  test "what was on a deleted to-do is in no backup, no export and not in the assistant's file tool", c do
+    file = Repo.one!(from f in Wx.Attachment, where: f.name == "plan.pdf")
+    tiles = Repo.get!(Wx.Task, file.task_id)
+    assert {:content, _, _} = Wx.MCP.call("file", %{"file" => file.id}, c.ann)
+    {:ok, _} = Router.call("DELETE", "tasks/#{tiles.id}", %{"revision" => tiles.revision}, c.ann)
+
+    assert {:error, _} = Wx.MCP.call("file", %{"file" => file.id}, c.ann)
+    for all <- [Wx.Export.for_user(c.ann), Backup.account(c.ann)], kind <- [:tasks, :subtasks, :notes, :comments, :files, :item_links, :links, :pages] do
+      refute Enum.any?(all[kind], &(tiles.id in [&1[:id], &1[:task_id]])), "#{kind}"
+    end
+
+    # The rest is still there.
+    assert [%{text: "Bring stakes"}] = Backup.account(c.ann).comments
+    {:ok, zip, []} = Backup.export(c.ann)
+    on_exit(fn -> File.rm(zip) end)
+    {:ok, entries} = :zip.unzip(String.to_charlist(zip), [:memory])
+    assert Enum.map(entries, &elem(&1, 0)) == [~c"account.json"]
+  end
+
+  test "a zip whose list of files takes too much memory is refused, whatever it says" do
+    Application.put_env(:wxnderlist, :max_backup_list_words, 100_000)
+    on_exit(fn -> Application.delete_env(:wxnderlist, :max_backup_list_words) end)
+    {:ok, {_, zip}} = :zip.create(~c"x.zip", for(i <- 1..5_000, do: {~c"files/#{i}", ""}), [:memory])
+    assert {:error, 413, _} = Backup.restore(user!("carol"), file!(zip))
+  end
+
   test "a zip that says it's smaller than it is, is refused too" do
     Application.put_env(:wxnderlist, :max_unzipped_backup_bytes, 10_000_000)
     on_exit(fn -> Application.delete_env(:wxnderlist, :max_unzipped_backup_bytes) end)

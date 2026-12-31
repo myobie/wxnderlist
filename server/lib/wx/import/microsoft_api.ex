@@ -78,10 +78,26 @@ defmodule Wx.Import.MicrosoftAPI do
   @doc "A to-do's files, by name and size (not their bytes)."
   def files(token, list_id, task_id), do: pages(token, files_url(list_id, task_id))
 
-  @doc "Puts a file's bytes at `path`."
-  def file_to(token, list_id, task_id, file_id, path) do
-    case get(token, "#{files_url(list_id, task_id)}/#{escape(file_id)}/$value", into: File.stream!(path), receive_timeout: 60_000) do
-      {:ok, _} -> :ok
+  @doc "Puts a file's bytes at `path`; one bigger than `max` stops coming in: `{:error, :too_big}`."
+  def file_to(token, list_id, task_id, file_id, path, max \\ Wx.Limits.get(:file_bytes)) do
+    into = fn {:data, bytes}, {request, response} ->
+      # (Another try starts again, with a new response.)
+      so_far = Req.Response.get_private(response, :so_far, 0)
+      size = so_far + byte_size(bytes)
+
+      if size > max do
+        {:halt, {request, Req.Response.put_private(response, :so_far, size)}}
+      else
+        File.write!(path, bytes, if(so_far == 0, do: [], else: [:append]))
+        {:cont, {request, Req.Response.put_private(response, :so_far, size)}}
+      end
+    end
+
+    File.write!(path, "")
+    url = "#{files_url(list_id, task_id)}/#{escape(file_id)}/$value"
+
+    case get(token, url, into: into, receive_timeout: 60_000, whole: true) do
+      {:ok, response} -> if Req.Response.get_private(response, :so_far, 0) > max, do: {:error, :too_big}, else: :ok
       error -> error
     end
   end
@@ -123,11 +139,13 @@ defmodule Wx.Import.MicrosoftAPI do
   end
 
   # Req waits as long as Microsoft says (Retry-After) when we're asked to slow down, and tries again.
+  # `whole: true`: the response, not only its body.
   defp get(token, url, opts \\ []) do
+    {whole, opts} = Keyword.pop(opts, :whole, false)
     options = [auth: {:bearer, token}, headers: [prefer: ~s(outlook.timezone="UTC")], retry: :transient, max_retries: 5, retry_log_level: false, receive_timeout: 30_000]
 
     case Req.get(url, options |> Keyword.merge(opts) |> Keyword.merge(options())) do
-      {:ok, %{status: 200, body: body}} -> {:ok, body}
+      {:ok, %{status: 200} = response} -> {:ok, if(whole, do: response, else: response.body)}
       {:ok, %{status: 401}} -> {:error, :signed_out}
       {:ok, %{status: status}} -> {:error, {:status, status}}
       {:error, _} -> {:error, :unreachable}
