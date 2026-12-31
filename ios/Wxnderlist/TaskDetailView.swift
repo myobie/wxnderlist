@@ -626,13 +626,13 @@ struct TaskDetailView: View {
                     .buttonStyle(PressScale())
                     .disabled(empty)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .padding(.bottom, (navControl - D.navSend) / 2)
+                    .modifier(BesideFieldLine(side: D.navSend, control: navControl))
                     .measured("control-send", global: true)
                     .accessibilityLabel("Send")
                     .accessibilityIdentifier("comment-send")
                 } else if !inCard {
                     plusMenu(task, swatch: swatch)
-                        .padding(.bottom, (navControl - D.navPlus) / 2)
+                        .modifier(BesideFieldLine(side: D.navPlus, control: navControl))
                 }
             }
             .padding(.leading, D.navFieldLeading)
@@ -1011,10 +1011,10 @@ struct PlusMenu: View {
             if inCard {
                 DetailControl(symbol: "plus", swatch: swatch)
             } else {
+                // Only the icon, as in the list's add field.
                 WxImage("plus")
-                    .foregroundStyle(swatch.buttons)
+                    .foregroundStyle(swatch.fgSecondary)
                     .frame(width: D.navPlus, height: D.navPlus)
-                    .background(Circle().fill(swatch.fillArea))
                     .touchArea(width: D.navPlus, height: D.navPlus)
             }
         }

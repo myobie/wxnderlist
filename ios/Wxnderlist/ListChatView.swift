@@ -431,7 +431,7 @@ struct ListChatView: View {
                 .onTapGesture { if pane.canWrite { writing = true } }
             if writing || editing {
                 ChatSend(empty: empty, saves: editing, swatch: swatch) { session.sendDraft(listID) }
-                    .padding(.bottom, (navControl - D.navSend) / 2)
+                    .modifier(BesideFieldLine(side: D.navSend, control: navControl))
             }
         }
     }

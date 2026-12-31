@@ -440,3 +440,20 @@ final class WritingTextView: UITextView {
         }
     }
 }
+
+/// A button at the end of a comment or message field, level with the field's last line, whatever the text size.
+struct BesideFieldLine: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+    let side: CGFloat
+    let control: CGFloat
+
+    func body(content: Content) -> some View {
+        let _ = textSize
+        content.padding(.bottom, Self.below(side: side, control: control, line: ceil(WritingField.font(.default).lineHeight)))
+    }
+
+    /// The field is `control` tall with one line, and taller once the line is over the 22 it has room for.
+    nonisolated static func below(side: CGFloat, control: CGFloat, line: CGFloat) -> CGFloat {
+        (max(control, line + control - 22) - side) / 2
+    }
+}
