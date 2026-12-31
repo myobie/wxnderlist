@@ -71,11 +71,11 @@ defmodule Wx.Backup do
 
   # A server that stopped halfway leaves its temporary files. Six hours is longer than any backup takes.
   @leftover_seconds 6 * 3600
-  @doc "Deletes the temporary files of backups that never finished (when the server starts, and before each backup)."
+  @doc "Deletes the temporary files of backups, imports and assistants' files that never finished (when the server starts, and before each backup)."
   def sweep_leftovers do
     old = System.os_time(:second) - @leftover_seconds
 
-    for path <- Path.wildcard(Path.join(System.tmp_dir!(), "wx-{backup,restore,upload}-*")),
+    for path <- Path.wildcard(Path.join(System.tmp_dir!(), "wx-{backup,restore,upload,import,mcp-file}-*")),
         {:ok, %{mtime: at}} <- [File.stat(path, time: :posix)],
         at < old,
         do: File.rm_rf(path)
@@ -225,13 +225,32 @@ defmodule Wx.Backup do
     dir = temp_path("wx-restore")
 
     try do
-      with {:ok, names} <- unzip(zip, dir),
-           {:ok, data} <- account_json(dir) do
-        files = for ~c"files/" ++ id <- names, into: %{}, do: {List.to_string(id), Path.join([dir, "files", List.to_string(id)])}
-        {:ok, write(user, data, files)}
+      with {:ok, names} <- unzip(zip, dir) do
+        one_here(fn ->
+          with {:ok, data} <- account_json(dir) do
+            files = for ~c"files/" ++ id <- names, into: %{}, do: {List.to_string(id), Path.join([dir, "files", List.to_string(id)])}
+            {:ok, write(user, data, files)}
+          end
+        end)
       end
     after
       File.rm_rf(dir)
+    end
+  end
+
+  # One account.json at a time is in this machine's memory. Another restore waits a while for
+  # its turn (each try waits longer, up to 8 seconds).
+  defp one_here(fun) do
+    lock = {{__MODULE__, :restoring}, self()}
+
+    if :global.set_lock(lock, [node()], Application.get_env(:wxnderlist, :restore_retries, 10)) do
+      try do
+        fun.()
+      after
+        :global.del_lock(lock, [node()])
+      end
+    else
+      {:error, 429, %{error: "busy", message: "Another backup is being restored on this server. Try again in a few minutes."}}
     end
   end
 
@@ -357,7 +376,23 @@ defmodule Wx.Backup do
   defp backup_entry?(~c"files/" ++ id), do: List.to_string(id) =~ ~r/\A[A-Za-z0-9-]{1,64}\z/
   defp backup_entry?(_), do: false
 
+  # Read in a process of its own that ends when it takes too much memory (as `list_dir/1`): short
+  # items take many times their bytes once read. Real to-dos and history take about 10 times at
+  # the most while they're read, pages far less, so this is some 160 MB of to-dos and history.
+  @max_account_words 200_000_000
   defp account_json(dir) do
+    words = Application.get_env(:wxnderlist, :max_backup_account_words, @max_account_words)
+    read = fn -> exit({:read, read_account(dir)}) end
+    {_, ref} = :erlang.spawn_opt(read, [:monitor, max_heap_size: %{size: words, kill: true, error_logger: false}])
+
+    receive do
+      {:DOWN, ^ref, _, _, {:read, result}} -> result
+      {:DOWN, ^ref, _, _, :killed} -> {:error, 413, %{error: "too_large", message: "That backup holds too much to restore at once."}}
+      {:DOWN, ^ref, _, _, _} -> {:error, 422, %{error: "invalid", message: "That isn't a Wxnderlist backup."}}
+    end
+  end
+
+  defp read_account(dir) do
     with {:ok, json} <- File.read(Path.join(dir, "account.json")),
          {:ok, %{"format" => @format, "version" => v} = data} when v <= @version <- Jason.decode(json) do
       {:ok, data}

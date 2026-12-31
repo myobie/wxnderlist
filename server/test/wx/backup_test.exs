@@ -199,6 +199,32 @@ defmodule Wx.BackupTest do
     assert {:error, 413, _} = Backup.restore(user!("carol"), file!(zip))
   end
 
+  test "an account.json that takes too much memory to read is refused" do
+    Application.put_env(:wxnderlist, :max_backup_account_words, 1_000_000)
+    on_exit(fn -> Application.delete_env(:wxnderlist, :max_backup_account_words) end)
+    # Three bytes each, many times that once read.
+    json = ~s({"format":"wxnderlist-backup","version":1,"settings":[) <> String.duplicate("[0],", 500_000) <> "0]}"
+    {:ok, {_, zip}} = :zip.create(~c"x.zip", [{~c"account.json", json}], [:memory])
+    assert {:error, 413, %{message: "That backup holds too much" <> _}} = Backup.restore(user!("carol"), file!(zip))
+  end
+
+  test "one backup is restored at a time on a machine", c do
+    {:ok, zip, []} = Backup.export(c.ann)
+    on_exit(fn -> File.rm(zip) end)
+    Application.put_env(:wxnderlist, :restore_retries, 0)
+    on_exit(fn -> Application.delete_env(:wxnderlist, :restore_retries) end)
+    lock = {{Backup, :restoring}, self()}
+    carol = user!("carol")
+    true = :global.set_lock(lock, [node()], 0)
+    try do
+      assert {:error, 429, %{message: "Another backup" <> _}} = Task.async(fn -> Backup.restore(carol, zip) end) |> Task.await()
+    after
+      :global.del_lock(lock, [node()])
+    end
+
+    assert {:ok, _} = Backup.restore(carol, zip)
+  end
+
   test "a zip that says it's smaller than it is, is refused too" do
     Application.put_env(:wxnderlist, :max_unzipped_backup_bytes, 10_000_000)
     on_exit(fn -> Application.delete_env(:wxnderlist, :max_unzipped_backup_bytes) end)

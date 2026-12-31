@@ -77,6 +77,13 @@ defmodule Wx.PermissionEdgesTest do
     assert Enum.map(later, & &1.id) == Enum.map(anns, & &1.id)
   end
 
+  test "an agent whose person's account is gone can't sign in, even if deleting the agent failed", c do
+    {:ok, %{token: token}} = Router.call("POST", "agents", %{"name" => "Helper"}, c.ann)
+    assert Wx.Accounts.user_for_token(token)
+    Repo.update_all(from(u in Wx.User, where: u.id == ^c.ann.id), set: [deleted_at: DateTime.utc_now()])
+    refute Wx.Accounts.user_for_token(token)
+  end
+
   test "a membership id that's taken is refused, not an error on the server", c do
     taken = Repo.one!(from m in Wx.ListMembership, where: m.list_id == ^c.list.id, select: m.id)
     list = %{"id" => UUIDv7.generate(), "title" => "Trip", "membership_id" => taken}

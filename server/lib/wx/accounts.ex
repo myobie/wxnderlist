@@ -171,7 +171,11 @@ defmodule Wx.Accounts do
   end
 
   defp delete_everything(user) do
-    for agent <- Wx.Agents.list(user), do: delete_account(agent)
+    # An agent that couldn't be deleted (something changed meanwhile) stops it here: asked again, it carries on.
+    with nil <- Wx.Agents.list(user) |> Enum.map(&delete_account/1) |> Enum.find(&match?({:error, _}, &1)), do: delete_person(user)
+  end
+
+  defp delete_person(user) do
     # Apple's rule: the Apple sign-in is revoked with the account (Wx.AppleTokens).
     Wx.AppleTokens.revoke(user)
 
@@ -428,11 +432,13 @@ defmodule Wx.Accounts do
     cutoff = Wx.Security.cutoff()
 
     result =
-      User
+      from(u in User, as: :user)
       |> join(:inner, [u], t in ApiToken, on: t.user_id == u.id)
       |> where([_u, t], t.token_hash == ^hash(token))
       |> where([_u, t], coalesce(t.last_used_at, t.created_at) > ^cutoff)
       |> where([u], is_nil(u.deleted_at))
+      # An agent goes with its person (delete_account/1), even if its own deletion failed.
+      |> where([u], is_nil(u.owner_id) or exists(from(o in User, where: o.id == parent_as(:user).owner_id and is_nil(o.deleted_at))))
       |> select([u, t], {u, t.id, t.last_used_at})
       |> Repo.one()
 

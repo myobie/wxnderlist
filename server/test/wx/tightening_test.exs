@@ -105,7 +105,7 @@ defmodule Wx.TighteningTest do
     end
 
     test "what a stopped server left half-made is deleted later; anything newer, and anyone else's, stays" do
-      names = for prefix <- ["wx-backup-", "wx-restore-", "wx-upload-", "other-"], age <- [:old, :new], do: {Path.join(System.tmp_dir!(), "#{prefix}#{UUIDv7.generate()}"), prefix, age}
+      names = for prefix <- ["wx-backup-", "wx-restore-", "wx-upload-", "wx-import-", "wx-mcp-file-", "other-"], age <- [:old, :new], do: {Path.join(System.tmp_dir!(), "#{prefix}#{UUIDv7.generate()}"), prefix, age}
       on_exit(fn -> for {path, _, _} <- names, do: File.rm_rf(path) end)
 
       for {path, _, age} <- names do
@@ -116,7 +116,7 @@ defmodule Wx.TighteningTest do
 
       Backup.sweep_leftovers()
       left = for {path, prefix, age} <- names, File.exists?(path), do: {prefix, age}
-      assert Enum.sort(left) == Enum.sort([{"wx-backup-", :new}, {"wx-restore-", :new}, {"wx-upload-", :new}, {"other-", :old}, {"other-", :new}])
+      assert Enum.sort(left) == Enum.sort([{"wx-backup-", :new}, {"wx-restore-", :new}, {"wx-upload-", :new}, {"wx-import-", :new}, {"wx-mcp-file-", :new}, {"other-", :old}, {"other-", :new}])
     end
   end
 end
