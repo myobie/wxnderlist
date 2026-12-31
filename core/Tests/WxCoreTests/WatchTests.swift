@@ -202,14 +202,19 @@ import Testing
         try store.setMeta("user_id", "claude")
         try store.write { db in
             try UserRecord(id: "claude", revision: 1, rootID: nil, name: "Claude for Wx", email: "claude@x", avatarKey: nil, kind: "agent", ownerID: "nathan").insert(db)
+            try UserRecord(id: "other", revision: 1, rootID: nil, name: "Claude (Ben)", email: "other@x", avatarKey: nil, kind: "agent", ownerID: "ben").insert(db)
             try ListRecord(id: "l1", revision: 1, title: "App Store").insert(db)
+            for user in ["claude", "other"] {
+                try MembershipRecord(id: "m-\(user)", revision: 1, userID: user, listID: "l1", role: "editor", canInvite: false, status: "accepted", invitedByID: nil, sidebarPosition: "a0", privateFolderID: nil).insert(db)
+            }
             try TaskRecord(id: "t1", revision: 1, listID: "l1", title: "A lawyer reads the terms", position: "a0").insert(db)
             for (id, by, text) in [("c1", "nathan", "@Claude for Wx did you have a look?"), ("c2", "nathan", "Claude is busy"),
-                                   ("c3", "claude", "@Claude for Wx note to self"), ("c4", "ann", "(@claude for wx) when you can")] {
+                                   ("c3", "claude", "@Claude for Wx note to self"), ("c4", "ann", "(@claude for wx) when you can"),
+                                   ("c5", "ann", "@Claude (Ben) and you?"), ("c6", "ann", "@claude whoever's free")] {
                 try db.execute(sql: "INSERT INTO comments (id, revision, task_id, list_id, author_id, text) VALUES (?, 1, 't1', 'l1', ?, ?)", arguments: [id, by, text])
             }
         }
-        #expect(try store.watchSnapshot().mentioningMe == ["c1", "c4"])
+        #expect(try store.watchSnapshot().mentioningMe == ["c1", "c4", "c6"])
     }
 }
 

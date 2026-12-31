@@ -109,6 +109,13 @@ defmodule Wx.NotifyTest do
 
     kinds = for item <- Wx.Web.activity(bob), item.kind in [:commented, :mentioned], do: {item.kind, item.text}
     assert kinds == [{:mentioned, "@bob tent?"}, {:commented, "socks?"}]
+
+    # Someone else on the list whose name starts the same.
+    jones = user!("bob jones")
+    share!(ann, list, jones)
+    {:ok, _} = Router.call("POST", "comments", %{"id" => Wx.UUIDv7.generate(), "task_id" => task.id, "text" => "@bob jones stove?"}, ann)
+    assert [%{kind: :commented, text: "@bob jones stove?"} | _] = Wx.Web.activity(bob)
+    assert [%{kind: :mentioned, text: "@bob jones stove?"} | _] = Wx.Web.activity(jones)
   end
 
   describe "a list's chat" do

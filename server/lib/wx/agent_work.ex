@@ -20,7 +20,8 @@ defmodule Wx.AgentWork do
   """
 
   import Ecto.Query
-  alias Wx.{Comment, Repo, Task, User}
+  alias Wx.{Comment, Mention, Permissions, Repo, Task, User}
+  alias Wx.Sync.Reads
 
   defmodule Claim do
     @moduledoc false
@@ -48,7 +49,6 @@ defmodule Wx.AgentWork do
 
   def waiting(%User{kind: "agent"} = agent, opts) do
     list_ids = agent |> Wx.Web.readable_lists() |> Enum.map(& &1.id)
-    handle = "@" <> first_word(agent.name)
 
     # Whose work it picks up (Settings ▸ Agents): only its owner's by default, or anyone's in its lists.
     from_owner = agent.pickup_from != "anyone"
@@ -66,18 +66,22 @@ defmodule Wx.AgentWork do
 
     mentioned = Repo.all(from t in Task, where: t.id in ^mentioned_ids and not t.completed and is_nil(t.deleted_at))
     tasks = Enum.uniq_by(assigned ++ mentioned, & &1.id)
+    # Only where it may write: it can't work where it only reads (as in the chats, Wx.ChatWork).
+    writes = tasks |> Enum.map(& &1.list_id) |> Enum.uniq() |> Enum.filter(&Permissions.can?(Reads.membership_in_list(agent, &1), :comment))
+    tasks = Enum.filter(tasks, &(&1.list_id in writes))
+    names = Map.new(writes, &{&1, Mention.names(&1)})
     comments = comments_by_task(Enum.map(tasks, & &1.id))
     claimed = if opts[:include_claimed], do: MapSet.new(), else: claimed_set(agent.id, Enum.map(tasks, & &1.id))
 
     tasks
-    |> Enum.flat_map(&item(&1, Map.get(comments, &1.id, []) |> from_whom(agent, from_owner), agent, handle))
+    |> Enum.flat_map(&item(&1, Map.get(comments, &1.id, []) |> from_whom(agent, from_owner), agent, names[&1.list_id]))
     |> Enum.reject(&MapSet.member?(claimed, {&1.task.id, &1.trigger}))
     |> Enum.sort_by(& &1.at, DateTime)
   end
 
   def waiting(_user, _opts), do: []
 
-  defp item(task, comments, agent, handle) do
+  defp item(task, comments, agent, names) do
     mine = Enum.filter(comments, &(&1.author_id == agent.id))
     my_last = List.last(mine)
     answered_after = my_last && my_last.created_at
@@ -93,7 +97,7 @@ defmodule Wx.AgentWork do
       end
 
     mention =
-      case Enum.find(Enum.reverse(newer), &mentions?(&1.text, handle)) do
+      case Enum.find(Enum.reverse(newer), &Mention.asks?(&1.text, agent.name, names)) do
         nil -> nil
         c -> %{task: task, trigger: "comment:" <> c.id, reason: "You were mentioned in a comment.", comment: c, at: c.created_at}
       end
@@ -107,8 +111,6 @@ defmodule Wx.AgentWork do
       {a, m} -> if DateTime.compare(m.at, a.at) == :gt, do: [m], else: [a]
     end
   end
-
-  defp mentions?(text, handle), do: String.contains?(String.downcase(text || ""), handle)
 
   # Picking up only its owner's work, a mention from anyone else doesn't count (the agent's own comments stay: they say what's answered).
   defp from_whom(comments, _agent, false), do: comments

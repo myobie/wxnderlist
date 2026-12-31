@@ -1023,9 +1023,13 @@ defmodule Wx.Web do
     commented =
       from(c in Wx.Comment, where: c.list_id in ^list_ids and c.author_id != ^user.id and is_nil(c.deleted_at), order_by: [desc: c.id], limit: ^limit)
       |> Repo.all()
-      |> Enum.map(fn c ->
+
+    names = for(c <- commented, String.contains?(c.text, "@"), uniq: true, do: c.list_id) |> Map.new(&{&1, Wx.Mention.names(&1)})
+
+    commented =
+      Enum.map(commented, fn c ->
         # "@John" in a comment tells John: it shows as "mentioned you", not "commented".
-        kind = if Wx.Mention.in_comment(c.text, [user.name]) != [], do: :mentioned, else: :commented
+        kind = if Wx.Mention.asks?(c.text, user.name, names[c.list_id] || []), do: :mentioned, else: :commented
         on_task.(Repo.get(Wx.Task, c.task_id), %{kind: kind, actor_id: c.author_id, via: c.created_via, at: uuid_time(c.id), text: c.text})
       end)
 

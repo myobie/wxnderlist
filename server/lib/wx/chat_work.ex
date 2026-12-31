@@ -33,7 +33,7 @@ defmodule Wx.ChatWork do
   """
   def state(message, agent, names, said, now) do
     cond do
-      message.author_id == agent.id or not asks?(message.text, agent.name, names) -> :none
+      message.author_id == agent.id or not Mention.asks?(message.text, agent.name, names) -> :none
       Enum.any?(said, &answers?(&1, message)) -> :answered
       Map.has_key?(message.picked_up, agent.id) -> :working
       DateTime.diff(now, message.created_at) > @mention_days * 86_400 -> :none
@@ -41,9 +41,6 @@ defmodule Wx.ChatWork do
       true -> :waiting
     end
   end
-
-  # The agent's own name first: a first name two members share asks each of them.
-  defp asks?(text, name, names), do: 0 in Mention.in_comment(text, [name | List.delete(names, name)])
 
   defp answers?(%{answers_id: nil, created_at: at}, message), do: DateTime.compare(at, message.created_at) == :gt
   defp answers?(%{answers_id: id}, message), do: id == message.id
@@ -71,7 +68,7 @@ defmodule Wx.ChatWork do
 
     list_ids = asked |> Enum.map(& &1.list_id) |> Enum.uniq()
     said = said(agent.id, list_ids)
-    people = Map.new(list_ids, &{&1, names(&1)})
+    people = Map.new(list_ids, &{&1, Mention.names(&1)})
     views = Map.new(list_ids, &{&1, view(agent, &1)})
 
     for m <- asked, state(m, views[m.list_id], people[m.list_id], Map.get(said, m.list_id, []), now) == :waiting do
@@ -83,8 +80,6 @@ defmodule Wx.ChatWork do
     may_write = Permissions.can?(Reads.membership_in_list(agent, list_id), :comment)
     agent |> Map.take([:id, :name, :owner_id, :pickup_from]) |> Map.put(:may_write, may_write)
   end
-
-  defp names(list_id), do: list_id |> Mention.members() |> Enum.map(&(&1.name || ""))
 
   defp said(agent_id, list_ids) do
     from(m in Message, where: m.author_id == ^agent_id and m.list_id in ^list_ids and is_nil(m.deleted_at), select: map(m, [:list_id, :answers_id, :created_at]))
@@ -149,7 +144,7 @@ defmodule Wx.ChatWork do
           order_by: m.id
       )
 
-    for(m <- still_open(answer, asked, view(agent, answer.list_id), names(answer.list_id), said), do: m.author_id) |> Enum.uniq()
+    for(m <- still_open(answer, asked, view(agent, answer.list_id), Mention.names(answer.list_id), said), do: m.author_id) |> Enum.uniq()
   end
 
   def askers(_message, _author), do: []
@@ -189,12 +184,12 @@ defmodule Wx.ChatWork do
           select: {m, u, not is_nil(a.id)}
       )
 
-    names = maybe |> Enum.map(fn {m, _, _} -> m.list_id end) |> Enum.uniq() |> Map.new(&{&1, names(&1)})
+    names = maybe |> Enum.map(fn {m, _, _} -> m.list_id end) |> Enum.uniq() |> Map.new(&{&1, Mention.names(&1)})
     # What only an answer that names no message needs.
     open = for {%{answers_id: nil} = m, %{kind: "agent"} = u, _} <- maybe, uniq: true, do: {u, m.list_id}
     views = Map.new(open, fn {agent, list_id} -> {{agent.id, list_id}, view(agent, list_id)} end)
     said = Map.new(Enum.uniq_by(open, fn {agent, _} -> agent.id end), fn {agent, _} -> {agent.id, said(agent.id, list_ids)} end)
-    asked = if open == [], do: %{}, else: Repo.all(where(mine, [m], like(m.text, "%@%"))) |> Enum.group_by(& &1.list_id)
+    asked = asked_in(open |> Enum.map(&elem(&1, 1)) |> Enum.uniq(), mine)
 
     for {m, author, answers_me?} <- maybe, kind = kind(m, author, answers_me?, user, names[m.list_id], {views, said, asked}), kind != nil do
       {kind, m}
@@ -202,9 +197,15 @@ defmodule Wx.ChatWork do
     |> Enum.take(limit)
   end
 
+  # What I last asked in each of these chats: enough to tell what an answer there was for.
+  @asked_per_chat 200
+  defp asked_in(list_ids, mine) do
+    Map.new(list_ids, fn id -> {id, Repo.all(from m in mine, where: m.list_id == ^id and like(m.text, "%@%"), order_by: [desc: m.id], limit: @asked_per_chat)} end)
+  end
+
   defp kind(m, author, answers_me?, user, names, {views, said, asked}) do
     cond do
-      asks?(m.text, user.name || "", names) -> :mentioned
+      Mention.asks?(m.text, user.name, names) -> :mentioned
       author.kind != "agent" -> nil
       m.answers_id != nil -> if(answers_me?, do: :answered)
       true ->
@@ -253,7 +254,7 @@ defmodule Wx.ChatWork do
          me when me != nil <- Access.member(access, list.id, agent.id),
          :ok <- if(Map.has_key?(message.picked_up, agent.id), do: {:error, :claimed}, else: :ok),
          view = agent |> Map.take([:id, :name, :owner_id, :pickup_from]) |> Map.put(:may_write, Permissions.can?(me, :comment)),
-         :waiting <- state(message, view, names(list.id), Map.get(said(agent.id, [list.id]), list.id, []), DateTime.utc_now()) do
+         :waiting <- state(message, view, Mention.names(list.id), Map.get(said(agent.id, [list.id]), list.id, []), DateTime.utc_now()) do
       picked_up = Map.put(message.picked_up, agent.id, DateTime.to_iso8601(DateTime.utc_now()))
       message |> Ecto.Changeset.change(picked_up: picked_up) |> Repo.update!()
       users = Tree.bump_lists([list.id], access, %{rows: [{Message, message.id}]})

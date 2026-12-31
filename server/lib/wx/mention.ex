@@ -91,6 +91,15 @@ defmodule Wx.Mention do
     |> Enum.uniq()
   end
 
+  @doc """
+  Whether a text asks the one called `name`, among a list's `names`: "@Claude (Bob)" doesn't ask Claude (Ann).
+  Their own name goes first: a first name two members share asks each of them.
+  """
+  def asks?(text, name, names), do: 0 in in_comment(text, [name || "" | List.delete(names, name)])
+
+  @doc "The names of everyone on a list, for `asks?/3`."
+  def names(list_id), do: list_id |> members() |> Enum.map(&(&1.name || ""))
+
   # The longest member name `text` starts with (ignoring case), ending at a non-letter.
   defp whole_name(text, names) do
     lower = String.downcase(text)

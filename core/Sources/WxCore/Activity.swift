@@ -8,7 +8,7 @@ extension Store {
     public struct ActivityItem: Sendable, Equatable {
         /// `deleted` and `changed` come only from history (`ActivityFeed.items(history:)`).
         public enum Kind: String, Sendable { case created, completed, commented, mentioned, answered, assigned, joined, invited, deleted, changed }
-        public let kind: Kind
+        public internal(set) var kind: Kind
         public let actorID: String?
         public let via: String?
         public let at: Date
@@ -113,7 +113,7 @@ extension Store {
         let afterID = after.map(UUIDv7.floor) ?? ""
         let afterTime = after.map { ISOTime.day($0.addingTimeInterval(-86_400)) } ?? ""
         let said = try chatItems(me: me, lists: open, afterID: afterID, limit: limit, words: words)
-        return try read { db in
+        var items = try read { db in
             var items = said
             let tasks = TaskRecord.filter(open.contains(Column("list_id")))
             for t in try tasks.filter(Column("created_by_id") != me && Column("id") >= afterID).order(Column("id").desc).limit(limit).fetchAll(db) {
@@ -192,6 +192,16 @@ extension Store {
             }
             return items
         }
+        // "@John Jones" is for the John it names, when there are others on the list.
+        guard words, items.contains(where: { $0.kind == .mentioned && $0.messageID == nil }) else { return items }
+        let myName = try fetch(UserRecord.self, id: me)?.name ?? ""
+        var names: [String: [String]] = [:]
+        for i in items.indices where items[i].kind == .mentioned && items[i].messageID == nil {
+            guard let list = items[i].listID else { continue }
+            if names[list] == nil { names[list] = try mentionNames(inList: list, me: me) }
+            if !ChatWork.asks(items[i].text, name: myName, names: names[list] ?? []) { items[i].kind = .commented }
+        }
+        return items
     }
 
     /// Activity not seen yet (the rule is on `activity()`).

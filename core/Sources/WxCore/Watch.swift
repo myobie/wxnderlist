@@ -91,15 +91,16 @@ extension Store {
         let comments = try fetchAll(CommentRecord.self)
         // Someone else's comment with "@<my name>" (Activity's rule): a mention of me.
         let myName = try me.flatMap { try fetch(UserRecord.self, id: $0)?.name } ?? ""
-        let mentioningMe = myName.isEmpty ? [] : Set(comments.filter { $0.authorID != me && !Mention.inComment($0.text, names: [myName]).isEmpty }.map(\.id))
+        var names: [String: [String]] = [:]
+        func asksMe(_ text: String, inList list: String) throws -> Bool {
+            guard !myName.isEmpty, text.contains("@") else { return false }
+            if names[list] == nil { names[list] = try mentionNames(inList: list, me: me ?? "") }
+            return ChatWork.asks(text, name: myName, names: names[list] ?? [])
+        }
+        let mentioningMe = Set(try comments.filter { try $0.authorID != me && asksMe($0.text, inList: $0.listID) }.map(\.id))
         // The same in lists' chats, by the rule of the agents' queue (ChatWork.asks).
         let messages = try listChatOn() ? fetchAll(MessageRecord.self) : []
-        var names: [String: [String]] = [:]
-        var messagesToMe: Set<String> = []
-        for m in messages where m.authorID != me && !myName.isEmpty && m.text.contains("@") {
-            if names[m.listID] == nil { names[m.listID] = try mentionNames(inList: m.listID, me: me ?? "") }
-            if ChatWork.asks(m.text, name: myName, names: names[m.listID] ?? []) { messagesToMe.insert(m.id) }
-        }
+        let messagesToMe = Set(try messages.filter { try $0.authorID != me && asksMe($0.text, inList: $0.listID) }.map(\.id))
         let answered = Set(messages.filter { $0.authorID == me }.compactMap(\.answersID))
         let waiting = Set(messages.filter { messagesToMe.contains($0.id) && !answered.contains($0.id) && $0.pickedUp?[me ?? ""] == nil }.map(\.id))
         let titles = messages.isEmpty ? [:] : Dictionary(try fetchAll(ListRecord.self).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })

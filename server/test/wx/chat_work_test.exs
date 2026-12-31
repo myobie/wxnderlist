@@ -91,6 +91,27 @@ defmodule Wx.ChatWorkTest do
     assert chat.() == []
   end
 
+  test "activity reads what I asked only in the chats where an agent answered no message by name", c do
+    other = list!(c.ann, "Groceries")
+    for i <- 1..5, do: say!(c.ann, other, "@nobody #{i}")
+    say!(c.ann, c.list, "@claude where to?")
+    say!(c.claude, c.list, "To the lake.")
+    test = self()
+    :telemetry.attach("messages-read", [:wx, :repo, :query], fn _, _, meta, _ -> if self() == test, do: send(test, {:read, meta.source, meta.result}) end, nil)
+    on_exit(fn -> :telemetry.detach("messages-read") end)
+    assert [%{kind: :answered, text: "To the lake."} | _] = Wx.Web.activity(c.ann)
+    refute Enum.any?(read(), &(inspect(&1) =~ "@nobody"))
+  end
+
+  defp read do
+    receive do
+      {:read, "messages", {:ok, %{rows: rows}}} -> [rows | read()]
+      {:read, _, _} -> read()
+    after
+      0 -> []
+    end
+  end
+
   test "each message that asks it waits until it's picked up; the answer to one leaves the other", c do
     snacks = say!(c.ann, c.list, "@Claude plan the snacks")
     tent = say!(c.ann, c.list, "@Claude who brings the tent?")
