@@ -90,6 +90,31 @@ defmodule Wx.LimitsTest do
     full(Router.call("POST", "lists", %{"id" => id(), "title" => "B", "shared_folder_id" => folder.id}, c.ann))
   end
 
+  test "lists moved into a shared folder, or out of one, and a folder shared with too many", c do
+    list = fn title -> list!(c.ann, title) end
+    {:ok, %{object: folder}} = Router.call("POST", "shared_folders", %{"id" => id(), "title" => "Home"}, c.ann)
+    [a, b] = [list.("A"), list.("B")]
+    move = fn l, to -> Wx.Folders.move_list(c.ann, l.id, %{"shared_folder_id" => to, "membership_id" => id()}) end
+    limit(%{lists_per_folder: 1})
+    assert {:ok, _} = move.(a, folder.id)
+    assert {:error, {:invalid, "This folder is full" <> _}} = move.(b, folder.id)
+
+    limit(%{lists_per_person: 1})
+    assert {:error, {:invalid, "You have too many lists" <> _}} = move.(a, nil)
+    limit(%{})
+    assert {:ok, _} = move.(a, nil)
+
+    {:ok, %{value: private}} = Wx.Folders.create_private(c.ann, %{"id" => id(), "title" => "Mine"})
+    for l <- [a, b] do
+      m = Enum.find(Wx.Sync.Reads.memberships_for_user(c.ann), &(&1.list_id == l.id))
+      {:ok, _} = Wx.Memberships.update(c.ann, m.id, %{"revision" => m.revision, "private_folder_id" => private.id})
+    end
+
+    limit(%{lists_per_folder: 1})
+    assert {:error, {:invalid, "This folder is full" <> _}} = Wx.Folders.share_private(c.ann, private.id, %{})
+    assert is_nil(reload(private).deleted_at) and is_nil(reload(b).shared_folder_id)
+  end
+
   test "what's on one to-do", c do
     limit(%{comments_per_task: 1, subtasks_per_task: 1})
     for {path, extra} <- [{"comments", %{"text" => "hi"}}, {"subtasks", %{"title" => "s", "position" => "a0"}}] do

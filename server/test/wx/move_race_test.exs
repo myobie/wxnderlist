@@ -13,7 +13,7 @@ defmodule Wx.MoveRaceTest do
   setup do
     on_exit(fn ->
       true = Repo.config()[:database] =~ "test"
-      Sandbox.unboxed_run(Repo, fn -> Repo.query!("TRUNCATE users, roots CASCADE") end)
+      Sandbox.unboxed_run(Repo, fn -> Repo.query!("TRUNCATE users, roots, shared_folders CASCADE") end)
     end)
   end
 
@@ -53,6 +53,37 @@ defmodule Wx.MoveRaceTest do
 
       assert Repo.get!(Task, task.id).list_id == to.id
       assert [to.id] == Repo.all(from c in Wx.Comment, where: c.task_id == ^task.id, select: c.list_id)
+    end)
+  end
+
+  test "a private folder shared twice at once becomes one shared folder" do
+    Sandbox.unboxed_run(Repo, fn ->
+      ann = user!("ann")
+      {:ok, %{value: private}} = Wx.Folders.create_private(ann, %{"id" => UUIDv7.generate(), "title" => "Home"})
+      list = list!(ann, "House")
+      m = Repo.get_by!(Wx.ListMembership, list_id: list.id, user_id: ann.id)
+      {:ok, _} = Wx.Memberships.update(ann, m.id, %{"revision" => m.revision, "private_folder_id" => private.id})
+      test = self()
+
+      first =
+        Elixir.Task.async(fn ->
+          Sandbox.unboxed_run(Repo, fn ->
+            Repo.transaction(fn ->
+              {:ok, _} = Wx.Folders.share_private(ann, private.id, %{})
+              send(test, :shared)
+              receive do: (:commit -> :ok)
+            end)
+          end)
+        end)
+
+      assert_receive :shared, 5_000
+      second = Elixir.Task.async(fn -> Sandbox.unboxed_run(Repo, fn -> Wx.Folders.share_private(ann, private.id, %{}) end) end)
+      # It waits for the first.
+      refute Elixir.Task.yield(second, 300)
+      send(first.pid, :commit)
+      assert {:ok, :ok} = Elixir.Task.await(first)
+      assert {:error, :not_found} = Elixir.Task.await(second)
+      assert Repo.aggregate(Wx.SharedFolder, :count) == 1
     end)
   end
 end

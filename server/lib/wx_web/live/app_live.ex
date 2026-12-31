@@ -297,11 +297,12 @@ defmodule WxWeb.AppLive do
   end
 
   # To-dos of the lists beside this one that a message here is about (their titles; a delete being asked).
+  # Only ones this person can read: the open one's id comes from the address, which can say anything.
   defp elsewhere(%{assigns: %{beside: []}}, _shown), do: []
 
   defp elsewhere(socket, shown) do
     ids = Enum.reject((socket.assigns.confirm_delete || []) ++ socket.assigns.undo_completed, &MapSet.member?(shown, &1))
-    if ids == [], do: [], else: Wx.Repo.all(from t in Wx.Task, where: t.id in ^ids and is_nil(t.deleted_at))
+    if ids == [], do: [], else: Wx.Sync.Reads.tasks_by_ids(socket.assigns.current_user, ids)
   end
 
   # Everything on screen, from the database: no database reads at render time, so

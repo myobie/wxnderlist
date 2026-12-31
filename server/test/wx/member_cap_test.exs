@@ -48,6 +48,24 @@ defmodule Wx.MemberCapTest do
     assert root.(bob) > elem(before, 3)
   end
 
+  test "saving a membership as it was writes nothing and bumps no one" do
+    ann = user!("ann")
+    bob = user!("bob")
+    list = list!(ann, "House")
+    share!(ann, list, bob)
+    {:ok, %{object: folder}} = Router.call("POST", "shared_folders", %{"id" => Wx.UUIDv7.generate(), "title" => "Home"}, ann)
+    root = fn u -> Wx.Repo.get!(Wx.Root, Wx.Repo.get!(Wx.User, u.id).root_id).revision end
+
+    for {path, m, by} <- [
+          {"list_memberships", Wx.Repo.get_by!(Wx.ListMembership, list_id: list.id, user_id: bob.id), ann},
+          {"folder_memberships", Wx.Repo.get_by!(Wx.FolderMembership, shared_folder_id: folder.id), ann}
+        ] do
+      before = {reload(m).revision, root.(ann), root.(bob)}
+      assert {:ok, %{object: %{id: _}}} = Router.call("PUT", "#{path}/#{m.id}", %{"revision" => reload(m).revision, "role" => m.role}, by)
+      assert {reload(m).revision, root.(ann), root.(bob)} == before
+    end
+  end
+
   test "deleting an account acts as the person leaving, then puts the previous actor back" do
     ann = user!("ann")
     bob = user!("bob")

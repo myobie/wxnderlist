@@ -1097,6 +1097,23 @@ defmodule WxWeb.DetailPageTest do
       assert has_element?(view, "#who-chip summary", "Who")
     end
 
+    test "an address with a to-do of someone else's says nothing about it, asked to delete it beside other lists too", %{conn: conn, ann: ann, list: list} do
+      bob = user!("bob")
+      secret = task!(bob, list!(bob, "Private"), "Surprise for Ann")
+      mine = task!(ann, list, "Water the plants")
+      other = list!(ann, "Garden")
+
+      asked = fn task ->
+        {:ok, view, _} = live(conn, "/app/lists/#{other.id}?beside=#{list.id}&task=#{task.id}&in=1")
+        render_hook(view, "key", %{"key" => "delete"})
+        render(view)
+      end
+
+      # (Mine is asked about: the test does what it says.)
+      assert asked.(mine) =~ "Delete “Water the plants”?"
+      refute asked.(secret) =~ "Surprise"
+    end
+
     test "opened from elsewhere, a pill after Who names its list and goes there", %{conn: conn, ann: ann, list: list, task: task, path: path} do
       {:ok, view, _} = live(conn, path)
       refute has_element?(view, ".wx-chip-list")

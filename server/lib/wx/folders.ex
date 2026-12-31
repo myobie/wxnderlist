@@ -96,6 +96,8 @@ defmodule Wx.Folders do
             |> Repo.all()
 
           lists = Tree.lock_lists(Enum.map(mine, & &1.list_id)) |> Enum.filter(&is_nil(&1.deleted_at))
+          # Shared by another request while this one waited: it's gone.
+          with {:error, reason} <- locked_own_private(user, id), do: Repo.rollback(reason)
           access = Tree.lock_access(lists, statuses: ListMembership.statuses())
 
           {owned, skipped} =
@@ -103,6 +105,8 @@ defmodule Wx.Folders do
               m = Tree.Access.member(access, list.id, user.id)
               m && m.role == "owner" && m.status == "accepted" && not list.is_inbox
             end)
+
+          with {:error, reason} <- Wx.Limits.list_in_folder(shared_id, length(owned)), do: Repo.rollback(reason)
 
           {:ok, folder} =
             %SharedFolder{id: shared_id, created_by_id: user.id}
@@ -328,6 +332,8 @@ defmodule Wx.Folders do
              :ok <- Params.check_revision(target, base),
              changes = changed_fields(target, personal_fields(target, user, Map.take(params, ["status", "role", "can_invite", "sidebar_position"]))),
              :ok <- allowed_changes(changes, target, me, user),
+             # Saved as it was: nothing to write, and nobody to tell.
+             :changed <- if(changes == %{}, do: {:unchanged, target}, else: :changed),
              :ok <- Wx.Agents.may_change(target, changes, memberships),
              {:ok, capped} <- Wx.Memberships.agents_to_cap(memberships, target, changes, me),
              :ok <- if(changes["status"] == "accepted", do: Wx.Limits.folder(user), else: :ok),
@@ -346,6 +352,9 @@ defmodule Wx.Folders do
 
           membership = Repo.get!(FolderMembership, id)
           %Result{value: membership, changes: [membership | Enum.map(capped, &Repo.get!(FolderMembership, &1.id))], users: users}
+        else
+          {:unchanged, row} -> %Result{value: row}
+          error -> error
         end
       end)
     end
@@ -398,7 +407,8 @@ defmodule Wx.Folders do
              folders = Tree.lock_shared_folders(Enum.reject([source_id, dest_id], &is_nil/1)),
              :ok <- all_live_folders(folders, Enum.reject([source_id, dest_id], &is_nil/1)),
              access = Tree.lock_access([list], folder_ids: Enum.reject([dest_id], &is_nil/1), statuses: ListMembership.statuses()),
-             :ok <- may_move(access, list, dest_id, user) do
+             :ok <- may_move(access, list, dest_id, user),
+             :ok <- if(dest_id, do: Wx.Limits.list_in_folder(dest_id), else: Wx.Limits.list(Wx.Agents.person(user) || user)) do
           do_move(user, list, access, dest_id, membership_id)
         end
       end)
@@ -567,7 +577,10 @@ defmodule Wx.Folders do
 
   defp locked_own_private(user, id) do
     with {:ok, _} <- own_private(user, id) do
-      {:ok, PrivateFolder |> where(id: ^id) |> lock("FOR NO KEY UPDATE") |> Repo.one!()}
+      case PrivateFolder |> where(id: ^id) |> lock("FOR NO KEY UPDATE") |> Repo.one!() do
+        %{deleted_at: nil} = folder -> {:ok, folder}
+        _ -> {:error, :not_found}
+      end
     end
   end
 

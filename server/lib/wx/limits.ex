@@ -33,7 +33,8 @@ defmodule Wx.Limits do
     check(:lists_per_person, own, "You have too many lists")
   end
 
-  def list_in_folder(folder_id), do: check(:lists_per_folder, count(from l in Wx.List, where: l.shared_folder_id == ^folder_id and is_nil(l.deleted_at)), "This folder is full")
+  def list_in_folder(folder_id, adding \\ 1),
+    do: check(:lists_per_folder, count(from l in Wx.List, where: l.shared_folder_id == ^folder_id and is_nil(l.deleted_at)), "This folder is full", adding)
 
   def folder(%User{id: id}) do
     own = count(from f in PrivateFolder, where: f.user_id == ^id and is_nil(f.deleted_at))
