@@ -31,8 +31,8 @@ SIMULATOR="$("$BIN/test-server" simulator)"
 UDID="$("$BIN/simctl_limits.py" booted "$SIMULATOR")"
 # Old builds under another bundle ID would take our links (wx://task/…).
 "$BIN/drop-stale-apps" "$SIMULATOR"
+BUNDLE="$(cd "$BIN/.." && cat Signing.xcconfig Signing.local.xcconfig 2>/dev/null | sed -n 's/^WX_BUNDLE_ID *= *//p' | tail -1)"
 if [ "$CONFIGURATION" = Release ]; then
-  BUNDLE="$(cd "$BIN/.." && cat Signing.xcconfig Signing.local.xcconfig 2>/dev/null | sed -n 's/^WX_BUNDLE_ID *= *//p' | tail -1)"
   xcrun simctl uninstall "$UDID" "$BUNDLE"
 fi
 # Its on-screen keyboard always shows: a simulator that has ever seen this Mac's keyboard hides it.
@@ -52,6 +52,12 @@ ONLY=""
 for NAME in "$@"; do ONLY="$ONLY -only-testing:WxnderlistUITests/$NAME"; done
 # The tests hand the app this server (TEST_RUNNER_ reaches the test process).
 export TEST_RUNNER_WX_SERVER_URL="$SERVER"
+# At the first step that waits for an animation that never ends: what was moving.
+STALL="$("$BIN/test-server" out)/touch-stall"
+: > "$LOG"
+"$BIN/touch-stall" "$UDID" "$BUNDLE" "$LOG" "$STALL" &
+STALL_PID=$!
+trap 'kill "$STALL_PID" 2>/dev/null || true' EXIT
 # By its UDID: a name alone means "on the newest iOS installed", and ours stays on the one it was made with.
 if xcodebuild test -project WxnderlistiOS.xcodeproj -scheme Wxnderlist -configuration "$CONFIGURATION" \
     -destination "platform=iOS Simulator,id=$UDID" \
@@ -69,7 +75,7 @@ if xcodebuild test -project WxnderlistiOS.xcodeproj -scheme Wxnderlist -configur
     # The step is the last line with one space after its time (its parts have more).
     awk '/Test Case .* started/ { test = $0 } /t = +[0-9.]+s [^ ]/ && !/notification not received/ { step = $0 }
          /App animations complete notification not received/ { sub(/^ +/, "", step); print "  " test; print "    " step }' "$LOG" | sed -E 's/Test Case .\-\[[^ ]+ ([^]]+)\]. started./\1/'
-    echo "full log: $LOG"
+    echo "full log: $LOG; what was moving then: $STALL"
     exit 1
   fi
 else
