@@ -3294,7 +3294,9 @@ def check_list_pill():
             if ly == y:
                 expect(abs(lx - (x + w + 8)) <= 0.6, f"{name}: the pill isn't after Who: {d['pill_list']}, {d['pill_who']}")
             else:
-                expect(shape == "Crowded" and lx == d["pill_when"][0] and ly == y + h + 8, f"{name}: the pill isn't under When: {d['pill_list']}, {d['pill_who']}")
+                # Under them when there's less than 72 beside them (a narrower window on a smaller screen).
+                room = d["card"][2] - 12 - (x + w + 8)
+                expect(room < 72 and lx == d["pill_when"][0] and ly == y + h + 8, f"{name}: the pill isn't under When, or had room ({room}): {d['pill_list']}, {d['pill_who']}")
             expect(lx + lw <= d["card"][2] - 11.4 and lh == 28, f"{name}: the pill is {d['pill_list']}")
             header = d["header"]
             expect(abs(header[1] + header[3] - (ly + lh + 20)) <= 0.6, f"{name}: 20 under the pills: header {header}, {d['pill_list']}")

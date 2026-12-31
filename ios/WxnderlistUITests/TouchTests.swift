@@ -709,6 +709,9 @@ final class TouchTests: XCTestCase {
         XCTAssert(snooze.waitForNonExistence(timeout: 5), "the notification stayed")
         XCTAssertNotEqual(app.state, .runningForeground, "snoozing opened the app")
         app.activate()
+        // A tap while the app comes back in is dropped.
+        XCTAssert(app.wait(for: .runningForeground, timeout: 10), "the app didn't come back")
+        waitForQuiet(app)
         app.buttons["stamps"].firstMatch.tap()
         let when = app.buttons["When"].firstMatch
         XCTAssert(when.waitForExistence(timeout: 10), "no When:\n\(app.debugDescription)")
@@ -2360,9 +2363,11 @@ final class TouchTests: XCTestCase {
         let list = app.collectionViews.firstMatch
         for _ in 0..<3 { list.swipeUp(velocity: .fast) }
         for _ in 0..<3 { list.swipeDown(velocity: .fast) }
-        for _ in 0..<3 { list.swipeUp(velocity: .slow) }
+        // How far a slow swipe goes depends on how busy the machine is.
+        let last = app.buttons["thing 1"].firstMatch
+        for _ in 0..<12 where !last.exists { list.swipeUp(velocity: .slow) }
         Thread.sleep(forTimeInterval: hold)
-        XCTAssert(app.buttons["thing 1"].firstMatch.exists, "didn't reach the end")
+        XCTAssert(last.exists, "didn't reach the end")
     }
 
     /// How smoothly a long list scrolls, over flicks through 40 to-dos: Apple's
