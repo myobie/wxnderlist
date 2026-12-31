@@ -384,7 +384,7 @@ Not an entity. Each client builds it locally from fields it already has: `create
 | Leave | | ✓ | ✓ | ✓ | ✓ |
 | Set own reminders, own read markers | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-\* Editors with `can_invite` (older rows), as editor or less. † Anyone's but an owner's, and as admin or less. Nobody changes their own role. The same table is `fixtures/roles.json`, which `Wx.Permissions` and WxCore's `Roles` both pass.
+\* Editors with `can_invite` (older rows), as editor or less. † Not an owner's role or membership, and as admin or less; comments and messages, anyone's. Nobody changes their own role. The same table is `fixtures/roles.json`, which `Wx.Permissions` and WxCore's `Roles` both pass.
 
 Agents are members with a role like anyone else, but only where their person is, and never with more access (`Wx.Agents.may_join/3`, `may_change/3`). When the person leaves or is removed, their agents' memberships are deleted in the same write. When the person's role is lowered, an agent above it gets the same role. Only a person can inherit a list or folder.
 

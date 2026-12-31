@@ -8,6 +8,7 @@ defmodule WxWeb.DetailPageTest do
   """
   use WxWeb.ConnCase, async: true
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
   import Wx.SyncHelpers
   alias Wx.{Pages, Repo}
@@ -42,6 +43,15 @@ defmodule WxWeb.DetailPageTest do
     list = list!(ann, "Trip")
     task = task!(ann, list, "Lisbon")
     %{conn: sign_in(conn, ann), ann: ann, list: list, task: task, path: "/app/lists/#{list.id}?task=#{task.id}"}
+  end
+
+  test "a subtask of a deleted to-do doesn't become a to-do", c do
+    gone = task!(c.ann, c.list, "Old plan")
+    sub = subtask!(c.ann, gone, "Cancel the hotel", "a0")
+    api!(c.ann, "DELETE", "tasks/#{gone.id}", %{"revision" => reload(gone).revision})
+    {:ok, view, _} = live(c.conn, c.path)
+    render_hook(view, "promote_subtask", %{"id" => sub.id})
+    refute Repo.exists?(from t in Wx.Task, where: t.title == "Cancel the hotel")
   end
 
   test "someone removed from the list, or only invited, gets nothing of its to-dos by asking for a selection", %{ann: ann, list: list, task: task} do

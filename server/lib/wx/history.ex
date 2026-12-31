@@ -163,10 +163,19 @@ defmodule Wx.History do
 
   # ── Reading ──────────────────────────────────────────────────────────────
 
-  @doc "A to-do's history (the to-do, its notes, comments and files), newest first: the newest `limit`."
+  @doc """
+  A to-do's history (the to-do, its notes, comments and files), newest first: the newest `limit`.
+  What was done while it was in a list `user` can't see is left out, unless they did it.
+  """
   def for_task(%User{} = user, task_id, limit \\ 1000) do
     with {:ok, task} <- readable_task(user, task_id) do
-      entries = Repo.all(from e in Entry, where: e.task_id == ^task.id, order_by: [desc: e.id], limit: ^limit) |> Enum.reverse()
+      lists = Repo.all(from e in Entry, where: e.task_id == ^task.id and not is_nil(e.list_id), distinct: true, select: e.list_id)
+      seen = for {_, list_id} <- Wx.Sync.Reads.readable_pairs([user.id], lists), do: list_id
+
+      entries =
+        Repo.all(from e in Entry, where: e.task_id == ^task.id and (e.list_id in ^seen or e.actor_id == ^user.id), order_by: [desc: e.id], limit: ^limit)
+        |> Enum.reverse()
+
       {:ok, describe(entries, user)}
     end
   end

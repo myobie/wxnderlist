@@ -120,7 +120,10 @@ defmodule Wx.Accounts do
         with :ok <- Params.check_revision(current, base),
              :ok <- avatar_uploaded(params),
              :ok <- agent_color_allowed(current, params),
-             {:ok, _} <- current |> User.changeset(Map.take(params, ["name", "avatar_key"])) |> agent_color(params) |> Ecto.Changeset.change(owner_only) |> update_row() do
+             changeset = current |> User.changeset(Map.take(params, ["name", "avatar_key"])) |> agent_color(params) |> Ecto.Changeset.change(owner_only),
+             # Nothing changed: no write, no bumps for everyone they share with.
+             :changed <- if(changeset.valid? and changeset.changes == %{}, do: {:unchanged, current}, else: :changed),
+             {:ok, _} <- update_row(changeset) do
           old_avatar(current, params)
           if key = params["avatar_key"], do: Wx.Storage.Deletions.keep(key)
 
@@ -129,6 +132,9 @@ defmodule Wx.Accounts do
 
           user = Repo.get!(User, user.id)
           %Result{value: user, changes: [user], users: users}
+        else
+          {:unchanged, user} -> %Result{value: user, changes: [], users: []}
+          error -> error
         end
       end)
       |> tap(fn _ -> Wx.People.changed() end)

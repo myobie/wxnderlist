@@ -259,7 +259,7 @@ defmodule Wx.UserItems do
       Result.transact(fn ->
         with {:ok, row} <- locked_own(user, spec.schema, id),
              :ok <- Params.check_revision(row, base),
-             {:ok, updated} <- row |> spec.changeset.(params) |> resolve(Map.get(row, :task_id)) |> update_row(),
+             {:ok, updated} <- row |> spec.changeset.(params) |> resolve_again(user) |> update_row(),
              # The bump below moves the revision once: delivery is for that one.
              :ok <- after_write(updated, row.revision + 1) do
           users = Tree.bump(%{rows: [{spec.schema, id}], users: [user.id]})
@@ -426,6 +426,15 @@ defmodule Wx.UserItems do
   end
 
   defp resolve(cs, _task_id), do: cs
+
+  # Someone who can't see the to-do any more isn't told its due date: their reminder keeps the
+  # time it had (and isn't delivered, `Wx.Reminders.deliver/3`).
+  defp resolve_again(%Ecto.Changeset{data: %Wx.Reminder{task_id: task_id}} = cs, user) do
+    list_id = Repo.one(from t in Wx.Task, where: t.id == ^task_id, select: t.list_id)
+    if list_id && Reads.readable_list?(user, list_id), do: resolve(cs, task_id), else: cs
+  end
+
+  defp resolve_again(cs, _user), do: cs
 
   # Reminders get a delivery job, in the same transaction as the write, for
   # the revision the write leaves (`Wx.Reminders.deliver/3`).

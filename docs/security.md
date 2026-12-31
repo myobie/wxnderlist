@@ -68,7 +68,7 @@ A self-hosted server can let people sign in with its own OIDC provider (beta; `W
 - Anyone who can edit in a shared folder can take a list out of it. The list is then theirs, and everyone else in the folder loses it ([architecture.md](architecture.md#sharing-rules)). Make someone a commenter or viewer if they shouldn't be able to.
 - Inviting someone shows only the address you typed until they accept, even if their account has another main email.
 - You can block a person, and report an invitation, a comment or a person ([features.md](features.md#report-and-block)).
-- Every to-do and list has a history (who changed what, when) with restore. It's deleted with the data it describes.
+- Every to-do and list has a history (who changed what, when) with restore. What was done to a to-do while it was in a list you can't see isn't shown to you. It's deleted with the data it describes.
 
 ## Limits
 

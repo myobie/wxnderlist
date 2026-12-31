@@ -51,7 +51,8 @@ defmodule Wx.Lists do
   defp insert(user, id, membership_id, params, nil) do
     attrs = Map.put_new(params, "position", "a0")
 
-    with :ok <- Wx.Limits.list(user),
+    with :ok <- Params.free(ListMembership, membership_id),
+         :ok <- Wx.Limits.list(user),
          {:ok, list} <- %Wx.List{id: id, created_by_id: user.id} |> Wx.List.changeset(attrs) |> insert_row(),
          {:ok, sidebar_position} <- sidebar_position(user, params),
          {:ok, membership} <-
@@ -75,7 +76,8 @@ defmodule Wx.Lists do
     attrs = Map.put_new(params, "position", "a0")
     own? = person.id == agent.owner_id
 
-    with :ok <- Wx.Limits.list(person),
+    with :ok <- Params.free(ListMembership, membership_id),
+         :ok <- Wx.Limits.list(person),
          :ok <- if(own?, do: :ok, else: Wx.Limits.invitation(person)),
          {:ok, list} <- %Wx.List{id: id, created_by_id: agent.id} |> Wx.List.changeset(attrs) |> insert_row(),
          {:ok, theirs} <- sidebar_position(person, %{}),

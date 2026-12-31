@@ -89,7 +89,8 @@ defmodule Wx.Folders do
          {:ok, membership_id} <- Params.id(params, "membership_id") do
       Result.transact(fn ->
         with {:ok, private} <- own_private(user, id),
-             nil <- Repo.get(SharedFolder, shared_id) || nil do
+             nil <- Repo.get(SharedFolder, shared_id),
+             :ok <- Params.free(FolderMembership, membership_id) do
           mine =
             ListMembership
             |> where([m], m.user_id == ^user.id and m.private_folder_id == ^id and is_nil(m.deleted_at))
@@ -163,7 +164,8 @@ defmodule Wx.Folders do
       Result.transact(fn ->
         case Repo.get(SharedFolder, id) do
           nil ->
-            with :ok <- Wx.Limits.folder(Wx.Agents.person(user) || user),
+            with :ok <- Params.free(FolderMembership, membership_id),
+                 :ok <- Wx.Limits.folder(Wx.Agents.person(user) || user),
                  {:ok, folder} <- %SharedFolder{id: id, created_by_id: user.id} |> SharedFolder.changeset(params) |> insert_row(),
                  {:ok, position} <- Lists.sidebar_position(user, params),
                  {:ok, rows} <- insert_makers(%FolderMembership{shared_folder_id: id}, user, membership_id, position) do
@@ -408,6 +410,7 @@ defmodule Wx.Folders do
              :ok <- all_live_folders(folders, Enum.reject([source_id, dest_id], &is_nil/1)),
              access = Tree.lock_access([list], folder_ids: Enum.reject([dest_id], &is_nil/1), statuses: ListMembership.statuses()),
              :ok <- may_move(access, list, dest_id, user),
+             :ok <- if(dest_id, do: :ok, else: Params.free(ListMembership, membership_id)),
              :ok <- if(dest_id, do: Wx.Limits.list_in_folder(dest_id), else: Wx.Limits.list(Wx.Agents.person(user) || user)) do
           do_move(user, list, access, dest_id, membership_id)
         end
