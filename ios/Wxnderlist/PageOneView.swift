@@ -181,8 +181,13 @@ final class PageOneTextView: PageTextView {
         super.cut(sender)
     }
 
+    private var laidOutWidth: CGFloat = 0
     override func layoutSubviews() {
         super.layoutSubviews()
+        if bounds.width != laidOutWidth {
+            laidOutWidth = bounds.width
+            setNeedsDisplay()
+        }
         editor?.publishLayout()
     }
 
@@ -537,6 +542,9 @@ nonisolated final class PageOneLayoutManager: NSLayoutManager, NSLayoutManagerDe
         textView.delegate = self
         textView.isScrollEnabled = false
         textView.backgroundColor = .clear
+        // What's drawn stays as it was while the page gets wider or narrower (an iPad's to-do, written
+        // in), never stretched; then it's drawn again (layoutSubviews).
+        textView.contentMode = .topLeft
         textView.textContainerInset = UIEdgeInsets(top: D.paragraphPadding, left: 0, bottom: D.paragraphPadding, right: 0)
         textView.adjustsFontForContentSizeCategory = true
         textView.smartQuotesType = .no
