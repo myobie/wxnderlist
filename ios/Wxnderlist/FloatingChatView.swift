@@ -196,15 +196,14 @@ struct ChatShape<Chat: View>: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(glance.words ?? "")
-                    .font(DetailFont.font(D.bubbleText))
+                    .font(.system(size: min(18, DetailFont.scaled(D.bubbleText))))
                     .foregroundStyle(glance.isStatus ? swatch.fgSecondary : swatch.fgPrimary)
                 session.member(glance.userID).text(ownerColor: swatch.fgTertiary)
-                    .font(DetailFont.font(D.commentMeta, .regular, .caption1))
+                    .font(.system(size: min(15, DetailFont.scaled(D.commentMeta, .caption1))))
                     .foregroundStyle(swatch.fgSecondary)
             }
+            // (One height whatever the text size, so the words grow only as far as they fit.)
             .lineLimit(1)
-            // One height whatever the text size.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             Spacer(minLength: 0)
             if let count = FloatingChat.previewCount(glance.unread) {
                 Text(count)
@@ -440,10 +439,9 @@ private struct FloatingChatCard: View {
     private func newest(_ message: ChatPane.Message, width: Double) -> some View {
         let swatch = session.swatch.floating
         return Text("\(Text(message.author).fontWeight(.semibold)) \(session.store.chatLine(message.text))")
-            .font(.system(size: 15))
+            .font(.system(size: min(17, DetailFont.scaled(15, .subheadline))))
             .foregroundStyle(swatch.fgPrimary)
             .lineLimit(2)
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .padding(.horizontal, 16)
             .frame(width: width, alignment: .leading)
             .offset(y: 47)
