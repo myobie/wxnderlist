@@ -711,7 +711,10 @@ enum Automation {
             if parts.count == 3, let kind = Store.SmartList(rawValue: parts[1]), let t = task(named: parts[2], session) { go([.smart(kind), .task(t.id)]) }
         case let r? where r.hasPrefix("chat:"):
             // A list's chat, by the list's title.
-            if let l = list(named: String(r.dropFirst(5)), session) { go([.list(l.id), .chat(l.id)]) }
+            guard let l = list(named: String(r.dropFirst(5)), session) else { break }
+            // (In a first sync a list comes before its people, and without them it has no chat yet.)
+            for _ in 0..<100 where !session.hasChat(l.id) { try? await Task.sleep(for: .milliseconds(100)) }
+            go([.list(l.id), .chat(l.id)])
         case let r? where r.hasPrefix("history:"):
             // A to-do's History (its ⋯ menu's History…), by title.
             if let t = task(named: String(r.dropFirst(8)), session) {

@@ -47,6 +47,9 @@ A tap on a push opens the to-do (or its list, if the to-do hasn't synced yet). O
 list's chat has a `list_id` and no `task_id`, and opens the chat (`TappedNotification` in WxCore).
 While that chat is in front of you no banner shows, and reading it takes its pushes out of
 Notification Center.
+With its list in front of you and its chat closed, a message you get a push for shows the banner and
+no preview in the list, only the number goes up. Where notifications are off, the preview shows it
+(`PushSetting.shows`, `Store.chatGlance(notified:)`).
 
 **Environment** comes from how the app was signed, not `#if DEBUG`: a
 development-signed build (Xcode, or `make ios-device` onto a phone, even a Release

@@ -372,7 +372,10 @@ private struct NoSafeArea<Content: View>: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIHostingController<AnyView>, context: Context) {
-        controller.rootView = AnyView(content().environment(\.self, context.environment))
+        // (Only what the chat reads. All of it has SwiftUI's own flags too: whether VoiceOver or a test reads the screen, as it
+        // was then. Opened before that began, the chat had nothing in it for them.)
+        let session = context.environment[Session.self], swatch = session?.swatch
+        controller.rootView = AnyView(content().tint(swatch?.buttons).fontDesign(swatch?.appearance.font.design).environment(session).environment(\.scenePhase, context.environment.scenePhase))
     }
 }
 
