@@ -273,7 +273,8 @@ struct FloatingChatLayer: View {
                         }
                     }
                 }
-                .ignoresSafeArea()
+                // (Folded, an iPhone keeps its right side for the camera and the time: the card stays beside them, as the rows do.)
+                .ignoresSafeArea(edges: .vertical)
             }
             .onChange(of: target, initial: true) { old, now in
                 // Open from the start: it's just there.
