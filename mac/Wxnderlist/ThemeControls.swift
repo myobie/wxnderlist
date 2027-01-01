@@ -336,6 +336,33 @@ class GlassButton: NSButton {
     }
 }
 
+/// The list's Share: an icon and a word, with less room before the icon than after the word (the icon's box has some of its own).
+final class ShareButton: GlassButton {
+    static let before: CGFloat = 8, between: CGFloat = 6, after: CGFloat = 14
+
+    private var words: NSSize { let s = attributedTitle.size(); return NSSize(width: ceil(s.width), height: ceil(s.height)) }
+    override var intrinsicContentSize: NSSize { NSSize(width: Self.before + (image?.size.width ?? 0) + Self.between + words.width + Self.after, height: 32) }
+    override var attributedTitle: NSAttributedString { didSet { invalidateIntrinsicContentSize() } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5), words = words
+        ground.setFill()
+        NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).fill()
+        var x = Self.before
+        if let image {
+            let ink = self.ink
+            NSImage(size: image.size, flipped: false) { rect in
+                image.draw(in: rect)
+                ink.set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }.draw(in: NSRect(x: x, y: bounds.midY - image.size.height / 2, width: image.size.width, height: image.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            x += image.size.width + Self.between
+        }
+        attributedTitle.draw(in: NSRect(x: x, y: bounds.midY - words.height / 2, width: words.width, height: words.height))
+    }
+}
+
 /// A text field that says when typing starts or stops going into it (a click in,
 /// or leaving, even without typing), for drawing it active.
 final class FocusField: MessageField {

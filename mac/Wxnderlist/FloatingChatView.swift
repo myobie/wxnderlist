@@ -439,7 +439,7 @@ final class FloatingChatView: NSView {
         stage.layer?.sublayerTransform = CATransform3DMakeTranslation(0, parts.chatY, 0)
         chat.alphaValue = parts.chat
         for (i, b) in [close, more].enumerated() {
-            b.frame = NSRect(x: box.width - 10 - 28 - Double(i) * (28 + 8), y: 10, width: 28, height: 28)
+            b.frame = Self.controls(box.width)[i]
             b.alphaValue = parts.controls
             b.isHidden = parts.controls == 0
             b.hasHand = shown.open
@@ -454,8 +454,11 @@ final class FloatingChatView: NSView {
         for (id, face) in faces {
             let i = order.firstIndex(of: id)
             let at = FloatingChat.face(i ?? 0, writes: id == writer, extra: i == nil, open: o, preview: v, s)
-            face.place(at, ground: ground)
+            face.place(at)
         }
+        // Each is cut by the next one over it. (The writer, if it isn't one of them, is over them all.)
+        let stacked = (order + [writer].compactMap { id in order.contains(where: { $0 == id }) ? nil : id }).compactMap { faces[$0] }
+        for (i, face) in stacked.enumerated() { face.cut(by: stacked[(i + 1)...].first { $0.alphaValue > 0 }) }
         let end = FloatingChat.face(max(0, order.count - 1), writes: false, open: o, preview: v, s)
         others.frame = NSRect(x: end.x + end.size + 1, y: end.y + (end.size - others.frame.height) / 2, width: others.frame.width, height: others.frame.height)
         others.alphaValue = 1 - FloatingChat.step(0.1, 0.75, v)
@@ -533,9 +536,11 @@ extension FloatingChatView {
         override var ground: NSColor { cell?.isHighlighted == true ? pressed : glass }
 
         func draw(_ palette: Palette) {
-            pressed = palette.fillBase
-            if glass != palette.fillArea { glass = palette.fillArea }
-            if ink != palette.pills { ink = palette.pills }
+            pressed = palette.surface(palette.fillBase)
+            let surface = palette.surface(palette.fillArea)
+            if glass != surface { glass = surface }
+            let dots = palette.ink(palette.pills, on: palette.fillBase, least: 4.5)
+            if ink != dots { ink = dots }
         }
 
         override func resetCursorRects() { if hasHand { addCursorRect(bounds, cursor: .pointingHand) } }
@@ -623,6 +628,9 @@ extension FloatingChatView {
         override func accessibilityPerformDecrement() -> Bool { onDrag?(height() - 40); return true }
     }
 
+    /// Where ⋯ and × are in a card this wide.
+    static func controls(_ width: CGFloat) -> [NSRect] { (0..<2).map { NSRect(x: width - 10 - 28 - CGFloat($0) * (28 + 8), y: 10, width: 28, height: 28) } }
+
     /// What isn't on something in it is for what's under it.
     final class Through: NSView {
         nonisolated override var isFlipped: Bool { true }
@@ -703,7 +711,6 @@ extension FloatingChatView {
     final class Face: NSView {
         let avatar: AvatarView
         var idle: Bool? { didSet { if idle != oldValue { needsDisplay = true } } }
-        private var ground: NSColor = .clear
         /// The picture's own frame in the shape.
         private(set) var at = NSRect.zero
         private static let room: CGFloat = 6
@@ -715,6 +722,7 @@ extension FloatingChatView {
             avatar.removeConstraints(avatar.constraints)
             avatar.translatesAutoresizingMaskIntoConstraints = true
             avatar.userID = userID
+            wantsLayer = true
             addSubview(avatar)
             setAccessibilityElement(false)
             avatar.setAccessibilityElement(false)
@@ -725,40 +733,66 @@ extension FloatingChatView {
         nonisolated override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        func place(_ face: FloatingChat.Face, ground: NSColor) {
+        func place(_ face: FloatingChat.Face) {
             let to = NSRect(x: face.x, y: face.y, width: face.size, height: face.size)
             alphaValue = face.opacity
-            guard to != at || ground != self.ground else { return }
+            guard to != at else { return }
             if to.size != at.size {
                 avatar.initialsSize = face.size * AvatarStack.header.initialsScale
                 avatar.needsDisplay = true
+                needsDisplay = true
             }
             at = to
-            self.ground = ground
             frame = to.insetBy(dx: -Self.room, dy: -Self.room)
             avatar.frame = NSRect(x: Self.room, y: Self.room, width: to.width, height: to.height)
-            needsDisplay = true
         }
 
-        override func draw(_ dirtyRect: NSRect) {
-            let picture = avatar.frame, gap = 1.4 * picture.width / 28
-            ground.setFill()
+        private var gap: CGFloat { 1.4 * at.width / 28 }
+
+        /// All of it with the gap around it, in the shape: what it cuts out of the face under it.
+        private var outline: CGPath {
             if avatar.user?.isAgent == true {
-                let shape = NSBezierPath(cgPath: AgentFaceDrawing.hexagon(in: picture, flipped: true))
-                shape.lineWidth = 2 * gap
-                shape.lineJoinStyle = .round
-                ground.setStroke()
-                shape.fill()
-                shape.stroke()
-            } else if let idle {
-                NSBezierPath(ovalIn: picture.insetBy(dx: -3.2 * gap, dy: -3.2 * gap)).fill()
-                let ring = NSBezierPath(ovalIn: picture.insetBy(dx: -1.6 * gap, dy: -1.6 * gap))
-                ring.lineWidth = 1.2 * gap
-                (idle ? PresenceRing.idle : PresenceRing.active).setStroke()
-                ring.stroke()
-            } else {
-                NSBezierPath(ovalIn: picture.insetBy(dx: -gap, dy: -gap)).fill()
+                let shape = AgentFaceDrawing.hexagon(in: at, flipped: true)
+                return shape.union(shape.copy(strokingWithWidth: 2 * gap, lineCap: .round, lineJoin: .round, miterLimit: 1))
             }
+            let out = idle == nil ? gap : 3.2 * gap
+            return CGPath(ellipseIn: at.insetBy(dx: -out, dy: -out), transform: nil)
+        }
+
+        private let rest = CAShapeLayer(), faded = CAShapeLayer()
+
+        /// Cuts the face over it out of this one, gap and all, as far as that one shows: what's under both shows between them.
+        func cut(by over: Face?) {
+            guard let over, over.alphaValue > 0, over.at.insetBy(dx: -Self.room, dy: -Self.room).intersects(frame) else {
+                if layer?.mask != nil { layer?.mask = nil }
+                return
+            }
+            var here = CGAffineTransform(translationX: -frame.minX, y: -frame.minY)
+            guard let hole = over.outline.copy(using: &here) else { return }
+            let all = CGMutablePath()
+            all.addRect(bounds)
+            all.addPath(hole)
+            rest.fillRule = .evenOdd
+            rest.path = all
+            faded.path = hole
+            faded.opacity = Float(1 - over.alphaValue)
+            for l in [rest, faded] { l.frame = bounds }
+            guard layer?.mask == nil else { return }
+            let mask = CALayer()
+            mask.addSublayer(rest)
+            mask.addSublayer(faded)
+            layer?.mask = mask
+        }
+
+        /// Whether the one over it is cut out of it, for the checks.
+        var isCut: Bool { layer?.mask != nil }
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard avatar.user?.isAgent != true, let idle else { return }
+            let ring = NSBezierPath(ovalIn: avatar.frame.insetBy(dx: -1.6 * gap, dy: -1.6 * gap))
+            ring.lineWidth = 1.2 * gap
+            (idle ? PresenceRing.idle : PresenceRing.active).setStroke()
+            ring.stroke()
         }
     }
 

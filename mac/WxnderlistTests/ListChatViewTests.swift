@@ -169,6 +169,8 @@ import Testing
         model.storeChanged()
         await turn()
         #expect(floating.button.isHidden && floating.alphaValue == 0 && !tasks.shareButton.isHidden)
+        let share = tasks.shareButton
+        #expect(share.frame.height == 32 && share.frame.width == 8 + share.image!.size.width + 6 + ceil(share.attributedTitle.size().width) + 14, "\(share.frame)")
     }
 
     /// The card's top right corner is where the button's was. It's as tall as its messages, at least 440 and up to 600, or the window.
@@ -180,7 +182,7 @@ import Testing
         #expect(floating.facesShown.map(\.frame) == [NSRect(x: 12, y: 12, width: 24, height: 24), NSRect(x: 33, y: 12, width: 24, height: 24)])
         #expect(floating.close.frame == NSRect(x: 376 - 38, y: 10, width: 28, height: 28) && floating.more.frame.maxX == floating.close.frame.minX - 8)
         // Round, as When and Who with nothing set.
-        #expect([floating.more, floating.close].allSatisfy { $0.glass == model.palette.floating.fillArea && $0.ink == model.palette.floating.pills && $0.isCircle })
+        #expect([floating.more, floating.close].allSatisfy { $0.glass == model.palette.floating.surface(model.palette.floating.fillArea) && $0.isCircle })
         #expect(floating.handle.isHidden, "an empty chat is as tall as what it says")
         #expect([floating.more, floating.close].allSatisfy { $0.image?.size == NSSize(width: 20, height: 20) })
         #expect(floating.shape.layer?.cornerRadius == 22 && chat.well.frame.minX == 12 && chat.well.frame.maxX == 364 && chat.well.radius == 10)
@@ -282,6 +284,44 @@ import Testing
         let steps = parts.map { sharp[$0] ?? 0 }
         #expect(steps[0] < steps[1] && steps[1] < steps[2] && steps[2] < steps[3], "\(steps)")
         #expect(steps[0] < 0.05 && steps[3] > 0.3, "\(steps)")
+    }
+
+    /// What lies over the messages has its own colour where there are none, and stays readable over your own messages, in every theme.
+    @Test func whatLiesOverTheMessagesIsReadable() {
+        func over(_ top: NSColor, _ ground: NSColor) -> NSColor {
+            let a = top.usingColorSpace(.sRGB)!, b = ground.usingColorSpace(.sRGB)!, t = a.alphaComponent
+            func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x * t + y * (1 - t) }
+            return NSColor(srgbRed: mix(a.redComponent, b.redComponent), green: mix(a.greenComponent, b.greenComponent), blue: mix(a.blueComponent, b.blueComponent), alpha: 1)
+        }
+        for theme in Theme.all {
+            for mode in [WxCore.Appearance.Mode.light, .dark] {
+                let p = Palette(Appearance(theme: theme, mode: mode, fontChoice: "default", soundOn: false)).floating, card = p.bgRaised
+                let plain = over(p.surface(p.fillArea), card), own = over(p.fillArea, card)
+                #expect(abs(plain.greenComponent - own.greenComponent) < 0.01 && abs(plain.redComponent - own.redComponent) < 0.01, "\(theme.id) \(mode)")
+                let behind = over(card.withAlphaComponent(Palette.surfaceVeil), over(p.myBubble, card))
+                for ground in [card, behind] {
+                    #expect(Snapshot.contrast(p.ink(p.detailActions, on: p.fillArea, least: 4.5), over(p.surface(p.fillArea), ground)) >= 4.45, "\(theme.id) \(mode) the box")
+                    #expect(Snapshot.contrast(p.ink(p.pills, on: p.fillBase, least: 4.5), over(p.surface(p.fillBase), ground)) >= 4.45, "\(theme.id) \(mode) the buttons")
+                    #expect(Snapshot.contrast(p.ink(p.fgPrimary, on: p.fillBase, least: 4.5), over(p.surface(p.fillBase), ground)) >= 4.45, "\(theme.id) \(mode) the arrow")
+                }
+            }
+        }
+    }
+
+    /// The faces are cut out of one another, with nothing painted around them: what's behind shows between them.
+    @Test func theFacesAreCutNotRimmed() async throws {
+        func cuts() -> [Bool] { floating.facesShown.map { floating.faces[$0.id]!.isCut } }
+        #expect(cuts() == [true, false])
+        model.chatOpen = true
+        await turn()
+        #expect(cuts() == [true, false])
+        let second = floating.facesShown[1].frame
+        let rep = try #require(LayerPicture.of(floating.shape))
+        // In the gap left of the face over it (a hexagon, narrower than its box) there's nothing at all; before it, the picture.
+        func alpha(_ x: Double) -> Double { Double(rep.colorAt(x: Int(x * 2), y: Int(second.midY * 2))?.alphaComponent ?? -1) }
+        #expect(alpha(second.minX + 1) < 0.2 && alpha(second.minX - 4) > 0.9, "\(alpha(second.minX + 1)) \(alpha(second.minX - 4))")
+        // And nothing outside the pictures.
+        #expect(alpha(floating.facesShown[0].frame.minX - 1) < 0.1)
     }
 
     /// Dragged under its box, the chat is as tall as you want it, in every list and a fresh view too. A double-click: as its messages.
@@ -1075,7 +1115,7 @@ import Testing
             #expect(palette.dark == (mode == "dark"))
             #expect(floating.shape.layer?.borderWidth == 0 && floating.ground.layer?.backgroundColor == palette.bgRaised.cgColor)
             #expect(floating.count.layer?.backgroundColor == palette.bgBase.cgColor)
-            for button in [tasks.menuButton, tasks.shareButton] { #expect(button.border == .clear && button.glass == palette.bgRaised) }
+            for button in [tasks.menuButton, tasks.shareButton] { #expect(button.border == .clear && button.glass == palette.bgRaised && button.ink == palette.fgSecondary) }
             // Open, it's a step lighter than the rows in dark.
             model.chatOpen = true
             await turn()

@@ -91,7 +91,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     let defaultSearchButton = PillButton()
     /// The add field's +: in a mixed list, a menu (To-do, Page, Files…).
     let addIcon = NSButton()
-    let shareButton = GlassButton()
+    let shareButton = ShareButton()
     /// The list's ⋯: its menu (Group By, Sort By, History, Share, the list as text, Delete or Leave).
     let menuButton = GlassButton()
     /// The list's people on a server without chats: a click opens Share.
@@ -375,8 +375,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
 
         shareButton.title = String(localized: "Share")
         shareButton.image = NSImage.icon("person.badge.plus", pointSize: 14)
-        shareButton.imagePosition = .imageLeading
-        shareButton.imageHugsTitle = true
         // Share and ⋯ are one height, like a Mac toolbar's buttons; the icon and words balance (14 points, regular).
         shareButton.symbolConfiguration = .init(pointSize: 14, weight: .regular)
         menuButton.symbolConfiguration = .init(pointSize: 14, weight: .regular)
@@ -610,9 +608,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             // Flat, in the to-dos' own colour.
             b.glass = palette.bgRaised
             b.border = .clear
-            b.ink = b === menuButton ? palette.fgSecondary : palette.fgPrimary
+            b.ink = palette.fgSecondary
         }
-        shareButton.attributedTitle = NSAttributedString(string: " " + String(localized: "Share"), attributes: [.foregroundColor: palette.fgPrimary, .font: palette.font(14)])
+        shareButton.attributedTitle = NSAttributedString(string: String(localized: "Share"), attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(14)])
         // A list of your own (not the Inbox): Share, or who it's shared with; ⋯ for its history.
         let list: ListRecord? = { if case .list(let id) = model.selection, let l = model.list(id), !l.isInbox { l } else { nil } }()
         // Its people: a shared folder's members for a list in one (as on the iPhone), else its own.

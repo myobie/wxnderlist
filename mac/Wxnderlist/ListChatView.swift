@@ -158,12 +158,6 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             latest.action = #selector(showLatest)
             latest.isHidden = true
             latest.wantsLayer = true
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
-            shadow.shadowBlurRadius = 5
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            latest.shadow = shadow
-            latest.layer?.masksToBounds = false
             NSLayoutConstraint.activate([
                 ground.topAnchor.constraint(equalTo: topAnchor), ground.bottomAnchor.constraint(equalTo: bottomAnchor),
                 ground.leadingAnchor.constraint(equalTo: leadingAnchor), ground.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -533,8 +527,17 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         if showsEnd { missed = false }
         let palette = palette
         latest.isHidden = showsEnd || pane?.isEmpty != false
-        latest.glass = missed ? palette.solidBase : palette.bgRaised
-        latest.ink = missed ? palette.onSolid : palette.fgPrimary
+        latest.glass = missed ? palette.solidBase : palette.surface(palette.fillBase)
+        latest.ink = missed ? palette.onSolid : palette.ink(palette.fgPrimary, on: palette.fillBase, least: 4.5)
+        placeBehind()
+    }
+
+    /// Behind the box and the round buttons the messages are blurred whole.
+    private func placeBehind() {
+        guard floats else { return }
+        func at(_ view: NSView) -> NSRect { edges.convert(view.bounds, from: view) }
+        let top = FloatingChatView.controls(edges.bounds.width).map { edges.isFlipped ? $0 : NSRect(x: $0.minX, y: edges.bounds.height - $0.maxY, width: $0.width, height: $0.height) }
+        edges.behind = top.map { ($0.insetBy(dx: 0.5, dy: 0.5), 14) } + [(at(well).insetBy(dx: well.inset, dy: well.inset), well.radius)] + (latest.isHidden ? [] : [(at(latest).insetBy(dx: 0.5, dy: 0.5), 16)])
     }
 
     @objc func showLatest() {
@@ -616,7 +619,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     // MARK: Writing
 
     private func drawBox(_ pane: ChatPane, palette: Palette) {
-        well.fill = palette.fillArea
+        well.fill = floats ? palette.surface(palette.fillArea) : palette.fillArea
         field.draw(palette)
         field.names = pane.names
         let line = NSMutableParagraphStyle()
@@ -625,7 +628,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         field.isEnabled = pane.canWrite
         let words = pane.canWrite ? String(localized: "Message \(pane.title)…") : String(localized: "You can only view this list")
         field.placeholderAttributedString = NSAttributedString(string: words, attributes: [
-            .foregroundColor: pane.canWrite ? palette.detailActions : palette.fgTertiary, .font: palette.font(14), .paragraphStyle: line])
+            .foregroundColor: !pane.canWrite ? palette.fgTertiary : floats ? palette.ink(palette.detailActions, on: palette.fillArea, least: 4.5) : palette.detailActions, .font: palette.font(14), .paragraphStyle: line])
         // Another list's, a message that's being changed, or one that couldn't be sent: what's written comes from the model.
         let draft = pane.canWrite ? model.chatDraft(pane.listID) : ""
         editing.isHidden = !isEditing
@@ -655,6 +658,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         super.layout()
         fitBox()
         fitBubbles()
+        placeBehind()
     }
 
     /// The box grows with what's written, up to `maxHeight` (then the text scrolls).
@@ -850,6 +854,8 @@ final class ChatEdges: NSView {
     static let veil: [Double] = [0, 0.35, 0.6]
     /// The blurs, one over the other: from none at the inner end, over each of these, to the last at the card's edge.
     static let radii: [CGFloat] = [1.5, 3.5, 7]
+    /// And behind what lies over the messages: no letter is left, and their colours are a little stronger.
+    static let behind = (radius: 10.0, saturation: 1.5)
     /// How far the edges go past the header and the box: to where the first and the last message rest, so those are clear.
     static let past = (top: ListChatView.firstBelow, bottom: ListChatView.lastAbove)
 
@@ -932,7 +938,7 @@ final class ChatEdges: NSView {
     /// a step of a scroll only puts them in their places.
     private final class Pictures {
         /// The blur goes this far out around a message.
-        static let pad = (radii.last! * 2.5).rounded(.up)
+        static let pad = (ChatEdges.behind.radius * 2).rounded(.up)
         private static let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
         private var kept: [ObjectIdentifier: (NSRect, [CGImage])] = [:]
         func forget() { kept = [:] }
@@ -957,36 +963,92 @@ final class ChatEdges: NSView {
             let sharp = CIImage(cgImage: picture, options: [.colorSpace: NSNull()]), scale = CGFloat(picture.width) / part.width
             let all = sharp.extent.insetBy(dx: -Self.pad * scale, dy: -Self.pad * scale).integral
             // All of them in one picture, one over the other: one trip to the GPU.
-            let sheet = ChatEdges.radii.enumerated().reduce(CIImage.empty()) { sheet, blur in
-                sharp.applyingGaussianBlur(sigma: blur.element * scale * 0.6).cropped(to: all)
-                    .transformed(by: .init(translationX: 0, y: CGFloat(ChatEdges.radii.count - 1 - blur.offset) * all.height)).composited(over: sheet)
+            func blur(_ radius: CGFloat) -> CIImage { sharp.applyingGaussianBlur(sigma: radius * scale * 0.6) }
+            let steps = ChatEdges.radii.map(blur) + [blur(ChatEdges.behind.radius).applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: ChatEdges.behind.saturation])]
+            let sheet = steps.enumerated().reduce(CIImage.empty()) { sheet, step in
+                step.element.cropped(to: all).transformed(by: .init(translationX: 0, y: CGFloat(steps.count - 1 - step.offset) * all.height)).composited(over: sheet)
             }
-            let size = CGRect(x: all.minX, y: all.minY, width: all.width, height: all.height * CGFloat(ChatEdges.radii.count))
+            let size = CGRect(x: all.minX, y: all.minY, width: all.width, height: all.height * CGFloat(steps.count))
             guard let drawn = Self.context.createCGImage(sheet, from: size, format: .BGRA8, colorSpace: picture.colorSpace) else { return nil }
-            let blurs = ChatEdges.radii.indices.compactMap { drawn.cropping(to: CGRect(x: 0, y: CGFloat($0) * all.height, width: all.width, height: all.height)) }
-            return blurs.count == ChatEdges.radii.count ? blurs : nil
+            let blurs = steps.indices.compactMap { drawn.cropping(to: CGRect(x: 0, y: CGFloat($0) * all.height, width: all.width, height: all.height)) }
+            return blurs.count == steps.count ? blurs : nil
         }
     }
 
+    /// Behind what lies over the messages (the box, the round buttons): the last of the blurs, whole, under a little of the card's colour.
+    private final class Behind: NSView {
+        unowned let scroll: NSScrollView, pictures: Pictures
+        var ground: NSColor = .clear { didSet { place() } }
+        var shapes: [(NSRect, CGFloat)] = [] { didSet { if !shapes.elementsEqual(oldValue, by: ==) { place() } } }
+        private let all = CALayer(), mask = CAShapeLayer(), veil = CALayer()
+
+        init(_ scroll: NSScrollView, _ pictures: Pictures) {
+            self.scroll = scroll; self.pictures = pictures
+            super.init(frame: .zero)
+            wantsLayer = true
+            layer?.masksToBounds = true
+            layer?.addSublayer(all)
+            layer?.addSublayer(veil)
+            layer?.mask = mask
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func place() {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            guard let messages = scroll.documentView as? NSStackView else { return }
+            let path = CGMutablePath()
+            for (rect, radius) in shapes where rect.width > 0 && rect.height > 0 {
+                let corner = min(radius, rect.width / 2, rect.height / 2)
+                path.addRoundedRect(in: rect, cornerWidth: corner, cornerHeight: corner)
+            }
+            mask.frame = bounds
+            mask.path = path
+            for l in [all, veil] { l.frame = bounds }
+            all.backgroundColor = ground.cgColor
+            veil.backgroundColor = ground.withAlphaComponent(Palette.surfaceVeil).cgColor
+            var under: [(NSRect, [CGImage])] = []
+            for (rect, _) in shapes {
+                for part in pictures.under(messages.convert(rect.insetBy(dx: -Pictures.pad, dy: -Pictures.pad), from: self), in: messages) where !under.contains(where: { $0.0 == part.0 }) { under.append(part) }
+            }
+            while (all.sublayers?.count ?? 0) < under.count { all.addSublayer(CALayer()) }
+            for (i, l) in (all.sublayers ?? []).enumerated() {
+                l.isHidden = i >= under.count
+                guard i < under.count else { l.contents = nil; continue }
+                l.contents = under[i].1.last
+                l.frame = convert(under[i].0, from: messages).insetBy(dx: -Pictures.pad, dy: -Pictures.pad)
+            }
+        }
+
+        override func layout() { super.layout(); place() }
+    }
+
     private let pictures = Pictures()
+    private let back: Behind
+    /// What lies over the messages, and how round it is.
+    var behind: [(NSRect, CGFloat)] { get { back.shapes } set { back.shapes = newValue } }
     private let over: Edge, under: Edge
     private lazy var height = under.heightAnchor.constraint(equalToConstant: 0)
-    var ground: NSColor = .clear { didSet { if ground != oldValue { over.ground = ground; under.ground = ground } } }
+    var ground: NSColor = .clear { didSet { if ground != oldValue { over.ground = ground; under.ground = ground; back.ground = ground } } }
     /// How much the box takes, with its room.
     var bottom: CGFloat { get { height.constant - Self.past.bottom } set { height.constant = newValue + Self.past.bottom } }
 
     init(_ scroll: NSScrollView) {
-        over = Edge(atTop: true, scroll, pictures); under = Edge(atTop: false, scroll, pictures)
+        over = Edge(atTop: true, scroll, pictures); under = Edge(atTop: false, scroll, pictures); back = Behind(scroll, pictures)
         super.init(frame: .zero)
         over.ramp = ListChatView.floatingTop + Self.past.top
         under.ramp = Self.past.bottom + ListChatView.boxAbove
-        for v in [scroll, over, under] {
+        for v in [scroll, over, under, back] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
             NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: leadingAnchor), v.trailingAnchor.constraint(equalTo: trailingAnchor)])
         }
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: topAnchor), scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            back.topAnchor.constraint(equalTo: topAnchor), back.bottomAnchor.constraint(equalTo: bottomAnchor),
             over.topAnchor.constraint(equalTo: topAnchor), under.bottomAnchor.constraint(equalTo: bottomAnchor),
             over.heightAnchor.constraint(equalToConstant: ListChatView.floatingTop + Self.past.top), height,
         ])
@@ -997,7 +1059,7 @@ final class ChatEdges: NSView {
 
     /// The messages changed, or how they look.
     func redraw() { pictures.forget(); moved() }
-    @objc private func moved() { over.place(); under.place() }
+    @objc private func moved() { over.place(); under.place(); back.place() }
     override func layout() { super.layout(); moved() }
 
     /// Where the header's edge is, for the checks.

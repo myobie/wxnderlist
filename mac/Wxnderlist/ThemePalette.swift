@@ -24,6 +24,42 @@ struct Palette {
     /// For a card floating over the rows (the chat): in dark a step lighter.
     var floating: Palette { dark ? Palette(appearance, colors: appearance.set(systemDark: true).floating.colors) : self }
 
+    /// How much of its own colour something that lies over the chat's messages has (the box, the round buttons), and how
+    /// much of the card's colour lies over the blurred messages behind it.
+    static let surfaceAlpha = 0.78, surfaceVeil = 0.25
+
+    /// `color` for something that lies over the messages: they come through a little, and where there are none it looks like
+    /// `color` on the card.
+    func surface(_ color: NSColor) -> NSColor {
+        let ground = Self.parts(self.bgRaised), own = Self.parts(color, over: ground), a = Self.surfaceAlpha
+        let c = zip(own, ground).map { min(1, max(0, ($0 - $1 * (1 - a)) / a)) }
+        return NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a)
+    }
+
+    /// `ink` on the surface of `color`, nearer the text's colour where it would have less contrast than `least`: on the card,
+    /// and with one of your own messages behind it.
+    func ink(_ ink: NSColor, on color: NSColor, least: Double) -> NSColor {
+        let ground = Self.parts(self.bgRaised), bubble = Self.parts(self.myBubble, over: ground)
+        let behind = zip(bubble, ground).map { $0 * (1 - Self.surfaceVeil) + $1 * Self.surfaceVeil }
+        let grounds = [ground, behind].map { Self.hex(Self.parts(surface(color), over: $0)) }
+        let from = Self.parts(ink, over: ground), to = Self.parts(self.fgPrimary, over: ground)
+        // (A few themes' text has less than that too: on from there to white or black.)
+        let end = [Double](repeating: dark ? 1 : 0, count: 3)
+        for step in 0...40 {
+            let t = Double(step) / 20, c = t <= 1 ? zip(from, to).map { $0 * (1 - t) + $1 * t } : zip(to, end).map { $0 * (2 - t) + $1 * (t - 1) }
+            if grounds.allSatisfy({ ColorSystem.M.contrast(Self.hex(c), $0) >= least }) { return step == 0 ? ink : NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1) }
+        }
+        return dark ? .white : .black
+    }
+
+    private static func parts(_ color: NSColor, over ground: [Double] = [0, 0, 0]) -> [Double] {
+        guard let c = color.usingColorSpace(.sRGB) else { return ground }
+        let a = Double(c.alphaComponent)
+        return zip([c.redComponent, c.greenComponent, c.blueComponent], ground).map { Double($0) * a + $1 * (1 - a) }
+    }
+
+    private static func hex(_ c: [Double]) -> String { "#" + c.map { String(format: "%02x", Int(($0 * 255).rounded())) }.joined() }
+
     /// Whether the Mac is in Dark Mode now. Only asked for System, when the app's
     /// own appearance is left unset and so follows the Mac (`appAppearance`).
     static var systemDark: Bool { NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
