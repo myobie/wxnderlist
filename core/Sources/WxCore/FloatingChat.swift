@@ -71,11 +71,13 @@ public enum FloatingChat {
     /// The iPad's, the same way.
     public static func padPreviewWidth(words: Double, count: Double, room: Double) -> Double? { previewWidth(words, count, room, widest: widestPadPreview, pad) }
     public static let widestPadPreview = 380.0
+    /// From the words to the line's right edge, without a count.
+    public static let afterWords = 13.0
 
     private static func previewWidth(_ words: Double, _ count: Double, _ room: Double, widest: Double, _ s: Sizes) -> Double? {
         let most = min(widest, room)
         guard most >= leastPreview else { return nil }
-        let wanted = s.previewInset + s.previewFace + 8 + words.rounded(.up) + (count > 0 ? 8 + count + 4 : 13)
+        let wanted = s.previewInset + s.previewFace + 8 + words.rounded(.up) + (count > 0 ? 8 + count + 4 : afterWords)
         return min(wanted, most)
     }
 

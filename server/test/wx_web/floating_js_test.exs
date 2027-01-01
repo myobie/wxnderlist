@@ -7,7 +7,7 @@ defmodule WxWeb.FloatingJsTest do
   use ExUnit.Case, async: true
 
   @cases Path.expand("../../../fixtures/floating_chat.json", __DIR__) |> File.read!() |> Jason.decode!()
-  @phone_only ~w(phone_handle hold drag opens handle folds)
+  @phone_only ~w(pad_preview_width pad_card phone_handle hold drag opens handle folds)
 
   # What's wrong with a group's cases: the script gives [words, got, wanted] for each, and a number may be 0.00001 off.
   defp wrong(script) do

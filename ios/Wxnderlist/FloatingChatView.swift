@@ -249,7 +249,7 @@ struct ChatShape<Chat: View>: View {
             }
         }
         .padding(.leading, s.previewInset + s.previewFace + (layout.wide ? 8 : 10))
-        .padding(.trailing, (s.preview - s.previewCount) / 2)
+        .padding(.trailing, layout.wide && FloatingChat.previewCount(glance.unread) == nil ? FloatingChat.afterWords : (s.preview - s.previewCount) / 2)
         // As wide as it will be, so the words aren't cut differently on the way.
         .frame(width: max(box.width, said), height: s.preview)
         .frame(width: box.width, height: s.preview, alignment: .leading)
@@ -366,6 +366,8 @@ private struct ChatTapBeside: UIViewRepresentable {
     final class Beside: UIView, UIGestureRecognizerDelegate {
         var covers: (CGPoint) -> Bool = { _ in true }, tapped: () -> Void = {}
         private var taps: UITapGestureRecognizer?
+        /// What was being written in as the finger came down.
+        private weak var writing: UIView?
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
 
@@ -384,12 +386,24 @@ private struct ChatTapBeside: UIViewRepresentable {
             taps = nil
         }
 
-        @objc private func tap() { tapped() }
+        /// (What's tapped may take the keyboard, a moment later. Else it goes.)
+        @objc private func tap() {
+            tapped()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak writing] in
+                if writing?.isFirstResponder == true { writing?.resignFirstResponder() }
+            }
+        }
+
+        private func first(in view: UIView) -> UIView? {
+            view.isFirstResponder ? view : view.subviews.lazy.compactMap { self.first(in: $0) }.first
+        }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             // (Not in a menu or a sheet over it all.)
             guard let root = window?.rootViewController, root.presentedViewController == nil, touch.view?.isDescendant(of: root.view) == true else { return false }
-            return !covers(touch.location(in: self))
+            guard !covers(touch.location(in: self)) else { return false }
+            writing = window.flatMap { first(in: $0) }
+            return true
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -606,7 +620,7 @@ private struct FloatingChatCard: View {
 
     /// Beside a wide one: a tap closes it, and does what it does there.
     private func beside(_ box: FloatingChat.Box) -> some View {
-        ChatTapBeside(covers: { $0.x >= box.x && $0.x <= box.maxX && $0.y >= box.y && $0.y <= box.maxY + 16 }) { close() }
+        ChatTapBeside(covers: { $0.x >= box.x && $0.x <= box.maxX && $0.y >= box.y && $0.y <= box.maxY + 16 }) { session.closeChat(listID) }
             .accessibilityHidden(true)
     }
 

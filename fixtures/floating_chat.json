@@ -1,7 +1,7 @@
 {
-  "comment": "A list's chat floating over its list: WxCore's FloatingChat, and every client that draws it. Lengths are points (the web's pixels), from the top left; a box is [x, y, width, height, top corners, bottom corners]. mac: the card beside the list's name. phone: the card under it. open, preview: how far the button has grown into the chat, and into a new message (0 to 1; a spring goes a little past). Numbers are rounded to 6 decimals, and a client may be 0.00001 off. Each group's why says what it's for.",
+  "comment": "A list's chat floating over its list: WxCore's FloatingChat, and every client that draws it. Lengths are points (the web's pixels), from the top left; a box is [x, y, width, height, top corners, bottom corners]. mac: the card beside the list's name. phone: the card under it. pad: the phone's, placed as the mac's. open, preview: how far the button has grown into the chat, and into a new message (0 to 1; a spring goes a little past). Numbers are rounded to 6 decimals, and a client may be 0.00001 off. Each group's why says what it's for.",
   "constants": {
-    "why": "Lengths, and seconds for preview_for. widest_preview, least_preview: the mac layout's new message. side: from the phone card to the screen's sides and the keyboard. compact_height: the phone card while a to-do is added. least_set: the least height the mac card is dragged to. pull: pulling the phone's button down by this much would open it. pull_starts, pulls_out: dragging the Mac's header away.",
+    "why": "Lengths, and seconds for preview_for. widest_preview, least_preview: the mac layout's new message. side: from the phone card to the screen's sides and the keyboard. compact_height: the phone card while a to-do is added. least_set: the least height the mac card is dragged to. pull: pulling the phone's button down by this much would open it. pull_starts, pulls_out: dragging the Mac's header away. pad_width, pad_over_keyboard: the pad's card, and from it to the keyboard. widest_pad_preview: its new message. after_words: from a new message's last word to its right edge, without a number. control, control_gap: the round buttons in the phone's and the pad's header, and the room above, beside and between them. least_reach: pushing the pad's header up by this much would close it.",
     "preview_for": 5,
     "most_faces": 3,
     "widest_preview": 328,
@@ -12,7 +12,7 @@
     "least_set": 240,
     "pull": 230,
     "pull_starts": 4,
-    "pulls_out": 36
+    "pulls_out": 36, "pad_width": 386, "pad_over_keyboard": 12, "widest_pad_preview": 380, "after_words": 13, "control": 32, "control_gap": 10, "least_reach": 150
   },
   "look": {
     "why": "What lies over the messages is see-through over a blur of them. surface_alpha: how much of its own colour it has. surface_veil: how much of the card's colour lies over the blur behind it. veil: the card's colour over the messages at the card's top and bottom, from the inner end outwards in even steps to veil_soft from there. shadow: under the card, [y, blur, spread], and how strong each is on light and on dark.",
@@ -25,7 +25,8 @@
   "sizes": {
     "why": "The button (faces, then the chat's icon or the unread count), the new message it grows into, and the open chat's header, edges and height.",
     "mac": {"button": 32, "face": 20, "overlap": 4, "inset": 6, "before_icon": 6, "after_icon": 8, "icon": 20, "count": 24, "count_pad": 6, "count_text": 11, "preview": 32, "preview_face": 20, "preview_inset": 6, "preview_count": 24, "header": 48, "header_face": 24, "header_overlap": 3, "inside": 12, "top": 22, "bottom": 22, "least": 440, "most": 600},
-    "phone": {"button": 36, "face": 24, "overlap": 4, "inset": 6, "before_icon": 8, "after_icon": 8, "icon": 20, "count": 28, "count_pad": 8, "count_text": 13, "preview": 52, "preview_face": 32, "preview_inset": 9, "preview_count": 36, "header": 44, "header_face": 28, "header_overlap": 3, "inside": 12, "top": 26, "bottom": 33, "least": 300, "most": 455}
+    "phone": {"button": 36, "face": 24, "overlap": 4, "inset": 6, "before_icon": 8, "after_icon": 8, "icon": 20, "count": 28, "count_pad": 8, "count_text": 13, "preview": 52, "preview_face": 32, "preview_inset": 9, "preview_count": 36, "header": 44, "header_face": 28, "header_overlap": 3, "inside": 12, "top": 26, "bottom": 33, "least": 300, "most": 455},
+    "pad": {"button": 36, "face": 24, "overlap": 4, "inset": 6, "before_icon": 8, "after_icon": 8, "icon": 20, "count": 28, "count_pad": 8, "count_text": 13, "preview": 36, "preview_face": 24, "preview_inset": 6, "preview_count": 28, "header": 44, "header_face": 28, "header_overlap": 3, "inside": 12, "top": 26, "bottom": 33, "least": 440, "most": 600}
   },
   "count": {
     "why": "The unread number: in the button, and beside a new message, where one is what you're reading.",
@@ -103,6 +104,34 @@
       {"name": "too small", "height": 100, "most": 760, "set": 240},
       {"name": "taller than there's room for", "height": 900, "most": 760, "set": 760},
       {"name": "hardly any room", "height": 100, "most": 200, "set": 240}
+    ]
+  },
+  "pad_preview_width": {
+    "why": "The pad layout's new message, as the mac layout's: as wide as its words.",
+    "cases": [
+      {"name": "a few words", "words": 100, "count": 0, "room": 500, "width": 151},
+      {"name": "half a point is rounded up", "words": 100.5, "count": 0, "room": 500, "width": 152},
+      {"name": "with a number", "words": 100, "count": 28, "room": 500, "width": 178},
+      {"name": "as many as fit", "words": 329, "count": 0, "room": 500, "width": 380},
+      {"name": "more than fits", "words": 336, "count": 0, "room": 500, "width": 380},
+      {"name": "little room", "words": 900, "count": 28, "room": 200, "width": 200},
+      {"name": "the least room", "words": 900, "count": 0, "room": 150, "width": 150},
+      {"name": "no room", "words": 900, "count": 0, "room": 149, "width": null}
+    ]
+  },
+  "pad_card": {
+    "why": "The pad layout's open chat in its list, placed as the mac layout's. under: its top where it doesn't fit beside the name. free: what stays free under it. keyboard: how much of the list's height it covers.",
+    "cases": [
+      {"name": "beside the name", "width": 800, "height": 1100, "keyboard": 0, "side": 16, "button": [750, 20], "title": 200, "under": 66, "free": 16, "tall": 600, "box": [364, 20, 386, 600, 26, 33]},
+      {"name": "as far as it fits beside the name", "width": 800, "height": 1100, "keyboard": 0, "side": 16, "button": [750, 20], "title": 348, "under": 66, "free": 16, "tall": 600, "box": [364, 20, 386, 600, 26, 33]},
+      {"name": "a longer name: under it", "width": 800, "height": 1100, "keyboard": 0, "side": 16, "button": [750, 20], "title": 349, "under": 66, "free": 16, "tall": 600, "box": [398, 66, 386, 600, 26, 33]},
+      {"name": "a narrow list: as wide as its rows", "width": 380, "height": 1100, "keyboard": 0, "side": 16, "button": [330, 20], "title": 200, "under": 66, "free": 16, "tall": 600, "box": [16, 66, 348, 600, 26, 33]},
+      {"name": "a low window", "width": 800, "height": 500, "keyboard": 0, "side": 16, "button": [750, 20], "title": 200, "under": 66, "free": 16, "tall": 600, "box": [364, 20, 386, 464, 26, 33]},
+      {"name": "over the keyboard", "width": 800, "height": 800, "keyboard": 400, "side": 16, "button": [750, 20], "title": 200, "under": 66, "free": 16, "tall": 600, "box": [364, 20, 386, 368, 26, 33]},
+      {"name": "a keyboard lower than what stays free", "width": 800, "height": 800, "keyboard": 50, "side": 16, "button": [750, 20], "title": 200, "under": 66, "free": 90, "tall": 2000, "box": [364, 20, 386, 690, 26, 33]},
+      {"name": "room kept for an add bar", "width": 440, "height": 900, "keyboard": 0, "side": 16, "button": [390, 20], "title": 200, "under": 66, "free": 90, "tall": 2000, "box": [38, 66, 386, 744, 26, 33]},
+      {"name": "nobody has written", "width": 800, "height": 1100, "keyboard": 0, "side": 16, "button": [750, 20], "title": 200, "under": 66, "free": 16, "tall": 190, "box": [364, 20, 386, 190, 26, 33]},
+      {"name": "no room at all", "width": 800, "height": 300, "keyboard": 290, "side": 16, "button": [750, 20], "title": 200, "under": 66, "free": 16, "tall": 600, "box": [364, 20, 386, 0, 26, 33]}
     ]
   },
   "phone_card": {

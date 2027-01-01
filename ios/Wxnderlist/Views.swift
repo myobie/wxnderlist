@@ -535,6 +535,8 @@ struct HomeView: View {
                                         .padding(.trailing, writing ? 0 : PadPanes.cardMargin.side)
                                         .padding(.bottom, writing ? 0 : PadPanes.cardMargin.side)
                                         .ignoresSafeArea(.container, edges: .bottom)
+                                        // Written in the chat, the to-do stays where it is.
+                                        .modifier(IgnoresKeyboardOver(on: !writing, over: session.path.contains(where: \.isChat), takes: writing))
                                         .frame(width: writing ? wide : usual)
                                         .offset(x: writing ? -(window.size.width - wide) / 2 : 0)
                                         // The list keeps its width; the card goes over it.
