@@ -43,6 +43,7 @@ enum Automation {
 
     static func signInIfRequested(_ app: AppState) async {
         #if DEBUG
+        AnimationsLeft.watch()
         guard app.session == nil, let email = env["WX_SIGN_IN_EMAIL"] else { return }
         await signIn(app, email: email, name: env["WX_SIGN_IN_NAME"])
         #endif
