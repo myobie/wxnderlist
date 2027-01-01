@@ -40,17 +40,18 @@ final class DetailWindowController: NSWindowController, NSWindowDelegate {
     }
 }
 
-/// A list's chat as a window of its own (a double-click on its people, or its menu). Its own model
-/// keeps the chat open, so the window draws it from the store like the pane does, and closes if the
-/// list, or its chat, goes away.
+/// A list's chat as a window of its own: pulled out by its header, a double-click on the list's people, or the list's menu.
+/// Its own model keeps the chat open, so the window draws it from the store as the list does (FloatingChatView, as large as
+/// the window), and closes if the list, or its chat, goes away.
 final class ChatWindowController: NSWindowController, NSWindowDelegate {
     let model: AppModel
     let listID: String
-    let detail: TaskDetailViewController
+    let floating: FloatingChatView
+    var chat: ListChatView { floating.chat }
     /// A to-do in a message opens where the lists are.
     var openTask: ((TaskRecord) -> Void)? {
-        get { detail.chat.openTask }
-        set { detail.chat.openTask = newValue }
+        get { chat.openTask }
+        set { chat.openTask = newValue }
     }
 
     init(model: AppModel, listID: String) {
@@ -58,37 +59,137 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
         self.listID = listID
         model.selection = .list(listID)
         model.chatOpen = true
-        detail = TaskDetailViewController(model: model)
-        detail.fillsWindow = true
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 640),
-                              styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        // The list's name is the chat's heading: only the Window menu names the window by it.
+        floating = FloatingChatView(model: model, fillsWindow: true)
+        let size = FloatingChat.windowSize
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        // The chat's header has the list's name: only the Window menu names the window by it.
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        // (Empty: it makes the title bar as high as the chat's header, as in the lists' window.)
+        window.toolbar = NSToolbar(identifier: "Chat")
+        window.toolbarStyle = .unified
         super.init(window: window)
-        detail.chat.isLookedAt = { [weak self] in self?.isLookedAt == true }
-        window.contentViewController = detail
-        window.setContentSize(NSSize(width: 420, height: 640))
-        window.contentMinSize = NSSize(width: 320, height: 320)
+        chat.isLookedAt = { [weak self] in self?.isLookedAt == true }
+        floating.frame = NSRect(origin: .zero, size: size)
+        window.contentView = floating
+        window.setContentSize(size)
+        window.minSize = NSSize(width: FloatingChat.leastWindow, height: FloatingChat.leastWindow)
         // You can write at once.
-        window.initialFirstResponder = detail.chat.field
-        window.center()
+        window.initialFirstResponder = chat.field
+        floating.onLights = { [weak self] in self?.drawLights($0) }
         window.delegate = self
-        NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .storeDidChange, object: model)
+        for name in [Notification.Name.storeDidChange, .taskSelectionDidChange] { NotificationCenter.default.addObserver(self, selector: #selector(changed), name: name, object: model) }
+        model.setChatWindow(self, for: listID)
         changed()
+        placeLights()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// It shows, at least in part (what's behind other windows or in the Dock isn't read).
-    var isLookedAt: Bool { NSApp.isActive && window?.isVisible == true && window?.occlusionState.contains(.visible) == true }
-
-    func windowDidChangeOcclusionState(_ notification: Notification) { detail.chat.redraw() }
+    /// It shows, at least in part (not behind other windows, nor in the Dock). (The checks answer for it: they open no window.)
+    var isSeen: Bool { seen() }
+    lazy var seen: () -> Bool = { [weak self] in self?.window.map { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) } == true }
+    /// What comes in is read.
+    var isLookedAt: Bool { NSApp.isActive && isSeen }
 
     @objc func changed() {
         guard model.openChat == listID, let list = model.list(listID) else { return close() }
         if window?.title != list.displayName { window?.title = list.displayName }
-        // The chat fills the window (no card): the window is the card's colour.
-        window?.backgroundColor = model.palette.bgRaised
+        // The chat fills the window: the window is its colour.
+        window?.backgroundColor = model.palette.floating.bgRaised
+        var shown = FloatingChatView.Shown(listID: listID, faces: model.chatFaces(listID))
+        shown.open = true
+        shown.bare = (try? model.store.messages(inList: listID).isEmpty) == true
+        floating.draw(shown, animated: false)
+    }
+
+    // MARK: Where it is
+
+    /// Where you left it, or beside the lists.
+    func place(beside lists: NSWindow?) {
+        let screens = ([lists?.screen].compactMap { $0 } + NSScreen.screens).map(\.visibleFrame)
+        let others = model.openChatWindows.filter { $0 !== self && $0.window?.isVisible == true }.compactMap { $0.window?.frame }
+        window?.setFrame(FloatingChat.window(kept: model.chatWindowFrame, lists: lists?.frame, screens: screens, taken: others), display: false)
+    }
+
+    /// In the place of a card that was pulled out, which goes on here: as far scrolled, with the caret where it was.
+    func take(_ card: FloatingChatView, card frame: NSRect) {
+        window?.animationBehavior = .none
+        window?.setFrame(FloatingChat.window(pulled: frame), display: false)
+        floating.arrive(from: card)
+        window?.displayIfNeeded()
+    }
+
+    private var follows: Any?, held: (pointer: NSPoint, frame: NSRect)?
+
+    /// The same drag goes on with the window. (Its events still go to the window it began in.)
+    func follow(from pointer: NSPoint) {
+        guard let window else { return }
+        held = (pointer, window.frame)
+        follows = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.follow(event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation, ends: event.type == .leftMouseUp)
+            }
+            return event
+        }
+    }
+
+    func follow(_ pointer: NSPoint, ends: Bool) {
+        guard let held, let window else { return }
+        let screen = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }?.visibleFrame
+        window.setFrameOrigin(FloatingChat.window(held.frame, movedBy: pointer.x - held.pointer.x, pointer.y - held.pointer.y, screen: screen).origin)
+        if ends { letGo() }
+    }
+
+    private func letGo() {
+        held = nil
+        follows.map(NSEvent.removeMonitor)
+        follows = nil
+        window?.animationBehavior = .default
+        keep()
+    }
+
+    private func keep() {
+        guard held == nil, let window, window.isVisible, !window.isMiniaturized, !window.styleMask.contains(.fullScreen) else { return }
+        model.chatWindowFrame = window.frame
+    }
+
+    /// To the front, out of the Dock too.
+    func comeForward() { forward() }
+    lazy var forward: () -> Void = { [weak self] in
+        if self?.window?.isMiniaturized == true { self?.window?.deminiaturize(nil) }
+        self?.showWindow(nil)
+    }
+
+    // MARK: The window's own buttons
+
+    private var lights: [NSButton] { [.closeButton, .miniaturizeButton, .zoomButton].compactMap { window?.standardWindowButton($0) } }
+    private func drawLights(_ much: Double) { for b in lights where b.alphaValue != much { b.alphaValue = much } }
+
+    /// The faces begin after them, and are as high as they are. (In full screen there are none.)
+    private func placeLights() {
+        guard let window, let last = lights.last, !window.styleMask.contains(.fullScreen) else { return floating.lights = .zero }
+        let at = floating.convert(last.bounds, from: last)
+        floating.lights = NSSize(width: max(0, at.maxX + FloatingChat.afterLights - FloatingChat.mac.inside), height: at.midY - FloatingChat.mac.header / 2)
+    }
+
+    // MARK: NSWindowDelegate
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        chat.redraw()
+        NotificationCenter.default.post(name: AppModel.chatWindowsDidChange, object: nil)
+    }
+    func windowDidMiniaturize(_ notification: Notification) { NotificationCenter.default.post(name: AppModel.chatWindowsDidChange, object: nil) }
+    func windowDidDeminiaturize(_ notification: Notification) { NotificationCenter.default.post(name: AppModel.chatWindowsDidChange, object: nil) }
+    func windowDidMove(_ notification: Notification) { keep() }
+    func windowDidResize(_ notification: Notification) { placeLights() }
+    func windowDidEndLiveResize(_ notification: Notification) { keep() }
+    func windowDidEnterFullScreen(_ notification: Notification) { placeLights() }
+    func windowDidExitFullScreen(_ notification: Notification) { placeLights() }
+    func windowWillClose(_ notification: Notification) {
+        letGo()
+        model.setChatWindow(nil, for: listID)
     }
 }

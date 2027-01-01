@@ -40,6 +40,15 @@ final class FloatingChatView: NSView {
     /// message again in every frame.)
     let stage = Flipped(), uncovered = CALayer()
     let more = CardButton(), close = CardButton()
+    /// The header: dragged, it pulls the chat out into a window of its own, or moves that.
+    let grip = Grip()
+    /// Over all of the card, for the system alone: part of the card can lie in the window's title bar, where a drag moves the
+    /// window.
+    let still = Still()
+    /// In a window of its own: the list's name, and how far the window's buttons move the faces to the right and down.
+    let name = NSTextField(labelWithString: "")
+    let fillsWindow: Bool
+    var lights = NSSize.zero { didSet { if lights != oldValue { apply() } } }
     /// Under the box: dragged, the chat gets taller or smaller.
     let handle = Handle()
     let count = Count(), newCount = Count()
@@ -54,7 +63,13 @@ final class FloatingChatView: NSView {
     var onDoubleClick: (() -> Void)?
     /// The pointer came to a new message, or left it.
     var onPoint: ((Bool) -> Void)?
+    /// Pulled out by its header: the card on the screen, and the pointer.
+    var onPullOut: ((NSRect, NSPoint) -> Void)?
 
+    /// How far the card is from its place, held by its header or springing back; and how far it has become a window (0 to 1).
+    private(set) var pulledX = FloatingChat.Spring(0, FloatingChat.macPaces.opens), pulledY = FloatingChat.Spring(0, FloatingChat.macPaces.opens)
+    private(set) var out = FloatingChat.Spring(0, FloatingChat.macPaces.opens)
+    private var isHeld = false, leaves = false
     private(set) var open = FloatingChat.Spring(0, FloatingChat.macPaces.opens), preview = FloatingChat.Spring(0, FloatingChat.macPaces.preview)
     /// How wide the new message is, and how tall the chat.
     private var wide = FloatingChat.Spring(0, FloatingChat.macPaces.preview), tall = FloatingChat.Spring(0, FloatingChat.macPaces.opens)
@@ -64,10 +79,13 @@ final class FloatingChatView: NSView {
     private var last: CFTimeInterval = 0
     private let s = FloatingChat.mac
 
-    init(model: AppModel) {
+    /// `fillsWindow`: all of a window of its own, always open.
+    init(model: AppModel, fillsWindow: Bool = false) {
         self.model = model
-        chat = ListChatView(model: model, floats: true)
+        self.fillsWindow = fillsWindow
+        chat = ListChatView(model: model)
         super.init(frame: .zero)
+        if fillsWindow { open.jump(to: 1); out.jump(to: 1) }
         wantsLayer = true
         for v in [ground, stage, shape] {
             v.wantsLayer = true
@@ -80,7 +98,9 @@ final class FloatingChatView: NSView {
         icon.image = NSImage.icon("bubble.left", side: s.icon)
         chat.isHidden = true
         chat.wantsLayer = true
-        chat.onClose = { [weak self] in self?.closeChat() }
+        // (A window stays: there, Esc only leaves the box.)
+        chat.onClose = { [weak self] in if let self { self.fillsWindow ? _ = window?.makeFirstResponder(nil) : closeChat() } }
+        chat.controls = { [weak self] in self.map { [$0.more, $0.close].filter { !$0.isHidden && $0.alphaValue == 1 }.map(\.frame) } ?? [] }
         chat.onResize = { [weak self] in self?.measure() }
         words.lineBreakMode = .byTruncatingTail
         words.maximumNumberOfLines = 1
@@ -97,8 +117,12 @@ final class FloatingChatView: NSView {
         wordsRoom.wantsLayer = true
         wordsRoom.layer?.masksToBounds = true
         wordsRoom.addSubview(words)
-        for v in [icon, count, wordsRoom, newCount, others, more, close] as [NSView] { shape.addSubview(v) }
-        for v in [shade, ground, stage, shape, handle, button, chat.mentionList] as [NSView] { addSubview(v) }
+        name.lineBreakMode = .byTruncatingTail
+        name.maximumNumberOfLines = 1
+        name.isHidden = !fillsWindow
+        for v in [icon, count, wordsRoom, newCount, others, name, more, close] as [NSView] { shape.addSubview(v) }
+        for v in [shade, ground, stage, grip, shape, handle, button, chat.mentionList, still] as [NSView] { addSubview(v) }
+        still.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         NSLayoutConstraint.activate([
             chat.mentionList.leadingAnchor.constraint(equalTo: chat.well.leadingAnchor),
             chat.mentionList.trailingAnchor.constraint(lessThanOrEqualTo: chat.well.trailingAnchor),
@@ -106,6 +130,11 @@ final class FloatingChatView: NSView {
         button.onClick = { [weak self] in self?.openChat() }
         button.onDoubleClick = { [weak self] in self?.onDoubleClick?() }
         button.onPoint = { [weak self] in self?.onPoint?($0); if $0 { self?.prepare() } }
+        grip.movesWindow = fillsWindow
+        grip.onScroll = { [weak self] in self?.chat.scroll.scrollWheel(with: $0) }
+        grip.from = { [weak self] in self.map { ($0.pulledX.value, $0.pulledY.value) } ?? (0, 0) }
+        grip.onPull = { [weak self] in self?.pull(x: $0, y: $1, caught: $2, pointer: $3) }
+        grip.onLetGo = { [weak self] in self?.letGo() }
         handle.height = { [weak self] in Double(self?.shape.frame.height ?? 0) }
         handle.onDrag = { [weak self] in self?.setHeight($0) }
         handle.onReset = { [weak self] in self?.model.chatHeight = nil }
@@ -117,7 +146,7 @@ final class FloatingChatView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     private var observer: Any?
-    isolated deinit { watch(false); link?.invalidate(); observer.map(NotificationCenter.default.removeObserver) }
+    isolated deinit { stopped?.isMovable = true; watch(false); link?.invalidate(); observer.map(NotificationCenter.default.removeObserver) }
 
     nonisolated override var isFlipped: Bool { true }
 
@@ -127,6 +156,7 @@ final class FloatingChatView: NSView {
         let sameList = now?.listID == shown?.listID
         shown = now
         isHidden = now == nil
+        defer { holdWindow() }
         guard let now else {
             button.isHidden = true
             chat.isHidden = true
@@ -138,6 +168,7 @@ final class FloatingChatView: NSView {
         drawFaces(now)
         drawEnds(now)
         let wasOpen = open.target == 1
+        if !now.open { letGo(to: 0) }
         open.target = now.open ? 1 : 0
         open.pace = now.open ? FloatingChat.macPaces.opens : FloatingChat.macPaces.closes
         if now.open {
@@ -156,8 +187,8 @@ final class FloatingChatView: NSView {
         button.label = now.faces.isEmpty ? "" : String(localized: "Chat with \(now.faces.map(\.name).formatted(.list(type: .and)))")
         let here = now.faces.filter { $0.idle != nil }.map { $0.idle == true ? String(localized: "\($0.name) is here (idle)") : String(localized: "\($0.name) is here") }
         button.said = ((now.unread > 0 ? [String(localized: "\(now.unread) unread")] : []) + (width.flatMap { _ in now.glance?.words }.map { [$0] } ?? []) + here).joined(separator: ", ")
-        watch(now.open)
-        go(animated: animated && sameList, fades: sameList && wasOpen != now.open)
+        watch(now.open && !fillsWindow)
+        go(animated: animated && sameList && !leaves, fades: sameList && wasOpen != now.open)
         if wasOpen != now.open { drawPointer() }
     }
 
@@ -209,6 +240,10 @@ final class FloatingChatView: NSView {
         icon.contentTintColor = palette.fgSecondary
         count.draw(FloatingChat.count(now.unread), palette: palette)
         for b in [more, close] { b.draw(palette.floating) }
+        guard fillsWindow else { return }
+        let words = model.list(now.listID)?.displayName ?? ""
+        name.attributedStringValue = NSAttributedString(string: words, attributes: DetailLayout.attributes(palette.font(14, .semibold), line: 20, color: palette.floating.fgPrimary, wraps: false))
+        name.toolTip = words
     }
 
     /// How wide the button is.
@@ -223,7 +258,7 @@ final class FloatingChatView: NSView {
 
     // MARK: Opening and closing
 
-    private func openChat() { model.chatOpen = true }
+    private func openChat() { model.openItsChat() }
 
     /// The pointer is on the button: the chat's messages are made now, unseen, so it opens at once.
     func prepare() {
@@ -296,6 +331,53 @@ final class FloatingChatView: NSView {
         return super.hitTest(point) ?? shape
     }
 
+    // MARK: Pulled out
+
+    /// The header is this far from its place, with the pointer. (`pointer`: on the screen.)
+    func pull(x: Double, y: Double, caught: Bool, pointer: NSPoint) {
+        guard shown?.open == true, !fillsWindow, !leaves else { return }
+        let to = FloatingChat.pull(x: x, y: y, caught: caught || isHeld)
+        // (Only where it can be a window.)
+        guard to != .still, onPullOut != nil else { return }
+        isHeld = true
+        pulledX.jump(to: x)
+        pulledY.jump(to: y)
+        chat.mentionList.hide()
+        apply()
+        guard to == .out, let window else { return }
+        isHeld = false
+        leaves = true
+        onPullOut?(window.convertToScreen(convert(shape.frame, to: nil)), pointer)
+        // (It closes at once: its window is there.)
+        leaves = false
+        if shown?.open == true { letGo() }
+    }
+
+    func letGo() {
+        letGo(to: 0)
+        go(animated: true, fades: false)
+    }
+
+    private func letGo(to end: Double) {
+        isHeld = false
+        (pulledX.target, pulledY.target) = (end, end)
+    }
+
+    /// A card that was just pulled out: × goes, and ⋯, the window's buttons and the name come. `card`: what it was.
+    func arrive(from card: FloatingChatView) {
+        out.jump(to: 0)
+        out.target = 1
+        layoutSubtreeIfNeeded()
+        apply()
+        chat.take(card.chat.place)
+    }
+
+    /// The window's buttons, as much as they're there.
+    var onLights: ((Double) -> Void)?
+
+    /// After `arrive`, once the window shows.
+    func settleIn() { go(animated: true, fades: false) }
+
     // MARK: Moving
 
     private func go(animated: Bool, fades: Bool) {
@@ -311,7 +393,7 @@ final class FloatingChatView: NSView {
         link?.add(to: .main, forMode: .common)
     }
 
-    private var rests: Bool { open.rests && preview.rests && wide.rests && tall.rests }
+    private var rests: Bool { open.rests && preview.rests && wide.rests && tall.rests && pulledX.rests && pulledY.rests && out.rests }
 
     /// `seconds` later. (The checks step it themselves.)
     func move(_ seconds: Double) {
@@ -319,6 +401,9 @@ final class FloatingChatView: NSView {
         preview.move(seconds)
         wide.move(seconds)
         tall.move(seconds)
+        pulledX.move(seconds)
+        pulledY.move(seconds)
+        out.move(seconds)
         apply()
         if rests { settle() }
     }
@@ -326,7 +411,7 @@ final class FloatingChatView: NSView {
     private func settle() {
         link?.invalidate()
         link = nil
-        for spring in [\FloatingChatView.open, \.preview, \.wide, \.tall] as [ReferenceWritableKeyPath<FloatingChatView, FloatingChat.Spring>] {
+        for spring in [\FloatingChatView.open, \.preview, \.wide, \.tall, \.pulledX, \.pulledY, \.out] as [ReferenceWritableKeyPath<FloatingChatView, FloatingChat.Spring>] {
             self[keyPath: spring].settle()
         }
         if open.value == 0 {
@@ -339,6 +424,7 @@ final class FloatingChatView: NSView {
         }
         apply()
         drawPointer()
+        holdWindow()
     }
 
     private final class Ticks: NSObject {
@@ -373,7 +459,9 @@ final class FloatingChatView: NSView {
     }
 
     private func card(_ tall: Double) -> FloatingChat.Box {
-        FloatingChat.macCard(width: bounds.width, height: bounds.height, side: place.side, button: (place.right, place.top), title: place.title, tall: tall)
+        // (A window has its own corners.)
+        if fillsWindow { return .init(x: 0, y: 0, width: bounds.width, height: bounds.height, top: 0, bottom: 0) }
+        return FloatingChat.macCard(width: bounds.width, height: bounds.height, side: place.side, button: (place.right, place.top), title: place.title, tall: tall)
     }
 
     /// The chat is laid out as wide as it will be from the start.
@@ -384,7 +472,7 @@ final class FloatingChatView: NSView {
 
     /// How tall the chat wants to be now.
     private func measure(atOnce: Bool = false) {
-        guard shown?.open == true, !chat.isHidden, chat.frame.width > 0 else { return }
+        guard !fillsWindow, shown?.open == true, !chat.isHidden, chat.frame.width > 0 else { return }
         let wanted = FloatingChat.macTall(content: Double(chat.wantedHeight.rounded(.up)), bare: shown?.bare == true, set: model.chatHeight)
         guard wanted != tall.target || tall.value == 0 || atOnce else { return }
         // (From where it is: it can be less tall than it would be with more room.)
@@ -406,7 +494,10 @@ final class FloatingChatView: NSView {
         var from = FloatingChat.Box(x: place.right - small, y: place.top, width: small, height: s.button, top: s.button / 2, bottom: s.button / 2)
         if alone, let share = place.share { from = .init(x: share.minX, y: share.minY, width: share.width, height: share.height, top: share.height / 2, bottom: share.height / 2) }
         let said = FloatingChat.Box(x: place.right - wide.value, y: place.top, width: wide.value, height: s.preview, top: s.preview / 2, bottom: s.preview / 2)
-        let card = card(tall.value), box = FloatingChat.shape(button: from, preview: said, card: card, open: o, preview: v)
+        var card = card(tall.value)
+        card.x += pulledX.value
+        card.y += pulledY.value
+        let box = FloatingChat.shape(button: from, preview: said, card: card, open: o, preview: v)
         // (On whole pixels: between them, AppKit draws everything in it again each time it moves.)
         let scale = window?.backingScaleFactor ?? 2
         func whole(_ v: Double) -> Double { (v * scale).rounded() / scale }
@@ -423,7 +514,7 @@ final class FloatingChatView: NSView {
         self.ground.layer?.cornerRadius = box.top
         self.ground.layer?.backgroundColor = ground.cgColor
         shade.frame = bounds
-        shade.draw(rect, radius: box.top, color: shadow, lift: parts.lift, strength: strength)
+        shade.draw(rect, radius: box.top, color: shadow, lift: fillsWindow ? 0 : parts.lift, strength: strength)
         button.frame = rect
         // (Not on the way back to it.)
         button.hasHand = !shown.open && o == 0
@@ -436,29 +527,47 @@ final class FloatingChatView: NSView {
         uncovered.cornerRadius = box.top
         stage.layer?.sublayerTransform = CATransform3DMakeTranslation(0, parts.chatY, 0)
         chat.alphaValue = parts.chat
-        for (i, b) in [close, more].enumerated() {
-            b.frame = Self.controls(box.width)[i]
-            b.alphaValue = parts.controls
-            b.isHidden = parts.controls == 0
-            b.hasHand = shown.open
+        let controls = Self.controls(box.width), gone = out.value
+        let aside = lights.width * gone, down = lights.height * gone
+        close.frame = controls[0]
+        close.alphaValue = parts.controls * max(0, 1 - gone)
+        // (⋯ takes the place of the ×.)
+        more.frame = controls[1].offsetBy(dx: whole((controls[0].minX - controls[1].minX) * gone), dy: whole(down))
+        more.alphaValue = parts.controls
+        for b in [close, more] {
+            b.isHidden = b.alphaValue == 0
+            b.hasHand = shown.open && !b.isHidden
         }
+        onLights?(FloatingChat.step(0.4, 1, gone))
+        grip.frame = NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(s.header, rect.height))
+        grip.isHidden = !shown.open
+        still.frame = rect
+        still.isHidden = !shown.open
 
         // The gap under the box, and a little outside the card. (An empty chat is as tall as what it says.)
         handle.frame = NSRect(x: rect.minX, y: rect.maxY - s.inside, width: rect.width, height: s.inside + Handle.outside)
-        handle.isHidden = !shown.open || shown.bare || parts.controls == 0
+        handle.isHidden = fillsWindow || !shown.open || shown.bare || parts.controls == 0
 
         let writer = self.said?.userID, order = shown.faces.prefix(FloatingChat.mostFaces).map(\.userID)
         for (id, face) in faces {
             let i = order.firstIndex(of: id)
-            let at = FloatingChat.face(i ?? 0, writes: id == writer, extra: i == nil, open: o, preview: v, s)
+            var at = FloatingChat.face(i ?? 0, writes: id == writer, extra: i == nil, open: o, preview: v, s)
+            at.x += aside
+            at.y += down
             face.place(at)
         }
         // Each is cut by the next one over it. (The writer, if it isn't one of them, is over them all.)
         let stacked = (order + [writer].compactMap { id in order.contains(where: { $0 == id }) ? nil : id }).compactMap { faces[$0] }
         for (i, face) in stacked.enumerated() { face.cut(by: stacked[(i + 1)...].first { $0.alphaValue > 0 }) }
         let end = FloatingChat.face(max(0, order.count - 1), writes: false, open: o, preview: v, s)
-        others.frame = NSRect(x: end.x + end.size + 1, y: end.y + (end.size - others.frame.height) / 2, width: others.frame.width, height: others.frame.height)
+        others.frame = NSRect(x: end.x + aside + end.size + 1, y: end.y + down + (end.size - others.frame.height) / 2, width: others.frame.width, height: others.frame.height)
         others.alphaValue = 1 - FloatingChat.step(0.1, 0.75, v)
+        if fillsWindow {
+            let after = order.isEmpty ? aside + s.inside : (others.stringValue.isEmpty ? end.x + aside + end.size : others.frame.maxX) + 12, high = name.intrinsicContentSize.height
+            name.frame = NSRect(x: after, y: ((s.header - high) / 2 + down).rounded(), width: max(0, more.frame.minX - 12 - after), height: high)
+            name.alphaValue = FloatingChat.step(0.5, 1, gone)
+            if !out.rests { chat.placeBehind() }
+        }
 
         icon.frame = NSRect(x: box.width - s.afterIcon - s.icon, y: (s.button - s.icon) / 2, width: s.icon, height: s.icon)
         icon.alphaValue = count.isHidden && !alone ? parts.icon : 0
@@ -472,6 +581,32 @@ final class FloatingChatView: NSView {
         newCount.frame = NSRect(x: box.width - 4 - newCount.wanted, y: (s.preview - s.previewCount) / 2, width: newCount.wanted, height: s.previewCount)
         newCount.alphaValue = parts.words
         placeMentions(card)
+    }
+
+    // MARK: The window under it
+
+    /// The window that doesn't move now. (The system takes a drag in a title bar before the app hears of the click, so this is
+    /// decided before: while the pointer is on the open card.)
+    private weak var stopped: NSWindow?
+    /// Where the pointer is in the window, for the checks to say.
+    lazy var pointer: () -> NSPoint? = { [weak self] in self?.window?.mouseLocationOutsideOfEventStream }
+
+    private func holdWindow() {
+        let on = !fillsWindow && shown?.open == true && !isHiddenOrHasHiddenAncestor && (isHeld || pointer().map { shape.frame.contains(convert($0, from: nil)) } == true)
+        let wanted = on ? window : nil
+        guard wanted !== stopped else { return }
+        stopped?.isMovable = true
+        wanted?.isMovable = false
+        stopped = wanted
+    }
+
+    override func mouseEntered(with event: NSEvent) { holdWindow() }
+    override func mouseExited(with event: NSEvent) { holdWindow() }
+    override func viewDidHide() { super.viewDidHide(); holdWindow() }
+    override func viewDidUnhide() { super.viewDidUnhide(); holdWindow() }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow !== stopped { stopped?.isMovable = true; stopped = nil }
     }
 
     // MARK: The pointer
@@ -518,6 +653,7 @@ final class FloatingChatView: NSView {
 extension FloatingChatView {
     /// What's in it is placed from the top left. A click on nothing in it stays here.
     final class Flipped: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
         nonisolated override var isFlipped: Bool { true }
         override func mouseDown(with event: NSEvent) {}
     }
@@ -543,6 +679,7 @@ extension FloatingChatView {
     /// The card's bottom edge, under the chat's box: dragged, the chat is as tall as you want it. The cursor says so. A
     /// double-click: as tall as its messages again.
     final class Handle: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
         static let outside = 4.0
         /// How tall the card is now.
         var height: () -> Double = { 0 }
@@ -586,11 +723,63 @@ extension FloatingChatView {
         override func accessibilityPerformDecrement() -> Bool { onDrag?(height() - 40); return true }
     }
 
+    /// The open chat's header, under what's on it: nothing of the messages there is clicked.
+    final class Grip: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
+        var movesWindow = false
+        /// How far the card is from its place now.
+        var from: () -> (x: Double, y: Double) = { (0, 0) }
+        /// It's this far with the pointer, caught on its way or not; where the pointer is on the screen.
+        var onPull: ((Double, Double, Bool, NSPoint) -> Void)?
+        var onLetGo: (() -> Void)?, onScroll: ((NSEvent) -> Void)?
+        private var start: (pointer: NSPoint, x: Double, y: Double)?
+
+        nonisolated override var isFlipped: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+        override func scrollWheel(with event: NSEvent) { onScroll?(event) }
+
+        override func mouseDown(with event: NSEvent) {
+            guard movesWindow else {
+                let at = from()
+                start = (event.locationInWindow, at.x, at.y)
+                if at != (0, 0) { mouseDragged(with: event) }
+                return
+            }
+            // As a title bar: a drag moves it, a double-click does what System Settings says.
+            guard event.clickCount == 2 else { window?.performDrag(with: event); return }
+            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+            case "None"?: break
+            case "Minimize"?: window?.performMiniaturize(nil)
+            default: window?.performZoom(nil)
+            }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start, let window else { return }
+            // (A window's y goes up.)
+            let at = event.locationInWindow
+            onPull?(start.x + at.x - start.pointer.x, start.y + start.pointer.y - at.y, start.x != 0 || start.y != 0, window.convertPoint(toScreen: at))
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            if start != nil { onLetGo?() }
+            start = nil
+        }
+    }
+
     /// Where ⋯ and × are in a card this wide.
     static func controls(_ width: CGFloat) -> [NSRect] { (0..<2).map { NSRect(x: width - 10 - 28 - CGFloat($0) * (28 + 8), y: 10, width: 28, height: 28) } }
 
+    /// A click goes through it, and no drag on what's under it moves the window.
+    final class Still: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
     /// What isn't on something in it is for what's under it.
     final class Through: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
         nonisolated override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point).flatMap { $0 === self ? nil : $0 } }
         override func mouseDown(with event: NSEvent) {}

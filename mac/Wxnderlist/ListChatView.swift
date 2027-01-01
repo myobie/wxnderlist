@@ -3,17 +3,12 @@ import AppKit
 import IOSurface
 import WxCore
 
-/// A list's chat: its messages in bubbles, what the agents are doing, and a box to write in. It floats over its list
-/// (`floats`; FloatingChatView draws the people, ⋯ and × over its top), or fills a window of its own, under the list's
-/// name and people with a + (sharing).
+/// A list's chat: its messages in bubbles, what the agents are doing, and a box to write in. FloatingChatView
+/// has it, over its list or in a window of its own, and draws the people and the buttons over its top.
 /// What it shows is `ChatPane` (WxCore), read from the store each time. Of its own it keeps the
 /// scroll and the box's height; what's being written is the model's (`AppModel.chatWriting`).
 final class ListChatView: NSView, NSTextFieldDelegate {
     let model: AppModel
-    let floats: Bool
-    let titleLabel = NSTextField(labelWithString: "")
-    let people = PeopleStack(AvatarStack(size: 24, overlap: 3, gap: 1.4, initialsScale: 0.36))
-    let addButton = GlassButton()
     let scroll = NSScrollView()
     /// The messages, then a line per agent that's asked something.
     let content = FlippedStackView()
@@ -42,17 +37,18 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     private var askedAgents = Date.distantPast
     private var observers: [NSObjectProtocol] = []
 
-    static let headerHeight: CGFloat = 32, headerBelow: CGFloat = 16
-    /// Floating: under the header (and from there to the first message), and over, between and under the box.
+    /// Under the header (and from there to the first message), and over, between and under the box.
     static let floatingTop = CGFloat(FloatingChat.mac.header), firstBelow: CGFloat = 8, lastAbove: CGFloat = 18, boxAbove: CGFloat = 6
-    /// The colours: a floating chat's are a step lighter in dark.
-    private var palette: Palette { floats ? model.palette.floating : model.palette }
-    /// Floating: the messages go under the header and the box, softly.
+    /// The colours: a step lighter in dark than the list's.
+    private var palette: Palette { model.palette.floating }
+    /// The messages go under the header and the box, softly.
     private(set) lazy var edges = ChatEdges(scroll)
-    /// Floating: back to the newest message, filled when one came in meanwhile.
+    /// Back to the newest message, filled when one came in meanwhile.
     let latest = GlassButton()
     private var missed = false
-    /// Floating: what it needs in height may be different now.
+    /// The round buttons over the messages, in its own coordinates from the top left.
+    var controls: () -> [NSRect] = { [] }
+    /// What it needs in height may be different now.
     var onResize: (() -> Void)?
     /// Beside the bubbles: the faces start where the box does, and yours end where it does.
     static let side = DetailLayout.cardPadding
@@ -69,32 +65,17 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     private lazy var fieldTop = field.topAnchor.constraint(equalTo: well.topAnchor)
     private lazy var fieldBottom = field.bottomAnchor.constraint(equalTo: well.bottomAnchor)
 
-    init(model: AppModel, floats: Bool = false) {
+    init(model: AppModel) {
         self.model = model
-        self.floats = floats
         super.init(frame: .zero)
         let L = DetailLayout.self, pad = L.cardPadding
         wantsLayer = true
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
 
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.maximumNumberOfLines = 1
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        addButton.image = NSImage.icon("plus", String(localized: "Add people"), side: 16)
-        addButton.imagePosition = .imageOnly
-        addButton.isCircle = true
-        addButton.toolTip = String(localized: "Add people")
-        addButton.setAccessibilityLabel(String(localized: "Add people"))
-        addButton.target = self
-        addButton.action = #selector(share)
-        people.onClick = { [weak self] in self?.share() }
-
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = ChatBubbles.mac.gap
-        // (Below the last there's room for who and when.)
-        content.edgeInsets = NSEdgeInsets(top: Self.headerBelow, left: Self.side, bottom: 16, right: Self.side)
         scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = content
         scroll.hasVerticalScroller = true
@@ -141,59 +122,31 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             v.translatesAutoresizingMaskIntoConstraints = false
             well.addSubview(v)
         }
-        let ground = floats ? edges : scroll
-        for v in (floats ? [ground, empty, well, latest] : [titleLabel, people, addButton, scroll, empty, well]) as [NSView] {
+        for v in [edges, empty, well, latest] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         content.translatesAutoresizingMaskIntoConstraints = false
         mentionList.onPick = { [weak self] in self?.pickMention($0) }
-        if floats {
-            latest.image = NSImage.icon("arrow.down", String(localized: "Newest message"))
-            latest.imagePosition = .imageOnly
-            latest.isCircle = true
-            latest.border = .clear
-            latest.toolTip = String(localized: "Newest message")
-            latest.setAccessibilityLabel(String(localized: "Newest message"))
-            latest.target = self
-            latest.action = #selector(showLatest)
-            latest.isHidden = true
-            latest.wantsLayer = true
-            NSLayoutConstraint.activate([
-                ground.topAnchor.constraint(equalTo: topAnchor), ground.bottomAnchor.constraint(equalTo: bottomAnchor),
-                ground.leadingAnchor.constraint(equalTo: leadingAnchor), ground.trailingAnchor.constraint(equalTo: trailingAnchor),
-                empty.topAnchor.constraint(equalTo: topAnchor, constant: Self.floatingTop + Self.firstBelow),
-                empty.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad + 8),
-                empty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(pad + 8)),
-                latest.widthAnchor.constraint(equalToConstant: 32), latest.heightAnchor.constraint(equalToConstant: 32),
-                latest.centerXAnchor.constraint(equalTo: centerXAnchor), latest.bottomAnchor.constraint(equalTo: well.topAnchor, constant: -2 * Self.boxAbove),
-            ])
-        } else {
-            addSubview(mentionList)
-            NSLayoutConstraint.activate([
-                mentionList.leadingAnchor.constraint(equalTo: well.leadingAnchor),
-                mentionList.trailingAnchor.constraint(lessThanOrEqualTo: well.trailingAnchor),
-                mentionList.bottomAnchor.constraint(equalTo: well.topAnchor, constant: -6),
-            ])
-        }
-        if !floats { NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad + L.checkInset),
-            titleLabel.centerYAnchor.constraint(equalTo: topAnchor, constant: pad + Self.headerHeight / 2),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: people.leadingAnchor, constant: -12),
-            people.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            people.trailingAnchor.constraint(equalTo: addButton.leadingAnchor, constant: -8),
-            addButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            addButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(pad + L.checkInset)),
-            addButton.widthAnchor.constraint(equalToConstant: 24),
-            addButton.heightAnchor.constraint(equalToConstant: 24),
-            scroll.topAnchor.constraint(equalTo: topAnchor, constant: pad + Self.headerHeight),
-            scroll.bottomAnchor.constraint(equalTo: well.topAnchor, constant: -L.controlsAbove),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            empty.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            empty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(pad + L.checkInset)),
-            empty.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -6),
-        ]) }
+        latest.image = NSImage.icon("arrow.down", String(localized: "Newest message"))
+        latest.imagePosition = .imageOnly
+        latest.isCircle = true
+        latest.border = .clear
+        latest.toolTip = String(localized: "Newest message")
+        latest.setAccessibilityLabel(String(localized: "Newest message"))
+        latest.target = self
+        latest.action = #selector(showLatest)
+        latest.isHidden = true
+        latest.wantsLayer = true
+        NSLayoutConstraint.activate([
+            edges.topAnchor.constraint(equalTo: topAnchor), edges.bottomAnchor.constraint(equalTo: bottomAnchor),
+            edges.leadingAnchor.constraint(equalTo: leadingAnchor), edges.trailingAnchor.constraint(equalTo: trailingAnchor),
+            empty.topAnchor.constraint(equalTo: topAnchor, constant: Self.floatingTop + Self.firstBelow),
+            empty.leadingAnchor.constraint(equalTo: leadingAnchor, constant: pad + 8),
+            empty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(pad + 8)),
+            latest.widthAnchor.constraint(equalToConstant: 32), latest.heightAnchor.constraint(equalToConstant: 32),
+            latest.centerXAnchor.constraint(equalTo: centerXAnchor), latest.bottomAnchor.constraint(equalTo: well.topAnchor, constant: -2 * Self.boxAbove),
+        ])
         NSLayoutConstraint.activate([
             content.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
             content.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
@@ -242,7 +195,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
     /// A list's messages, laid out before its chat opens. Nothing is read or announced yet.
     func prepare(_ listID: String) {
-        guard floats, let pane = (try? model.store.chatPane(list: listID)) ?? nil else { return }
+        guard let pane = (try? model.store.chatPane(list: listID)) ?? nil else { return }
         drawRows(pane, palette: palette, themed: drawnTheme != palette.signature, now: Date())
         layoutSubtreeIfNeeded()
     }
@@ -259,22 +212,12 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         drawn = true
         drawnTheme = palette.signature
         layer?.backgroundColor = palette.bgRaised.cgColor
-        if floats { edges.ground = palette.bgRaised }
-
-        titleLabel.attributedStringValue = NSAttributedString(string: pane.title, attributes: DetailLayout.attributes(
-            palette.font(DetailLayout.titleSize, .bold), line: DetailLayout.titleLine, color: palette.fgPrimary, wraps: false))
-        titleLabel.toolTip = pane.title
-        people.show(Array(pane.others.prefix(3)), model: model)
-        people.isHidden = pane.others.isEmpty
-        people.label = String(localized: "Share \(pane.title)")
-        addButton.glass = palette.fillArea
-        addButton.border = .clear
-        addButton.ink = palette.fgPrimary
+        edges.ground = palette.bgRaised
 
         drawRows(pane, palette: palette, themed: themed, now: now)
         drawEmpty(pane, palette: palette)
         scroll.isHidden = pane.isEmpty
-        if floats { edges.isHidden = pane.isEmpty }
+        edges.isHidden = pane.isEmpty
         drawBox(pane, palette: palette)
 
         if !opening, !atEnd, !sent, let last = pane.messages.last?.id, last > heardThrough ?? "" { missed = true }
@@ -288,7 +231,8 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             scrollToEndNow()
         }
         drawLatest()
-        if floats { edges.redraw(); onResize?() }
+        edges.redraw()
+        onResize?()
         askForLastSeen(pane, now: now)
         announce(pane, opening: opening)
         markRead(pane)
@@ -447,7 +391,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         let at = row.flatMap { row in views.firstIndex { $0 === row.view } }.map { run(of: $0).upperBound }
         // (Scrolling moves other messages under the pointer: only what changed is blurred again.)
         let changed = views.enumerated().filter { i, view in view.showWho(i == at ? row?.message.who(now: now) : nil, palette: palette) }.map(\.element)
-        if floats, !changed.isEmpty { edges.redraw(changed) }
+        if !changed.isEmpty { edges.redraw(changed) }
     }
 
     /// A message's text as a comment's, and who it names in the link colour.
@@ -515,7 +459,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         let was = sizes.first
         sizes = [content.frame.height, scroll.contentView.frame.height]
         scroll(to: showsEnd ? .greatestFiniteMagnitude : scroll.contentView.bounds.minY)
-        if floats, was != sizes.first { onResize?() }
+        if was != sizes.first { onResize?() }
     }
 
     /// Scrolled. (A size that changes moves it too: that's not someone scrolling.)
@@ -525,7 +469,6 @@ final class ListChatView: NSView, NSTextFieldDelegate {
 
     /// The ↓ shows while it's scrolled up.
     private func drawLatest() {
-        guard floats else { return }
         if showsEnd { missed = false }
         let palette = palette
         latest.isHidden = showsEnd || pane?.isEmpty != false
@@ -535,10 +478,9 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     }
 
     /// Behind the box and the round buttons the messages are blurred whole.
-    private func placeBehind() {
-        guard floats else { return }
+    func placeBehind() {
         func at(_ view: NSView) -> NSRect { edges.convert(view.bounds, from: view) }
-        let top = FloatingChatView.controls(edges.bounds.width).map { edges.isFlipped ? $0 : NSRect(x: $0.minX, y: edges.bounds.height - $0.maxY, width: $0.width, height: $0.height) }
+        let top = controls().map { edges.isFlipped ? $0 : NSRect(x: $0.minX, y: edges.bounds.height - $0.maxY, width: $0.width, height: $0.height) }
         edges.behind = top.map { ($0.insetBy(dx: 0.5, dy: 0.5), 14) } + [(at(well).insetBy(dx: well.inset, dy: well.inset), well.radius)] + (latest.isHidden ? [] : [(at(latest).insetBy(dx: 0.5, dy: 0.5), 16)])
     }
 
@@ -552,7 +494,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// Floating: how tall it is with everything in it, as wide as it is now.
+    /// How tall it is with everything in it, as wide as it is now.
     var wantedHeight: CGFloat {
         layoutSubtreeIfNeeded()
         fitBox()
@@ -567,7 +509,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     private func openAt(_ unread: String?) {
         layoutSubtreeIfNeeded()
         guard let unread, let view = rows[unread]?.view else { return scrollToEndNow() }
-        scroll(to: view.convert(view.bounds, to: content).minY - (floats ? Self.floatingTop + Self.firstBelow : Self.headerBelow))
+        scroll(to: view.convert(view.bounds, to: content).minY - (Self.floatingTop + Self.firstBelow))
     }
 
     private func scrollToEndNow() {
@@ -621,7 +563,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     // MARK: Writing
 
     private func drawBox(_ pane: ChatPane, palette: Palette) {
-        well.fill = floats ? palette.surface(\.fillOver) : palette.fillArea
+        well.fill = palette.surface(\.fillOver)
         field.draw(palette)
         field.names = pane.names
         let line = NSMutableParagraphStyle()
@@ -630,7 +572,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         field.isEnabled = pane.canWrite
         let words = pane.canWrite ? String(localized: "Message \(pane.title)…") : String(localized: "You can only view this list")
         field.placeholderAttributedString = NSAttributedString(string: words, attributes: [
-            .foregroundColor: !pane.canWrite ? palette.fgTertiary : floats ? palette.ink(\.detailActions, on: \.fillOver, least: 4.5) : palette.detailActions, .font: palette.font(14), .paragraphStyle: line])
+            .foregroundColor: pane.canWrite ? palette.ink(\.detailActions, on: \.fillOver, least: 4.5) : palette.fgTertiary, .font: palette.font(14), .paragraphStyle: line])
         // Another list's, a message that's being changed, or one that couldn't be sent: what's written comes from the model.
         let draft = pane.canWrite ? model.chatDraft(pane.listID) : ""
         editing.isHidden = !isEditing
@@ -677,12 +619,28 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         let wanted = min(max(DetailLayout.controls, height(text.isEmpty ? "X" : text) + 2 * pad), Self.maxHeight) + above
         if wellHeight.constant != wanted {
             wellHeight.constant = wanted
-            if floats, pane?.isEmpty == true { onResize?() }
+            if pane?.isEmpty == true { onResize?() }
         }
-        guard floats, edges.bottom != boxRoom else { return }
+        guard edges.bottom != boxRoom else { return }
         edges.bottom = boxRoom
         content.edgeInsets = NSEdgeInsets(top: Self.floatingTop + Self.firstBelow, left: Self.side, bottom: Self.lastAbove + boxRoom, right: Self.side)
         scroll.scrollerInsets = NSEdgeInsets(top: Self.floatingTop, left: 0, bottom: boxRoom, right: 0)
+    }
+
+    // MARK: Going on in a window of its own
+
+    /// What of it isn't the model's: how far it's scrolled, and the caret (nil: the keys are somewhere else).
+    struct Place { var y: CGFloat, atEnd: Bool, missed: Bool, caret: NSRange? }
+    var place: Place { Place(y: scroll.contentView.bounds.minY, atEnd: showsEnd, missed: missed, caret: field.currentEditor()?.selectedRange) }
+
+    /// Goes on from there, as large as the one it was.
+    func take(_ place: Place) {
+        layoutSubtreeIfNeeded()
+        scroll(to: place.atEnd ? .greatestFiniteMagnitude : place.y)
+        missed = place.missed
+        drawLatest()
+        guard let caret = place.caret, pane?.canWrite == true, window?.makeFirstResponder(field) == true else { return }
+        field.currentEditor()?.selectedRange = caret
     }
 
     /// The keys go to the box as the chat opens.
@@ -802,7 +760,8 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         SharingWindowController.show(model: model.windowModel, target: .list(list))
     }
 
-    /// A click on nothing in particular stays here (what's under it is a to-do's details).
+    override var mouseDownCanMoveWindow: Bool { false }
+    /// A click on nothing in particular stays here.
     override func mouseDown(with event: NSEvent) {}
 }
 

@@ -133,24 +133,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A list's chat as a window of its own (its menu, or a double-click on its people). One per list: an open one comes forward.
     func openChatWindow(listID: String) {
-        guard let model, (try? model.store.hasChat(list: listID)) == true else { return }
-        // The chat moves there: it doesn't stay open beside its list too.
-        for controller in [mainWindow].compactMap({ $0 }) + otherWindows.compactMap({ $0 as? MainWindowController }) {
-            for page in controller.model.pages where page.openChat == listID { page.chatOpen = false }
-        }
-        guard !showChatWindow(listID: listID) else { return }
+        closeFloatingChats(listID)
+        guard !showChatWindow(listID: listID), let controller = makeChatWindow(listID) else { return }
+        let lists = NSApp.keyWindow?.windowController as? MainWindowController ?? mainWindow
+        controller.place(beside: lists?.window)
+        controller.showWindow(nil)
+    }
+
+    /// The open chat, pulled out by its header: its window takes the place of the card, and goes on with the pointer.
+    func pullOutChat(listID: String, from floating: FloatingChatView, card: NSRect, pointer: NSPoint) {
+        guard model?.chatWindow(listID) == nil, let controller = makeChatWindow(listID) else { return }
+        controller.take(floating, card: card)
+        controller.showWindow(nil)
+        controller.follow(from: pointer)
+        // (The window is over the card by now: nothing is missing in between.)
+        closeFloatingChats(listID)
+        controller.floating.settleIn()
+    }
+
+    private func makeChatWindow(_ listID: String) -> ChatWindowController? {
+        guard let model, (try? model.store.hasChat(list: listID)) == true else { return nil }
         let controller = ChatWindowController(model: AppModel(windowOf: model), listID: listID)
         controller.openTask = { [weak self] task in self?.show(list: task.listID, task: task.id, near: model) }
         otherWindows.append(controller)
-        controller.showWindow(nil)
         watchClose(controller)
+        return controller
+    }
+
+    /// The chat is in its window: it isn't open over its list too.
+    private func closeFloatingChats(_ listID: String) {
+        for controller in [mainWindow].compactMap({ $0 }) + otherWindows.compactMap({ $0 as? MainWindowController }) {
+            for page in controller.model.pages where page.openChat == listID { page.chatOpen = false }
+        }
     }
 
     /// The chat's own window, in front, if it's open.
     func showChatWindow(listID: String) -> Bool {
-        guard let open = otherWindows.first(where: { ($0 as? ChatWindowController)?.listID == listID }) else { return false }
-        if open.window?.isMiniaturized == true { open.window?.deminiaturize(nil) }
-        open.showWindow(nil)
+        guard let open = model?.chatWindow(listID) else { return false }
+        open.comeForward()
         return true
     }
 

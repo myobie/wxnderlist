@@ -97,7 +97,7 @@ import Testing
 
     /// The chat as it reads, top to bottom.
     func shown(_ chat: ListChatView) -> [String] {
-        var out = [chat.titleLabel.stringValue]
+        var out = [chat.pane?.title ?? ""]
         for v in chat.scroll.isHidden ? [] : chat.content.arrangedSubviews {
             if let c = v as? ChatMessageView {
                 out += [c.text.stringValue, c.accessibilityLabel() ?? "", c.who?.stringValue ?? ""]
@@ -413,7 +413,7 @@ import Testing
         #expect(!model.showsDetail)
         model.selectedTaskIDs = [pack]
         await turn()
-        #expect(model.chatOpen && showsChat && model.showsDetail && !detail.showsChat && detail.titleField.stringValue == "Pack the tent")
+        #expect(model.chatOpen && showsChat && model.showsDetail && detail.titleField.stringValue == "Pack the tent")
         model.selection = .list(home)
         await turn()
         #expect(!model.chatOpen && !showsChat)
@@ -490,12 +490,12 @@ import Testing
     @Test func itHasAWindowOfItsOwn() async throws {
         let pack = try await model.engine.createTask(listID: list, title: "Pack the tent").id
         try says("claude", "I added [Pack the tent](wx://task/\(pack)).")
-        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list), ownChat = own.detail.chat
+        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list), ownChat = own.chat
         defer { own.close(); Task { await own.model.stop() } }
         var opened: [String] = []
         own.openTask = { opened.append($0.id) }
         await turn()
-        #expect(own.window?.title == "Weekend trip" && own.detail.showsChat && ownChat.titleLabel.stringValue == "Weekend trip")
+        #expect(own.window?.title == "Weekend trip" && own.floating.name.stringValue == "Weekend trip" && own.floating.open.value == 1 && !ownChat.isHidden)
         #expect(!model.chatOpen && model.pages.count == 1)
         // A linked to-do opens in the lists' window: the chat stays.
         let row = try #require(ownChat.bubbles.first as? ChatMessageView)
@@ -504,7 +504,7 @@ import Testing
         // So does Esc in its box.
         ownChat.onClose?()
         await turn()
-        #expect(own.model.openChat == list && own.detail.showsChat)
+        #expect(own.model.openChat == list && !ownChat.isHidden)
         // What comes in shows there; one not in front of you isn't read.
         try says("ben", "I can get the car", ago: 1)
         await turn()
@@ -516,6 +516,209 @@ import Testing
         own.model.storeChanged()
         await turn()
         #expect(own.model.openChat == nil)
+    }
+
+    /// Dragged by its header, the card is with the pointer; let go near its place it springs back, further out it's a window.
+    @Test func itsPulledOutByItsHeader() async throws {
+        let window = try #require(controller.window)
+        for i in 0..<30 { try says("ben", "Message \(i)", ago: 300 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        let at = card, grip = floating.grip
+        func mouse(_ type: NSEvent.EventType, _ x: Double, _ y: Double) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 600 + x, y: 700 - y), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        func under(_ x: Double, _ y: Double) -> NSView? { floating.hitTest(floating.convert(NSPoint(x: card.minX + x, y: card.minY + y), to: floating.superview)) }
+        #expect(under(200, 20) === grip && under(20, 20) === grip && under(200, 60) !== grip)
+        #expect(under(376 - 24, 24) === floating.close && under(376 - 60, 24) === floating.more)
+        var pulled: [(NSRect, NSPoint)] = []
+        floating.onPullOut = { pulled.append(($0, $1)) }
+        // A click, and a hand that isn't still.
+        grip.mouseDown(with: try mouse(.leftMouseDown, 0, 0))
+        grip.mouseDragged(with: try mouse(.leftMouseDragged, 2, 2))
+        #expect(card == at)
+        // With the pointer, and back.
+        grip.mouseDragged(with: try mouse(.leftMouseDragged, -20, 24))
+        #expect(card == at.offsetBy(dx: -20, dy: 24) && floating.stage.frame == card && model.chatOpen)
+        grip.mouseUp(with: try mouse(.leftMouseUp, -20, 24))
+        for _ in 0..<120 { floating.move(1 / 60) }
+        #expect(card == at && pulled.isEmpty)
+        // Caught on its way back, it goes on from there. (Without a window that animates it was back at once.)
+        floating.pull(x: 20, y: 0, caught: false, pointer: .zero)
+        #expect(floating.grip.from() == (20, 0))
+        grip.mouseDown(with: try mouse(.leftMouseDown, 0, 0))
+        grip.mouseDragged(with: try mouse(.leftMouseDragged, 1, 0))
+        #expect(card == at.offsetBy(dx: 21, dy: 0))
+        // Out: where it is on the screen, as large as it was.
+        grip.mouseDragged(with: try mouse(.leftMouseDragged, 30, 0))
+        let to = try #require(pulled.first)
+        #expect(pulled.count == 1 && to.0 == window.convertToScreen(floating.convert(at.offsetBy(dx: 50, dy: 0), to: nil)))
+        #expect(to.1 == window.convertPoint(toScreen: NSPoint(x: 630, y: 700)))
+        // Closed while it's held: its place is where it was.
+        model.chatOpen = false
+        await turn()
+        grip.mouseDragged(with: try mouse(.leftMouseDragged, 90, 0))
+        #expect(floating.pulledX.value == 0 && pulled.count == 1)
+    }
+
+    /// The card can lie in the window's title bar: a drag on it is never the window's, and the window moves as before once the
+    /// pointer is off it, or it's gone.
+    @Test func aDragOnItDoesntMoveTheWindow() async throws {
+        let window = try #require(controller.window)
+        for i in 0..<30 { try says(i % 3 == 0 ? "ann" : "ben", "Message \(i)", ago: 300 - Double(i)) }
+        let tent = try await model.engine.createTask(listID: list, title: "Pack the tent").id
+        var at = NSPoint.zero
+        floating.pointer = { at }
+        func on(_ x: Double, _ y: Double) -> NSPoint { floating.convert(NSPoint(x: card.minX + x, y: card.minY + y), to: nil) }
+        func enters(_ point: NSPoint) { at = point; floating.mouseEntered(with: NSEvent()) }
+        for beside in [true, false] {
+            // Beside the name, and under the add field's row.
+            window.setContentSize(NSSize(width: beside ? 1200 : 760, height: 800))
+            model.selectedTaskIDs = beside ? [] : [tent]
+            model.chatOpen = true
+            await turn()
+            #expect(window.isMovable)
+            // What lies over all of it says no, and lets clicks through.
+            let still = floating.still
+            #expect(floating.subviews.last === still && still.frame == card && !still.isHidden && !still.mouseDownCanMoveWindow)
+            #expect(!floating.grip.mouseDownCanMoveWindow && !floating.chat.mouseDownCanMoveWindow)
+            for y in [20.0, 100, card.height - 20] {
+                let hit = floating.hitTest(floating.convert(NSPoint(x: card.minX + 100, y: card.minY + y), to: floating.superview))
+                #expect(hit != nil && hit !== still)
+            }
+            enters(on(100, 20))
+            #expect(!window.isMovable)
+            at = on(-10, 20)
+            floating.mouseExited(with: NSEvent())
+            #expect(window.isMovable)
+            // Closed under the pointer.
+            enters(on(100, 20))
+            model.chatOpen = false
+            await turn()
+            #expect(window.isMovable && floating.still.isHidden)
+        }
+        model.selectedTaskIDs = []
+        window.setContentSize(NSSize(width: 1200, height: 800))
+        // Another list, or the view gone.
+        model.chatOpen = true
+        await turn()
+        enters(on(100, 20))
+        model.selection = .list(home)
+        await turn()
+        #expect(window.isMovable)
+        model.open(chat: list)
+        await turn()
+        enters(on(100, 20))
+        #expect(!window.isMovable)
+        let view = floating, above = try #require(view.superview)
+        view.removeFromSuperview()
+        #expect(window.isMovable)
+        above.addSubview(view)
+        // Pulled out.
+        model.chatOpen = false
+        await turn()
+        model.chatOpen = true
+        await turn()
+        enters(on(100, 20))
+        #expect(!window.isMovable)
+        let frame = window.frame
+        floating.onPullOut = { [model] _, _ in model.chatOpen = false }
+        floating.pull(x: 40, y: 0, caught: false, pointer: .zero)
+        await turn()
+        #expect(window.isMovable && window.frame == frame && !model.chatOpen)
+    }
+
+    /// The window goes on where the card was: its place, its size, the words, the caret, the message being changed, the scroll.
+    @Test func theWindowTakesOverFromTheCard() async throws {
+        let window = try #require(controller.window)
+        for i in 0..<40 { try says(i == 38 ? "ann" : "ben", "Message \(i)", ago: 300 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        chat.edit(try #require(chat.pane?.messages[38]))
+        await turn()
+        window.makeFirstResponder(chat.field)
+        chat.field.currentEditor()?.selectedRange = NSRange(location: 3, length: 2)
+        chat.scroll.contentView.scroll(to: NSPoint(x: 0, y: 130))
+        chat.scroll.reflectScrolledClipView(chat.scroll.contentView)
+        floating.pull(x: 30, y: 10, caught: false, pointer: .zero)
+        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list)
+        defer { own.close(); Task { await own.model.stop() } }
+        let frame = window.convertToScreen(floating.convert(card, to: nil)), size = card.size
+        own.take(floating, card: frame)
+        #expect(own.window?.frame == frame && own.floating.shape.frame == NSRect(origin: .zero, size: size))
+        #expect(own.chat.scroll.contentView.bounds.minY == 130 && !own.chat.latest.isHidden)
+        #expect(own.chat.field.stringValue == "Message 38" && !own.chat.editing.isHidden)
+        #expect(own.chat.field.currentEditor()?.selectedRange == NSRange(location: 3, length: 2))
+        func messages(_ chat: ListChatView) -> [NSRect] { chat.bubbles.map { chat.convert($0.bubble.frame, from: $0) } }
+        #expect(messages(own.chat) == messages(chat))
+        // It looks as the card did, and then like one opened now.
+        #expect(own.floating.facesShown.map(\.frame) == floating.facesShown.map(\.frame) && own.floating.more.frame == floating.more.frame)
+        #expect(own.floating.close.alphaValue == 1 && own.floating.name.alphaValue == 0)
+        own.floating.letGo()
+        #expect(own.floating.close.isHidden && own.floating.name.alphaValue == 1 && own.floating.more.frame.maxX == size.width - 10)
+        #expect(own.floating.facesShown[0].frame.minX > 60 && own.floating.name.frame.minX >= own.floating.facesShown[1].frame.maxX)
+        let fresh = FloatingChatView(model: own.model, fillsWindow: true)
+        fresh.lights = own.floating.lights
+        fresh.frame = own.floating.frame
+        fresh.draw(own.floating.shown, animated: false)
+        fresh.layoutSubtreeIfNeeded()
+        #expect(fresh.facesShown.map(\.frame) == own.floating.facesShown.map(\.frame) && fresh.name.frame == own.floating.name.frame && fresh.more.frame == own.floating.more.frame)
+        // The drag goes on with it, not under the menu bar. Kept once it's let go.
+        model.chatWindowFrame = nil
+        own.follow(from: NSPoint(x: 100, y: 100))
+        own.follow(NSPoint(x: 90, y: 60), ends: false)
+        #expect(own.window?.frame.origin == NSPoint(x: frame.minX - 10, y: frame.minY - 40))
+        own.follow(NSPoint(x: 90, y: 60), ends: true)
+        own.follow(NSPoint(x: 0, y: 0), ends: false)
+        #expect(own.window?.frame.origin == NSPoint(x: frame.minX - 10, y: frame.minY - 40))
+    }
+
+    /// While the chat has a window, a click on the faces shows that. In the Dock, what's new shows beside the list's name.
+    @Test func theFacesShowItsWindow() async throws {
+        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list)
+        var forward = 0, seen = true
+        own.forward = { forward += 1 }
+        own.seen = { seen }
+        await turn()
+        floating.button.clicked()
+        await turn()
+        #expect(forward == 1 && !model.chatOpen && !floating.button.isHidden)
+        model.open(chat: list)
+        #expect(forward == 2 && !model.chatOpen)
+        // It says it there.
+        try says("ben", "I can get the car", ago: 1)
+        await turn()
+        #expect(own.chat.bubbles.count == 1 && floating.shown?.glance == nil && floating.shown?.unread == 1)
+        seen = false
+        own.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification))
+        #expect(floating.shown?.glance?.words == "I can get the car")
+        floating.button.clicked()
+        #expect(forward == 3 && !model.chatOpen)
+        // Clicks beside it and Esc are the list's.
+        let esc = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: own.window?.windowNumber ?? 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        #expect(!own.floating.takes(esc) && own.model.openChat == list)
+        // Closed: over the list again.
+        own.close()
+        await turn()
+        #expect(model.chatWindow(list) == nil)
+        floating.button.clicked()
+        await turn()
+        #expect(forward == 3 && showsChat)
+        await own.model.stop()
+    }
+
+    /// In its window a message is read once the window can be seen.
+    @Test func itsWindowReadsWhatCanBeSeen() async throws {
+        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list)
+        defer { own.close(); Task { await own.model.stop() } }
+        var looks = false
+        own.chat.isLookedAt = { looks }
+        try says("ben", "I can get the car", ago: 1)
+        await turn()
+        #expect(try model.store.chatPane(list: list)?.firstUnread != nil)
+        looks = true
+        own.windowDidChangeOcclusionState(Notification(name: NSWindow.didChangeOcclusionStateNotification))
+        #expect(try await until { try self.model.store.chatPane(list: self.list)?.firstUnread == nil })
     }
 
     /// The first click opens the chat at once, and it grows under the pointer: the second counts wherever it lands.
@@ -583,7 +786,7 @@ import Testing
             _ = try await until { self.model.writing == 0 }
             model.storeChanged()
             await turn()
-            let fresh = ListChatView(model: model, floats: true)
+            let fresh = ListChatView(model: model)
             fresh.isLookedAt = { false }
             fresh.frame = chat.frame
             fresh.draw(try #require(try model.store.chatPane(list: list)))
@@ -674,7 +877,7 @@ import Testing
         for i in 0..<40 { try says("ann", "Message \(i)", ago: 300 - Double(i)) }
         model.chatOpen = true
         await turn()
-        let fresh = ListChatView(model: model, floats: true)
+        let fresh = ListChatView(model: model)
         fresh.isLookedAt = { false }
         fresh.frame = chat.frame
         fresh.draw(try #require(try model.store.chatPane(list: list)))
