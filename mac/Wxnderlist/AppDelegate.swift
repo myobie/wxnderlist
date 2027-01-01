@@ -142,20 +142,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The open chat, pulled out by its header: its window takes the place of the card, and goes on with the pointer.
     func pullOutChat(listID: String, from floating: FloatingChatView, card: NSRect, pointer: NSPoint) {
-        guard model?.chatWindow(listID) == nil, let controller = makeChatWindow(listID) else { return }
+        readyChatWindow(listID: listID, from: floating)
+        guard let controller = readyChat else { return }
+        readyChat = nil
+        otherWindows.append(controller)
         controller.take(floating, card: card)
         controller.showWindow(nil)
         controller.follow(from: pointer)
         // (The window is over the card by now: nothing is missing in between.)
         closeFloatingChats(listID)
+        // (After that: a card that's open would be drawn again first.)
+        controller.isListsWindow(true)
         controller.floating.settleIn()
     }
 
-    private func makeChatWindow(_ listID: String) -> ChatWindowController? {
+    /// The window a pressed card would become, drawn already: nobody sees it until the card is pulled out.
+    private(set) var readyChat: ChatWindowController?
+
+    func readyChatWindow(listID: String, from floating: FloatingChatView) {
+        guard readyChat?.listID != listID || readyChat?.window == nil else { return }
+        dropReadyChatWindow()
+        guard model?.chatWindow(listID) == nil else { return }
+        readyChat = makeChatWindow(listID, from: floating)
+    }
+
+    /// Let go without pulling it out.
+    func dropReadyChatWindow() {
+        let ready = readyChat
+        readyChat = nil
+        ready?.close()
+    }
+
+    private func makeChatWindow(_ listID: String, from card: FloatingChatView? = nil) -> ChatWindowController? {
         guard let model, (try? model.store.hasChat(list: listID)) == true else { return nil }
-        let controller = ChatWindowController(model: AppModel(windowOf: model), listID: listID)
+        let controller = ChatWindowController(model: AppModel(windowOf: model), listID: listID, from: card)
         controller.openTask = { [weak self] task in self?.show(list: task.listID, task: task.id, near: model) }
-        otherWindows.append(controller)
+        if card == nil { otherWindows.append(controller) }
         watchClose(controller)
         return controller
     }

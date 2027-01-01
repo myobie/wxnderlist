@@ -628,6 +628,26 @@ import Testing
         #expect(window.isMovable && window.frame == frame && !model.chatOpen)
     }
 
+    /// Its window is made as the header is pressed, and dropped if it's let go there. A closed chat's has none.
+    @Test func aPressOnTheHeaderSaysSo() async throws {
+        var pressed: [Bool] = []
+        floating.onPress = { pressed.append($0) }
+        floating.grip.onPress?()
+        #expect(pressed.isEmpty)
+        model.chatOpen = true
+        await turn()
+        floating.grip.onPress?()
+        #expect(pressed == [true])
+        floating.grip.onLetGo?()
+        #expect(pressed == [true, false] && model.chatOpen)
+        // One that's let go is nobody's window.
+        let ready = ChatWindowController(model: AppModel(windowOf: model), listID: list, from: floating)
+        #expect(model.chatWindow(list) == nil)
+        ready.close()
+        #expect(model.chatWindow(list) == nil && model.chatOpen)
+        await ready.model.stop()
+    }
+
     /// The window goes on where the card was: its place, its size, the words, the caret, the message being changed, the scroll.
     @Test func theWindowTakesOverFromTheCard() async throws {
         let window = try #require(controller.window)
@@ -641,10 +661,14 @@ import Testing
         chat.scroll.contentView.scroll(to: NSPoint(x: 0, y: 130))
         chat.scroll.reflectScrolledClipView(chat.scroll.contentView)
         floating.pull(x: 30, y: 10, caught: false, pointer: .zero)
-        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list)
+        // (Ready since the press: nobody knows of it until it takes over.)
+        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list, from: floating)
         defer { own.close(); Task { await own.model.stop() } }
+        #expect(model.chatWindow(list) == nil && own.window?.isVisible == false)
         let frame = window.convertToScreen(floating.convert(card, to: nil)), size = card.size
         own.take(floating, card: frame)
+        own.isListsWindow(true)
+        #expect(model.chatWindow(list) === own)
         #expect(own.window?.frame == frame && own.floating.shape.frame == NSRect(origin: .zero, size: size))
         #expect(own.chat.scroll.contentView.bounds.minY == 130 && !own.chat.latest.isHidden)
         #expect(own.chat.field.stringValue == "Message 38" && !own.chat.editing.isHidden)

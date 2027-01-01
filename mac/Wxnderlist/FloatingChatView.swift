@@ -65,6 +65,8 @@ final class FloatingChatView: NSView {
     var onPoint: ((Bool) -> Void)?
     /// Pulled out by its header: the card on the screen, and the pointer.
     var onPullOut: ((NSRect, NSPoint) -> Void)?
+    /// The header is pressed (so its window can be made ready: that takes longer than a frame), or let go without pulling it out.
+    var onPress: ((Bool) -> Void)?
 
     /// How far the card is from its place, held by its header or springing back; and how far it has become a window (0 to 1).
     private(set) var pulledX = FloatingChat.Spring(0, FloatingChat.macPaces.opens), pulledY = FloatingChat.Spring(0, FloatingChat.macPaces.opens)
@@ -134,7 +136,11 @@ final class FloatingChatView: NSView {
         grip.onScroll = { [weak self] in self?.chat.scroll.scrollWheel(with: $0) }
         grip.from = { [weak self] in self.map { ($0.pulledX.value, $0.pulledY.value) } ?? (0, 0) }
         grip.onPull = { [weak self] in self?.pull(x: $0, y: $1, caught: $2, pointer: $3) }
-        grip.onLetGo = { [weak self] in self?.letGo() }
+        grip.onPress = { [weak self] in self?.press() }
+        grip.onLetGo = { [weak self] in
+            self?.letGo()
+            self?.onPress?(false)
+        }
         handle.height = { [weak self] in Double(self?.shape.frame.height ?? 0) }
         handle.onDrag = { [weak self] in self?.setHeight($0) }
         handle.onReset = { [weak self] in self?.model.chatHeight = nil }
@@ -352,6 +358,8 @@ final class FloatingChatView: NSView {
         leaves = false
         if shown?.open == true { letGo() }
     }
+
+    private func press() { if shown?.open == true, !fillsWindow { onPress?(true) } }
 
     func letGo() {
         letGo(to: 0)
@@ -731,7 +739,7 @@ extension FloatingChatView {
         var from: () -> (x: Double, y: Double) = { (0, 0) }
         /// It's this far with the pointer, caught on its way or not; where the pointer is on the screen.
         var onPull: ((Double, Double, Bool, NSPoint) -> Void)?
-        var onLetGo: (() -> Void)?, onScroll: ((NSEvent) -> Void)?
+        var onPress: (() -> Void)?, onLetGo: (() -> Void)?, onScroll: ((NSEvent) -> Void)?
         private var start: (pointer: NSPoint, x: Double, y: Double)?
 
         nonisolated override var isFlipped: Bool { true }
@@ -744,6 +752,7 @@ extension FloatingChatView {
                 let at = from()
                 start = (event.locationInWindow, at.x, at.y)
                 if at != (0, 0) { mouseDragged(with: event) }
+                onPress?()
                 return
             }
             // As a title bar: a drag moves it, a double-click does what System Settings says.

@@ -54,13 +54,14 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
         set { chat.openTask = newValue }
     }
 
-    init(model: AppModel, listID: String) {
+    /// `card`: one that may be pulled out. The window is ready then, and its list's only once it takes over (`isListsWindow`).
+    init(model: AppModel, listID: String, from card: FloatingChatView? = nil) {
         self.model = model
         self.listID = listID
         model.selection = .list(listID)
         model.chatOpen = true
         floating = FloatingChatView(model: model, fillsWindow: true)
-        let size = FloatingChat.windowSize
+        let size = card.map { FloatingChat.window(pulled: $0.shape.frame).size } ?? FloatingChat.windowSize
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         // The chat's header has the list's name: only the Window menu names the window by it.
@@ -81,9 +82,21 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
         floating.onLights = { [weak self] in self?.drawLights($0) }
         window.delegate = self
         for name in [Notification.Name.storeDidChange, .taskSelectionDidChange] { NotificationCenter.default.addObserver(self, selector: #selector(changed), name: name, object: model) }
-        model.setChatWindow(self, for: listID)
+        if card == nil { isListsWindow(true) }
         changed()
         placeLights()
+        if let card {
+            floating.arrive(from: card)
+            window.displayIfNeeded()
+        }
+    }
+
+    private var isOpen = false
+    /// It's the window of its list's chat, or isn't any more.
+    func isListsWindow(_ now: Bool) {
+        guard now != isOpen else { return }
+        isOpen = now
+        model.setChatWindow(now ? self : nil, for: listID)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -190,6 +203,6 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
     func windowDidExitFullScreen(_ notification: Notification) { placeLights() }
     func windowWillClose(_ notification: Notification) {
         letGo()
-        model.setChatWindow(nil, for: listID)
+        isListsWindow(false)
     }
 }
