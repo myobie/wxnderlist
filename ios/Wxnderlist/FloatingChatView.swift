@@ -119,7 +119,6 @@ struct ChatShape<Chat: View>: View {
         return ZStack {
             shape.inset(by: -FloatingShadow.wide.spread).fill(ground.shadow(.drop(color: color.opacity(strength.wide * lift), radius: FloatingShadow.wide.blur / 2, y: FloatingShadow.wide.y)))
             shape.fill(ground.shadow(.drop(color: color.opacity(strength.close * lift), radius: FloatingShadow.close.blur / 2, y: FloatingShadow.close.y)))
-            if strength.line > 0 { shape.inset(by: -FloatingShadow.line / 2).stroke(color.opacity(strength.line * lift), lineWidth: FloatingShadow.line) }
         }
     }
 

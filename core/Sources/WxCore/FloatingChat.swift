@@ -235,11 +235,10 @@ extension ColorSet {
     }
 }
 
-/// The shadow of what floats over the rows: a wide one, a close one, and a hairline.
+/// The shadow of what floats over the rows: a wide one and a close one.
 public enum FloatingShadow {
     public static let wide = (y: 16.0, blur: 44.0, spread: -10.0), close = (y: 3.0, blur: 12.0)
-    public static func opacity(dark: Bool) -> (wide: Double, close: Double, line: Double) { dark ? (0.42, 0.18, 0) : (0.17, 0.06, 0.07) }
+    public static func opacity(dark: Bool) -> (wide: Double, close: Double) { dark ? (0.42, 0.18) : (0.17, 0.06) }
     /// The light one's colour.
     public static let color = "#34261A"
-    public static let line = 0.5
 }

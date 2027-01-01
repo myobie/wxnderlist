@@ -608,16 +608,14 @@ extension FloatingChatView {
         }
     }
 
-    /// The card's shadow (WxCore's `FloatingShadow`): a wide one, a close one, and a hairline.
+    /// The card's shadow (WxCore's `FloatingShadow`): a wide one and a close one.
     final class Shade: NSView {
-        private let wide = CALayer(), near = CALayer(), line = CAShapeLayer()
+        private let wide = CALayer(), near = CALayer()
 
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
-            line.fillColor = nil
-            line.lineWidth = FloatingShadow.line
-            for l in [wide, near, line] { layer?.addSublayer(l) }
+            for l in [wide, near] { layer?.addSublayer(l) }
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -625,7 +623,7 @@ extension FloatingChatView {
         nonisolated override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        func draw(_ rect: NSRect, radius: Double, color: NSColor, lift: Double, strength: (wide: Double, close: Double, line: Double)) {
+        func draw(_ rect: NSRect, radius: Double, color: NSColor, lift: Double, strength: (wide: Double, close: Double)) {
             isHidden = lift <= 0
             guard lift > 0 else { return }
             func round(_ r: NSRect, _ radius: Double) -> CGPath {
@@ -641,9 +639,6 @@ extension FloatingChatView {
                 l.shadowOffset = CGSize(width: 0, height: y)
                 l.shadowOpacity = Float(alpha * lift)
             }
-            line.frame = bounds
-            line.path = round(rect.insetBy(dx: -FloatingShadow.line / 2, dy: -FloatingShadow.line / 2), radius + FloatingShadow.line / 2)
-            line.strokeColor = color.withAlphaComponent(strength.line * lift).cgColor
         }
     }
 }
