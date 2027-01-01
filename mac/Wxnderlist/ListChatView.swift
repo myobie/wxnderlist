@@ -1060,9 +1060,10 @@ final class ChatEdges: NSView {
 
         private func done() -> Pixels { context.flush(); surface.unlock(seed: nil); return self }
 
+        /// (In colours known by name: a screen's own are a file, read again for each picture shown.)
         static func of(_ picture: CGImage, _ size: CGSize, scale: CGFloat) -> Pixels? {
             let pad = ChatEdges.pad * scale, width = size.width * scale, height = size.height * scale
-            guard let space = picture.colorSpace, let to = Pixels(Int((width + 2 * pad).rounded(.up)), Int((height + 2 * pad).rounded(.up)), space) else { return nil }
+            guard let space = CGColorSpace(name: CGColorSpace.displayP3), let to = Pixels(Int((width + 2 * pad).rounded(.up)), Int((height + 2 * pad).rounded(.up)), space) else { return nil }
             to.context.interpolationQuality = .high
             to.context.draw(picture, in: CGRect(x: pad, y: CGFloat(to.context.height) - pad - height, width: width, height: height))
             return to.done()
