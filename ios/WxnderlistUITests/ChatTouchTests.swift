@@ -237,12 +237,22 @@ extension TouchTests {
         box(app).tap()
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
         wait("the keyboard covers the last message", in: app) { inView(last, app) }
+        // With nothing written the keyboard's Return is Done: it puts the keyboard away, and the chat stays.
+        let done = app.keyboards.buttons["Done"].firstMatch, returnKey = app.keyboards.buttons["Return"].firstMatch
+        XCTAssert(done.waitForExistence(timeout: 5) && !returnKey.exists, "no Done in an empty box:\n\(app.debugDescription)")
+        done.tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done left the keyboard up")
+        XCTAssert(isOpen(app), "Done closed the chat")
+        box(app).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard after Done")
         app.typeText("I will bring the tent")
+        XCTAssert(returnKey.waitForExistence(timeout: 5) && !done.exists, "no Return with words written")
         element(app, "chat-send").tap()
         let sent = message("I will bring the tent", in: app)
         wait("what was sent isn't in sight", in: app) { inView(sent, app) }
         XCTAssertEqual(written(app), "", "the box isn't empty")
         XCTAssert(app.keyboards.firstMatch.exists, "sending put the keyboard away")
+        XCTAssert(done.waitForExistence(timeout: 5), "Done isn't back once it's sent")
         keep(app, "chat-sent")
         // With messages all the way down, a tap on one puts the keyboard away; a drag up in them scrolls.
         sent.tap()

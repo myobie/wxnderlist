@@ -288,6 +288,22 @@ import XCTest
         XCTAssertFalse(box.focused)
     }
 
+    /// While a first letter is being composed (Japanese, an accent) the key stays as it is: changing it would end that.
+    func testTheReturnKeyWaitsForAComposedLetter() {
+        let box = Box(done: true)
+        box.focused = true
+        box.draw()
+        box.view.setMarkedText("\u{304B}", selectedRange: NSRange(location: 1, length: 0))
+        box.draw()
+        XCTAssertEqual(box.text.text, "\u{304B}")
+        XCTAssertNotNil(box.view.markedTextRange, "the letter isn't being composed any more")
+        XCTAssertEqual(box.view.returnKeyType, .done)
+        box.view.unmarkText()
+        box.type("\u{306A}")
+        XCTAssertEqual(box.text.text, "\u{304B}\u{306A}")
+        XCTAssertEqual(box.view.returnKeyType, .default)
+    }
+
     /// Words put in from outside (a name picked, a draft emptied by Send) show, with the caret where it's said to be.
     func testWhatIsPutInShows() {
         let box = Box()
