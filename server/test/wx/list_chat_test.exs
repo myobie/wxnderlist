@@ -35,12 +35,6 @@ defmodule Wx.ListChatTest do
   defp doing([agent, "working", until]), do: {agent, {:working, until * 1000}}
   defp doing([agent, state]), do: {agent, Map.fetch!(%{"waiting" => :waiting, "not_picked_up" => :not_picked_up, "not_taken" => :not_taken, "answered" => :answered}, state)}
 
-  test "what an empty chat offers to ask" do
-    for c <- @fixture["questions"] do
-      assert ListChat.questions(c["due"] && Date.from_iso8601!(c["due"]), Date.from_iso8601!(c["today"]), c["others"]) == c["questions"]
-    end
-  end
-
   test "who a message names" do
     %{"names" => names, "cases" => cases} = @fixture["mentions"]
 

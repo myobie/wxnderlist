@@ -1333,15 +1333,12 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 @keyframes wx-rise { 20% { transform: translateY(-3px); } 40%, 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .wx-app .wx-dots.wx-live i { animation: none; } }
 /* Nothing written yet: what it's for, and how to start, over the box. */
-.wx-app .wx-chat-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 8px; padding: 16px 6px 6px; overflow: visible; }
+.wx-app .wx-chat-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px; overflow: visible; }
 .wx-app .wx-chat-empty h3 { margin: 0 0 -6px; font-size: 14px; line-height: 20px; font-weight: 600; }
 .wx-app .wx-chat-empty > p { margin: 0 0 4px; font-size: 13px; line-height: 18px; color: var(--fg-secondary); }
 .wx-app .wx-chat-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 32px; padding: 0 12px; border: none; border-radius: 16px; background: var(--fill-area); color: var(--fg-primary); font-size: 13px; line-height: 18px; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; list-style: none; cursor: pointer; }
 .wx-app .wx-chat-pill:hover { filter: brightness(.97); }
-.wx-app .wx-chat-pill::-webkit-details-marker { display: none; }
 .wx-app .wx-chat-pill > :is([class^=icon-], svg) { flex: none; width: 16px; height: 16px; }
-.wx-app .wx-chat-agents { position: relative; }
-.wx-app .wx-chat-agents .wx-menu { left: 0; right: auto; top: auto; bottom: 38px; }
 .wx-app .wx-chat .wx-comment-form { flex: none; margin-top: 10px; }
 /* Editing one of your messages: a line in the box says so. */
 .wx-app .wx-comment-form.wx-editing { flex-wrap: wrap; padding-top: 9px; }
@@ -1855,7 +1852,6 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-chat-empty h3 { font-size: 17px; line-height: 22px; margin-bottom: -4px; }
   .wx-app .wx-chat-empty > p { font-size: 15px; line-height: 20px; }
   .wx-app .wx-chat-empty .wx-chat-pill { height: 40px; padding: 0 16px; border-radius: 20px; font-size: 15px; }
-  .wx-app .wx-chat-agents .wx-menu { bottom: 46px; }
   .wx-app .wx-chat-status .wx-chat-pill { height: 36px; border-radius: 18px; font-size: 15px; }
   .wx-app .wx-chat-older { min-height: 44px; font-size: 14px; border-radius: 22px; }
   /* Beside the people there's room for a face and a count: the words are a bubble under them. */

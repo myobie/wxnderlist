@@ -508,7 +508,7 @@ defmodule WxWeb.AppLive do
 
     chat =
       with true <- socket.assigns.chat_open and not socket.assigns.pane, {:list, id} <- Enum.at(views(socket.assigns), socket.assigns.at) do
-        Wx.ChatPane.read(user, lists[id], users, socket.assigns.chat_shown, local_date(socket), &last_seen_words(&1, socket.assigns.tz_offset))
+        Wx.ChatPane.read(user, lists[id], users, socket.assigns.chat_shown, &last_seen_words(&1, socket.assigns.tz_offset))
       else
         _ -> nil
       end
@@ -516,7 +516,7 @@ defmodule WxWeb.AppLive do
     offers = if(chat, do: if(chat.can_write, do: Wx.AgentOffers.for_list(user, lists[chat.list_id], Enum.map(chat.others, &users[&1]))), else: socket.assigns.agent_offers)
 
     socket
-    |> assign(chat: chat && Map.put(chat, :offered, offered(user, offers)), chat_editing: still_mine(chat, socket.assigns.chat_editing), glance: glance, chat_known: known, agent_offers: offers)
+    |> assign(chat: chat, chat_editing: still_mine(chat, socket.assigns.chat_editing), glance: glance, chat_known: known, agent_offers: offers)
     |> assign(chat_people: people && for(p <- people, p.id != user.id, do: p.id), chat_writes: people != nil and Wx.ChatPane.can_write?(user, list.id))
     |> chat_due(Enum.reject([glance && glance.changes_at, chat && chat.changes_at], &is_nil/1))
   end
@@ -526,10 +526,6 @@ defmodule WxWeb.AppLive do
     do: if(Enum.any?(runs, fn run -> run.mine and Enum.any?(run.messages, &(&1.id == id)) end), do: id)
 
   defp still_mine(_chat, _id), do: nil
-
-  # The one agent an empty chat offers, to draw its face.
-  defp offered(user, %{offers: [%{id: "" <> id}]}), do: Enum.find(Wx.Agents.list(user), &(&1.id == id))
-  defp offered(_, _), do: nil
 
   defp chat_due(socket, times) do
     if socket.assigns.chat_timer, do: Process.cancel_timer(socket.assigns.chat_timer)
@@ -2250,7 +2246,7 @@ defmodule WxWeb.AppLive do
 
   # In a list with no agents, one of yours picked in Assign or after an @: asks first, as it can then see
   # the list. With none of your own: making one, for this list.
-  def handle_event("ask_agent", %{"agent" => id, "for" => then}, socket) when then in ["assign", "mention", "chat"] do
+  def handle_event("ask_agent", %{"agent" => id, "for" => then}, socket) when then in ["assign", "mention"] do
     case socket.assigns.agent_offers do
       %{place: place, offers: [%{id: nil}]} ->
         {:noreply, push_patch(socket, to: "/app/settings/agents/new?to=#{place.kind}:#{place.id}")}
@@ -2271,8 +2267,6 @@ defmodule WxWeb.AppLive do
 
     case Wx.Agents.add_to(user, ask.agent.id, ask.place) do
       {:ok, _} when ask.for == "assign" -> write(socket, Web.update(user, Wx.Task, "tasks", task_id, %{"assignee_id" => ask.agent.id}))
-      # (From an empty chat: it offers what to ask it now.)
-      {:ok, _} when ask.for == "chat" -> {:noreply, load(socket)}
       {:ok, _} -> {:noreply, socket |> load() |> push_event("mention", %{name: ask.agent.name})}
       _ -> write(socket, {:error, {:invalid, "Couldn't add #{ask.agent.name}. Try again."}})
     end
