@@ -26,12 +26,12 @@ struct Palette {
 
     /// How much of its own colour something that lies over the chat's messages has (the box, the round buttons), and how
     /// much of the card's colour lies over the blurred messages behind it.
-    static let surfaceAlpha = 0.78, surfaceVeil = 0.25
+    static let surfaceAlpha = 0.88, surfaceVeil = 0.4
 
     /// `color` for something that lies over the messages: they come through a little, and where there are none it looks like
     /// `color` on the card.
-    func surface(_ color: NSColor) -> NSColor {
-        let ground = Self.parts(self.bgRaised), own = Self.parts(color, over: ground), a = Self.surfaceAlpha
+    func surface(_ color: NSColor, alpha a: Double = surfaceAlpha) -> NSColor {
+        let ground = Self.parts(self.bgRaised), own = Self.parts(color, over: ground)
         let c = zip(own, ground).map { min(1, max(0, ($0 - $1 * (1 - a)) / a)) }
         return NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a)
     }

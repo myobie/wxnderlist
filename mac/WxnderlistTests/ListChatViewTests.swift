@@ -282,8 +282,8 @@ import Testing
             }
         }
         let steps = parts.map { sharp[$0] ?? 0 }
-        #expect(steps[0] < steps[1] && steps[1] < steps[2] && steps[2] < steps[3], "\(steps)")
-        #expect(steps[0] < 0.05 && steps[3] > 0.3, "\(steps)")
+        #expect(max(steps[0], steps[1]) < steps[2] && steps[2] < steps[3], "\(steps)")
+        #expect(steps[0] < 0.02 && steps[1] < 0.02 && steps[3] > 0.3, "\(steps)")
     }
 
     /// What lies over the messages has its own colour where there are none, and stays readable over your own messages, in every theme.
@@ -299,6 +299,13 @@ import Testing
                 let plain = over(p.surface(p.fillArea), card), own = over(p.fillArea, card)
                 #expect(abs(plain.greenComponent - own.greenComponent) < 0.01 && abs(plain.redComponent - own.redComponent) < 0.01, "\(theme.id) \(mode)")
                 let behind = over(card.withAlphaComponent(Palette.surfaceVeil), over(p.myBubble, card))
+                // And it stands out from what's beside it there nearly as much as on the card.
+                func apart(_ a: NSColor, _ b: NSColor) -> Double {
+                    let (a, b) = (a.usingColorSpace(.sRGB)!, b.usingColorSpace(.sRGB)!)
+                    return hypot(hypot(a.redComponent - b.redComponent, a.greenComponent - b.greenComponent), a.blueComponent - b.blueComponent)
+                }
+                let beside = over(card.withAlphaComponent(ChatEdges.veil[4]), over(p.myBubble, card))
+                #expect(apart(over(p.surface(p.fillArea), behind), beside) >= 0.7 * apart(own, card), "\(theme.id) \(mode) beside your own")
                 for ground in [card, behind] {
                     #expect(Snapshot.contrast(p.ink(p.detailActions, on: p.fillArea, least: 4.5), over(p.surface(p.fillArea), ground)) >= 4.45, "\(theme.id) \(mode) the box")
                     #expect(Snapshot.contrast(p.ink(p.pills, on: p.fillBase, least: 4.5), over(p.surface(p.fillBase), ground)) >= 4.45, "\(theme.id) \(mode) the buttons")

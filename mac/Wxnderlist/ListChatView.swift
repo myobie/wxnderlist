@@ -527,7 +527,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         if showsEnd { missed = false }
         let palette = palette
         latest.isHidden = showsEnd || pane?.isEmpty != false
-        latest.glass = missed ? palette.solidBase : palette.surface(palette.fillBase)
+        latest.glass = missed ? palette.solidBase : palette.surface(palette.fillBase, alpha: 0.94)
         latest.ink = missed ? palette.onSolid : palette.ink(palette.fgPrimary, on: palette.fillBase, least: 4.5)
         placeBehind()
     }
@@ -850,12 +850,15 @@ final class ChatPill: NSButton {
 /// card's colour. It's drawn here (Core Image), from the messages as they are: the system's own soft edge
 /// (`preferredScrollEdgeEffectStyle`) doesn't blur in a card inside a window (macOS 27.2).
 final class ChatEdges: NSView {
-    /// How much of the card's colour lies over the messages, from the inner end of an edge to the card's.
-    static let veil: [Double] = [0, 0.35, 0.6]
+    /// How much of the card's colour lies over the messages: from the inner end of an edge in even steps to `soft` further out,
+    /// and then at the card's edge. So the box and the round buttons are on a calm ground.
+    static let veil: [Double] = [0, 0.13, 0.38, 0.63, 0.78, 0.93]
+    /// How far out from the inner end the blur and the veil come in.
+    static let soft: CGFloat = 26
     /// The blurs, one over the other: from none at the inner end, over each of these, to the last at the card's edge.
-    static let radii: [CGFloat] = [1.5, 3.5, 7]
+    static let radii: [CGFloat] = [2.5, 8, 18]
     /// And behind what lies over the messages: no letter is left, and their colours are a little stronger.
-    static let behind = (radius: 10.0, saturation: 1.5)
+    static let behind = (radius: 18.0, saturation: 1.5)
     /// How far the edges go past the header and the box: to where the first and the last message rest, so those are clear.
     static let past = (top: ListChatView.firstBelow, bottom: ListChatView.lastAbove)
 
@@ -863,8 +866,6 @@ final class ChatEdges: NSView {
         let atTop: Bool
         unowned let scroll: NSScrollView, pictures: Pictures
         var ground: NSColor = .clear { didSet { place() } }
-        /// From the inner end to where the blur is whole.
-        var ramp: CGFloat = 1
         /// For each of the blurs the messages under it, which come in over the blur before, further out. The veil over them all.
         private let blurs = ChatEdges.radii.map { _ in (all: CALayer(), mask: CAGradientLayer()) }
         private let veil = CAGradientLayer()
@@ -880,7 +881,6 @@ final class ChatEdges: NSView {
                 blur.all.masksToBounds = true
                 layer?.addSublayer(blur.all)
             }
-            veil.locations = [0, 0.45, 1]
             layer?.addSublayer(veil)
         }
 
@@ -908,7 +908,7 @@ final class ChatEdges: NSView {
             /// This far out, as part of its height.
             func at(_ out: CGFloat) -> CGPoint { CGPoint(x: 0.5, y: atTop ? out / bounds.height : 1 - out / bounds.height) }
             let under = pictures.under(messages.convert(bounds.insetBy(dx: 0, dy: -Pictures.pad), from: self), in: messages)
-            let step = ramp / CGFloat(blurs.count) / strength
+            let step = ChatEdges.soft / CGFloat(blurs.count) / strength
             for (k, blur) in blurs.enumerated() {
                 blur.all.isHidden = false
                 blur.all.frame = bounds
@@ -926,6 +926,8 @@ final class ChatEdges: NSView {
             }
             veil.isHidden = false
             veil.frame = bounds
+            let soft = min(1, ChatEdges.soft / bounds.height)
+            veil.locations = (0..<5).map { NSNumber(value: soft * Double($0) / 4) } + [1]
             veil.startPoint = at(0)
             veil.endPoint = at(bounds.height)
             veil.colors = ChatEdges.veil.map { ground.withAlphaComponent($0 * strength).cgColor }
@@ -960,7 +962,9 @@ final class ChatEdges: NSView {
             guard let rep = messages.bitmapImageRepForCachingDisplay(in: part) else { return nil }
             messages.cacheDisplay(in: part, to: rep)
             guard let picture = rep.cgImage else { return nil }
-            let sharp = CIImage(cgImage: picture, options: [.colorSpace: NSNull()]), scale = CGFloat(picture.width) / part.width
+            // (A point a pixel: blurred, it's as good, and quicker.)
+            let scale: CGFloat = 1, full = CIImage(cgImage: picture, options: [.colorSpace: NSNull()])
+            let sharp = full.transformed(by: .init(scaleX: part.width / CGFloat(picture.width), y: part.height / CGFloat(picture.height)), highQualityDownsample: true)
             let all = sharp.extent.insetBy(dx: -Self.pad * scale, dy: -Self.pad * scale).integral
             // All of them in one picture, one over the other: one trip to the GPU.
             func blur(_ radius: CGFloat) -> CIImage { sharp.applyingGaussianBlur(sigma: radius * scale * 0.6) }
@@ -1039,8 +1043,6 @@ final class ChatEdges: NSView {
     init(_ scroll: NSScrollView) {
         over = Edge(atTop: true, scroll, pictures); under = Edge(atTop: false, scroll, pictures); back = Behind(scroll, pictures)
         super.init(frame: .zero)
-        over.ramp = ListChatView.floatingTop + Self.past.top
-        under.ramp = Self.past.bottom + ListChatView.boxAbove
         for v in [scroll, over, under, back] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
