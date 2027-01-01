@@ -435,7 +435,7 @@ private struct FloatingChatCard: View {
                 if now.preview > 0 { shape(faces, unread, preview, open: 0, preview: 1, now, full, pane).opacity(now.preview) }
                 if now.open > 0 || target.open {
                     let large = FloatingChat.Box(x: rest.x, y: rest.y, width: rest.width, height: full.height, top: rest.top, bottom: rest.bottom)
-                    shape(faces, unread, large, open: 1, preview: 0, now.with(compact: 0), full, pane, pull: pull).opacity(now.open * (1 - now.compact) * min(1, abs(2 * now.tall - 1)))
+                    shape(faces, unread, large, open: 1, preview: 0, now.with(compact: 0), full, pane).opacity(now.open * (1 - now.compact) * min(1, abs(2 * now.tall - 1)))
                         .allowsHitTesting(!target.compact).accessibilityHidden(target.compact)
                     if now.compact > 0 {
                         let tiny = FloatingChat.Box(x: rest.x, y: rest.y, width: rest.width, height: FloatingChat.compactHeight, top: rest.top, bottom: rest.bottom)
@@ -445,7 +445,13 @@ private struct FloatingChatCard: View {
                 }
                 if now.open + now.preview < 1, !faces.people.isEmpty { shape(faces, unread, button, open: 0, preview: 0, now, full, nil).opacity(1 - now.open - now.preview) }
             } else {
-                shape(faces, unread, FloatingChat.shape(button: button, preview: preview, card: small, open: now.open, preview: now.preview), open: now.open, preview: now.preview, now, full, pane, pull: pull)
+                shape(faces, unread, FloatingChat.shape(button: button, preview: preview, card: small, open: now.open, preview: now.preview), open: now.open, preview: now.preview, now, full, pane)
+            }
+            if target.open, let pull {
+                // (Beside the card, not in it: the chat under it would take its touches.)
+                handle(pull).frame(width: rest.width)
+                    .opacity(FloatingChat.step(0.45, 0.9, now.open) * (reduceMotion ? min(1, abs(2 * now.tall - 1)) : 1))
+                    .offset(x: rest.x, y: rest.maxY * now.open + button.maxY * (1 - now.open) - FloatingChat.phone.inside)
             }
             done(button, shown: FloatingChat.step(0.45, 0.9, now.open))
         }
@@ -501,7 +507,7 @@ private struct FloatingChatCard: View {
         .accessibilityHidden(!target.open)
     }
 
-    private func shape(_ faces: ChatFaces, _ unread: Int, _ box: FloatingChat.Box, open: Double, preview: Double, _ now: ChatMotion.Now, _ full: CGSize, _ pane: ChatPane?, pull: Pull? = nil, chat: Bool = true) -> some View {
+    private func shape(_ faces: ChatFaces, _ unread: Int, _ box: FloatingChat.Box, open: Double, preview: Double, _ now: ChatMotion.Now, _ full: CGSize, _ pane: ChatPane?, chat: Bool = true) -> some View {
         ChatShape(listID: listID, faces: faces, unread: unread, glance: glance, box: box, open: open, preview: preview, compact: now.compact,
                   alone: faces.people.isEmpty && preview == 0, screen: size.width, chatSize: full) {
             if chat, open > 0 || target.open || motion.prepared, pane != nil { NoSafeArea { ListChatView(listID: listID, motion: motion).id(listID) }.allowsHitTesting(target.open && !target.compact) }
@@ -511,7 +517,6 @@ private struct FloatingChatCard: View {
             if now.compact > 0, let message = pane?.messages.last { newest(message, width: box.width).opacity(FloatingChat.step(0.4, 1, now.compact) * open) }
         }
         .overlay { if !target.open || target.compact { whole(box) } }
-        .overlay(alignment: .bottom) { if target.open, let pull { handle(pull).opacity(FloatingChat.step(0.45, 0.9, open)) } }
         .offset(x: box.x, y: box.y)
         .accessibilityAction(.escape) { close() }
     }
@@ -522,26 +527,23 @@ private struct FloatingChatCard: View {
     /// Under the box: pulled down the card is tall, pushed up it's as before, and then it closes. It can be held a little below
     /// the card too.
     private func handle(_ pull: Pull) -> some View {
-        let gap = FloatingChat.phone.inside, below = 16.0
-        return Capsule().fill(session.swatch.floating.fgTertiary.opacity(0.6))
-            .frame(width: 36, height: 4)
-            .frame(height: gap)
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, below)
-            .contentShape(Rectangle())
-            .gesture(ChatPan(way: .both) { motion.hold() } moved: { motion.pull($0, span: pull.span, reach: pull.reach) } ended: { y, speed in
-                switch motion.letGoOfHandle(y, speed: speed, span: pull.span, reach: pull.reach) {
-                case .closed: close()
-                case .tall: session.chat.setTall(true, listID)
-                case .normal: session.chat.setTall(false, listID)
-                }
-            })
-            .offset(y: below)
-            .accessibilityElement()
-            .accessibilityLabel("Chat height")
-            .accessibilityValue(target.tall ? "Tall" : "Normal")
-            .accessibilityAdjustableAction { session.chat.setTall($0 == .increment, listID) }
-            .accessibilityIdentifier("chat-height")
+        let gap = FloatingChat.phone.inside
+        return ChatGrip { motion.hold() } moved: { motion.pull($0, span: pull.span, reach: pull.reach) } ended: { y, speed in
+            switch motion.letGoOfHandle(y, speed: speed, span: pull.span, reach: pull.reach) {
+            case .closed: close()
+            case .tall: session.chat.setTall(true, listID)
+            case .normal: session.chat.setTall(false, listID)
+            }
+        }
+        .frame(height: gap + 16)
+        .overlay(alignment: .top) {
+            Capsule().fill(session.swatch.floating.fgTertiary.opacity(0.6)).frame(width: 36, height: 4).frame(height: gap).allowsHitTesting(false)
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Chat height")
+        .accessibilityValue(target.tall ? "Tall" : "Normal")
+        .accessibilityAdjustableAction { session.chat.setTall($0 == .increment, listID) }
+        .accessibilityIdentifier("chat-height")
     }
 
     /// The header: it's pushed up to close the chat. ⋯ is the list's sharing.

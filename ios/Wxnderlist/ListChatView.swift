@@ -492,12 +492,25 @@ private struct ChatEdges: ViewModifier {
     let bar: AnyView
     /// How tall the box came out, with the room around it.
     @State private var box: CGFloat = 60
+    /// How much is scrolled under the header and under the box, 0 to 1: at rest the first and the last message are clear.
+    @State private var under = Under()
+    private struct Under: Equatable { var top = 0.0, bottom = 0.0 }
+    /// How far the edges go past the header and the box: they're whole at the middle of ⋯ and of the box.
+    private static let past = ColorSet.Colors.veilSoft - 24
+
     func body(content: Content) -> some View {
         if floats {
             content
-                .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: FloatingChat.phone.header).overlay(alignment: .top) { veil(.top, height: FloatingChat.phone.header + 9) } }
-                .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: box).overlay(alignment: .bottom) { veil(.bottom, height: box + 16) } }
+                // (Taller than the room it takes, by as much as is scrolled under it: the system's blur reaches as far as the
+                // colour does.)
+                .safeAreaBar(edge: .top, spacing: -Self.past * under.top) { edge(.top, FloatingChat.phone.header, under.top) }
+                .safeAreaBar(edge: .bottom, spacing: -Self.past * under.bottom) { edge(.bottom, box, under.bottom) }
                 .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+                .onScrollGeometryChange(for: Under.self) { at in
+                    // (The container is what's between the insets.)
+                    let top = at.contentOffset.y + at.contentInsets.top, bottom = at.contentSize.height - top - at.containerSize.height
+                    return Under(top: FloatingChat.step(0, 48, top), bottom: FloatingChat.step(0, 48, bottom))
+                } action: { under = $1 }
                 // (In the bar itself the box is in the scroll view: UIKit scrolled that to it as the keyboard came.)
                 .overlay(alignment: .bottom) { bar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { box = $0 } }
         } else {
@@ -505,16 +518,21 @@ private struct ChatEdges: ViewModifier {
         }
     }
 
+    private func edge(_ edge: UnitPoint, _ height: Double, _ under: Double) -> some View {
+        Color.clear.frame(height: height + Self.past * under)
+            .overlay(alignment: edge == .top ? .top : .bottom) { veil(edge, height: height + Self.past).opacity(under) }
+            .allowsHitTesting(false)
+    }
+
     private func veil(_ edge: UnitPoint, height: Double) -> some View {
-        let steps = ColorSet.Colors.veil, soft = (edge == .top ? 20 : ColorSet.Colors.veilSoft) / height
+        let steps = ColorSet.Colors.veil, soft = ColorSet.Colors.veilSoft / height
         let stops = steps.indices.map { Gradient.Stop(color: ground.opacity(steps[$0]), location: $0 == steps.count - 1 ? 1 : min(1, soft * Double($0) / Double(steps.count - 2))) }
         let inner: UnitPoint = edge == .top ? .bottom : .top
-        // (The system's edge leaves larger letters readable: a second blur comes in over it.)
+        // (Larger letters are readable through the system's blur: where they're soft already, a second one comes over it.)
         return Rectangle().fill(.ultraThinMaterial)
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: min(1, soft))], startPoint: inner, endPoint: edge))
+            .mask(LinearGradient(stops: [.init(color: .clear, location: soft * 0.5), .init(color: .black, location: min(1, soft))], startPoint: inner, endPoint: edge))
             .overlay(LinearGradient(stops: stops, startPoint: inner, endPoint: edge))
             .frame(height: height)
-            .allowsHitTesting(false)
     }
 }
 

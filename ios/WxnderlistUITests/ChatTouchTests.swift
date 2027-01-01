@@ -151,7 +151,9 @@ extension TouchTests {
         wait("a small pull didn't go back", in: app) { abs(box.frame.maxY - normal) < 1 }
         drag(170)
         wait("it isn't tall", in: app) { box.frame.maxY > normal + 120 && handle.value as? String == "Tall" }
-        let tall = box.frame.maxY
+        // (It springs there.)
+        var tall = 0.0
+        wait("it doesn't come to rest", in: app) { let now = box.frame.maxY; defer { tall = now }; return now == tall }
         XCTAssert(tall < element(app, "addField").frame.minY, "it's over the bar at the bottom")
         XCTAssert(inView(last, app), "the newest message left")
         keep(app, "chat-tall")

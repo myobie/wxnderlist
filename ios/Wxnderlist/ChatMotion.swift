@@ -342,3 +342,39 @@ struct ChatPan: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
     }
 }
+
+/// A strip to hold and move up or down. It's a UIKit view: over others of those, a touch on SwiftUI's drawing goes to them.
+struct ChatGrip: UIViewRepresentable {
+    let began: () -> Void
+    let moved: (Double) -> Void
+    /// As `ChatPan`'s.
+    let ended: (Double, Double) -> Void
+
+    final class Strip: UIView {
+        var grip: ChatGrip?
+        @objc func pan(_ pan: UIPanGestureRecognizer) {
+            // (In the window: the strip moves with the finger.)
+            let y = pan.translation(in: nil).y
+            switch pan.state {
+            case .began: grip?.began()
+            case .changed: grip?.moved(y)
+            case .ended: grip?.ended(y, pan.velocity(in: nil).y)
+            case .cancelled, .failed: grip?.ended(0, 0)
+            default: break
+            }
+        }
+        override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let v = (gesture as? UIPanGestureRecognizer)?.velocity(in: nil) else { return true }
+            return abs(v.y) > abs(v.x)
+        }
+    }
+
+    func makeUIView(context: Context) -> Strip {
+        let strip = Strip(), pan = UIPanGestureRecognizer(target: strip, action: #selector(Strip.pan))
+        pan.maximumNumberOfTouches = 1
+        strip.addGestureRecognizer(pan)
+        return strip
+    }
+
+    func updateUIView(_ strip: Strip, context: Context) { strip.grip = self }
+}
