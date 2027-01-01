@@ -275,6 +275,8 @@ enum StarImage {
 /// A round "glass" button (the header's Share and ⋯).
 class GlassButton: NSButton {
     var glass: NSColor = .controlBackgroundColor { didSet { needsDisplay = true } }
+    /// What's drawn now.
+    var ground: NSColor { glass }
     var border: NSColor = .separatorColor { didSet { needsDisplay = true } }
     var ink: NSColor = .labelColor { didSet { needsDisplay = true; contentTintColor = ink } }
 
@@ -316,7 +318,7 @@ class GlassButton: NSButton {
         // A square shrinking away keeps its corners in proportion (40 → 10).
         let corner = cornerRadius.map { $0 * r.height / max(bounds.height - 1, 1) } ?? r.height / 2
         let path = NSBezierPath(roundedRect: r, xRadius: corner, yRadius: corner)
-        glass.setFill(); path.fill()
+        ground.setFill(); path.fill()
         border.setStroke(); path.lineWidth = 0.5; path.stroke()
         guard isCircle, let image else { return super.draw(dirtyRect) }
         // A circle's icon scales with it, from its centre (it shrinks away with the circle).

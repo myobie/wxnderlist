@@ -148,6 +148,7 @@ final class FloatingChatView: NSView {
         button.said = ((now.unread > 0 ? [String(localized: "\(now.unread) unread")] : []) + (width.flatMap { _ in now.glance?.words }.map { [$0] } ?? []) + here).joined(separator: ", ")
         watch(now.open)
         go(animated: animated && sameList, fades: sameList && wasOpen != now.open)
+        if wasOpen != now.open { drawPointer() }
     }
 
     /// How wide the new message is; nil: nothing new, or no room for its words.
@@ -318,6 +319,7 @@ final class FloatingChatView: NSView {
             chat.mentionList.hide()
         }
         apply()
+        drawPointer()
     }
 
     private final class Ticks: NSObject {
@@ -398,6 +400,8 @@ final class FloatingChatView: NSView {
         shade.frame = bounds
         shade.draw(rect, radius: box.top, color: shadow, lift: parts.lift, strength: strength)
         button.frame = rect
+        // (Not on the way back to it.)
+        button.hasHand = !shown.open && o == 0
 
         chat.frame = NSRect(x: box.width - card.width, y: parts.chatY, width: card.width, height: card.height)
         chat.alphaValue = parts.chat
@@ -405,6 +409,7 @@ final class FloatingChatView: NSView {
             b.frame = NSRect(x: box.width - 10 - 28 - Double(i) * (28 + 8), y: 10, width: 28, height: 28)
             b.alphaValue = parts.controls
             b.isHidden = parts.controls == 0
+            b.hasHand = shown.open
         }
 
         // The gap under the box, and a little outside the card. (An empty chat is as tall as what it says.)
@@ -434,6 +439,25 @@ final class FloatingChatView: NSView {
         newCount.frame = NSRect(x: box.width - 4 - newCount.wanted, y: (s.preview - s.previewCount) / 2, width: newCount.wanted, height: s.previewCount)
         newCount.alphaValue = parts.words
         placeMentions(card)
+    }
+
+    // MARK: The pointer
+
+    /// Whether the pointer is a hand there: on the button, and on ⋯ and × while the chat is open.
+    func hasHand(at point: NSPoint) -> Bool {
+        let hit = hitTest(superview.map { convert(point, to: $0) } ?? point)
+        return (hit as? CardButton)?.hasHand ?? (hit as? Area)?.hasHand ?? false
+    }
+
+    /// Something else came under a pointer that hasn't moved. (The system looks again only once it does.)
+    private func drawPointer() {
+        guard let window, window.isKeyWindow, NSApp.isActive, !isHidden else { return }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        if hasHand(at: point) {
+            NSCursor.pointingHand.set()
+        } else if shape.frame.contains(point), NSCursor.current == .pointingHand {
+            NSCursor.arrow.set()
+        }
     }
 
     // MARK: How tall you want it
@@ -468,27 +492,20 @@ extension FloatingChatView {
         override func mouseDown(with event: NSEvent) {}
     }
 
-    /// ⋯ and ×: round, in the colours of a to-do's When and Who while nothing is set (ChipButton).
+    /// ⋯ and ×: round, in the colours of a to-do's When and Who while nothing is set (ChipButton). Pointed at, only the
+    /// pointer changes.
     final class CardButton: GlassButton {
-        private var fills = (rest: NSColor.clear, pointed: NSColor.clear)
-        private(set) var pointed = false { didSet { glass = pointed ? fills.pointed : fills.rest } }
-
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-        }
-
-        required init?(coder: NSCoder) { fatalError() }
+        private var pressed = NSColor.clear
+        var hasHand = false { didSet { if hasHand != oldValue { window?.invalidateCursorRects(for: self) } } }
+        override var ground: NSColor { cell?.isHighlighted == true ? pressed : glass }
 
         func draw(_ palette: Palette) {
-            fills = (palette.fillArea, palette.fillBase)
-            glass = pointed ? fills.pointed : fills.rest
+            pressed = palette.fillBase
+            if glass != palette.fillArea { glass = palette.fillArea }
             if ink != palette.pills { ink = palette.pills }
         }
 
-        override func mouseEntered(with event: NSEvent) { pointed = true }
-        override func mouseExited(with event: NSEvent) { pointed = false }
-        override func viewDidHide() { super.viewDidHide(); pointed = false }
+        override func resetCursorRects() { if hasHand { addCursorRect(bounds, cursor: .pointingHand) } }
     }
 
     /// The strip under the chat's box: dragged, the chat is as tall as you want it. Its small bar shows while the pointer is
@@ -636,7 +653,8 @@ extension FloatingChatView {
         override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { clicked() } }
         override func mouseEntered(with event: NSEvent) { onPoint?(true) }
         override func mouseExited(with event: NSEvent) { onPoint?(false) }
-        override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+        var hasHand = true { didSet { if hasHand != oldValue { window?.invalidateCursorRects(for: self) } } }
+        override func resetCursorRects() { if hasHand { addCursorRect(bounds, cursor: .pointingHand) } }
         override func accessibilityPerformPress() -> Bool { onClick?(); return onClick != nil }
     }
 

@@ -508,7 +508,6 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     /// The window, the box or what's written changed size.
     private func sizeChanged() {
         let was = sizes.first
-        fitSpare()
         sizes = [content.frame.height, scroll.contentView.frame.height]
         scroll(to: showsEnd ? .greatestFiniteMagnitude : scroll.contentView.bounds.minY)
         if floats, was != sizes.first { onResize?() }
@@ -544,22 +543,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         layoutSubtreeIfNeeded()
         fitBox()
         layoutSubtreeIfNeeded()
-        return pane?.isEmpty == true ? Self.floatingTop + Self.firstBelow + empty.fittingSize.height + Self.lastAbove + boxRoom : filled
-    }
-
-    /// Floating: the room a few messages leave over them, so they're right above the box.
-    private var spare: CGFloat = 0
-    /// How tall the messages are with what's over and under them, without `spare`, wherever in a layout this is asked.
-    private var filled: CGFloat {
-        guard let first = content.arrangedSubviews.first, let last = content.arrangedSubviews.last else { return 0 }
-        return first.frame.union(last.frame).height + Self.floatingTop + Self.firstBelow + Self.lastAbove + boxRoom
-    }
-    private func fitSpare() {
-        guard floats else { return }
-        let room = max(0, scroll.contentView.frame.height - filled)
-        guard room != spare else { return }
-        spare = room
-        content.edgeInsets.top = Self.floatingTop + Self.firstBelow + room
+        return pane?.isEmpty == true ? Self.floatingTop + Self.firstBelow + empty.fittingSize.height + Self.lastAbove + boxRoom : content.frame.height
     }
 
     /// The box, and what's over and under it.
@@ -682,7 +666,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         }
         guard floats, edges.bottom != boxRoom else { return }
         edges.bottom = boxRoom
-        content.edgeInsets = NSEdgeInsets(top: Self.floatingTop + Self.firstBelow + spare, left: Self.side, bottom: Self.lastAbove + boxRoom, right: Self.side)
+        content.edgeInsets = NSEdgeInsets(top: Self.floatingTop + Self.firstBelow, left: Self.side, bottom: Self.lastAbove + boxRoom, right: Self.side)
         scroll.scrollerInsets = NSEdgeInsets(top: Self.floatingTop, left: 0, bottom: boxRoom, right: 0)
     }
 

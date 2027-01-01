@@ -188,14 +188,25 @@ import Testing
         model.storeChanged()
         await turn()
         #expect(card.height == 440)
-        // A few are right above the box.
-        let last = try #require(chat.bubbles.last)
-        func gap() -> Double { chat.convert(last.bounds, from: last).minY - chat.well.frame.maxY }
-        #expect(abs(gap() - 24) < 1, "\(gap())")
-        model.chatHeight = 500
-        await turn()
-        #expect(abs(gap() - 24) < 1, "\(gap())")
+        // A few start right under the header, however tall it is; the room is over the box.
+        let first = try #require(chat.bubbles.first)
+        func gap() -> Double { chat.bounds.maxY - 48 - chat.convert(first.bounds, from: first).maxY }
+        #expect(gap() == 8, "\(gap())")
+        for height in [500.0, 700, 400] {
+            model.chatHeight = height
+            await turn()
+            #expect(card.height == height && gap() == 8, "\(height): \(gap())")
+        }
         model.chatHeight = nil
+        await turn()
+        // One more goes under them.
+        let before = try #require(chat.bubbles.last), was = chat.convert(before.bounds, from: before)
+        try says("ben", "One more", ago: 95)
+        model.storeChanged()
+        await turn()
+        let newest = try #require(chat.bubbles.last)
+        func place(_ view: NSView) -> NSRect { chat.convert(view.bounds, from: view) }
+        #expect(newest !== before && place(before).maxY == was.maxY && place(newest).maxY <= place(before).minY, "\(place(newest)) under \(place(before)), \(was)")
         for i in 0..<30 { try says("ben", "Another \(i)", ago: 90 - Double(i)) }
         model.storeChanged()
         await turn()
@@ -247,6 +258,9 @@ import Testing
         handle.mouseDragged(with: try mouse(.leftMouseDragged, 400))
         handle.mouseUp(with: try mouse(.leftMouseUp, 400))
         #expect(card.height == 500 && model.chatHeight == 500 && !handle.shows)
+        // A hand on the two buttons, not on the strip under the box.
+        func center(_ view: NSView) -> NSPoint { floating.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), from: view) }
+        #expect(floating.hasHand(at: center(floating.close)) && floating.hasHand(at: center(floating.more)) && !floating.hasHand(at: center(handle)))
         // A view made now draws the same.
         let fresh = FloatingChatView(model: model)
         fresh.frame = floating.frame
@@ -292,8 +306,9 @@ import Testing
         model.chatOpen = false
         await turn()
         #expect(abs(card.width - last.width) < 1, "it jumped")
+        #expect(!floating.close.hasHand && !floating.button.hasHand, "no hand while it closes")
         for _ in 0..<90 { floating.move(1 / 60) }
-        #expect(card == button && chat.isHidden && tasks.table.frame == rows && !floating.button.isHidden)
+        #expect(card == button && chat.isHidden && tasks.table.frame == rows && !floating.button.isHidden && floating.button.hasHand)
     }
 
     @Test func aToDoStaysOpenBesideItAndAnotherListClosesIt() async throws {
