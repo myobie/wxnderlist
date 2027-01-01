@@ -90,6 +90,7 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         self.card = card
+        if let lists = card.window { NotificationCenter.default.addObserver(self, selector: #selector(cardsWindowCloses), name: NSWindow.willCloseNotification, object: lists) }
         window.isExcludedFromWindowsMenu = true
         chat.speaks = { [weak self] in self?.isOpen == true }
         chat.frame = floating.bounds
@@ -134,6 +135,9 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
         again = false
     }
     private var again = false
+
+    /// Nobody can pull the card out any more. (Once it's pulled out, its window stays.)
+    @objc private func cardsWindowCloses() { if !isOpen { close() } }
 
     /// The card came to rest again: nothing to do, unless it's another size.
     func cardRests() {

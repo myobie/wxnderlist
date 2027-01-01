@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The window an open card would become, made ahead: nobody sees it until the card is pulled out.
-    private(set) var readyChat: ChatWindowController?
+    var readyChat: ChatWindowController?
 
     func readyChatWindow(listID: String, from floating: FloatingChatView) {
         if let readyChat, readyChat.listID == listID, readyChat.card === floating { return readyChat.cardRests() }
@@ -208,11 +208,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.showWindow(nil)
     }
 
-    private func watchClose(_ controller: NSWindowController) {
+    func watchClose(_ controller: NSWindowController) {
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: controller.window, queue: .main) { [weak self, weak controller] _ in
             MainActor.assumeIsolated {
                 guard let self, let controller else { return }
                 self.otherWindows.removeAll { $0 === controller }
+                if self.readyChat === controller { self.readyChat = nil }
                 let model = (controller as? MainWindowController)?.model ?? (controller as? DetailWindowController)?.model ?? (controller as? ChatWindowController)?.model
                 Task { await model?.stop() }
             }
@@ -338,6 +339,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// All but the first lists' window, and the one made ahead for a chat.
+    func closeOtherWindows() {
+        dropReadyChatWindow()
+        for w in otherWindows { w.close() }
+        otherWindows = []
+    }
+
     /// Signs out: stops syncing, closes the account's windows and forgets this Mac's data.
     func forgetAccount() async {
         SpotlightIndex.shared.clear()
@@ -352,8 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         await model?.stop()
         mainWindow?.close()
         mainWindow = nil
-        for w in otherWindows { w.close() }
-        otherWindows = []
+        closeOtherWindows()
         // Nothing of the old account stays on screen: its other windows, the badge, its reminders.
         for window in NSApp.windows where window.isVisible && window.title != "" { window.close() }
         SettingsWindowController.shared = nil

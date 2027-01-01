@@ -668,6 +668,26 @@ import Testing
         #expect(model.chatWindow(list) == nil)
     }
 
+    /// A window made ahead goes with the window its card is in, and as you sign out.
+    @Test func itsReadyWindowGoesToo() async throws {
+        // (A delegate of its own, with no account: nothing of whoever runs this is touched.)
+        let app = AppDelegate()
+        for signsOut in [true, false] {
+            model.chatOpen = true
+            await turn()
+            var closed = 0
+            let ready = ChatWindowController(model: AppModel(windowOf: model), listID: list, from: floating)
+            let observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: ready.window, queue: nil) { _ in MainActor.assumeIsolated { closed += 1 } }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            app.watchClose(ready)
+            app.readyChat = ready
+            if signsOut { app.closeOtherWindows() } else { controller.window?.close() }
+            await turn()
+            #expect(closed == 1 && app.readyChat == nil && ready.steps.isEmpty, "signs out: \(signsOut)")
+            await ready.model.stop()
+        }
+    }
+
     /// With Reduce Transparency nothing shows through: in the card and in its window.
     @Test func itsSolidWithReduceTransparency() async throws {
         defer { Motion.solidInChecks = nil }

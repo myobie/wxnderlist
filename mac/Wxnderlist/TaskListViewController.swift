@@ -672,9 +672,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         if let selection = model.selection { model.closePage(selection) }
     }
 
-    /// Also a double-click on the chat's button.
     @objc private func chatWindowsChanged() { if isViewLoaded { drawChat() } }
 
+    /// Also a double-click on the chat's button.
     @objc func openChatInNewWindow() {
         if let id = model.chatList { (NSApp.delegate as? AppDelegate)?.openChatWindow(listID: id) }
     }
