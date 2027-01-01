@@ -631,7 +631,8 @@ export const PageBlock = {
       document.removeEventListener("click", this.close)
       document.removeEventListener("keydown", this.escape)
     }
-    this.escape = e => { if (e.key === "Escape") this.close() }
+    // (Only the menu: what it lies over stays open.)
+    this.escape = e => { if (e.key === "Escape") { e.preventDefault(); this.close() } }
 
     // Write Above, in the menu.
     this.el.addEventListener("wx:write-above", e => this.pushEvent("page_write_above", e.detail, focusFromReply))

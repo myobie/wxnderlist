@@ -65,6 +65,25 @@ defmodule Wx.ThemeTest do
     refute Wx.Theme.stylesheet("#wx-app", "Classic", "theme", "light") =~ dark
   end
 
+  test "a floating card: the same colours in light, lighter grounds in dark, and what lies over its messages can be read" do
+    for name <- Wx.Theme.names(), theme = Wx.Theme.get(name), set <- [theme.light, theme.dark] do
+      floating = CS.floating(set)
+      {rows, card} = {CS.resolve(set)["bg.raised"], CS.resolve(floating)["bg.raised"]}
+      if set.dark, do: assert(CS.contrast(card, "#000000") > CS.contrast(rows, "#000000")), else: assert(card == rows)
+      over = CS.over(floating)
+      assert [_, r, g, b] = Regex.run(~r/^rgba\((\d+),(\d+),(\d+),0\.88\)$/, over["over"])
+      base = for <<h::binary-size(2) <- String.trim_leading(card, "#")>>, do: String.to_integer(h, 16)
+      seen = Enum.zip_with([r, g, b], base, fn c, under -> round(String.to_integer(c) * 0.88 + under * 0.12) end)
+      ground = "#" <> Enum.map_join(seen, &String.pad_leading(Integer.to_string(&1, 16), 2, "0"))
+      for ink <- ["over-pills", "over-words"], do: assert(CS.contrast(over[ink], ground) > 4.4, "#{theme.id} #{set.dark} #{ink} #{over[ink]} on #{ground}")
+    end
+
+    css = Wx.Theme.floating_stylesheet(".card", "Classic")
+    assert css =~ ~r/^\.card \{ [^}]*--over: rgba/ and css =~ "@media (prefers-color-scheme: dark) { .card { "
+    refute Wx.Theme.floating_stylesheet(".card", "Classic", "light") =~ "--bg-raised"
+    assert Wx.Theme.floating_stylesheet(".card", "Classic", "dark") =~ "--bg-raised"
+  end
+
   test "the checkbox's X is drawn in the set's on.solid colour" do
     on_solid = CS.resolve(Wx.Theme.get("Classic").light)["on.solid"] |> String.replace("#", "%23")
     assert Wx.Theme.css("Classic") =~ ~s[--tick: url("data:image/svg+xml,]

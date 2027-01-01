@@ -43,7 +43,7 @@ defmodule WxWeb.ListChatLiveTest do
   defp bubbles(view), do: for(b <- find(view, "#chat-card .wx-bubble"), do: b |> LazyHTML.query("p") |> LazyHTML.text() |> String.trim())
   defp titles(list), do: Repo.all(Wx.Task) |> Enum.filter(&(&1.list_id == list.id)) |> Enum.map(& &1.title)
 
-  test "the people open it and close it; what's written shows in a run per person", c do
+  test "the faces open it, × closes it; what's written shows in a run per person", c do
     say!(c.ben, c.list, "Works for me.")
     {:ok, view, _} = live(c.conn, c.path)
     refute has_element?(view, "#chat-card")
@@ -60,19 +60,37 @@ defmodule WxWeb.ListChatLiveTest do
     assert Enum.count(find(view, "#chat-card .wx-run.wx-mine")) == 1
     assert_fresh(view, c.conn, c.path <> "?chat=1")
 
-    view |> element("#chat-people") |> render_click()
+    # (On the page, × is the browser's back when that's the same: floating_chat.js.)
+    render_hook(view, "close_chat", %{"beside" => false})
     assert_patch(view, c.path)
     refute has_element?(view, "#chat-card")
+    assert has_element?(view, "#chat-float:not([data-place])")
   end
 
-  test "Esc closes it, and it takes the place of a to-do", c do
+  test "it floats: an open to-do stays open, and Esc closes the chat first", c do
     task = task!(c.ann, c.list, "Buy firewood")
     {:ok, view, _} = live(c.conn, c.path <> "?task=#{task.id}")
     view |> element("#chat-people") |> render_click()
-    assert_patch(view, c.path <> "?chat=1")
-    refute has_element?(view, "#detail-card")
+    both = c.path <> "?task=#{task.id}&chat=1"
+    assert_patch(view, both)
+    assert has_element?(view, "#detail-card") and has_element?(view, "#chat-card")
+    assert_fresh(view, c.conn, both)
+    render_hook(view, "key", %{"key" => "Escape"})
+    assert_patch(view, c.path <> "?task=#{task.id}")
+    assert has_element?(view, "#detail-card")
     render_hook(view, "key", %{"key" => "Escape"})
     assert_patch(view, c.path)
+  end
+
+  test "the chat stays open when a to-do opens beside it, and closes with its list", c do
+    task = task!(c.ann, c.list, "Buy firewood")
+    other = list!(c.ann, "Garden")
+    {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
+    render_hook(view, "row_click", %{"id" => task.id})
+    assert_patch(view, c.path <> "?task=#{task.id}&chat=1")
+    assert has_element?(view, "#chat-card")
+    view |> element("#nav-#{other.id}") |> render_click()
+    refute has_element?(view, "#chat-card")
   end
 
   test "Activity: a mention names its list, opens the chat, and reading it there takes it off the bell", c do
@@ -100,31 +118,39 @@ defmodule WxWeb.ListChatLiveTest do
   test "reading it marks it read, on every device", c do
     last = say!(c.ben, c.list, "Works for me.")
     {:ok, view, _} = live(c.conn, c.path)
-    assert has_element?(view, "#chat-glance", "Works for me.")
-    assert has_element?(view, "#chat-glance .wx-glance-count", "1")
-    # (What was there already doesn't open by itself.)
-    refute has_element?(view, "#chat-glance.wx-open")
-    view |> element("#chat-glance") |> render_click()
+    assert has_element?(view, "#chat-people .wx-chat-end b", "1")
+    # (What was there already doesn't show its words by itself.)
+    refute has_element?(view, "#chat-slot[data-open]")
+    view |> element("#chat-people") |> render_click()
     assert has_element?(view, "#chat-scroll-#{c.list.id}[data-first-unread='#{last.id}']")
     render_hook(view, "chat_seen", %{"through" => last.id})
     refute has_element?(view, "[data-first-unread]")
-    render_hook(view, "close", %{})
-    refute has_element?(view, "#chat-glance")
-    {:ok, other, _} = live(c.conn, c.path)
-    refute has_element?(other, "#chat-glance")
+    render_hook(view, "close_chat", %{"beside" => true})
+    refute has_element?(view, "#chat-people b")
+    assert has_element?(view, "#chat-people .icon-bubble-left")
+    assert_fresh(view, c.conn, c.path)
   end
 
-  test "a new message comes in with its words, for a while", c do
+  test "a new message comes in with its words and who wrote it, for a while; then how many there are", c do
     {:ok, view, _} = live(c.conn, c.path)
     say!(c.ben, c.list, "The cabin is **booked**")
     settle(view)
-    assert has_element?(view, "#chat-glance.wx-open", "The cabin is booked")
+    assert has_element?(view, "#chat-slot[data-open] .wx-chat-words", "The cabin is booked")
+    assert has_element?(view, "#chat-people .wx-chat-words small", "Ben")
+    assert has_element?(view, "#chat-people .wx-chat-face.wx-writes[data-user='#{c.ben.id}']")
+    # One is what you're reading; from two it says how many.
+    refute has_element?(view, "#chat-people .wx-chat-new b")
+    say!(c.ben, c.list, "And the boat")
+    settle(view)
+    assert has_element?(view, "#chat-people .wx-chat-new", "And the boat")
+    assert has_element?(view, "#chat-people .wx-chat-new b", "2")
     :sys.replace_state(view.pid, fn state ->
       {id, at} = state.socket.assigns.chat_known
       put_in(state.socket.assigns.chat_known, {id, at - 9_000})
     end)
     send(view.pid, :chat_due)
-    assert has_element?(view, "#chat-glance:not(.wx-open)", "The cabin is booked")
+    refute has_element?(view, "#chat-slot[data-open]")
+    assert has_element?(view, "#chat-people .wx-chat-end b", "2")
   end
 
   test "@ and a name at the start of the add field writes to the chat, not a to-do", c do
@@ -141,7 +167,7 @@ defmodule WxWeb.ListChatLiveTest do
     assert messages(c.list) == ["@Ben can you drive tomorrow?"]
     assert titles(c.list) == []
     # You see that it was sent, and the field is for to-dos again.
-    assert has_element?(view, "#chat-glance.wx-open", "@Ben can you drive tomorrow?")
+    assert has_element?(view, "#chat-slot[data-open] .wx-chat-words", "@Ben can you drive tomorrow?")
     refute has_element?(view, ".wx-add-to-do")
   end
 
@@ -175,10 +201,9 @@ defmodule WxWeb.ListChatLiveTest do
     refute html =~ "Bake a cake"
     assert has_element?(view, "#chat-card a[data-phx-link=patch][href='/app/tasks/#{task.id}']", "Buy firewood")
 
-    # It opens beside the list, and Back on a phone goes to the chat.
+    # It opens beside the list, and the chat stays.
     view |> element("#chat-card a", "Buy firewood") |> render_click()
-    assert_patch(view, c.path <> "?task=#{task.id}")
-    assert has_element?(view, "#back-to-chat[href='#{c.path}?chat=1']")
+    assert_patch(view, c.path <> "?task=#{task.id}&chat=1")
   end
 
   test "what's sent has the links the field kept", c do
@@ -282,15 +307,36 @@ defmodule WxWeb.ListChatLiveTest do
     path = "/app/lists/#{c.list.id}?beside=#{other.id}"
     {:ok, view, _} = live(c.conn, path)
     [pane] = live_children(view) |> Enum.filter(&has_element?(&1, "h1", "Garden"))
-    pane |> element("button.wx-present-chat") |> render_click()
-    assert_patch(view)
-    assert has_element?(view, "#chat-card h2", "Garden")
+    pane |> element("button.wx-chat-button") |> render_click()
+    assert_patch(view, path <> "&chat=2")
+    assert has_element?(view, "#chat-card[data-list='#{other.id}'][aria-label*=Garden]")
     render_submit(view, "message", %{"text" => "Tulips?"})
     assert messages(other) == ["Tulips?"]
-    assert has_element?(pane, "button.wx-present-chat.wx-on")
-    render_hook(view, "close_chat")
+    settle(pane)
+    assert has_element?(pane, "button.wx-chat-button[aria-expanded=true]")
+    assert has_element?(view, "#chat-people[aria-expanded=false]")
+    assert_fresh(view, c.conn, path <> "&chat=2")
+    # One chat at a time: the first list's opens in its place.
+    view |> element("#chat-people") |> render_click()
+    assert_patch(view, path <> "&chat=1")
+    assert has_element?(view, "#chat-card[data-list='#{c.list.id}']")
+    settle(pane)
+    assert has_element?(pane, "button.wx-chat-button[aria-expanded=false]")
+    render_hook(view, "close_chat", %{"beside" => true})
     refute has_element?(view, "#chat-card")
-    refute has_element?(pane, "button.wx-present-chat.wx-on")
+  end
+
+  test "⋯ in the chat opens the list's sharing; the list's own menu has it too", c do
+    {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
+    refute has_element?(view, "button.wx-share")
+    view |> element("#chat-share") |> render_click()
+    assert has_element?(view, ".wx-share-subject", "Weekend trip")
+    render_click(view, "close_sharing")
+    refute has_element?(view, "dialog.wx-share-sheet")
+    assert has_element?(view, "#chat-card")
+    {:ok, view, _} = live(c.conn, c.path)
+    view |> element("#menu-share") |> render_click()
+    assert has_element?(view, ".wx-share-subject", "Weekend trip")
   end
 
   test "earlier messages come a hundred at a time", c do

@@ -1,5 +1,5 @@
-// A list's chat (WxWeb.ChatView): the bubbles' widths and corners, where it's scrolled to, what's been seen, the
-// box to write in, and what shows beside the list's people while it's closed.
+// A list's chat (WxWeb.ChatView): the bubbles' widths and corners, where it's scrolled to, what's been seen and the
+// box to write in. Where it is over its list: floating_chat.js.
 import {corners, maxWidth} from "./chat_bubbles"
 import {sending} from "./notes"
 import {PageBlock} from "./page"
@@ -51,11 +51,15 @@ export const Chat = {
       const end = this.end
       fit(this.el)
       if (end) this.toEnd()
+      this.height = this.el.clientHeight
+      this.edges()
     })
     this.sizes.observe(this.el)
     this.end = this.atEnd()
     // (Where it is while its size is new says nothing: the resize, right after, needs the answer from before.)
     this.el.addEventListener("scroll", () => { if (this.el.clientHeight === this.height) this.end = this.atEnd(); this.height = this.el.clientHeight }, {passive: true})
+    this.el.addEventListener("scroll", () => this.edges(), {passive: true})
+    this.el.parentElement.querySelector(".wx-chat-latest").addEventListener("click", () => this.el.scrollTo({top: this.el.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"}))
     this.height = this.el.clientHeight
     document.fonts?.ready.then(() => { if (this.el.isConnected) { const end = this.end; fit(this.el); if (end) this.toEnd() } })
     this.look = () => this.seen()
@@ -77,8 +81,10 @@ export const Chat = {
       const say = document.getElementById(this.el.id.replace("chat-scroll", "chat-heard"))
       if (say) say.textContent = heard
     }
+    if (last !== was.last && !was.end && !mine) this.missed = true
     this.heard = last
     this.end = this.atEnd()
+    this.edges()
     this.seen()
   },
   destroyed() {
@@ -88,11 +94,22 @@ export const Chat = {
   },
   atEnd() { return this.el.scrollHeight - this.el.clientHeight - this.el.scrollTop < 24 },
   toEnd() { this.el.scrollTop = this.el.scrollHeight; this.end = true },
+  // The blur at the top and the bottom comes in as messages go under it, and the arrow once the newest is out of sight.
+  edges() {
+    const {scrollTop, scrollHeight, clientHeight} = this.el, left = scrollHeight - clientHeight - scrollTop, share = n => Math.min(1, Math.max(0, n / 36))
+    const chat = this.el.parentElement, latest = chat.querySelector(".wx-chat-latest"), away = left >= 60
+    chat.style.setProperty("--over-top", share(scrollTop))
+    chat.style.setProperty("--over-end", share(left))
+    if (!away) this.missed = false
+    latest.classList.toggle("wx-on", away)
+    latest.classList.toggle("wx-missed", Boolean(this.missed))
+    latest.tabIndex = away ? 0 : -1
+  },
   // It opens at the first unread message; all read, at the end.
   open() {
     const first = this.el.dataset.firstUnread && document.getElementById(`message-${this.el.dataset.firstUnread}`)
     if (!first) return this.toEnd()
-    this.el.scrollTop += first.getBoundingClientRect().top - this.el.getBoundingClientRect().top - 16
+    this.el.scrollTop += first.getBoundingClientRect().top - this.el.getBoundingClientRect().top - parseFloat(getComputedStyle(this.el).paddingTop)
   },
   // Everything here is read once it's in front of you.
   seen() {
@@ -145,16 +162,17 @@ export const MessageForm = {
       field.linked?.set(e.detail.text)
       field.focus()
     })
-    // Esc closes the chat, as on the Mac (while names are offered, only them: mentions.js). What's typed is kept.
+    // Esc closes the chat (floating_chat.js; while names are offered, only them: mentions.js), and what's typed is kept.
+    // While a message is edited, it only stops that.
     field.addEventListener("keydown", e => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !field.editing) return
       e.preventDefault()
       e.stopPropagation()
-      // (While a message is edited, it only stops that.)
-      this.pushEvent(field.editing ? "stop_editing" : "close_chat", {})
+      this.pushEvent("stop_editing", {})
     })
     // The keys go to the box, but a phone's keyboard waits for a tap.
-    if (!field.disabled && matchMedia("(hover: hover) and (pointer: fine)").matches) field.focus({preventScroll: true})
+    // (A frame later: LiveView first gives them back to the button, which is under the chat now.)
+    if (!field.disabled && matchMedia("(hover: hover) and (pointer: fine)").matches) requestAnimationFrame(() => field.focus({preventScroll: true}))
   },
   updated() {
     const {list, edit} = this.field.dataset
@@ -174,31 +192,4 @@ export function keepMessage(field, markdown) {
   if (field.id !== "chat-text" || field.editing || !field.list) return
   if (markdown) drafts.set(field.list, markdown)
   else drafts.delete(field.list)
-}
-
-// ── Beside the list's people ──
-
-// Without room for some words between the list's name and its people, it stays small (as on the Mac).
-const LEAST = 150, MOST = 380
-
-export const ChatGlance = {
-  mounted() {
-    this.fit = () => {
-      const header = this.el.closest(".wx-header"), actions = this.el.parentElement
-      if (!header || getComputedStyle(header).display === "contents") return this.el.removeAttribute("data-tight")
-      const others = [...actions.children].filter(c => c !== this.el && c.offsetWidth > 0)
-      const taken = others.reduce((w, c) => w + c.getBoundingClientRect().width, 0) + 8 * others.length
-      const title = header.querySelector("h1, .wx-rename"), range = document.createRange()
-      if (title) range.selectNodeContents(title)
-      const named = title ? Math.min(range.getBoundingClientRect().width, header.clientWidth / 2) : 0
-      const room = header.clientWidth - named - 28 - taken
-      this.el.style.setProperty("--room", `${Math.max(0, Math.min(MOST, room))}px`)
-      this.el.toggleAttribute("data-tight", room < LEAST)
-    }
-    this.sizes = new ResizeObserver(this.fit)
-    this.sizes.observe(this.el.closest(".wx-header") || this.el.parentElement)
-    this.fit()
-  },
-  updated() { this.fit() },
-  destroyed() { this.sizes.disconnect() },
 }
