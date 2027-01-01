@@ -256,7 +256,7 @@ struct ListChatView: View {
                 } else if !scrolled.touched, new.leftItsEnd(since: old) {
                     scrolled.follows = true
                 }
-                if floats, old.height != new.height { return }
+                if floats, old.height != new.height, new.bottom <= new.end + 0.5 { return }
                 guard !scrolled.touched, let move = new.move(follows: scrolled.follows) else { return }
                 DispatchQueue.main.async { position.scrollTo(edge: move == .end ? .bottom : .top) }
             }

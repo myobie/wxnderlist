@@ -85,6 +85,8 @@ struct ChatShape<Chat: View>: View {
     var compact = 0.0
     /// There's no button to come from (nobody else is on the list): it fades in.
     var alone = false
+    /// How wide the screen is.
+    var screen = 0.0
     /// How large the chat is once it's open. It's that size all along; the shape uncovers it.
     var chatSize = CGSize.zero
     @ViewBuilder var chat: () -> Chat
@@ -216,7 +218,7 @@ struct ChatShape<Chat: View>: View {
         .padding(.leading, s.previewInset + s.previewFace + 10)
         .padding(.trailing, (s.preview - s.previewCount) / 2)
         // As wide as it will be, so the words aren't cut differently on the way.
-        .frame(width: max(box.width, UIScreen.main.bounds.width - 2 * FloatingChat.phoneSide), height: s.preview)
+        .frame(width: max(box.width, screen - 2 * FloatingChat.phoneSide), height: s.preview)
         .frame(width: box.width, height: s.preview, alignment: .leading)
     }
 }
@@ -398,10 +400,10 @@ private struct FloatingChatCard: View {
 
     private func shape(_ faces: ChatFaces, _ unread: Int, _ box: FloatingChat.Box, open: Double, preview: Double, _ now: ChatMotion.Now, _ full: CGSize, _ pane: ChatPane?) -> some View {
         ChatShape(listID: listID, faces: faces, unread: unread, glance: glance, box: box, open: open, preview: preview, compact: now.compact,
-                  alone: faces.people.isEmpty && preview == 0, chatSize: full) {
+                  alone: faces.people.isEmpty && preview == 0, screen: size.width, chatSize: full) {
             if open > 0 || target.open, pane != nil { NoSafeArea { ListChatView(listID: listID, motion: motion).id(listID) }.allowsHitTesting(target.open && !target.compact) }
         }
-        .overlay(alignment: .topLeading) { if target.open, !target.compact { header(full, open: open) } }
+        .overlay(alignment: .topTrailing) { if target.open, !target.compact { header(full, open: open) } }
         .overlay(alignment: .topLeading) {
             if now.compact > 0, let message = pane?.messages.last { newest(message, width: box.width).opacity(FloatingChat.step(0.4, 1, now.compact) * open) }
         }
@@ -431,6 +433,7 @@ private struct FloatingChatCard: View {
                 .opacity(FloatingChat.step(0.45, 0.9, open))
             }
             .frame(width: full.width)
+            .accessibilityElement(children: .contain)
     }
 
     /// While a to-do is being added: who wrote last, and what.

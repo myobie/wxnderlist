@@ -155,7 +155,7 @@ public enum FloatingChat {
     /// `previewFloats`: a new message has a shadow (the iPhone's; the Mac's is flat in the header).
     public static func parts(open: Double, preview v: Double, previewFloats: Bool) -> Parts {
         Parts(icon: 1 - step(0.02, 0.4, open + v), words: step(0.5, 0.95, v) * (1 - step(0, 0.3, open)), chat: step(0.16, 0.6, open),
-              controls: step(0.45, 0.9, open), lift: step(0, 0.8, previewFloats ? open + v : open), chatY: (1 - step(0.3, 1, open)) * -8)
+              controls: step(0.45, 0.9, open), lift: step(0, 0.3, previewFloats ? open + v : open), chatY: (1 - step(0.3, 1, open)) * -8)
     }
 
     /// 0 up to `a`, 1 from `b`, and eased between.

@@ -183,26 +183,29 @@ struct KeyboardFollower: UIViewRepresentable {
 
     func updateUIView(_ view: Guide, context: Context) {}
 
+    /// In the chat's layer only to know its window: what follows the keyboard is in the window itself, behind everything.
+    /// (A keyboard layout guide in SwiftUI's views is off by the safe area.)
     final class Guide: UIView {
         weak var motion: ChatMotion?
-        private let edge = UIView()
+        private let screen = Screen()
         private var full = 0.0
 
         init() {
             super.init(frame: .zero)
             isUserInteractionEnabled = false
-            edge.translatesAutoresizingMaskIntoConstraints = false
-            edge.isHidden = true
-            addSubview(edge)
-            keyboardLayoutGuide.usesBottomSafeArea = false
-            NSLayoutConstraint.activate([
-                edge.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor), edge.heightAnchor.constraint(equalToConstant: 1),
-                edge.leadingAnchor.constraint(equalTo: leadingAnchor), edge.widthAnchor.constraint(equalToConstant: 1),
-            ])
+            screen.changed = { [weak self] in self?.motion?.keyboardMoves() }
             NotificationCenter.default.addObserver(self, selector: #selector(changes), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         }
 
         required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            screen.removeFromSuperview()
+            guard let window else { return }
+            screen.frame = window.bounds
+            window.insertSubview(screen, at: 0)
+        }
 
         @objc private func changes(_ note: Notification) {
             guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, let window else { return }
@@ -211,16 +214,37 @@ struct KeyboardFollower: UIViewRepresentable {
             motion?.keyboardMoves()
         }
 
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            motion?.keyboardMoves()
+        /// How much of the screen's bottom it covers now, and did when it was last up.
+        var covers: (now: Double, full: Double) { (screen.covered, full) }
+    }
+
+    final class Screen: UIView {
+        var changed: () -> Void = {}
+        private let edge = UIView()
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            accessibilityElementsHidden = true
+            autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            edge.translatesAutoresizingMaskIntoConstraints = false
+            edge.isHidden = true
+            addSubview(edge)
+            keyboardLayoutGuide.usesBottomSafeArea = false
+            NSLayoutConstraint.activate([
+                edge.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor), edge.heightAnchor.constraint(equalToConstant: 1),
+                edge.leadingAnchor.constraint(equalTo: leadingAnchor), edge.widthAnchor.constraint(equalToConstant: 1),
+            ])
         }
 
-        /// How much of the screen's bottom it covers now, and did when it was last up.
-        var covers: (now: Double, full: Double) {
-            guard bounds.height > 0 else { return (0, full) }
-            return (max(0, bounds.maxY - (edge.layer.presentation() ?? edge.layer).frame.minY), full)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            changed()
         }
+
+        var covered: Double { bounds.height > 0 ? max(0, bounds.maxY - (edge.layer.presentation() ?? edge.layer).frame.minY) : 0 }
     }
 }
 
