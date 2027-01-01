@@ -200,6 +200,18 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         layoutSubtreeIfNeeded()
     }
 
+    /// For a chat nobody sees yet: the last so many of its messages are made. In steps, as all at once take longer than a frame.
+    func prepare(_ pane: ChatPane, last count: Int) {
+        let palette = palette, themed = drawnTheme != palette.signature || self.pane?.names != pane.names
+        edges.waits = true
+        edges.ground = palette.bgRaised
+        layer?.backgroundColor = palette.bgRaised.cgColor
+        self.pane = pane
+        drawnTheme = palette.signature
+        drawRows(pane, last: count, palette: palette, themed: themed, now: Date())
+        layoutSubtreeIfNeeded()
+    }
+
     // MARK: Drawing
 
     func draw(_ pane: ChatPane, now: Date = Date()) {
@@ -246,10 +258,11 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         drawn = false
     }
 
-    private func drawRows(_ pane: ChatPane, palette: Palette, themed: Bool, now: Date) {
+    private func drawRows(_ pane: ChatPane, last count: Int = .max, palette: Palette, themed: Bool, now: Date) {
         var kept: [String: Row] = [:]
+        let messages = pane.messages.suffix(count)
         let edited = model.chatWriting(pane.listID).edit?.messageID
-        for message in pane.messages {
+        for message in messages {
             var row = rows[message.id] ?? Row(message: message, view: makeRow(message))
             if rows[message.id] == nil || row.message != message || themed {
                 row.message = message
@@ -275,7 +288,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
             lines[status.id] = line
         }
         statusViews = lines
-        let views = pane.messages.compactMap { kept[$0.id]?.view as ChatBubbleView? } + pane.statuses.compactMap { lines[$0.id] }
+        let views = messages.compactMap { kept[$0.id]?.view as ChatBubbleView? } + pane.statuses.compactMap { lines[$0.id] }
         if views != bubbles {
             let had = Set(bubbles.map(ObjectIdentifier.init))
             content.setViews(views, in: .top)
@@ -283,7 +296,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
                 v.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -2 * Self.side).isActive = true
             }
         }
-        places = ChatBubbles.places(pane.messages.map(\.authorID) + pane.statuses.map(\.id))
+        places = ChatBubbles.places(messages.map(\.authorID) + pane.statuses.map(\.id))
         for (i, view) in views.enumerated() {
             view.place(places[i], face: face)
             content.setCustomSpacing(places[i].isLast ? ChatBubbles.mac.gap : ChatBubbles.mac.joinedGap, after: view)
@@ -545,10 +558,13 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     /// What was already asked to be marked (redraws don't ask again).
     private var markedThrough: String?
 
+    /// Not one that nobody sees yet.
+    var speaks: () -> Bool = { true }
+
     /// VoiceOver says a message that comes in while the chat is open, once.
     private func announce(_ pane: ChatPane, opening: Bool) {
         defer { heardThrough = pane.messages.last?.id }
-        guard !opening, let last = pane.messages.last, !last.isMine, last.id > heardThrough ?? "" else { return }
+        guard speaks(), !opening, let last = pane.messages.last, !last.isMine, last.id > heardThrough ?? "" else { return }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: "\(last.author): \(CommentText.plain(last.text))", .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     }
@@ -632,6 +648,15 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     /// What of it isn't the model's: how far it's scrolled, and the caret (nil: the keys are somewhere else).
     struct Place { var y: CGFloat, atEnd: Bool, missed: Bool, caret: NSRange? }
     var place: Place { Place(y: scroll.contentView.bounds.minY, atEnd: showsEnd, missed: missed, caret: field.currentEditor()?.selectedRange) }
+
+    /// Its blurred messages as the other chat has them, so they aren't made again.
+    func takePictures(_ other: ListChatView) {
+        guard palette.signature == other.palette.signature else { return }
+        let from = other.rows
+        edges.take(other.edges, rows: rows.compactMap { id, row in
+            from[id].flatMap { $0.message == row.message ? ($0.view, row.view) : nil }
+        })
+    }
 
     /// Goes on from there, as large as the one it was.
     func take(_ place: Place) {
@@ -864,6 +889,16 @@ final class ChatEdges: NSView {
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
             let strength = strength
+            if Motion.solid, strength > 0 {
+                // To where the header or the box begins, and no blur.
+                for blur in blurs { blur.all.isHidden = true }
+                let past = atTop ? ChatEdges.past.top : ChatEdges.past.bottom
+                veil.isHidden = false
+                veil.frame = CGRect(x: 0, y: atTop ? past : 0, width: bounds.width, height: max(0, bounds.height - past))
+                veil.locations = nil
+                veil.colors = [ground.cgColor, ground.cgColor]
+                return
+            }
             guard strength > 0, bounds.height > 0, let messages = scroll.documentView as? NSStackView else {
                 for sub in layer?.sublayers ?? [] { sub.isHidden = true }
                 return
@@ -919,7 +954,21 @@ final class ChatEdges: NSView {
         /// Being made, and since which change.
         private var making: [ObjectIdentifier: Int] = [:], change = 0
 
+        /// Nothing is made now: what's there is shown.
+        var waits = false
+
         func forget() { kept = [:]; old = []; making = [:] }
+
+        /// Another chat's pictures of the same messages, where they're in the same places.
+        func take(_ others: Pictures, of rows: [(from: NSView, to: NSView)]) {
+            for (from, to) in rows {
+                let id = ObjectIdentifier(to)
+                guard let picture = others.kept[ObjectIdentifier(from)], !others.old.contains(ObjectIdentifier(from)), from.frame == to.frame else { continue }
+                kept[id] = picture
+                old.remove(id)
+                making[id] = nil
+            }
+        }
         func again() { old = Set(kept.keys); making = [:] }
         func again(_ rows: [NSView]) { for id in rows.map(ObjectIdentifier.init) { if kept[id] != nil { old.insert(id) }; making[id] = nil } }
 
@@ -940,9 +989,10 @@ final class ChatEdges: NSView {
         }
 
         func under(_ rect: NSRect, in messages: NSStackView) -> [(NSRect, [IOSurface])] {
-            rows(rect, in: messages).compactMap { row, id, part in
+            if Motion.solid { return [] }
+            return rows(rect, in: messages).compactMap { row, id, part in
                 if let (at, blurs) = kept[id], at == part { return (part, blurs) }
-                guard let picture = picture(part, of: messages, row), let blurs = Self.blurred(picture, part.size) else { return nil }
+                guard !waits, let picture = picture(part, of: messages, row), let blurs = Self.blurred(picture, part.size) else { return nil }
                 kept[id] = (part, blurs)
                 old.remove(id)
                 making[id] = nil
@@ -952,7 +1002,7 @@ final class ChatEdges: NSView {
 
         /// The next messages above and under what's shown, the nearest first. A few at a time: their pictures are taken here.
         func makeAhead(in edges: ChatEdges) {
-            guard edges.window != nil, !edges.isHiddenOrHasHiddenAncestor, making.count < 6, let messages = edges.scroll.documentView as? NSStackView else { return }
+            guard !waits, !Motion.solid, edges.window != nil, !edges.isHiddenOrHasHiddenAncestor, making.count < 6, let messages = edges.scroll.documentView as? NSStackView else { return }
             let shown = edges.scroll.contentView.bounds
             if kept.count > 24 {
                 let near = Set(rows(shown.insetBy(dx: 0, dy: -2 * Self.ahead), in: messages).map(\.id))
@@ -1139,6 +1189,10 @@ final class ChatEdges: NSView {
 
     /// The messages changed, or how they look.
     func redraw() { pictures.again(); moved() }
+    /// No pictures are made: nobody sees it yet.
+    var waits: Bool { get { pictures.waits } set { pictures.waits = newValue } }
+    /// As the same messages are in another chat.
+    func take(_ others: ChatEdges, rows: [(from: NSView, to: NSView)]) { pictures.take(others.pictures, of: rows) }
     /// Only these messages changed.
     func redraw(_ rows: [NSView]) { pictures.again(rows); moved() }
     private func place() { over.place(); under.place(); back.place() }

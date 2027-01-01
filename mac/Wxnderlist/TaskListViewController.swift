@@ -397,9 +397,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             guard let self, let id = model.openChat else { return }
             (NSApp.delegate as? AppDelegate)?.pullOutChat(listID: id, from: floating, card: card, pointer: pointer)
         }
-        floating.onPress = { [weak self] pressed in
+        floating.onRest = { [weak self] open in
             guard let self, let app = NSApp.delegate as? AppDelegate else { return }
-            if pressed, let id = model.openChat { app.readyChatWindow(listID: id, from: floating) } else { app.dropReadyChatWindow() }
+            if open, let id = model.openChat { app.readyChatWindow(listID: id, from: floating) } else { app.dropReadyChatWindow(of: floating) }
         }
         floating.onPoint = { [weak self] in self?.pointAtGlance($0) }
         addField.linkTitle = { [model] in model.store.linkTitle($0) }

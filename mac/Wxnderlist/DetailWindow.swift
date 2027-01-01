@@ -54,7 +54,8 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
         set { chat.openTask = newValue }
     }
 
-    /// `card`: one that may be pulled out. The window is ready then, and its list's only once it takes over (`isListsWindow`).
+    /// `card`: one that may be pulled out. The window gets ready for that, step by step, and is its list's only once it takes
+    /// over (`isListsWindow`).
     init(model: AppModel, listID: String, from card: FloatingChatView? = nil) {
         self.model = model
         self.listID = listID
@@ -81,14 +82,73 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
         window.initialFirstResponder = chat.field
         floating.onLights = { [weak self] in self?.drawLights($0) }
         window.delegate = self
-        for name in [Notification.Name.storeDidChange, .taskSelectionDidChange] { NotificationCenter.default.addObserver(self, selector: #selector(changed), name: name, object: model) }
-        if card == nil { isListsWindow(true) }
-        changed()
-        placeLights()
-        if let card {
-            floating.arrive(from: card)
-            window.displayIfNeeded()
+        for name in [Notification.Name.storeDidChange, .taskSelectionDidChange] { NotificationCenter.default.addObserver(self, selector: #selector(modelChanged), name: name, object: model) }
+        guard let card else {
+            isListsWindow(true)
+            changed()
+            placeLights()
+            return
         }
+        self.card = card
+        window.isExcludedFromWindowsMenu = true
+        chat.speaks = { [weak self] in self?.isOpen == true }
+        chat.frame = floating.bounds
+        chat.isHidden = false
+        let pane = (try? model.store.chatPane(list: listID)) ?? nil
+        for count in stride(from: 3, to: pane?.messages.count ?? 0, by: 3) { steps.append { [weak self] in if let pane { self?.prepare(pane, last: count) } } }
+        steps += [{ [weak self] in if let pane { self?.prepare(pane, last: .max) } }] + last
+        goOn()
+    }
+
+    // MARK: Made ahead
+
+    /// The card it's for.
+    private(set) weak var card: FloatingChatView?
+    /// What's left to do until it's ready, each less than a frame.
+    private(set) var steps: [() -> Void] = []
+    private var last: [() -> Void] {
+        [{ [weak self] in self?.changed() },
+         { [weak self] in self?.placeLights() },
+         { [weak self] in if let self, let card { floating.arrive(from: card) } },
+         { [weak self] in self?.window?.displayIfNeeded() }]
+    }
+
+    private func prepare(_ pane: ChatPane, last count: Int) {
+        chat.prepare(pane, last: count)
+        chat.displayIfNeeded()
+    }
+
+    private func goOn() {
+        guard !steps.isEmpty else { return }
+        Deferred.after(0.02, DispatchWorkItem { [weak self] in
+            guard let self, !steps.isEmpty else { return }
+            steps.removeFirst()()
+            if steps.isEmpty, again { cardChanged() } else { goOn() }
+        })
+    }
+
+    /// All that's left at once: it's wanted now.
+    func finish() {
+        while !steps.isEmpty { steps.removeFirst()() }
+        if again { changed() }
+        again = false
+    }
+    private var again = false
+
+    /// The card came to rest again: nothing to do, unless it's another size.
+    func cardRests() {
+        if let card, window?.frame.size != FloatingChat.window(pulled: card.shape.frame).size { cardChanged() }
+    }
+
+    /// The card is another size, or says something else.
+    func cardChanged() {
+        guard !isOpen, let card else { return }
+        again = !steps.isEmpty
+        guard !again else { return }
+        let size = FloatingChat.window(pulled: card.shape.frame).size
+        if window?.frame.size != size { steps.append { [weak self] in self?.window?.setContentSize(size) } }
+        steps += last
+        goOn()
     }
 
     private var isOpen = false
@@ -96,6 +156,7 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
     func isListsWindow(_ now: Bool) {
         guard now != isOpen else { return }
         isOpen = now
+        window?.isExcludedFromWindowsMenu = !now
         model.setChatWindow(now ? self : nil, for: listID)
     }
 
@@ -107,7 +168,9 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
     /// What comes in is read.
     var isLookedAt: Bool { NSApp.isActive && isSeen }
 
-    @objc func changed() {
+    @objc private func modelChanged() { if isOpen { changed() } else { cardChanged() } }
+
+    func changed() {
         guard model.openChat == listID, let list = model.list(listID) else { return close() }
         if window?.title != list.displayName { window?.title = list.displayName }
         // The chat fills the window: the window is its colour.
@@ -129,6 +192,7 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
 
     /// In the place of a card that was pulled out, which goes on here: as far scrolled, with the caret where it was.
     func take(_ card: FloatingChatView, card frame: NSRect) {
+        finish()
         window?.animationBehavior = .none
         window?.setFrame(FloatingChat.window(pulled: frame), display: false)
         floating.arrive(from: card)
@@ -203,6 +267,7 @@ final class ChatWindowController: NSWindowController, NSWindowDelegate {
     func windowDidExitFullScreen(_ notification: Notification) { placeLights() }
     func windowWillClose(_ notification: Notification) {
         letGo()
+        steps = []
         isListsWindow(false)
     }
 }

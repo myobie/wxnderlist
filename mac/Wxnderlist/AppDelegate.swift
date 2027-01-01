@@ -156,18 +156,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.floating.settleIn()
     }
 
-    /// The window a pressed card would become, drawn already: nobody sees it until the card is pulled out.
+    /// The window an open card would become, made ahead: nobody sees it until the card is pulled out.
     private(set) var readyChat: ChatWindowController?
 
     func readyChatWindow(listID: String, from floating: FloatingChatView) {
-        guard readyChat?.listID != listID || readyChat?.window == nil else { return }
+        if let readyChat, readyChat.listID == listID, readyChat.card === floating { return readyChat.cardRests() }
         dropReadyChatWindow()
         guard model?.chatWindow(listID) == nil else { return }
         readyChat = makeChatWindow(listID, from: floating)
     }
 
-    /// Let go without pulling it out.
-    func dropReadyChatWindow() {
+    /// The card closed.
+    func dropReadyChatWindow(of floating: FloatingChatView) { if readyChat?.card === floating { dropReadyChatWindow() } }
+
+    private func dropReadyChatWindow() {
         let ready = readyChat
         readyChat = nil
         ready?.close()

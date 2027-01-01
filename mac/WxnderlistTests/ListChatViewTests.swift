@@ -628,24 +628,71 @@ import Testing
         #expect(window.isMovable && window.frame == frame && !model.chatOpen)
     }
 
-    /// Its window is made as the header is pressed, and dropped if it's let go there. A closed chat's has none.
-    @Test func aPressOnTheHeaderSaysSo() async throws {
-        var pressed: [Bool] = []
-        floating.onPress = { pressed.append($0) }
-        floating.grip.onPress?()
-        #expect(pressed.isEmpty)
+    /// Its window is made once the open card rests, and dropped as it closes. Until it's pulled out, it's nobody's window.
+    @Test func itsWindowIsMadeAhead() async throws {
+        for i in 0..<20 { try says(i % 3 == 0 ? "ann" : "ben", "Message \(i)", ago: 300 - Double(i)) }
+        var rests: [Bool] = []
+        floating.onRest = { rests.append($0) }
         model.chatOpen = true
         await turn()
-        floating.grip.onPress?()
-        #expect(pressed == [true])
-        floating.grip.onLetGo?()
-        #expect(pressed == [true, false] && model.chatOpen)
-        // One that's let go is nobody's window.
+        #expect(rests.last == true)
         let ready = ChatWindowController(model: AppModel(windowOf: model), listID: list, from: floating)
-        #expect(model.chatWindow(list) == nil)
+        defer { Task { await ready.model.stop() } }
+        #expect(ready.steps.count > 5)
+        // (Everyone's read state, the faces, the Window menu and VoiceOver know nothing of it.)
+        func unknown() -> Bool {
+            model.chatWindow(list) == nil && model.openChatWindows.isEmpty && ready.window?.isExcludedFromWindowsMenu == true && ready.window?.isVisible == false && !ready.isLookedAt && !ready.chat.speaks()
+                && !(NSApp.windowsMenu?.items ?? []).contains { $0.target === ready.window }
+        }
+        #expect(unknown())
+        try says("ben", "A new one", ago: 1)
+        await turn()
+        ready.finish()
+        #expect(unknown() && ready.steps.isEmpty)
+        #expect(ready.chat.bubbles.count == 21 && ready.chat.bubbles.map(\.frame) == chat.bubbles.map(\.frame))
+        // A message comes in while it waits, and the card gets another height.
+        try says("ben", "And another", ago: 0.5)
+        model.chatHeight = 400
+        await turn()
+        ready.cardRests()
+        ready.finish()
+        #expect(ready.chat.bubbles.count == 22 && ready.window?.frame.size == card.size && unknown())
+        // At rest again, as it was: nothing to do.
+        ready.cardRests()
+        #expect(ready.steps.isEmpty)
+        model.chatHeight = nil
+        model.chatOpen = false
+        await turn()
+        #expect(rests.last == false)
         ready.close()
-        #expect(model.chatWindow(list) == nil && model.chatOpen)
-        await ready.model.stop()
+        #expect(model.chatWindow(list) == nil)
+    }
+
+    /// With Reduce Transparency nothing shows through: in the card and in its window.
+    @Test func itsSolidWithReduceTransparency() async throws {
+        defer { Motion.solidInChecks = nil }
+        for i in 0..<40 { try says(i % 3 == 0 ? "ann" : "ben", "Message \(i)", ago: 300 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        let own = ChatWindowController(model: AppModel(windowOf: model), listID: list)
+        defer { own.close(); Task { await own.model.stop() } }
+        func alphas(_ view: FloatingChatView) -> [CGFloat] { [view.chat.well.fill, view.more.ground].map(\.alphaComponent) }
+        for view in [floating, own.floating] {
+            view.chat.scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
+            #expect(alphas(view).allSatisfy { $0 < 1 })
+            Motion.solidInChecks = true
+            view.redraw()
+            view.layoutSubtreeIfNeeded()
+            #expect(alphas(view) == [1, 1])
+            // The header's ground is whole, and none of the blurred messages are there.
+            for edge in view.chat.edges.both {
+                let seen = (edge.layer?.sublayers ?? []).filter { !$0.isHidden }
+                #expect(seen.count == 1 && (seen.first as? CAGradientLayer)?.colors?.last.map { ($0 as! CGColor).alpha } == 1)
+            }
+            Motion.solidInChecks = false
+            view.redraw()
+            #expect(alphas(view).allSatisfy { $0 < 1 })
+        }
     }
 
     /// The window goes on where the card was: its place, its size, the words, the caret, the message being changed, the scroll.

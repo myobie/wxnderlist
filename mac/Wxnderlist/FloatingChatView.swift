@@ -65,8 +65,8 @@ final class FloatingChatView: NSView {
     var onPoint: ((Bool) -> Void)?
     /// Pulled out by its header: the card on the screen, and the pointer.
     var onPullOut: ((NSRect, NSPoint) -> Void)?
-    /// The header is pressed (so its window can be made ready: that takes longer than a frame), or let go without pulling it out.
-    var onPress: ((Bool) -> Void)?
+    /// It's open and nothing moves (now its window can be made ready), or it isn't open any more.
+    var onRest: ((Bool) -> Void)?
 
     /// How far the card is from its place, held by its header or springing back; and how far it has become a window (0 to 1).
     private(set) var pulledX = FloatingChat.Spring(0, FloatingChat.macPaces.opens), pulledY = FloatingChat.Spring(0, FloatingChat.macPaces.opens)
@@ -136,23 +136,29 @@ final class FloatingChatView: NSView {
         grip.onScroll = { [weak self] in self?.chat.scroll.scrollWheel(with: $0) }
         grip.from = { [weak self] in self.map { ($0.pulledX.value, $0.pulledY.value) } ?? (0, 0) }
         grip.onPull = { [weak self] in self?.pull(x: $0, y: $1, caught: $2, pointer: $3) }
-        grip.onPress = { [weak self] in self?.press() }
-        grip.onLetGo = { [weak self] in
-            self?.letGo()
-            self?.onPress?(false)
-        }
+        grip.onLetGo = { [weak self] in self?.letGo() }
         handle.height = { [weak self] in Double(self?.shape.frame.height ?? 0) }
         handle.onDrag = { [weak self] in self?.setHeight($0) }
         handle.onReset = { [weak self] in self?.model.chatHeight = nil }
         observer = NotificationCenter.default.addObserver(forName: AppModel.chatHeightDidChange, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.measure() }
         }
+        solid = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.redraw() }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private var observer: Any?
-    isolated deinit { stopped?.isMovable = true; watch(false); link?.invalidate(); observer.map(NotificationCenter.default.removeObserver) }
+    /// Reduce Transparency was turned on or off.
+    func redraw() {
+        guard let shown else { return }
+        drawEnds(shown)
+        chat.redraw()
+    }
+
+    private var observer: Any?, solid: Any?
+    isolated deinit { solid.map(NSWorkspace.shared.notificationCenter.removeObserver); stopped?.isMovable = true; watch(false); link?.invalidate(); observer.map(NotificationCenter.default.removeObserver) }
 
     nonisolated override var isFlipped: Bool { true }
 
@@ -164,6 +170,7 @@ final class FloatingChatView: NSView {
         isHidden = now == nil
         defer { holdWindow() }
         guard let now else {
+            onRest?(false)
             button.isHidden = true
             chat.isHidden = true
             watch(false)
@@ -175,6 +182,7 @@ final class FloatingChatView: NSView {
         drawEnds(now)
         let wasOpen = open.target == 1
         if !now.open { letGo(to: 0) }
+        if !now.open || !sameList { onRest?(false) }
         open.target = now.open ? 1 : 0
         open.pace = now.open ? FloatingChat.macPaces.opens : FloatingChat.macPaces.closes
         if now.open {
@@ -359,8 +367,6 @@ final class FloatingChatView: NSView {
         if shown?.open == true { letGo() }
     }
 
-    private func press() { if shown?.open == true, !fillsWindow { onPress?(true) } }
-
     func letGo() {
         letGo(to: 0)
         go(animated: true, fades: false)
@@ -376,6 +382,8 @@ final class FloatingChatView: NSView {
         out.jump(to: 0)
         out.target = 1
         layoutSubtreeIfNeeded()
+        chat.takePictures(card.chat)
+        chat.edges.waits = false
         apply()
         chat.take(card.chat.place)
     }
@@ -433,6 +441,7 @@ final class FloatingChatView: NSView {
         apply()
         drawPointer()
         holdWindow()
+        if shown?.open == true, !fillsWindow { onRest?(true) }
     }
 
     private final class Ticks: NSObject {
@@ -739,7 +748,7 @@ extension FloatingChatView {
         var from: () -> (x: Double, y: Double) = { (0, 0) }
         /// It's this far with the pointer, caught on its way or not; where the pointer is on the screen.
         var onPull: ((Double, Double, Bool, NSPoint) -> Void)?
-        var onPress: (() -> Void)?, onLetGo: (() -> Void)?, onScroll: ((NSEvent) -> Void)?
+        var onLetGo: (() -> Void)?, onScroll: ((NSEvent) -> Void)?
         private var start: (pointer: NSPoint, x: Double, y: Double)?
 
         nonisolated override var isFlipped: Bool { true }
@@ -752,7 +761,6 @@ extension FloatingChatView {
                 let at = from()
                 start = (event.locationInWindow, at.x, at.y)
                 if at != (0, 0) { mouseDragged(with: event) }
-                onPress?()
                 return
             }
             // As a title bar: a drag moves it, a double-click does what System Settings says.
