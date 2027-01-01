@@ -3,7 +3,7 @@ defmodule WxWeb.PaneLive do
   A list open beside the first one (`Wx.OpenLists`). It's `WxWeb.AppLive`'s list, run in a process of
   its own: the same events, reads and drawing. What concerns the whole page goes to `AppLive` as
   `{:pane, view, message}`: where it goes (the address is the page's), Undo and messages, and what
-  is selected here. `AppLive` tells it which to-do is open in it, and passes on keys and ⌘K.
+  is selected here. `AppLive` tells it which to-do is open in it and whether its chat is, and passes on keys and ⌘K.
   """
   use WxWeb, :live_view
   alias WxWeb.AppLive
@@ -11,11 +11,11 @@ defmodule WxWeb.PaneLive do
   on_mount {WxWeb.Auth, :require_user}
 
   @impl true
-  def mount(_params, %{"place" => place, "task" => task, "origin" => origin}, socket) do
+  def mount(_params, %{"place" => place, "task" => task, "chat" => chat, "origin" => origin}, socket) do
     {:ok, socket} = AppLive.mount(%{}, %{}, socket)
     params = if place in Wx.Web.smart_lists(), do: %{"kind" => place}, else: %{"list_id" => place}
     socket = assign(socket, pane: true, dom: "pane-#{place}-", origin: origin, params: params, told: nil)
-    socket = open_task(socket, task)
+    socket = show(socket, task, chat)
     if connected?(socket), do: tell(socket, {:here, self()})
     {:ok, socket}
   end
@@ -29,7 +29,7 @@ defmodule WxWeb.PaneLive do
   def handle_event(event, params, socket), do: event |> AppLive.handle_event(params, socket) |> settle()
 
   @impl true
-  def handle_info({:show, task}, socket), do: {:noreply, if(shown?(task || nil, socket.assigns), do: socket, else: open_task(socket, task))}
+  def handle_info({:show, task, chat}, socket), do: {:noreply, if({task, chat} == {socket.assigns.task_id, socket.assigns.row_chat}, do: socket, else: show(socket, task, chat))}
   def handle_info({:key, key}, socket), do: key |> AppLive.key(socket) |> settle()
   def handle_info({:command, id}, socket), do: id |> AppLive.run_command(socket) |> settle()
   def handle_info({:quick_add, text}, socket), do: socket |> AppLive.quick_add(text, nil) |> settle()
@@ -38,12 +38,8 @@ defmodule WxWeb.PaneLive do
   def handle_info({:wx_reminder, _}, socket), do: {:noreply, socket}
   def handle_info(message, socket), do: message |> AppLive.handle_info(socket) |> settle()
 
-  defp shown?(:chat, assigns), do: assigns.chat_open
-  defp shown?(task, assigns), do: task == assigns.task_id and not assigns.chat_open
-
-  # A to-do of this list, its chat (`:chat`), or neither. (The page itself draws it.)
-  defp open_task(socket, :chat), do: AppLive.show_view(Map.put(socket.assigns.params, "chat", "1"), socket)
-  defp open_task(socket, task), do: AppLive.show_view(Map.put(socket.assigns.params, "task", task || nil), socket)
+  # A to-do of this list (or nil), and whether its chat is open. (The page itself draws both.)
+  defp show(socket, task, chat), do: AppLive.show_view(Map.merge(socket.assigns.params, %{"task" => task, "chat" => chat && "1"}), socket)
 
   defp settle({:noreply, socket}), do: {:noreply, pass_on(socket)}
   defp settle({:reply, reply, socket}), do: {:reply, reply, pass_on(socket)}

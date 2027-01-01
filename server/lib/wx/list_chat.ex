@@ -99,22 +99,22 @@ defmodule Wx.ListChat do
   `latest`, `sent`: `%{user_id, words, at}`; `arrived`: when `latest` came in while you were here (`look/3`);
   `asked`: `%{agent_id, doing, words, since}`. Gives `%{user_id, words, open, status, unread, live_until, changes_at}`:
   `open` says whether the words show by themselves (else only while it's pointed at), `changes_at` when it looks
-  different without anything new.
+  different without anything new. `open_for`: how long words show.
   """
-  def glance(latest, unread, arrived, asked, sent, now) do
-    unread_glance(latest, unread, arrived, now) || asked_glance(asked, now) || sent_glance(sent, now)
+  def glance(latest, unread, arrived, asked, sent, now, open_for \\ @open_for) do
+    unread_glance(latest, unread, arrived, now, open_for) || asked_glance(asked, now, open_for) || sent_glance(sent, now)
   end
 
-  defp unread_glance(latest, unread, arrived, now) when latest != nil and unread > 0 do
-    small = arrived && arrived + @open_for > now && arrived + @open_for
+  defp unread_glance(latest, unread, arrived, now, open_for) when latest != nil and unread > 0 do
+    small = arrived && arrived + open_for > now && arrived + open_for
     seen(latest.user_id, latest.words, small != nil and small != false, small || nil, unread: unread)
   end
 
-  defp unread_glance(_, _, _, _), do: nil
+  defp unread_glance(_, _, _, _, _), do: nil
 
-  defp asked_glance(nil, _now), do: nil
+  defp asked_glance(nil, _now, _open_for), do: nil
 
-  defp asked_glance(asked, now) do
+  defp asked_glance(asked, now, open_for) do
     # Gone once nothing says it's at work any more; waiting too long, the chat says why.
     {gone, live} =
       case asked.doing do
@@ -123,7 +123,7 @@ defmodule Wx.ListChat do
         _ -> {now, nil}
       end
 
-    small = asked.since + @open_for
+    small = asked.since + open_for
     if gone > now, do: seen(asked.agent_id, asked.words, small > now, if(small > now, do: min(small, gone), else: gone), status: true, live_until: live)
   end
 

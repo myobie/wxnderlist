@@ -193,12 +193,13 @@ export const GrowingField = {
     }
     this.el.addEventListener("input", fit)
     // A comment's or a message's to-dos are by their titles.
-    const sent = this.el.form?.querySelector("input[name=linked]"), ask = (event, payload, then) => this.pushEvent(event, payload, then)
+    const sent = this.el.form?.querySelector("input[name=linked]"), chat = this.el.id === "chat-text"
+    const ask = (event, payload, then) => this.pushEvent(event, chat ? {...payload, chat} : payload, then)
     if (sent) this.el.linked = link(this.el, sent, ask, markdown => keepMessage(this.el, markdown))
     this.of = this.el.dataset.task
     // A comment's @-mentions: its list of names takes the keys first while it shows.
     const list = this.el.dataset.mentions && this.el.form && this.el.form.querySelector(".wx-mentions")
-    const mentions = list && attachMentions(this.el, list, agent => this.pushEvent("ask_agent", {agent, for: "mention"}), sent ? todosFor(ask, this.el) : {})
+    const mentions = list && attachMentions(this.el, list, agent => ask("ask_agent", {agent, for: "mention"}), sent ? todosFor(ask, this.el) : {})
     const mentionKeys = mentions ? mentions.keys : () => false
     if (mentions) this.handleEvent("mention", ({name}) => mentions.mention(name))
     this.el.addEventListener("keydown", e => {

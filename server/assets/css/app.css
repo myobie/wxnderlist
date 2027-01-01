@@ -500,7 +500,7 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-row-menu hr { margin: 4px 6px; border: 0; border-top: .5px solid var(--border-subtle); }
 .wx-app .wx-header-actions button.wx-share { color: var(--fg-primary); }
 /* Flat, in the rows' colour. */
-.wx-app .wx-header-actions :is(button.wx-share, button.wx-glance, .wx-more > summary) { border: 0; background: var(--bg-raised); box-shadow: none; }
+.wx-app .wx-header-actions :is(button.wx-share, .wx-more > summary) { border: 0; background: var(--bg-raised); box-shadow: none; }
 .wx-app .wx-add input { height: 44px; margin: 14px 0 8px; padding: 0 14px; border-radius: 10px; background: var(--bg-sunken); color: var(--fg-primary); font-size: 15px; }
 .wx-app .wx-add input::placeholder { color: var(--fg-secondary); }
 .wx-app .wx-tasks { gap: 2px; }
@@ -1283,21 +1283,102 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-card-foot:has(.wx-comment-form:focus-within) .wx-more { display: none; }
 .wx-app .wx-card-foot:has(.wx-comment-form:focus-within) .wx-comment-close { display: inline-flex; }
 
-/* ── A list's chat (WxWeb.ChatView, WxCore's ChatBubbles) ──
-   In the detail's place. Sizes are the Mac's; --chat makes them the iPhone's on a phone. How wide a bubble
-   is and its corners: assets/js/chat.js. */
-.wx-app .wx-chat { --chat: 1; }
-.wx-app .wx-chat-head { flex: none; display: flex; align-items: center; height: 32px; padding: 0 6px; }
-.wx-app .wx-chat-head h2 { flex: 1; min-width: 0; margin: 0 12px 0 0; font-size: 18px; line-height: 24px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wx-app .wx-chat-people { flex: none; display: flex; margin: 0 8px 0 0; padding: 0 0 0 8px; border: none; background: none; cursor: pointer; }
-.wx-app .wx-chat-people .wx-here { margin-left: -3px; }
-.wx-app .wx-chat-people .wx-here:not(:has(.wx-agent-avatar)) { box-shadow: 0 0 0 1.4px var(--bg-raised); }
-.wx-app .wx-chat-people .wx-here .wx-agent-avatar path { stroke: var(--bg-raised); }
-.wx-app .wx-chat-people .wx-avatar { display: flex; }
-.wx-app .wx-chat-add { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: none; border-radius: 50%; background: var(--fill-area); color: var(--fg-primary); cursor: pointer; }
-.wx-app .wx-chat-add:hover { background: var(--fill-base); }
-.wx-app .wx-chat-add .icon-plus { width: 16px; height: 16px; }
-.wx-app .wx-chat-scroll { flex: 1; min-height: 0; margin: 0 -12px; padding: 16px 12px; overflow-y: auto; overscroll-behavior: contain; outline: none; }
+/* ── A list's chat (WxWeb.ChatView; WxCore's FloatingChat and ChatBubbles) ──
+   It floats over its list. Sizes are the Mac's; on a phone they're the iPhone's (--chat makes its bubbles bigger).
+   Where it is and how it moves: assets/js/floating_chat.js. How wide a bubble is and its corners: assets/js/chat.js. */
+
+/* Its button, in the place of the list's people: their faces, and a bubble or how many messages you haven't read. */
+.wx-app { --row-ground: var(--bg-raised); }
+.wx-app .wx-chat-slot { position: relative; flex: none; display: flex; height: 32px; }
+.wx-app .wx-chat-slot.wx-covered { visibility: hidden; }
+.wx-app .wx-chat-slot ~ .wx-more > summary { width: 32px; height: 32px; min-width: 0; padding: 0; }
+.wx-app .wx-header-actions button.wx-chat-button { position: relative; flex: none; display: flex; align-items: center; height: 32px; padding: 0 8px 0 6px; border: 0; border-radius: 16px; background: var(--row-ground); color: var(--fg-primary); font-size: 13px; font-weight: 400; cursor: pointer; }
+.wx-app .wx-chat-button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.wx-app .wx-header-actions button.wx-chat-button.wx-grows { position: absolute; }
+.wx-app .wx-header-actions button.wx-chat-button.wx-lifts { background: color-mix(in srgb, var(--bg-raised) calc(var(--lift, 0) * 100%), var(--row-ground)); }
+.wx-app .wx-chat-faces { flex: none; width: calc(var(--faces) * var(--step, 16px) + 4px); }
+/* A face, with room around it for its ring. Each is cut by the next one over it, so what's behind them shows there. */
+.wx-app :is(.wx-chat-button, .wx-float-over) .wx-chat-face { --size: var(--face, 20px); --gap: calc(var(--size) * .05); --ring: var(--gap); position: absolute; left: calc(6px + var(--i, 0) * var(--step, 16px)); top: 6px; width: var(--size); height: var(--size); margin: -4px; padding: 4px; box-sizing: content-box; }
+.wx-app .wx-chat-face:is(.wx-active, .wx-idle):not(:has(.wx-agent-avatar))::before { content: ""; position: absolute; inset: calc(4px - var(--gap) * 2.2); border: calc(var(--gap) * 1.2) solid #34C759; border-radius: 50%; }
+.wx-app .wx-chat-face.wx-idle:not(:has(.wx-agent-avatar))::before { border-color: #F5C518; }
+.wx-app .wx-chat-face .wx-avatar, .wx-app .wx-chat-face .wx-agent-avatar { display: flex; width: 100% !important; height: 100% !important; font-size: calc(var(--size) * .42) !important; }
+.wx-app .wx-chat-face:has(+ .wx-chat-face:not([style*="opacity: 0;"])) { --cut: calc(var(--size) / 2 + var(--gap)); -webkit-mask: radial-gradient(circle at calc(4px + var(--size) / 2 + var(--next, var(--step, 16px))) 50%, transparent var(--cut), #000 calc(var(--cut) + .5px)); mask: radial-gradient(circle at calc(4px + var(--size) / 2 + var(--next, var(--step, 16px))) 50%, transparent var(--cut), #000 calc(var(--cut) + .5px)); }
+.wx-app .wx-chat-face:has(+ .wx-chat-face:is(.wx-active, .wx-idle)) { --cut: calc(var(--size) / 2 + var(--gap) * 3.2); }
+.wx-app .wx-chat-button .wx-extra { opacity: 0; }
+.wx-app .wx-chat-more { flex: none; padding-left: 1px; opacity: var(--more, 1); color: var(--fg-secondary); font-size: 12px; font-weight: 600; line-height: 16px; }
+.wx-app .wx-chat-end { flex: none; display: flex; align-items: center; justify-content: flex-end; min-width: 20px; height: 20px; margin-left: 6px; opacity: var(--icon, 1); color: var(--fg-secondary); }
+.wx-app .wx-grows .wx-chat-end { position: absolute; right: 8px; }
+.wx-app .wx-chat-end [class^=icon-] { width: 20px; height: 20px; }
+.wx-app :is(.wx-chat-end, .wx-chat-new) b { flex: none; box-sizing: border-box; min-width: 24px; height: 24px; margin: -2px; padding: 0 6px; border-radius: 12px; background: var(--bg-base); color: var(--buttons); font-size: 11px; line-height: 24px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+/* A new message: who wrote it stays, the words come in. */
+.wx-app .wx-chat-new { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; opacity: var(--words, 0); pointer-events: none; font-size: 13px; }
+.wx-app .wx-chat-words { position: absolute; left: 34px; top: 0; height: 100%; display: flex; flex-direction: column; justify-content: center; text-align: left; line-height: 20px; }
+.wx-app .wx-chat-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wx-app .wx-chat-words small { display: none; }
+.wx-app .wx-chat-new.wx-status .wx-chat-words > span { color: var(--fg-secondary); }
+.wx-app .wx-chat-new b { position: absolute; right: 4px; top: 4px; margin: 0; }
+.wx-app .wx-measures .wx-chat-words { width: max-content !important; }
+.wx-app .wx-measures .wx-chat-words > span { overflow: visible; }
+
+/* The card. Its shape grows out of the button: what's in it is where it will be, and is uncovered. */
+.wx-app :is(.wx-float-ground, .wx-header-actions button.wx-chat-button.wx-lifts) { box-shadow: 0 16px 44px -10px rgb(var(--shade) / calc(var(--lift) * var(--far))), 0 3px 12px rgb(var(--shade) / calc(var(--lift) * var(--near))); }
+.wx-float { display: none; }
+.wx-float.wx-shows { display: block; position: fixed; inset: 0; z-index: 15; pointer-events: none; opacity: var(--alone, 1); }
+.wx-app .wx-float > * { position: absolute; }
+.wx-app .wx-float-ground { pointer-events: auto; background: color-mix(in srgb, var(--bg-raised) calc(var(--lift) * 100%), var(--row-ground)); }
+.wx-app .wx-float-shape { overflow: hidden; color: var(--fg-primary); }
+.wx-app .wx-float-shape.wx-rests { overflow: visible; }
+.wx-app .wx-float-over { pointer-events: none; font-size: 13px; }
+.wx-app .wx-float-over .wx-chat-more { position: absolute; left: var(--end, 0); top: calc(var(--middle, 16px) - 8px); }
+.wx-app .wx-float-over .wx-chat-end { position: absolute; right: 8px; top: 6px; }
+.wx-app .wx-chat { --chat: 1; --box: 40px; --head: 48px; position: absolute; border-radius: inherit; opacity: var(--chat-shows, 1); pointer-events: auto; }
+.wx-app .wx-chat-scroll { position: absolute; inset: 0; box-sizing: border-box; padding: calc(var(--head) + 8px) 12px calc(var(--box) + 36px); border-radius: inherit; overflow: hidden auto; overscroll-behavior: contain; outline: none; scrollbar-width: none; }
+.wx-app .wx-chat-scroll::-webkit-scrollbar { display: none; }
+
+/* Under the header and the box the messages are blurred, more the further out they are, with a veil of the card's colour
+   (WxCore's ColorSet.Colors.veil). Nothing under there: no blur. */
+.wx-app .wx-chat-edge { position: absolute; left: 0; right: 0; overflow: hidden; pointer-events: none; }
+.wx-app .wx-chat-edge-top { --up: to top; --down: to bottom; top: 0; height: calc(var(--head) + 36px); border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; opacity: var(--over-top, 0); }
+.wx-app .wx-chat-edge-bottom { --up: to bottom; --down: to top; bottom: 0; height: calc(var(--box) + 54px); border-radius: inherit; border-top-left-radius: 0; border-top-right-radius: 0; opacity: var(--over-end, 0); }
+.wx-app .wx-chat-edge > * { position: absolute; inset: 0; }
+.wx-app .wx-chat-edge i { -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur)); -webkit-mask: linear-gradient(var(--up), transparent var(--from), #000 var(--to)); mask: linear-gradient(var(--up), transparent var(--from), #000 var(--to)); }
+.wx-app .wx-chat-edge i:nth-child(1) { --blur: .7px; --from: 0px; --to: 14px; }
+.wx-app .wx-chat-edge i:nth-child(2) { --blur: 1.5px; --from: 8px; --to: 24px; }
+.wx-app .wx-chat-edge i:nth-child(3) { --blur: 3px; --from: 16px; --to: 36px; }
+.wx-app .wx-chat-edge i:nth-child(4) { --blur: 6px; --from: 26px; --to: 48px; }
+.wx-app .wx-chat-edge i:nth-child(5) { --blur: 12px; --from: 38px; --to: 62px; }
+.wx-app .wx-chat-edge b { --veil: var(--bg-raised); background: linear-gradient(var(--down), rgb(from var(--veil) r g b / .7), rgb(from var(--veil) r g b / .56) calc(100% - 60px), rgb(from var(--veil) r g b / .36) calc(100% - 45px), rgb(from var(--veil) r g b / .18) calc(100% - 30px), rgb(from var(--veil) r g b / .05) calc(100% - 15px), rgb(from var(--veil) r g b / 0)); }
+
+/* What lies over them is see-through: ⋯, × and the box. */
+.wx-app .wx-chat-controls { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; opacity: var(--controls, 1); }
+.wx-app :is(.wx-chat-controls button, .wx-chat .wx-comment-form) { background: linear-gradient(var(--over), var(--over)), var(--over-veil); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); }
+.wx-app .wx-chat-controls button { position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; color: var(--over-pills); cursor: pointer; }
+.wx-app .wx-chat-controls button:active { background: var(--fill-base); }
+.wx-app .wx-chat-controls [class^=icon-] { width: 16px; height: 16px; }
+.wx-app .wx-chat .wx-comment-form { position: absolute; left: 12px; right: 12px; bottom: 12px; box-sizing: border-box; padding: 0 6px 0 12px; }
+.wx-app .wx-chat .wx-comment-form textarea { max-height: 140px; }
+.wx-app .wx-chat .wx-comment-form textarea::placeholder { color: var(--over-words); opacity: 1; }
+.wx-app .wx-chat .wx-chat-send { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--solid-base); color: var(--on-solid); }
+.wx-app .wx-chat .wx-chat-send:hover { background: var(--solid-hover); }
+.wx-app .wx-chat .wx-comment-form textarea:placeholder-shown + .wx-send { display: none; }
+.wx-app .wx-chat-send [class^=icon-] { width: 16px; height: 16px; }
+.wx-app .wx-low .wx-comment-form .wx-mentions { bottom: auto; top: calc(100% + 6px); }
+/* Back to the newest message, once it's out of sight; red when one came in meanwhile. */
+.wx-app .wx-chat-latest { position: absolute; left: 50%; bottom: calc(var(--box) + 24px); display: grid; place-items: center; width: 32px; height: 32px; margin-left: -16px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--fill-base) 94%, transparent); color: var(--fg-primary); cursor: pointer; opacity: 0; visibility: hidden; transform: scale(.7); transition: opacity .18s ease-out, transform .18s ease-out, visibility .18s; }
+.wx-app .wx-chat-latest.wx-on { opacity: 1; visibility: visible; transform: none; }
+.wx-app .wx-chat-latest.wx-missed { background: var(--solid-base); color: var(--on-solid); }
+.wx-app .wx-chat-latest [class^=icon-] { width: 18px; height: 18px; }
+.wx-app .wx-chat :is(.wx-chat-controls button, .wx-chat-latest, .wx-chat-send):focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+/* The card's bottom edge: nothing to see, but the pointer says it can be dragged. */
+.wx-app .wx-chat-height { position: absolute; left: 0; right: 0; bottom: -4px; height: 16px; cursor: ns-resize; touch-action: none; outline: none; }
+.wx-app .wx-chat-height:focus-visible::after { content: ""; position: absolute; left: 50%; top: 5px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--link); }
+@media (prefers-reduced-transparency: reduce) {
+  .wx-app .wx-chat-edge i { display: none; }
+  .wx-app .wx-chat-edge b { background: linear-gradient(var(--down), var(--bg-raised) calc(100% - 36px), transparent); }
+  .wx-app :is(.wx-chat-controls button, .wx-chat .wx-comment-form) { background: color-mix(in srgb, var(--fill-area), var(--fill-base)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-reduced-motion: reduce) { .wx-app .wx-chat-latest { transform: none; transition: opacity .18s; } }
+
 .wx-app .wx-chat-older { display: block; margin: 0 auto 16px; padding: 4px 12px; border: none; border-radius: 14px; background: var(--fill-area); color: var(--fg-secondary); font-size: 12px; cursor: pointer; }
 .wx-app .wx-chat-older:hover { color: var(--fg-primary); }
 .wx-app .wx-run { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: calc(3px * var(--chat)); padding-left: calc(24px * var(--chat)); }
@@ -1333,13 +1414,12 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 @keyframes wx-rise { 20% { transform: translateY(-3px); } 40%, 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .wx-app .wx-dots.wx-live i { animation: none; } }
 /* Nothing written yet: what it's for, and how to start, over the box. */
-.wx-app .wx-chat-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px; overflow: visible; }
+.wx-app .wx-chat-empty { box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: calc(var(--head) + 8px) 18px calc(var(--box) + 36px); }
 .wx-app .wx-chat-empty h3 { margin: 0 0 -6px; font-size: 14px; line-height: 20px; font-weight: 600; }
 .wx-app .wx-chat-empty > p { margin: 0 0 4px; font-size: 13px; line-height: 18px; color: var(--fg-secondary); }
 .wx-app .wx-chat-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 32px; padding: 0 12px; border: none; border-radius: 16px; background: var(--fill-area); color: var(--fg-primary); font-size: 13px; line-height: 18px; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; list-style: none; cursor: pointer; }
 .wx-app .wx-chat-pill:hover { filter: brightness(.97); }
 .wx-app .wx-chat-pill > :is([class^=icon-], svg) { flex: none; width: 16px; height: 16px; }
-.wx-app .wx-chat .wx-comment-form { flex: none; margin-top: 10px; }
 /* Editing one of your messages: a line in the box says so. */
 .wx-app .wx-comment-form.wx-editing { flex-wrap: wrap; padding-top: 9px; }
 .wx-app .wx-editing-line { flex: 1 0 100%; display: flex; align-items: center; gap: 6px; padding-right: 6px; font-size: 12px; line-height: 16px; color: var(--fg-secondary); }
@@ -1353,33 +1433,6 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app .wx-comment-form.wx-off textarea { cursor: default; }
 .wx-app .wx-comment-form textarea:disabled + .wx-send { display: none; }
 .wx-app .wx-mention-box { display: inline-block; width: 14px; height: 14px; margin: 0 8px 0 0; border-radius: 3.5px; background: var(--fill-base); vertical-align: -2px; }
-
-/* The list's people, where they open its chat. While it's open they're in a sunken
-   capsule of the same height, smaller, so the capsule shows around them. */
-.wx-app .wx-header-actions button.wx-present-chat { padding: 3px 3px 3px 11px; border-radius: 999px; background: none; cursor: pointer; margin-right: 0; }
-.wx-app .wx-header-actions button.wx-present-chat:hover { background: var(--fill-area); }
-.wx-app .wx-header-actions button.wx-present-chat.wx-on { padding: 7px 7px 7px 13px; background: var(--bg-sunken); }
-.wx-app .wx-header-actions button.wx-present-chat, .wx-app .wx-present-chat :is(.wx-here, .wx-avatar) { transition: padding .2s ease-in-out, margin .2s ease-in-out, width .2s ease-in-out, height .2s ease-in-out, font-size .2s ease-in-out; }
-.wx-app .wx-present-chat .wx-here { display: flex; }
-.wx-app .wx-present-chat.wx-on .wx-here { margin-left: -6px; }
-/* The avatar's own size is in its style. */
-.wx-app .wx-present-chat.wx-on .wx-avatar { width: 22px !important; height: 22px !important; font-size: 9px !important; }
-@media (prefers-reduced-motion: reduce) { .wx-app .wx-header-actions button.wx-present-chat, .wx-app .wx-present-chat :is(.wx-here, .wx-avatar) { transition: none; } }
-.wx-app .wx-present-chat:is(:hover, .wx-on) .wx-here { --around: var(--fill-area); }
-.wx-app .wx-present-chat.wx-on .wx-here { --around: var(--bg-sunken); }
-/* Beside them while it's closed (WxCore's ChatGlance): a face and a count, and for a while the words. */
-.wx-app .wx-header-actions button.wx-glance { flex: none; display: inline-flex; align-items: center; height: 36px; max-width: var(--room, 380px); padding: 0 7px; border-radius: 18px; color: var(--fg-primary); font-size: 13px; font-weight: 400; cursor: pointer; animation: wx-glance-in .22s ease-in-out; }
-@keyframes wx-glance-in { from { opacity: 0; transform: scale(.8); } }
-.wx-app .wx-header-actions button.wx-glance[data-tight] { max-width: none; }
-.wx-app .wx-glance > .wx-avatar { flex: none; }
-.wx-app .wx-glance-words { display: grid; grid-template-columns: 0fr; min-width: 0; opacity: 0; transition: grid-template-columns .22s ease-in-out, opacity .22s ease-in-out; }
-.wx-app .wx-glance-words > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.wx-app .wx-glance-words > span::before { content: ""; display: inline-block; width: 8px; }
-.wx-app .wx-glance-words:last-child > span::after { content: ""; display: inline-block; width: 7px; }
-.wx-app .wx-glance.wx-status .wx-glance-words { color: var(--fg-secondary); }
-.wx-app .wx-glance:not([data-tight]):is(.wx-open, :hover, :focus-visible) .wx-glance-words { grid-template-columns: 1fr; opacity: 1; }
-.wx-app .wx-glance-count { flex: none; min-width: 22px; height: 22px; margin-left: 8px; padding: 0 6px; border-radius: 11px; background: var(--solid-base); color: var(--on-solid); font-size: 12px; line-height: 22px; font-weight: 700; text-align: center; }
-@media (prefers-reduced-motion: reduce) { .wx-app .wx-glance { animation: none !important; } .wx-app .wx-glance-words { transition: none; } }
 
 /* The add field while it writes to the chat. */
 .wx-app .wx-add .wx-send { position: absolute; right: 8px; top: 50%; margin: -14px 0 0; }
@@ -1812,7 +1865,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-star-plain { left: 10px; }
   .wx-app .wx-detail-star .wx-ribbon { left: 8px; }
   .wx-app .wx-detail-head { padding-right: 46px; }
-  .wx-keys .wx-app .wx-detail-sticky:not(:has(.wx-chip[open])) { position: relative; top: 0; }
+  .wx-keyboard .wx-app .wx-detail-sticky:not(:has(.wx-chip[open])) { position: relative; top: 0; }
   .wx-app .wx-chip summary { position: relative; height: 36px; padding: 0 14px 0 10px; border-radius: 10px; font-size: 15px; }
   .wx-app .wx-chip-who.wx-chip-set summary { padding: 0 14px 0 8px; }
   .wx-app .wx-chip-list.wx-phone-only { position: relative; display: inline-flex; flex-basis: 96px; height: 36px; padding: 0 14px 0 10px; border-radius: 10px; font-size: 15px; }
@@ -1839,26 +1892,37 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-slash-menu { max-height: 240px; }
 
   /* A list's chat: the iPhone's sizes. */
-  .wx-app .wx-chat { --chat: 1.25; }
+  .wx-app .wx-chat { --chat: 1.25; --head: 44px; }
   .wx-app .wx-chat .wx-bubble p { font-size: 16px; line-height: 22px; }
   .wx-app .wx-chat .wx-chat-status .wx-chat-detail { font-size: 15px; line-height: 20px; }
   .wx-app .wx-chat-who { font-size: 12px; line-height: 16px; }
-  .wx-app .wx-chat-head { height: 40px; }
-  .wx-app .wx-chat-head h2 { font-size: 22px; line-height: 28px; }
-  .wx-app .wx-chat-add { position: relative; width: 32px; height: 32px; }
-  .wx-app .wx-chat-add .icon-plus { width: 18px; height: 18px; }
-  .wx-app :is(.wx-chat-add, .wx-chat-people, .wx-present-chat, .wx-glance)::after { content: ""; position: absolute; inset: -6px min(0px, 50% - 22px); }
-  .wx-app :is(.wx-chat-people, .wx-present-chat, .wx-glance) { position: relative; }
+  .wx-app .wx-chat-scroll { padding-bottom: calc(var(--box) + 40px); }
+  .wx-app { --step: 20px; --face: 24px; }
+  .wx-app .wx-chat-slot, .wx-app .wx-header-actions button.wx-chat-button { height: 36px; }
+  .wx-app .wx-header-actions .wx-chat-slot ~ .wx-more > summary { width: 36px; height: 36px; min-width: 0; }
+  .wx-app .wx-header-actions button.wx-chat-button { border-radius: 18px; font-size: 15px; }
+  .wx-app .wx-chat-button::after { content: ""; position: absolute; inset: -4px 0; }
+  .wx-app .wx-chat-more { font-size: 13px; padding-left: 2px; }
+  .wx-app .wx-chat-end { margin-left: 8px; }
+  .wx-app .wx-float-over .wx-chat-end { top: 8px; }
+  .wx-app :is(.wx-chat-end, .wx-chat-new) b { min-width: 28px; height: 28px; margin: -4px; padding: 0 8px; border-radius: 14px; font-size: 13px; line-height: 28px; }
+  .wx-app .wx-chat-new { font-size: 15px; }
+  .wx-app .wx-chat-words { left: 51px; }
+  .wx-app .wx-chat-words small { display: block; font-size: 13px; line-height: 16px; color: var(--fg-secondary); }
+  .wx-app .wx-chat-new b { right: 8px; top: 8px; min-width: 36px; height: 36px; margin: 0; padding: 0 12px; border-radius: 18px; font-size: 15px; line-height: 36px; }
+  .wx-app .wx-chat-controls { top: 10px; right: 12px; gap: 8px; }
+  .wx-app .wx-chat-controls button { width: 32px; height: 32px; }
+  .wx-app .wx-chat-controls button::after { content: ""; position: absolute; inset: -8px -4px; }
+  .wx-app .wx-chat-controls [class^=icon-] { width: 18px; height: 18px; }
+  .wx-app .wx-chat .wx-comment-form { min-height: 42px; padding: 0 5px 0 16px; border-radius: 21px; }
+  .wx-app .wx-chat .wx-comment-form textarea { min-height: 42px; padding: 10px 0; line-height: 22px; }
+  .wx-app .wx-chat .wx-chat-send { width: 32px; height: 32px; margin: 0 0 5px; }
+  .wx-app .wx-chat-height { display: none; }
   .wx-app .wx-chat-empty h3 { font-size: 17px; line-height: 22px; margin-bottom: -4px; }
   .wx-app .wx-chat-empty > p { font-size: 15px; line-height: 20px; }
   .wx-app .wx-chat-empty .wx-chat-pill { height: 40px; padding: 0 16px; border-radius: 20px; font-size: 15px; }
   .wx-app .wx-chat-status .wx-chat-pill { height: 36px; border-radius: 18px; font-size: 15px; }
   .wx-app .wx-chat-older { min-height: 44px; font-size: 14px; border-radius: 22px; }
-  /* Beside the people there's room for a face and a count: the words are a bubble under them. */
-  .wx-app .wx-header-actions button.wx-glance { position: static; height: 40px; border-radius: 20px; max-width: none; overflow: visible; }
-  .wx-app .wx-glance .wx-glance-words { position: absolute; right: 0; top: 46px; display: block; width: max-content; max-width: min(300px, calc(100vw - 32px)); padding: 9px 14px; border-radius: 18px; background: var(--bg-raised); box-shadow: 0 6px 24px rgb(0 0 0 / .18); font-size: 15px; line-height: 20px; visibility: hidden; transition: opacity .22s ease-in-out, visibility .22s; }
-  .wx-app .wx-glance-words > span { display: block; } .wx-app .wx-glance-words > span::before, .wx-app .wx-glance-words > span::after { display: none !important; }
-  .wx-app .wx-glance.wx-open .wx-glance-words { opacity: 1; visibility: visible; }
   .wx-app .wx-add .wx-send { margin-top: -16px; }
 
   /* Small things to tap reach further than they're drawn. */

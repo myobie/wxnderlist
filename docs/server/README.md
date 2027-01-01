@@ -189,7 +189,7 @@ With several lists open (`/app/lists/<id>?beside=<id>,today`), `AppLive` is the 
 
 | Module | File | Owns |
 |---|---|---|
-| `WxWeb.ChatView` | `lib/wx_web/live/chat_view.ex`, `assets/js/chat.js` | Draws a list's chat, and what shows of it while it's closed; its events are `AppLive`'s |
+| `WxWeb.ChatView` | `lib/wx_web/live/chat_view.ex`, `assets/js/chat.js`, `floating.js`, `floating_chat.js` | Draws a list's chat over its list, and the button it grows out of, with a new message in it; its events are `AppLive`'s |
 | `WxWeb.Endpoint`, `WxWeb.Router` | `lib/wx_web/endpoint.ex`, `router.ex` | Sockets (`/socket`, `/live`), plugs, routes |
 | `WxWeb.Auth` | `lib/wx_web/auth.ex` | Browser session (a device token), `fetch_user`, `on_mount :require_user`; also `SessionController`, `SessionHTML`, `JoinController` |
 | `WxWeb.ApiController`, `WxWeb.Plugs.BearerAuth` | `lib/wx_web/controllers/api_controller.ex` | HTTP door to the router, sign-in JSON endpoints |

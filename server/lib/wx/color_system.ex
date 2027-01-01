@@ -73,6 +73,62 @@ defmodule Wx.ColorSystem do
   @doc "For each unset accent, the variable it resolved to."
   def fallbacks(%{values: values}), do: for(id <- @accents, not Map.has_key?(values, id), into: %{}, do: {id, source(id, values)})
 
+  @doc """
+  The set for a card floating over the rows, and everything on it (WxCore's `ColorSet.floating`): in dark, where a shadow
+  hardly shows, all its grounds are 3 points of OKLCH lightness nearer white. In light, as it is.
+  """
+  def floating(%{dark: false} = set), do: set
+
+  def floating(%{values: values} = set) do
+    lifted =
+      for id <- ~w(bg.raised bg.selected fill.base fill.hover fill.pressed), hex = resolve(set)[id], into: %{} do
+        {l, c, h} = oklch(hex)
+        {id, color(l + 0.03, c, h)}
+      end
+
+    %{set | values: set |> resolve() |> Map.take(Map.keys(values)) |> Map.merge(lifted)}
+  end
+
+  # What lies over a floating chat's messages (its box, the round buttons) is see-through, over a stronger blur of them:
+  # how much of its own colour it has, and how much of the card's colour lies over the blur (WxCore's surfaceAlpha, surfaceVeil).
+  @over_alpha 0.88
+  @over_veil 0.4
+
+  @doc """
+  The colours of what lies over a floating chat's messages, from its `derived/2` and resolved colours (`WxCore`'s
+  `ColorSet.Colors.surface` and `ink`): `over` is the box's and the round buttons', `over-veil` what's under it, `over-pills`
+  and `over-words` the buttons' icons and the box's placeholder on it.
+  """
+  def over(%{dark: dark} = set) do
+    v = resolve(set)
+    d = derived(set, v)
+    ground = v["bg.raised"]
+    # Half a step stronger than a bubble's, so it stands out from one beside it.
+    fill = hex(Enum.zip_with(rgb(d["fillArea"]), rgb(v["fill.base"]), &((&1 + &2) / 2)))
+    own = Enum.zip_with(rgb(fill), rgb(ground), fn c, g -> (c - g * (1 - @over_alpha)) / @over_alpha end) |> Enum.map(&min(255.0, max(0.0, &1)))
+    # On the card, and with one of your own messages behind it.
+    behind = mix(d["myBubble"], ground, @over_veil)
+    grounds = for g <- [ground, behind], do: hex(Enum.zip_with(own, rgb(g), fn c, g -> c * @over_alpha + g * (1 - @over_alpha) end))
+
+    %{
+      "over" => "rgba(#{Enum.map_join(own, ",", &js_round/1)},#{@over_alpha})",
+      "over-veil" => alpha(ground, @over_veil),
+      "over-pills" => ink(v["pills"], grounds, v["fg.primary"], dark),
+      "over-words" => ink(v["detailActions"], grounds, v["fg.primary"], dark)
+    }
+  end
+
+  # `ink`, nearer the text's colour, and then white or black, where it would have less contrast than 4.5.
+  defp ink(ink, grounds, text, dark) do
+    strongest = if(dark, do: "#FFFFFF", else: "#000000")
+
+    Enum.find_value(0..40, strongest, fn step ->
+      t = step / 20
+      c = if(t <= 1, do: mix(ink, text, t), else: mix(text, strongest, t - 1))
+      if Enum.all?(grounds, &(contrast(c, &1) >= 4.5)), do: c
+    end)
+  end
+
   @doc "The derived colours, by their names in the fixture (`derived`)."
   def derived(set), do: derived(set, resolve(set))
 

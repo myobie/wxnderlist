@@ -65,14 +65,20 @@ export function pagesWillChange(from, to) {
   }
 }
 
-// A page that closes, as it looked: it can't be used, and nothing finds it by its id.
-function picture(page, rect) {
-  const copy = page.cloneNode(true)
+// Something as it looks: it can't be used, and nothing finds it by its id.
+export function copyOf(el) {
+  const copy = el.cloneNode(true)
   for (const el of [copy, ...copy.querySelectorAll("*")]) {
     for (const {name} of [...el.attributes]) if (name === "id" || name === "for" || name.startsWith("phx-") || name.startsWith("data-phx")) el.removeAttribute(name)
   }
   copy.inert = true
   copy.setAttribute("aria-hidden", "true")
+  return copy
+}
+
+// A page that closes.
+function picture(page, rect) {
+  const copy = copyOf(page)
   Object.assign(copy.style, {position: "absolute", width: `${rect.width}px`, height: `${rect.height}px`, margin: 0, borderRadius: getComputedStyle(page).borderRadius})
   const card = copy.querySelector(".wx-card")
   if (card) card.style.borderRadius = getComputedStyle(page.querySelector(".wx-card")).borderRadius

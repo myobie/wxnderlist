@@ -12,6 +12,9 @@ defmodule Wx.ChatPane do
   # As many messages as are drawn at first, and more each time older ones are asked for.
   @page 100
 
+  # How long a new message shows in words (WxCore's FloatingChat.previewFor).
+  @preview_for 5_000
+
   def page, do: @page
 
   @doc "The people of a list that has a chat to open: the server has them, and you're on the list (not your Inbox). Else nil."
@@ -168,7 +171,7 @@ defmodule Wx.ChatPane do
   # ── Beside the list's people ──
 
   @doc """
-  What shows beside the list's people while its chat is closed (`Wx.ListChat.glance/6`), and what's known of
+  What shows beside the list's people while its chat is closed (`Wx.ListChat.glance/7`), and what's known of
   its newest unread message now (`known`, from the last look). `sent`: what you just sent from the list.
   """
   def glance(%User{} = user, list, known, sent) do
@@ -184,7 +187,7 @@ defmodule Wx.ChatPane do
     known = ListChat.look(known, unread.last && unread.last.id, ms)
     latest = unread.last && %{user_id: unread.last.author_id, words: words(user, unread.last.text), at: 0}
     asked = if(latest == nil, do: last_asked(user, list, people, now, ms))
-    glance = ListChat.glance(latest, unread.count, latest && ListChat.arrived(known, unread.last.id), asked, sent, ms)
+    glance = ListChat.glance(latest, unread.count, latest && ListChat.arrived(known, unread.last.id), asked, sent, ms, @preview_for)
     {glance && Map.update!(glance, :live_until, &(&1 && DateTime.from_unix!(&1, :millisecond))), known}
   end
 
