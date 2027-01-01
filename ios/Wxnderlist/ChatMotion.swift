@@ -20,6 +20,8 @@ import WxCore
     private(set) var now = Now()
     /// It's not just the button: the layer draws it, and the button's place in the title is empty.
     private(set) var active = false
+    /// A finger is on the button: the chat is made now, unseen, so it moves at once when the finger lifts.
+    private(set) var prepared = false
     /// What its words were, while they go.
     var said: ChatGlance?
     /// The chat's box has the keyboard (or had, and it's going).
@@ -52,6 +54,7 @@ import WxCore
         open.pace = target.open ? FloatingChat.phonePaces.opens : FloatingChat.phonePaces.closes
         preview.target = target.preview && !target.open ? 1 : 0
         compact.target = target.compact && target.open ? 1 : 0
+        open.hold(within: 8)
         if once || Self.still { settle() }
         move()
     }
@@ -77,6 +80,15 @@ import WxCore
 
     // MARK: A finger
 
+    func prepare() {
+        guard !prepared, !target.open else { return }
+        prepared = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.prepared = false
+        }
+    }
+
     func hold() {
         guard held == nil else { return }
         held = (open.value, preview.value)
@@ -100,7 +112,7 @@ import WxCore
         let opens = FloatingChat.opens(at: pulled ?? open.value, speed: speed, wasOpen: target.open)
         held = nil
         pulled = nil
-        open.speed = UIAccessibility.isReduceMotionEnabled ? 0 : min(8, max(-8, speed / reach))
+        open.speed = UIAccessibility.isReduceMotionEnabled ? 0 : speed / reach
         go(target)
         return opens
     }
@@ -260,6 +272,8 @@ struct KeyboardFollower: UIViewRepresentable {
 struct ChatPan: UIGestureRecognizerRepresentable {
     enum Way { case down, up, both }
     let way: Way
+    /// A finger came down on it.
+    var touched: () -> Void = {}
     let began: () -> Void
     let moved: (Double) -> Void
     /// How far it went, and how fast it was let go (points a second, down). Interrupted: 0 and 0.
@@ -271,11 +285,11 @@ struct ChatPan: UIGestureRecognizerRepresentable {
         let pan = UIPanGestureRecognizer()
         pan.maximumNumberOfTouches = 1
         pan.delegate = context.coordinator
-        context.coordinator.way = way
+        (context.coordinator.way, context.coordinator.touched) = (way, touched)
         return pan
     }
 
-    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { context.coordinator.way = way }
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { (context.coordinator.way, context.coordinator.touched) = (way, touched) }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
         let y = pan.translation(in: nil).y
@@ -289,7 +303,8 @@ struct ChatPan: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var way = Way.both
+        var way = Way.both, touched: () -> Void = {}
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { touched(); return true }
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard let v = (gesture as? UIPanGestureRecognizer)?.velocity(in: nil), abs(v.y) > abs(v.x) else { return false }
             switch way {

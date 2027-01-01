@@ -131,6 +131,19 @@ struct FloatingChatTests {
         #expect(spring.value == 0 && spring.rests)
     }
 
+    @Test func aHardFlickDoesntGoPastTheEnd() {
+        for (pace, end) in [(F.phonePaces.opens, 1.0), (F.phonePaces.closes, 0)] {
+            for from in [0.1, 0.4, 0.8, 0.95] {
+                var spring = F.Spring(from, pace), far = 0.0
+                spring.target = end
+                spring.speed = end == 1 ? 30 : -30
+                spring.hold(within: 8)
+                for _ in 0..<200 { spring.move(1.0 / 120); far = max(far, end == 1 ? spring.value - 1 : -spring.value) }
+                #expect(far < 0.01 && spring.value == end, "\(from) to \(end): \(far)")
+            }
+        }
+    }
+
     @Test func theFingerDecides() {
         let reach = F.reach(card: 455)
         #expect(F.dragged(from: 1, moved: -reach / 2, reach: reach) == 0.5)

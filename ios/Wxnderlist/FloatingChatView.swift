@@ -49,7 +49,7 @@ struct ChatButton: View {
                 .contentShape(Capsule().inset(by: -4))
         }
         .buttonStyle(PressScale())
-        .gesture(ChatPan(way: .down) { motion.hold() } moved: { motion.drag($0, reach: FloatingChat.pull) } ended: { _, speed in
+        .gesture(ChatPan(way: .down, touched: motion.prepare) { motion.hold() } moved: { motion.drag($0, reach: FloatingChat.pull) } ended: { _, speed in
             if motion.letGo(speed: speed, reach: FloatingChat.pull) { stopTyping(); session.openChat(listID) }
         })
         .opacity(motion.active ? 0 : 1)
@@ -266,9 +266,12 @@ struct FloatingChatLayer: View {
                 GeometryReader { screen in
                     ZStack(alignment: .topLeading) {
                         KeyboardFollower(motion: motion).accessibilityHidden(true)
-                        if motion.active || target.open || target.preview {
+                        if motion.active || target.open || target.preview || motion.prepared {
                             FloatingChatCard(listID: listID, motion: motion, place: place, glance: target.preview ? glance : motion.said, target: target,
                                              size: screen.size, safeTop: room.safeAreaInsets.top, origin: screen.frame(in: .global).origin, adding: adding, stopAdding: stopAdding)
+                                .opacity(motion.active || target.open || target.preview ? 1 : 0)
+                                .allowsHitTesting(motion.active || target.open || target.preview)
+                                .accessibilityHidden(!(motion.active || target.open || target.preview))
                         }
                     }
                 }
@@ -480,7 +483,7 @@ private struct FloatingChatCard: View {
     private func shape(_ faces: ChatFaces, _ unread: Int, _ box: FloatingChat.Box, open: Double, preview: Double, _ now: ChatMotion.Now, _ full: CGSize, _ pane: ChatPane?, chat: Bool = true) -> some View {
         ChatShape(listID: listID, faces: faces, unread: unread, glance: glance, box: box, open: open, preview: preview, compact: now.compact,
                   alone: faces.people.isEmpty && preview == 0, screen: size.width, chatSize: full) {
-            if chat, open > 0 || target.open, pane != nil { NoSafeArea { ListChatView(listID: listID, motion: motion).id(listID) }.allowsHitTesting(target.open && !target.compact) }
+            if chat, open > 0 || target.open || motion.prepared, pane != nil { NoSafeArea { ListChatView(listID: listID, motion: motion).id(listID) }.allowsHitTesting(target.open && !target.compact) }
         }
         .overlay(alignment: .topTrailing) { if target.open, !target.compact { header(full, open: open) } }
         .overlay(alignment: .topLeading) {
@@ -533,7 +536,7 @@ private struct FloatingChatCard: View {
         let who = glance.map { session.member($0.userID).spoken } ?? ""
         return Color.clear.contentShape(RoundedRectangle(cornerRadius: box.top))
             .onTapGesture { openIt() }
-            .gesture(ChatPan(way: target.open ? .up : .both) { motion.hold() } moved: { y in
+            .gesture(ChatPan(way: target.open ? .up : .both, touched: motion.prepare) { motion.hold() } moved: { y in
                 if y > 0 { motion.drag(y, reach: FloatingChat.pull) }
             } ended: { y, speed in
                 let opens = motion.letGo(speed: target.open ? 0 : max(0, speed), reach: FloatingChat.pull)

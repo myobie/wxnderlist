@@ -193,6 +193,11 @@ public enum FloatingChat {
         public var pace: Pace
 
         public init(_ value: Double, _ pace: Pace) { self.value = value; target = value; self.pace = pace }
+        /// However hard it was let go, it's no faster than `most`, and on its way to its end no faster than it can stop there.
+        public mutating func hold(within most: Double) {
+            let left = target - value, limit = speed * left > 0 ? min(most, abs(left) * 2 * .pi / pace.response) : most
+            speed = min(limit, max(-limit, speed))
+        }
         /// There at once.
         public mutating func jump(to end: Double) { (value, speed, target) = (end, 0, end) }
         public mutating func settle() { jump(to: target) }

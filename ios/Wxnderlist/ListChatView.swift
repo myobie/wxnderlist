@@ -227,7 +227,7 @@ struct ListChatView: View {
             .highPriorityGesture(TapGesture().onEnded { writing = false }, including: writing && !inCard ? .all : .subviews)
             .scrollPosition($position)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(floats ? .bottom : .top, for: .alignment)
+            .defaultScrollAnchor(.top, for: .alignment)
             // The card grows and shrinks a little every frame: the system keeps the end in place.
             .defaultScrollAnchor(floats && !latest.away ? .bottom : nil, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
