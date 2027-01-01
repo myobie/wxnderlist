@@ -705,6 +705,8 @@ private struct DeckPan: UIGestureRecognizerRepresentable {
             let v = pan.velocity(in: nil), at = pan.location(in: nil), deck = session.deck
             let upright = abs(v.y) > abs(v.x)
             if deck.stage == .list {
+                // The chat is over it: that's pushed and pulled instead.
+                if case .chat? = session.path.last { return false }
                 // Not while typing, nor an invitation, and not sideways (a row's swipe, the way back).
                 guard v.y > abs(v.x) * 1.5, !KeyboardUp.shared.now, let place = deck.place, session.atHand?.current == place else { return false }
                 // On its way back up, it can be taken hold of anywhere.

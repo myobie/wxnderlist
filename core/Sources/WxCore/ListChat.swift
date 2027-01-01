@@ -131,8 +131,7 @@ public enum ListChat {
     }
 }
 
-/// The latest unread message shown beside a list while its chat is closed (the Mac's pill, the
-/// iPhone's bubble).
+/// The latest unread message shown beside a list while its chat is closed (the web's).
 public enum ChatPreview: Equatable, Sendable {
     /// Nothing unread, or the chat is open.
     case hidden
@@ -159,6 +158,7 @@ public struct ChatArrivals: Equatable, Sendable {
     struct Latest: Equatable, Sendable {
         var messageID: String
         var arrived: Date?
+        var folded: Date?
     }
 
     var lists: [String: Latest] = [:]
@@ -172,8 +172,15 @@ public struct ChatArrivals: Equatable, Sendable {
             lists[listID] = Latest(messageID: newest, arrived: nil)
             return
         }
-        if newest > known.messageID { lists[listID] = Latest(messageID: newest, arrived: now) }
+        if newest > known.messageID { lists[listID] = Latest(messageID: newest, arrived: now, folded: known.folded) }
     }
+
+    /// What shows in words is put away (swiped up): only something newer shows again.
+    public mutating func fold(_ listID: String, now: Date) { lists[listID]?.folded = now }
+    public func folded(_ listID: String) -> Date? { lists[listID]?.folded }
+
+    /// The pointer left the words: they stay as long again. One that was there at the first look never showed any.
+    public mutating func again(_ listID: String, now: Date) { if lists[listID]?.arrived != nil { lists[listID]?.arrived = now } }
 
     /// When this message came in, if it's the list's latest; nil when it was there at the first look.
     public func arrived(_ message: MessageRecord?) -> Date? {

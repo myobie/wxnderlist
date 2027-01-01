@@ -189,83 +189,30 @@ struct ChatDots: View {
     }
 }
 
-/// A chat with nothing in it: what it's for, and what to do first.
+/// A chat with nothing in it: what it's for. With nobody else on the list, a way to invite someone.
 struct ChatEmpty: View {
     @CurrentSession var session
     let pane: ChatPane
     let swatch: Swatch
-    /// Puts words in the box, to change or send.
-    let write: (String) -> Void
 
     var body: some View {
-        let offered = pane.canWrite ? session.agentOffers(inList: pane.listID) : nil
-        VStack(alignment: .leading, spacing: 8) {
-            if let agent = pane.agent {
-                AvatarView(userID: agent.id, size: 40, initialSize: 16).accessibilityHidden(true)
-                    .padding(.bottom, 4)
-            }
+        let words = pane.emptyWords
+        VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(DetailFont.font(17, .semibold)).foregroundStyle(swatch.fgPrimary)
-                Text(words).font(DetailFont.font(15, .regular, .subheadline)).foregroundStyle(swatch.fgSecondary)
+                Text(words.title).font(DetailFont.font(17, .semibold)).foregroundStyle(swatch.fgPrimary)
+                Text(words.text).font(DetailFont.font(15, .regular, .subheadline)).foregroundStyle(swatch.fgSecondary)
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("chat-empty")
-            .padding(.bottom, 8)
-            if let agent = pane.agent {
-                ForEach(pane.questions, id: \.self) { question in
-                    Button { write(ChatQuestions.message(question, to: agent.name)) } label: { ChatPill(words: question, swatch: swatch) }
-                        .buttonStyle(PressScale())
-                }
-            }
             if pane.alone, pane.canWrite {
                 Button { session.sharing = .list(pane.listID) } label: {
                     ChatPill(words: String(localized: "Invite People"), icon: Image(icon: "person.2"), swatch: swatch)
                 }
                 .buttonStyle(PressScale())
             }
-            if let offered, !offered.offers.isEmpty { agents(offered) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Your agents, in a list with none. It joins the list (asked first), and the chat offers what to ask it.
-    @ViewBuilder private func agents(_ offered: AgentOffers) -> some View {
-        let pick = { (offer: AgentOffer) in session.pick(offer, at: offered.place, then: .mention(Mention.Typing(start: 0, query: ""))) }
-        if offered.offers.count == 1, case .add(let id, let name)? = offered.offers.first {
-            Button { pick(offered.offers[0]) } label: {
-                // Its own face, as it will be in the list's people.
-                ChatPill(words: String(localized: "Add \(name)"), icon: Image(uiImage: AssignAvatar.image(id, session: session)).resizable(), swatch: swatch)
-            }
-            .buttonStyle(PressScale())
-        } else if offered.offers.count == 1 {
-            Button { pick(offered.offers[0]) } label: { addAgent }
-                .buttonStyle(PressScale())
-        } else {
-            Menu {
-                ForEach(offered.offers) { offer in
-                    if case .add(let id, let name) = offer {
-                        Button { pick(offer) } label: { Label { Text(name) } icon: { Image(uiImage: AssignAvatar.image(id, session: session)) } }
-                    }
-                }
-                Divider()
-                Button("New Agent…", icon: "plus") { pick(.new) }
-            } label: { addAgent }
-                .buttonStyle(PressScale())
-        }
-    }
-
-    private var addAgent: some View { ChatPill(words: String(localized: "Add an Agent"), icon: Image(icon: "hexagon"), swatch: swatch) }
-
-    private var title: String {
-        if !pane.canWrite { return String(localized: "Nothing here yet") }
-        return pane.alone ? String(localized: "It’s just you here") : String(localized: "Talk about this list")
-    }
-
-    private var words: String {
-        if !pane.canWrite { return String(localized: "You can read what people write about this list.") }
-        if pane.alone { return String(localized: "Add someone to talk to.") }
-        return pane.agent.map { String(localized: "Everyone on it can read along. Type @ to ask \($0.name).") } ?? String(localized: "Everyone on it can read along.")
     }
 }
 

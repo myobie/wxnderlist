@@ -34,6 +34,12 @@ extension Store {
         return items
         #endif
     }
+
+    /// Whether the server sends me a push for this message: it mentions me, or is an agent's answer to me (`Wx.Notify`).
+    func isNotified(_ message: MessageRecord?) throws -> Bool {
+        guard let message, let me = try currentUserID(), message.authorID != me else { return false }
+        return try ChatForMe(self, list: message.listID, me: me).kind(of: message) != nil
+    }
 }
 
 /// A list's chat, to tell which of its messages are for me.

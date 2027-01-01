@@ -1,0 +1,473 @@
+import SwiftUI
+import WxCore
+
+/// Where the list's title and its chat button are on the screen. Read only while the chat is more than its button.
+@MainActor @Observable final class ChatPlace {
+    var title = CGRect.zero
+    /// The button; empty in a list with nobody else on it.
+    var button = CGRect.zero
+    /// The title has scrolled away.
+    var gone = false
+}
+
+/// What the button and the chat's header show of the people: who's here first, without you.
+struct ChatFaces: Equatable {
+    var people: [ListPeople.Person] = []
+    var shown: [ListPeople.Person] { Array(people.prefix(FloatingChat.mostFaces)) }
+    var more: Int { max(0, people.count - FloatingChat.mostFaces) }
+
+    @MainActor static func of(_ listID: String, _ session: Session) -> ChatFaces {
+        ChatFaces(people: (session.list(listID).flatMap { ListPeople.of($0, session) } ?? []).filter { $0.userID != session.me })
+    }
+
+    static let moreFont = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    var moreWords: String { "+\(more)" }
+    var moreWidth: Double { more > 0 ? 4 + ceil((moreWords as NSString).size(withAttributes: [.font: Self.moreFont]).width) : 0 }
+
+    func width(unread: Int) -> Double {
+        let digits = FloatingChat.count(unread).map { ($0 as NSString).size(withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: FloatingChat.phone.countText, weight: .bold)]).width }
+        return FloatingChat.buttonWidth(faces: shown.count, more: moreWidth, count: digits.map { Double($0) }, FloatingChat.phone)
+    }
+}
+
+/// The list's chat, closed: the other people's faces and a bubble, or how many messages you haven't read.
+/// A tap opens it, and so does pulling it down.
+struct ChatButton: View {
+    @CurrentSession var session
+    let listID: String
+    let motion: ChatMotion
+    let place: ChatPlace
+    let stopTyping: () -> Void
+
+    var body: some View {
+        let _ = session.version
+        let faces = ChatFaces.of(listID, session), unread = (try? session.store.unreadMessages(inList: listID).count) ?? 0
+        let width = faces.width(unread: unread)
+        Button { stopTyping(); session.openChat(listID) } label: {
+            ChatShape(listID: listID, faces: faces, unread: unread, glance: nil, box: .init(x: 0, y: 0, width: width, height: FloatingChat.phone.button, top: FloatingChat.phone.button / 2, bottom: FloatingChat.phone.button / 2),
+                      open: 0, preview: 0)
+                .contentShape(Capsule().inset(by: -4))
+        }
+        .buttonStyle(PressScale())
+        .gesture(ChatPan(way: .down) { motion.hold() } moved: { motion.drag($0, reach: FloatingChat.pull) } ended: { _, speed in
+            if motion.letGo(speed: speed, reach: FloatingChat.pull) { stopTyping(); session.openChat(listID) }
+        })
+        .opacity(motion.active ? 0 : 1)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !session.deck.built { place.button = $0 } }
+        .onDisappear { place.button = .zero }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Chat with \(faces.people.map { session.member($0.userID).plain }.formatted(.list(type: .and)))")
+        .accessibilityValue(value(faces, unread: unread))
+        .accessibilityIdentifier("listPeople")
+    }
+
+    /// What the count and the rings say.
+    private func value(_ faces: ChatFaces, unread: Int) -> String {
+        let here = faces.people.filter { $0.idle != nil }.map { p in
+            let name = session.member(p.userID).plain
+            return p.idle == true ? String(localized: "\(name) is here (idle)") : String(localized: "\(name) is here")
+        }
+        return ((unread > 0 ? [String(localized: "\(unread) unread")] : []) + here).joined(separator: ", ")
+    }
+}
+
+/// The button, the new message or the chat, or anything between them: one shape, with the same faces in it all along.
+struct ChatShape<Chat: View>: View {
+    @CurrentSession var session
+    @Environment(\.colorScheme) private var scheme
+    let listID: String
+    let faces: ChatFaces
+    let unread: Int
+    let glance: ChatGlance?
+    let box: FloatingChat.Box
+    let open: Double, preview: Double
+    var compact = 0.0
+    /// There's no button to come from (nobody else is on the list): it fades in.
+    var alone = false
+    /// How large the chat is once it's open. It's that size all along; the shape uncovers it.
+    var chatSize = CGSize.zero
+    @ViewBuilder var chat: () -> Chat
+
+    private let s = FloatingChat.phone
+
+    var body: some View {
+        let rows = session.swatch, card = rows.floating, parts = FloatingChat.parts(open: open, preview: preview, previewFloats: true)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: box.top, bottomLeadingRadius: box.bottom, bottomTrailingRadius: box.bottom, topTrailingRadius: box.top, style: .continuous)
+        let ground = rows.bgRaised.mix(with: card.bgRaised, by: parts.lift)
+        ZStack(alignment: .topLeading) {
+            chat()
+                .frame(width: chatSize.width, height: chatSize.height)
+                .offset(x: box.width - chatSize.width, y: parts.chatY)
+                .opacity(parts.chat * (1 - FloatingChat.step(0, 0.5, compact)))
+            if let glance, parts.words > 0 { words(glance, swatch: card).opacity(parts.words) }
+            people(ground: ground)
+            end(rows).opacity(parts.icon)
+        }
+        .frame(width: box.width, height: box.height, alignment: .topLeading)
+        .background(ground)
+        .clipShape(shape)
+        .background { if parts.lift > 0 { shadow(shape, lift: parts.lift, dark: rows.dark, ground: ground) } }
+        .opacity(alone ? FloatingChat.step(0, 0.25, open) : 1)
+    }
+
+    /// WxCore's `FloatingShadow`. SwiftUI's have no spread: the wide one's shape is that much smaller, under the card.
+    private func shadow(_ shape: UnevenRoundedRectangle, lift: Double, dark: Bool, ground: Color) -> some View {
+        let strength = FloatingShadow.opacity(dark: dark), color = dark ? Color.black : Color(css: FloatingShadow.color)
+        return ZStack {
+            shape.inset(by: -FloatingShadow.wide.spread).fill(ground.shadow(.drop(color: color.opacity(strength.wide * lift), radius: FloatingShadow.wide.blur / 2, y: FloatingShadow.wide.y)))
+            shape.fill(ground.shadow(.drop(color: color.opacity(strength.close * lift), radius: FloatingShadow.close.blur / 2, y: FloatingShadow.close.y)))
+            if strength.line > 0 { shape.inset(by: -FloatingShadow.line / 2).stroke(color.opacity(strength.line * lift), lineWidth: FloatingShadow.line) }
+        }
+    }
+
+    // MARK: The faces
+
+    private func people(ground: Color) -> some View {
+        let shown = faces.shown, writer = glance?.userID
+        let known = shown.contains { $0.userID == writer }
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(shown.enumerated()), id: \.element.userID) { i, p in
+                face(p.userID, idle: p.idle, at: FloatingChat.face(i, writes: p.userID == writer, open: open, preview: preview, s), ground: ground)
+            }
+            if let writer, !known, preview > 0 {
+                face(writer, idle: nil, at: FloatingChat.face(0, writes: true, extra: true, open: open, preview: preview, s), ground: ground)
+            }
+            if faces.more > 0 {
+                let last = FloatingChat.face(shown.count - 1, writes: false, open: open, preview: preview, s)
+                Text(faces.moreWords).font(Font(ChatFaces.moreFont)).foregroundStyle(session.swatch.fgSecondary).fixedSize()
+                    .frame(height: last.size)
+                    .offset(x: last.x + last.size + 4, y: last.y)
+                    .opacity(1 - FloatingChat.step(0.1, 0.75, preview))
+            }
+        }
+    }
+
+    /// On a rim of the shape's colour, so each is cut out of the one before it. Someone who's here has a ring in the rim:
+    /// green, or yellow while idle.
+    private func face(_ id: String, idle: Bool?, at: FloatingChat.Face, ground: Color) -> some View {
+        let scale = at.size / 28, gap = 1.4 * scale, live = id == glance?.userID ? glance?.liveUntil : nil
+        let agent = (try? session.store.fetch(UserRecord.self, id: id))??.isAgent == true
+        return AvatarView(userID: id, size: at.size, initialSize: at.size * 0.36, initialWeight: .semibold,
+                          agentStatus: live == nil ? nil : .working, agentTask: listID, agentLiveUntil: live)
+            .background {
+                if agent {
+                    HexagonRim(grow: gap).fill(ground)
+                } else if let idle {
+                    ZStack {
+                        Circle().fill(ground).padding(-3.2 * gap)
+                        Circle().strokeBorder(idle ? Color(red: 0.96, green: 0.77, blue: 0.09) : Color(red: 0.2, green: 0.78, blue: 0.35), lineWidth: 1.2 * gap).padding(-2.2 * gap)
+                    }
+                } else {
+                    Circle().fill(ground).padding(-gap)
+                }
+            }
+            .opacity(at.opacity)
+            .offset(x: at.x, y: at.y)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: Its end, and a new message
+
+    /// The bubble, or the count in its place.
+    private func end(_ swatch: Swatch) -> some View {
+        Group {
+            if let count = FloatingChat.count(unread) {
+                Text(count)
+                    .font(.system(size: s.countText, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(swatch.buttons)
+                    .padding(.horizontal, s.countPad)
+                    .frame(minWidth: s.count, minHeight: s.count)
+                    .background(Capsule().fill(swatch.bgBase))
+                    .padding(.trailing, s.afterIcon - (s.count - s.icon) / 2)
+            } else {
+                WxImage("bubble.left", size: .icon).foregroundStyle(swatch.fgSecondary)
+                    .padding(.trailing, s.afterIcon)
+            }
+        }
+        .fixedSize()
+        .frame(width: box.width, height: s.button, alignment: .trailing)
+    }
+
+    /// As the newest comment's bubble on a to-do.
+    private func words(_ glance: ChatGlance, swatch: Swatch) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(glance.words ?? "")
+                    .font(DetailFont.font(D.bubbleText))
+                    .foregroundStyle(glance.isStatus ? swatch.fgSecondary : swatch.fgPrimary)
+                session.member(glance.userID).text(ownerColor: swatch.fgTertiary)
+                    .font(DetailFont.font(D.commentMeta, .regular, .caption1))
+                    .foregroundStyle(swatch.fgSecondary)
+            }
+            .lineLimit(1)
+            // One height whatever the text size.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            Spacer(minLength: 0)
+            if let count = FloatingChat.previewCount(glance.unread) {
+                Text(count)
+                    .font(.system(size: D.bubbleText, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(swatch.buttons)
+                    .padding(.horizontal, 12)
+                    .frame(minWidth: s.previewCount, minHeight: s.previewCount)
+                    .background(Capsule().fill(session.swatch.bgBase))
+            }
+        }
+        .padding(.leading, s.previewInset + s.previewFace + 10)
+        .padding(.trailing, (s.preview - s.previewCount) / 2)
+        // As wide as it will be, so the words aren't cut differently on the way.
+        .frame(width: max(box.width, UIScreen.main.bounds.width - 2 * FloatingChat.phoneSide), height: s.preview)
+        .frame(width: box.width, height: s.preview, alignment: .leading)
+    }
+}
+
+extension ChatShape where Chat == EmptyView {
+    init(listID: String, faces: ChatFaces, unread: Int, glance: ChatGlance?, box: FloatingChat.Box, open: Double, preview: Double) {
+        self.init(listID: listID, faces: faces, unread: unread, glance: glance, box: box, open: open, preview: preview) { EmptyView() }
+    }
+}
+
+/// An agent's hexagon, `grow` larger all round.
+nonisolated private struct HexagonRim: Shape {
+    let grow: Double
+    nonisolated func path(in r: CGRect) -> Path {
+        var path = Path()
+        for segment in AgentAvatar.hexagon(x: r.minX, y: r.minY, side: r.width) {
+            switch segment {
+            case let .move(x, y): path.move(to: CGPoint(x: x, y: y))
+            case let .line(x, y): path.addLine(to: CGPoint(x: x, y: y))
+            case let .quad(cx, cy, x, y): path.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: cx, y: cy))
+            case .close: path.closeSubpath()
+            }
+        }
+        return path.union(path.strokedPath(StrokeStyle(lineWidth: 2 * grow, lineCap: .round, lineJoin: .round)))
+    }
+}
+
+/// An iPhone's list with its chat over it. The list stays as it is; this is over it, and under the bar at the bottom.
+/// Which of the three it is comes from the state: the chat is in the path, or the glance has words.
+struct FloatingChatLayer: View {
+    @CurrentSession var session
+    @Environment(\.scenePhase) private var phase
+    let listID: String
+    let motion: ChatMotion
+    let place: ChatPlace
+    /// A to-do is being added.
+    let adding: Bool
+    let stopAdding: () -> Void
+
+    var body: some View {
+        let _ = session.version
+        ChatGlanceReader(listID: listID, moves: false) { glance in
+            let open = session.path.contains(.chat(listID))
+            // (Nothing new shows over a to-do's page, or a sheet.)
+            let target = ChatMotion.Target(open: open, preview: !open && glance?.words != nil && session.path == [.list(listID)], compact: open && adding)
+            GeometryReader { room in
+                GeometryReader { screen in
+                    ZStack(alignment: .topLeading) {
+                        KeyboardFollower(motion: motion).accessibilityHidden(true)
+                        if motion.active || target.open || target.preview {
+                            FloatingChatCard(listID: listID, motion: motion, place: place, glance: target.preview ? glance : motion.said, target: target,
+                                             size: screen.size, safeTop: room.safeAreaInsets.top, origin: screen.frame(in: .global).origin, adding: adding, stopAdding: stopAdding)
+                        }
+                    }
+                }
+                .ignoresSafeArea()
+            }
+            .onChange(of: target, initial: true) { old, now in
+                // Open from the start: it's just there.
+                motion.go(now, at: old == now && now.open)
+            }
+            .onChange(of: glance, initial: true) { _, now in if let now, now.words != nil { motion.said = now } }
+        }
+        // Whether a notification says it already (PushSetting.shows).
+        .task { await session.chat.followNotifications(session.transport) }
+        .onReceive(NotificationCenter.default.publisher(for: .pushDidChange)) { _ in Task { await session.chat.followNotifications(session.transport) } }
+        .onChange(of: phase) { _, now in if now == .active { Task { await session.chat.followNotifications(session.transport) } } }
+    }
+}
+
+/// A view that knows nothing of the keyboard and the screen's edges. The card makes its own room for both; told of them
+/// too, its scroll view grew under the keyboard as they met, and lost its place.
+private struct NoSafeArea<Content: View>: UIViewControllerRepresentable {
+    @ViewBuilder let content: () -> Content
+
+    func makeUIViewController(context: Context) -> UIHostingController<AnyView> {
+        let controller = UIHostingController(rootView: AnyView(EmptyView()))
+        controller.safeAreaRegions = []
+        controller.view.backgroundColor = .clear
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIHostingController<AnyView>, context: Context) {
+        controller.rootView = AnyView(content().environment(\.self, context.environment))
+    }
+}
+
+/// What the layer draws while there's more than the button.
+private struct FloatingChatCard: View {
+    @CurrentSession var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let listID: String
+    let motion: ChatMotion
+    let place: ChatPlace
+    let glance: ChatGlance?
+    let target: ChatMotion.Target
+    let size: CGSize
+    let safeTop: CGFloat
+    /// Where the screen's top left is for the places measured.
+    let origin: CGPoint
+    let adding: Bool
+    let stopAdding: () -> Void
+
+    var body: some View {
+        let _ = session.version
+        let now = motion.now, faces = ChatFaces.of(listID, session), pane = (try? session.store.chatPane(list: listID)) ?? nil
+        let unread = (try? session.store.unreadMessages(inList: listID).count) ?? 0
+        let top = top, button = button(faces, unread: unread)
+        let rest = card(now, keyboard: 0, bare: pane?.isEmpty == true, top: top), up = card(now, keyboard: now.keyboardFull, bare: pane?.isEmpty == true, top: top)
+        let k = now.keyboardFull > 0 ? min(1, now.keyboard / now.keyboardFull) : 0
+        let full = CGSize(width: rest.width, height: rest.height + (up.height - rest.height) * k)
+        let small = FloatingChat.Box(x: rest.x, y: rest.y, width: rest.width, height: full.height + (FloatingChat.compactHeight - full.height) * now.compact, top: rest.top, bottom: rest.bottom)
+        let preview = FloatingChat.phonePreview(width: size.width, top: top)
+        ZStack(alignment: .topLeading) {
+            if target.open { outside }
+            if reduceMotion {
+                // Only fades: each where it ends.
+                if now.preview > 0 { shape(faces, unread, preview, open: 0, preview: 1, now, full, pane).opacity(now.preview) }
+                if now.open > 0 || target.open { shape(faces, unread, small, open: 1, preview: 0, now, full, pane).opacity(now.open) }
+                if now.open + now.preview < 1, !faces.people.isEmpty { shape(faces, unread, button, open: 0, preview: 0, now, full, nil).opacity(1 - now.open - now.preview) }
+            } else {
+                shape(faces, unread, FloatingChat.shape(button: button, preview: preview, card: small, open: now.open, preview: now.preview), open: now.open, preview: now.preview, now, full, pane)
+            }
+            done(button, shown: FloatingChat.step(0.45, 0.9, now.open))
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    private func card(_ now: ChatMotion.Now, keyboard: Double, bare: Bool, top: Double) -> FloatingChat.Box {
+        FloatingChat.phoneCard(width: size.width, height: size.height, keyboard: keyboard, top: top, content: now.content > 0 ? now.content : 1000, box: 0, bare: bare, writing: keyboard > 0)
+    }
+
+    /// Under the title; with that scrolled away, under the bar that has the name then.
+    private var top: Double {
+        let bar = safeTop + DeckBarTitle.height
+        return max(place.gone ? 0 : place.title.maxY - origin.y + ListEdges.underTitle - 7, bar + 4)
+    }
+
+    private func button(_ faces: ChatFaces, unread: Int) -> FloatingChat.Box {
+        let s = FloatingChat.phone, width = faces.width(unread: unread)
+        let at = place.button == .zero ? CGRect(x: size.width - D.navSide - width + origin.x, y: place.title.minY + (TitleRowLayout.line - s.button) / 2, width: width, height: s.button) : place.button
+        // (Its width now: a count that comes or goes is measured a moment later.)
+        return FloatingChat.Box(x: at.maxX - origin.x - width, y: place.gone ? -2 * s.button : at.midY - origin.y - s.button / 2, width: width, height: s.button, top: s.button / 2, bottom: s.button / 2)
+    }
+
+    /// Everywhere else on the list. A tap there puts the keyboard away first, and then the chat.
+    private var outside: some View {
+        Color.clear.contentShape(Rectangle())
+            .onTapGesture {
+                if adding || motion.isWriting { stopAdding(); Self.endWriting() } else { close() }
+            }
+            .gesture(DragGesture(minimumDistance: 10))
+            .accessibilityHidden(true)
+    }
+
+    static func endWriting() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+
+    private func close() {
+        Self.endWriting()
+        session.closeChat(listID)
+    }
+
+    /// In the button's place beside the title.
+    private func done(_ button: FloatingChat.Box, shown: Double) -> some View {
+        Button { stopAdding(); close() } label: {
+            Text("Done").font(.system(size: 17, weight: .semibold)).foregroundStyle(session.swatch.title).fixedSize()
+                .padding(.horizontal, 4)
+                .frame(height: button.height)
+                .touchArea(width: 48, height: button.height)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityIdentifier("chat-done")
+        .frame(width: size.width, alignment: .trailing)
+        .offset(x: button.maxX - size.width, y: place.gone ? safeTop + (DeckBarTitle.height - button.height) / 2 : button.y)
+        .opacity(shown)
+        .allowsHitTesting(target.open)
+        .accessibilityHidden(!target.open)
+    }
+
+    private func shape(_ faces: ChatFaces, _ unread: Int, _ box: FloatingChat.Box, open: Double, preview: Double, _ now: ChatMotion.Now, _ full: CGSize, _ pane: ChatPane?) -> some View {
+        ChatShape(listID: listID, faces: faces, unread: unread, glance: glance, box: box, open: open, preview: preview, compact: now.compact,
+                  alone: faces.people.isEmpty && preview == 0, chatSize: full) {
+            if open > 0 || target.open, pane != nil { NoSafeArea { ListChatView(listID: listID, motion: motion).id(listID) }.allowsHitTesting(target.open && !target.compact) }
+        }
+        .overlay(alignment: .topLeading) { if target.open, !target.compact { header(full, open: open) } }
+        .overlay(alignment: .topLeading) {
+            if now.compact > 0, let message = pane?.messages.last { newest(message, width: box.width).opacity(FloatingChat.step(0.4, 1, now.compact) * open) }
+        }
+        .overlay { if !target.open || target.compact { whole(box) } }
+        .offset(x: box.x, y: box.y)
+        .accessibilityAction(.escape) { close() }
+    }
+
+    /// The header: it's pushed up to close the chat. ⋯ is the list's sharing.
+    private func header(_ full: CGSize, open: Double) -> some View {
+        let swatch = session.swatch.floating, reach = FloatingChat.reach(card: full.height)
+        return Color.clear.contentShape(Rectangle())
+            .frame(height: FloatingChat.phone.header)
+            .gesture(ChatPan(way: .both) { motion.hold() } moved: { motion.drag($0, reach: reach) } ended: { _, speed in
+                if !motion.letGo(speed: speed, reach: reach) { close() }
+            })
+            .overlay(alignment: .topTrailing) {
+                Button { session.sharing = .list(listID) } label: {
+                    WxImage("ellipsis", size: .icon).foregroundStyle(swatch.fgSecondary)
+                        .frame(width: 32, height: 32)
+                        .touchArea(width: 32, height: 32)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel("Share")
+                .accessibilityIdentifier("chat-share")
+                .padding(10)
+                .opacity(FloatingChat.step(0.45, 0.9, open))
+            }
+            .frame(width: full.width)
+    }
+
+    /// While a to-do is being added: who wrote last, and what.
+    private func newest(_ message: ChatPane.Message, width: Double) -> some View {
+        let swatch = session.swatch.floating
+        return Text("\(Text(message.author).fontWeight(.semibold)) \(session.store.chatLine(message.text))")
+            .font(.system(size: 15))
+            .foregroundStyle(swatch.fgPrimary)
+            .lineLimit(2)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .padding(.horizontal, 16)
+            .frame(width: width, alignment: .leading)
+            .offset(y: 47)
+            .accessibilityHidden(true)
+    }
+
+    /// All of it is a button: a new message opens the chat, and so does the small one. Pushed up, a new message folds away.
+    private func whole(_ box: FloatingChat.Box) -> some View {
+        let who = glance.map { session.member($0.userID).spoken } ?? ""
+        return Color.clear.contentShape(RoundedRectangle(cornerRadius: box.top))
+            .onTapGesture { openIt() }
+            .gesture(ChatPan(way: target.open ? .up : .both) { motion.hold() } moved: { y in
+                if y > 0 { motion.drag(y, reach: FloatingChat.pull) }
+            } ended: { y, speed in
+                let opens = motion.letGo(speed: target.open ? 0 : max(0, speed), reach: FloatingChat.pull)
+                if target.open { return }
+                if opens, y > 0 { openIt() } else if FloatingChat.folds(moved: y, speed: speed) { session.chat.fold(listID); session.version += 1 }
+            })
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(target.open ? "Open the chat" : "\(who): \(glance?.words ?? ""). \(glance?.unread ?? 0) unread. Open the chat")
+            .accessibilityIdentifier(target.open ? "chat-small" : "chat-glance")
+            .accessibilityAction { openIt() }
+    }
+
+    private func openIt() {
+        stopAdding()
+        if !target.open { session.openChat(listID) }
+    }
+}

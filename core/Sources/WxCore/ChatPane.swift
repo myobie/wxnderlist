@@ -2,8 +2,8 @@ import Foundation
 import GRDB
 
 /// A list's chat as the apps draw it, made from the store each time: its messages, what the agents
-/// asked in it are doing, and what an empty one offers. The rules (`ChatStatus`, `ChatQuestions`)
-/// are shared with the web: fixtures/list_chat.json, `status` and `questions`.
+/// asked in it are doing, and what an empty one says. What the agents are doing (`ChatStatus`)
+/// is shared with the web: fixtures/list_chat.json, `status`.
 public struct ChatPane: Equatable, Sendable {
     public struct Message: Equatable, Sendable, Identifiable {
         public let id: String
@@ -36,13 +36,19 @@ public struct ChatPane: Equatable, Sendable {
     public let firstUnread: String?
     /// People who can only view the list read its chat.
     public let canWrite: Bool
-    /// With no messages yet: the agent to ask, and what (`ChatQuestions`).
-    public let agent: ChatStatus.Agent?
-    public let questions: [String]
+    /// The name of the agent that's alone on the list with you. With people there too, an empty chat doesn't talk of agents.
+    public let onlyAgent: String?
 
     public var isEmpty: Bool { messages.isEmpty }
     /// Nobody else is on the list.
     public var alone: Bool { others.isEmpty }
+
+    /// What an empty chat says.
+    public var emptyWords: (title: String, text: String) {
+        if !canWrite { return (String(localized: "Nothing here yet"), String(localized: "You can read what people write about this list.")) }
+        if alone { return (String(localized: "It’s just you here"), String(localized: "Add someone to talk to.")) }
+        return (String(localized: "Talk about this list"), onlyAgent.map { String(localized: "Type @ to ask \($0).") } ?? String(localized: "Everyone on it can read along."))
+    }
 }
 
 /// What an agent is doing with what it was asked in a chat: a line at the chat's end.
@@ -140,49 +146,6 @@ public struct ChatStatus: Equatable, Sendable, Identifiable {
     }
 }
 
-/// What to ask an agent in a chat with nothing in it yet.
-public enum ChatQuestions {
-    /// `due`: the soonest day something open is due, from today on. `others`: the first names of the
-    /// people (not agents) on the list with you.
-    public static func of(due: String?, today: String, others: [String]) -> [String] {
-        let left: String = switch due.flatMap({ DayMath.days(from: today, to: $0) }) {
-        case 0: String(localized: "What’s left for today?")
-        case 1: String(localized: "What’s left for tomorrow?")
-        case let days? where (2...6).contains(days): String(localized: "What’s left for \(DayMath.weekday(due!))?")
-        default: String(localized: "What’s left to do?")
-        }
-        let split: String = switch others.count {
-        case 0: String(localized: "What should I do first?")
-        case 1: String(localized: "Split this between \(others[0]) and me")
-        default: String(localized: "Split this between us")
-        }
-        return [left, split, others.isEmpty ? String(localized: "What did I forget?") : String(localized: "What did we forget?")]
-    }
-
-    /// The message a picked question becomes.
-    public static func message(_ question: String, to name: String) -> String { "@\(name) \(question)" }
-
-    enum DayMath {
-        static func date(_ day: String) -> Date? {
-            let parts = day.split(separator: "-").compactMap { Int($0) }
-            guard parts.count == 3 else { return nil }
-            return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-        }
-        static func days(from: String, to: String) -> Int? {
-            guard let a = date(from), let b = date(to) else { return nil }
-            return calendar.dateComponents([.day], from: a, to: b).day
-        }
-        static func weekday(_ day: String) -> String {
-            date(day).map { ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][calendar.component(.weekday, from: $0) - 1] } ?? day
-        }
-        static let calendar: Calendar = {
-            var c = Calendar(identifier: .gregorian)
-            c.timeZone = TimeZone(identifier: "UTC")!
-            return c
-        }()
-    }
-}
-
 extension Mention {
     /// Where a text names one of these people with "@" (the "@" too), to draw them.
     public static func ranges(_ text: String, names: [String]) -> [Range<String.Index>] {
@@ -235,18 +198,6 @@ extension Store {
         }
         let canWrite = try canWriteChat(list: listID)
         let others = people.filter { $0.id != me }
-        // Your own agent first: it's the one sure to take what you ask.
-        let agents = others.filter(\.isAgent)
-        let asks = messages.isEmpty && canWrite
-            ? agents.first { $0.ownerID == me } ?? agents.first { $0.pickupFrom == "anyone" } : nil
-        var questions: [String] = []
-        if asks != nil {
-            let today = Store.localDate(now)
-            let due = try read { db in
-                try String.fetchOne(db, sql: "SELECT min(due_date) FROM tasks WHERE list_id = ? AND completed = 0 AND due_date >= ?", arguments: [listID, today])
-            }
-            questions = ChatQuestions.of(due: due, today: today, others: others.filter { !$0.isAgent }.map { first($0.name) })
-        }
         return ChatPane(
             listID: listID, title: list.title, others: others.map(\.id), names: people.map(\.name),
             messages: messages.map { m in
@@ -255,6 +206,6 @@ extension Store {
                                         owner: mine ? nil : member?.owner, isMine: mine, text: titled(m.text), edited: m.editedAt != nil, written: m.writtenAt)
             },
             statuses: statuses, firstUnread: try unreadMessages(inList: listID).first?.id, canWrite: canWrite,
-            agent: try asks.map(agent), questions: questions)
+            onlyAgent: others.count == 1 ? others.first { $0.isAgent }?.name : nil)
     }
 }

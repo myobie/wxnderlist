@@ -427,6 +427,8 @@ enum Destination: Hashable {
     /// The open list on an iPhone, whichever it is (DeckView): the stack doesn't see one make way for another.
     case deck
 
+    var isChat: Bool { if case .chat = self { true } else { false } }
+
     /// What's opened beside a list where there's room (SideBySide): a to-do, or the list's chat.
     var isBeside: Bool {
         switch self {
@@ -578,7 +580,7 @@ struct HomeView: View {
                 let room = max(0, 20 - insets.top)
                 let halves = SideBySide.halves(width: window.size.width, leading: insets.leading, trailing: insets.trailing)
                 HStack(spacing: 0) {
-                    NavigationStack(path: beside ? leftPath : $session.path) {
+                    NavigationStack(path: beside ? leftPath : floatingPath) {
                         sidebar(selection: nil).safeAreaPadding(.top, room)
                             .navigationDestination(for: Destination.self) { screen($0).safeAreaPadding(.top, room) }
                     }
@@ -593,7 +595,7 @@ struct HomeView: View {
                 .environment(\.horizontalSizeClass, .compact)
             }
         } else {
-            NavigationStack(path: Session.hasDeck && sizeClass != .regular ? deckPath : $session.path) {
+            NavigationStack(path: Session.hasDeck && sizeClass != .regular ? deckPath : floatingPath) {
                 sidebar(selection: nil)
                     .navigationDestination(for: Destination.self) { screen($0).modifier(BelowWindowButtons(todo: $0.isBeside)) }
             }
@@ -621,12 +623,21 @@ struct HomeView: View {
         }
     }
 
-    /// The path with the list as the deck it's in.
+    /// The path without the list's chat, which floats over the list (FloatingChat.stack).
+    private var floatingPath: Binding<[Destination]> {
+        Binding(get: { FloatingChat.stack(session.path, isChat: \.isChat) },
+                set: { new in
+                    let path = FloatingChat.went(to: new, from: session.path, isChat: \.isChat)
+                    if path != session.path { session.path = path }
+                })
+    }
+
+    /// That, with the list as the deck it's in.
     private var deckPath: Binding<[Destination]> {
-        Binding(get: { session.path.enumerated().map { $0.offset == 0 && $0.element.place != nil ? .deck : $0.element } },
+        Binding(get: { floatingPath.wrappedValue.enumerated().map { $0.offset == 0 && $0.element.place != nil ? .deck : $0.element } },
                 set: { new in
                     let path = new.map { $0 == .deck ? session.path.first ?? $0 : $0 }
-                    if path != session.path, !path.contains(.deck) { session.path = path }
+                    if !path.contains(.deck) { floatingPath.wrappedValue = path }
                 })
     }
 
@@ -1286,6 +1297,15 @@ struct TasksView: View {
     @Environment(\.showLists) private var showLists
     @Environment(\.opensBeside) private var opensBeside
     private var pushed: Bool { !splitNavigation }
+    /// The list's chat floats over it; where there's room it opens beside it.
+    private var chatFloats: Bool { !splitNavigation && !opensBeside }
+    @State private var chatMotion = ChatMotion()
+    @State private var chatPlace = ChatPlace()
+    /// The open chat that floats over this list.
+    private var floatingChat: String? {
+        guard chatFloats, let id = mixedList?.id, session.path.contains(.chat(id)) else { return nil }
+        return id
+    }
     @Environment(\.inDeck) private var inDeck
     @Environment(\.dismiss) private var dismiss
     /// The list's name as typed in its big title, while editing it (nil: not editing).
@@ -1404,6 +1424,7 @@ struct TasksView: View {
             // The iPad's is above the list, with the add field (header).
             if !splitNavigation {
             titleRow
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !session.deck.built { chatPlace.title = $0 } }
             // 12 under the title before the first row, so the room above it doesn't look larger.
             // A heading there has room of its own above it, which puts its capitals 32 under the title.
             .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: ListEdges.title, bottom: headingFirst(open: open, done: done) && !pillRow ? 0 : ListEdges.underTitle, trailing: ListEdges.row))
@@ -1514,6 +1535,14 @@ struct TasksView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .modifier(AgentAskAlert(inRow: true))
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 44 } action: { _, gone in chatPlace.gone = gone }
+        // The list's chat, over the list and under the bar.
+        .overlay {
+            if chatFloats, let id = mixedList?.id, invitation == nil, session.hasChat(id) {
+                FloatingChatLayer(listID: id, motion: chatMotion, place: chatPlace, adding: adding) { adding = false }
+                    .modifier(HiddenInOverview())
+            }
+        }
         // Your agents, for a row's long-press Assign To.
         .task { if let agents = try? await session.engine.agents(), agents != session.fetchedAgents { session.ownAgents = agents } }
         // Back is at the bottom, beside the add field (as on a to-do's page).
@@ -1531,7 +1560,7 @@ struct TasksView: View {
         }
         // A to-do's page over this list has its own keyboard: it doesn't lift the bar here, which a
         // swipe back would show sliding down into place. (Side by side, the list keeps room for it.)
-        .modifier(IgnoresKeyboardOver(on: !splitNavigation && !opensBeside))
+        .modifier(IgnoresKeyboardOver(on: !splitNavigation && !opensBeside, over: floatingChat != nil && !adding, takes: adding))
         .safeAreaInset(edge: .top, spacing: 0) {
             if splitNavigation { header }
         }
@@ -1655,7 +1684,10 @@ struct TasksView: View {
                 }
             }
             HStack(spacing: 10) {
-                if let people {
+                if people != nil, let list = mixedList?.id, chatFloats, session.hasChat(list) {
+                    ChatButton(listID: list, motion: chatMotion, place: chatPlace) { adding = false }
+                        .modifier(HiddenInOverview())
+                } else if let people {
                     // Who's on it; a tap opens the list's chat, or the sharing sheet.
                     PeopleButton(list: mixedList?.id, people: people, swatch: swatch)
                     .modifier(HiddenInOverview())
@@ -1719,7 +1751,7 @@ struct TasksView: View {
                 field
                 extras
             } else {
-                if let list = glanceList, !writing, !dictation.listening {
+                if let list = glanceList, opensBeside, !writing, !dictation.listening {
                     AnyView(ChatGlanceReader(listID: list) { glance in
                         if let glance {
                             GlassEffectContainer { ChatGlanceView(listID: list, glance: glance, swatch: swatch) }
@@ -2346,6 +2378,8 @@ struct TasksView: View {
         case .saved, .search: break
         }
         adding = keepTyping
+        // The chat makes way for the list it was added to.
+        if let chat = floatingChat { session.closeChat(chat) }
     }
 
     /// The list a new to-do's Assign chooses from (a list, not a smart list).
@@ -2501,6 +2535,9 @@ struct TitleRowLayout: Layout {
     /// Room the title leaves at the row's right end, whether or not there are controls.
     var corner: CGFloat = 0
     private var gap: CGFloat { windowButtons.width > 0 ? 8 : 12 }
+
+    /// How tall the name's first line is.
+    static var line: CGFloat { UIFont.preferredFont(forTextStyle: .largeTitle).lineHeight }
 
     static func width(of title: String) -> CGFloat {
         let base = UIFont.preferredFont(forTextStyle: .largeTitle)
@@ -3094,16 +3131,22 @@ extension HomeRowCard.Box {
 /// (Its own keyboard is never ignored, so the bar rides up and down with that.)
 struct IgnoresKeyboardOver: ViewModifier {
     var on = true
+    /// Something over this one takes the keyboard (the list's chat).
+    var over = false
+    /// This one's own field has the keyboard.
+    var takes = false
     /// Another screen is over this one, or was and its keyboard is still going away.
     @State private var covered = false
 
     func body(content: Content) -> some View {
         let _ = KeyboardUp.shared
         content
-            .ignoresSafeArea(on && covered ? .keyboard : [], edges: .bottom)
+            .ignoresSafeArea(on && (covered || over) ? .keyboard : [], edges: .bottom)
             .onDisappear { covered = true }
             .onAppear { if !KeyboardUp.shared.now { covered = false } }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in covered = false }
+            // Gone with its keyboard still up: that goes too. (Or this one's own field takes it.)
+            .onChange(of: over) { _, now in covered = !now && !takes && KeyboardUp.shared.now }
     }
 }
 

@@ -1,0 +1,272 @@
+import SwiftUI
+import UIKit
+import WxCore
+
+/// How far a list's chat has grown out of its button (WxCore's `FloatingChat`): on springs of its own, so a finger can
+/// take hold of it on its way. What it goes to comes from the state (`FloatingChatLayer`); only that view and the
+/// button read it, so nothing else is drawn again while it moves.
+@MainActor @Observable final class ChatMotion {
+    struct Now: Equatable {
+        var open = 0.0, preview = 0.0, compact = 0.0
+        /// How tall the messages and the box are together.
+        var content = 0.0
+        /// How much of the screen the keyboard of the chat's box covers, and covers once it's up.
+        var keyboard = 0.0, keyboardFull = 0.0
+    }
+
+    struct Target: Equatable { var open = false, preview = false, compact = false }
+
+    private(set) var now = Now()
+    /// It's not just the button: the layer draws it, and the button's place in the title is empty.
+    private(set) var active = false
+    /// What its words were, while they go.
+    var said: ChatGlance?
+    /// The chat's box has the keyboard (or had, and it's going).
+    private(set) var hasKeyboard = false
+
+    @ObservationIgnored private(set) var target = Target()
+    @ObservationIgnored private var open = FloatingChat.Spring(0)
+    @ObservationIgnored private var preview = FloatingChat.Spring(0)
+    @ObservationIgnored private var compact = FloatingChat.Spring(0)
+    @ObservationIgnored private var content = FloatingChat.Spring(0)
+    @ObservationIgnored private var heights: (messages: Double?, box: Double?) = (nil, nil)
+    @ObservationIgnored private var held: (open: Double, preview: Double)?
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private var last: CFTimeInterval = 0
+    @ObservationIgnored private var watched = (at: 0.0, left: 0.0)
+    /// The chat's box is being written in.
+    @ObservationIgnored private(set) var isWriting = false
+    /// Where the keyboard is on the screen right now.
+    @ObservationIgnored weak var follower: KeyboardFollower.Guide?
+
+    /// Nothing moves by itself (the checks). With Reduce Motion the layer fades between the ends.
+    private static var still: Bool { Automation.noAnimations }
+
+    func go(_ target: Target, at once: Bool = false) {
+        self.target = target
+        guard held == nil else { return }
+        open.target = target.open ? 1 : 0
+        preview.target = target.preview && !target.open ? 1 : 0
+        compact.target = target.compact && target.open ? 1 : 0
+        if once || Self.still { settle() }
+        move()
+    }
+
+    /// How tall the messages or the box came out. The first time, and while it's hardly open, without moving there.
+    func measured(messages: Double? = nil, box: Double? = nil) {
+        if let messages { heights.messages = messages }
+        if let box { heights.box = box }
+        guard let m = heights.messages, let b = heights.box else { return }
+        let wanted = m + b
+        guard wanted != content.target else { return }
+        content.target = wanted
+        if content.value == 0 || open.value < 0.3 || Self.still { content = FloatingChat.Spring(wanted) }
+        move()
+    }
+
+    /// The box took the keyboard, or let it go.
+    func writes(_ now: Bool) {
+        isWriting = now
+        if now, !hasKeyboard { hasKeyboard = true }
+        keyboardMoves()
+    }
+
+    // MARK: A finger
+
+    func hold() {
+        guard held == nil else { return }
+        held = (open.value, preview.value)
+        (open.speed, preview.speed) = (0, 0)
+        move()
+    }
+
+    /// `moved`: how far down since it took hold. `reach`: how far it is from closed to open.
+    func drag(_ moved: Double, reach: Double) {
+        guard let held, !UIAccessibility.isReduceMotionEnabled else { return }
+        open.value = FloatingChat.dragged(from: held.open, moved: moved, reach: reach)
+        // Pulled open, the words make way.
+        preview.value = held.preview * max(0, 1 - open.value)
+        draw()
+    }
+
+    /// Let go: whether the chat is open then. The state says so next (`go`), and it goes on at this speed.
+    func letGo(speed: Double, reach: Double) -> Bool {
+        let opens = FloatingChat.opens(at: open.value, speed: speed, wasOpen: target.open)
+        held = nil
+        open.speed = UIAccessibility.isReduceMotionEnabled ? 0 : min(8, max(-8, speed / reach))
+        go(target)
+        return opens
+    }
+
+    // MARK: Moving
+
+    private func settle() {
+        open = FloatingChat.Spring(open.target)
+        preview = FloatingChat.Spring(preview.target)
+        compact = FloatingChat.Spring(compact.target)
+    }
+
+    private func move() {
+        draw()
+        guard link == nil else { return }
+        last = 0
+        let link = CADisplayLink(target: Ticks(self), selector: #selector(Ticks.tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    private func tick(_ link: CADisplayLink) {
+        let time = last == 0 ? link.targetTimestamp - link.timestamp : link.targetTimestamp - last
+        last = link.targetTimestamp
+        if held == nil {
+            open.move(time)
+            preview.move(time)
+        }
+        compact.move(time)
+        content.move(time)
+        draw()
+        // (The keyboard moves on its own: it's watched until it has been still for a while.)
+        let keys = follower?.covers.now ?? 0
+        if keys != watched.at { watched = (keys, 0.5) } else { watched.left = max(0, watched.left - time) }
+        let rests = held == nil && open.rests && preview.rests && compact.rests && content.rests && (!hasKeyboard || watched.left == 0)
+        if rests {
+            link.invalidate()
+            self.link = nil
+            rested()
+        }
+    }
+
+    private func draw() {
+        let keys = follower?.covers ?? (now: 0, full: 0)
+        if hasKeyboard, now.compact == 1 { hasKeyboard = false }
+        let next = Now(open: open.value, preview: preview.value, compact: compact.value, content: content.value,
+                       keyboard: hasKeyboard ? keys.now : 0, keyboardFull: hasKeyboard ? keys.full : 0)
+        if next != now { now = next }
+        let on = open.value != 0 || open.target != 0 || preview.value != 0 || preview.target != 0 || held != nil
+        if on != active { active = on }
+    }
+
+    private func rested() {
+        if hasKeyboard, !isWriting, follower.map({ $0.covers.now < 1 }) ?? true { hasKeyboard = false }
+        if open.value == 0 { heights = (nil, nil); content = FloatingChat.Spring(0) }
+        draw()
+    }
+
+    /// The keyboard went somewhere.
+    fileprivate func keyboardMoves() {
+        watched.left = 0.5
+        if active { move() }
+    }
+
+    /// The display link keeps its target: this one, not the model.
+    private final class Ticks: NSObject {
+        weak var motion: ChatMotion?
+        init(_ motion: ChatMotion) { self.motion = motion }
+        @MainActor @objc func tick(_ link: CADisplayLink) {
+            guard let motion else { return link.invalidate() }
+            motion.tick(link)
+        }
+    }
+}
+
+/// Where the keyboard is, as it's drawn: also on its way up, and under a finger that pulls it down.
+struct KeyboardFollower: UIViewRepresentable {
+    let motion: ChatMotion
+
+    func makeUIView(context: Context) -> Guide {
+        let view = Guide()
+        view.motion = motion
+        motion.follower = view
+        return view
+    }
+
+    func updateUIView(_ view: Guide, context: Context) {}
+
+    final class Guide: UIView {
+        weak var motion: ChatMotion?
+        private let edge = UIView()
+        private var full = 0.0
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            edge.translatesAutoresizingMaskIntoConstraints = false
+            edge.isHidden = true
+            addSubview(edge)
+            keyboardLayoutGuide.usesBottomSafeArea = false
+            NSLayoutConstraint.activate([
+                edge.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor), edge.heightAnchor.constraint(equalToConstant: 1),
+                edge.leadingAnchor.constraint(equalTo: leadingAnchor), edge.widthAnchor.constraint(equalToConstant: 1),
+            ])
+            NotificationCenter.default.addObserver(self, selector: #selector(changes), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        @objc private func changes(_ note: Notification) {
+            guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, let window else { return }
+            let covers = window.bounds.maxY - window.convert(end, from: nil).minY
+            if covers > 1 { full = covers }
+            motion?.keyboardMoves()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            motion?.keyboardMoves()
+        }
+
+        /// How much of the screen's bottom it covers now, and did when it was last up.
+        var covers: (now: Double, full: Double) {
+            guard bounds.height > 0 else { return (0, full) }
+            return (max(0, bounds.maxY - (edge.layer.presentation() ?? edge.layer).frame.minY), full)
+        }
+    }
+}
+
+/// A finger going up or down on something (the chat's button, its header, a new message). What's under it that scrolls
+/// waits until this has given up.
+struct ChatPan: UIGestureRecognizerRepresentable {
+    enum Way { case down, up, both }
+    let way: Way
+    let began: () -> Void
+    let moved: (Double) -> Void
+    /// How far it went, and how fast it was let go (points a second, down). Interrupted: 0 and 0.
+    let ended: (Double, Double) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        context.coordinator.way = way
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { context.coordinator.way = way }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let y = pan.translation(in: nil).y
+        switch pan.state {
+        case .began: began()
+        case .changed: moved(y)
+        case .ended: ended(y, pan.velocity(in: nil).y)
+        case .cancelled, .failed: ended(0, 0)
+        default: break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var way = Way.both
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let v = (gesture as? UIPanGestureRecognizer)?.velocity(in: nil), abs(v.y) > abs(v.x) else { return false }
+            switch way {
+            case .down: return v.y > 0
+            case .up: return v.y < 0
+            case .both: return true
+            }
+        }
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
+    }
+}

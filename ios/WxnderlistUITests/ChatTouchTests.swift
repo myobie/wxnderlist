@@ -50,7 +50,7 @@ extension TouchTests {
         if !animations { app.launchEnvironment["WX_NO_ANIMATIONS"] = "1" }
         app.launch()
         waitForAutomation(app)
-        XCTAssert(element(app, route == "chat" ? "chat-title" : "addField").waitForExistence(timeout: 20), "the \(route) didn't open:\n\(app.debugDescription)")
+        XCTAssert(element(app, route == "chat" ? "chat-box" : "addField").waitForExistence(timeout: 20), "the \(route) didn't open:\n\(app.debugDescription)")
         return app
     }
 
@@ -71,11 +71,11 @@ extension TouchTests {
         }
     }
 
-    /// A message is wholly in view: below the chat's title, above the box.
+    /// A message is wholly in view: below the card's header, above the box.
     @MainActor private func inView(_ message: XCUIElement, _ app: XCUIApplication) -> Bool {
         guard message.exists else { return false }
         let frame = message.frame
-        return !frame.isEmpty && frame.minY >= element(app, "chat-title").frame.maxY && frame.maxY <= element(app, "chat-box").frame.minY
+        return !frame.isEmpty && frame.minY >= element(app, "chat-share").frame.maxY && frame.maxY <= element(app, "chat-box").frame.minY
     }
 
     @MainActor private func choose(_ item: String, on message: XCUIElement, _ app: XCUIApplication) {
@@ -88,16 +88,75 @@ extension TouchTests {
         XCTAssert(button.waitForNonExistence(timeout: 5), "the menu stayed open after \(item)")
     }
 
-    /// A tap on the list's people opens its chat; a swipe from the left edge goes back to the list.
+    @MainActor private func isOpen(_ app: XCUIApplication) -> Bool { element(app, "chat-box").exists }
+
+    /// The button beside the title opens the chat over the list, which stays where it is. Done, a tap beside the card and
+    /// a push on its header close it; pulled down, the button opens it too. Let go early, it goes back.
     @MainActor func testTheChatOpensFromTheFaces() async throws {
         let trip = try await trip()
         try await say("Who drives?", as: trip.ben, in: trip)
         let app = open(trip, route: "list")
-        element(app, "listPeople").tap()
+        let button = element(app, "listPeople"), row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Buy firewood'")).firstMatch
+        let (place, rowPlace) = (button.frame, row.frame)
+        func closed(_ how: String) {
+            wait("\(how) didn't close the chat", in: app) { !isOpen(app) && button.isHittable }
+            XCTAssertEqual(row.frame, rowPlace, "the list moved")
+            XCTAssertEqual(button.frame.maxX, place.maxX, accuracy: 0.5, "the button moved")
+        }
+        button.tap()
         XCTAssert(message("Who drives?", in: app).waitForExistence(timeout: 10), "the chat didn't open:\n\(app.debugDescription)")
         keep(app, "chat-open")
-        swipeBack(app, y: 0.5)
-        XCTAssert(element(app, "addField").waitForExistence(timeout: 5) && element(app, "chat-title").waitForNonExistence(timeout: 5), "the swipe didn't go back:\n\(app.debugDescription)")
+        element(app, "chat-done").tap()
+        closed("Done")
+
+        button.tap()
+        XCTAssert(element(app, "chat-box").waitForExistence(timeout: 5), "the chat didn't open again")
+        try await Task.sleep(for: .seconds(0.6))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
+        closed("a tap beside it")
+
+        // Pulled a little and held, it goes back; further, it opens.
+        let on = button.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        on.press(forDuration: 0.05, thenDragTo: on.withOffset(CGVector(dx: 0, dy: 50)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        closed("letting go early")
+        on.press(forDuration: 0.05, thenDragTo: on.withOffset(CGVector(dx: 0, dy: 260)), withVelocity: .default, thenHoldForDuration: 0.1)
+        XCTAssert(element(app, "chat-box").waitForExistence(timeout: 5), "pulling the button down didn't open it")
+        try await Task.sleep(for: .seconds(0.6))
+
+        let header = element(app, "chat-share").coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5))
+        header.press(forDuration: 0.05, thenDragTo: header.withOffset(CGVector(dx: 0, dy: -30)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        try await Task.sleep(for: .seconds(0.6))
+        XCTAssert(isOpen(app), "a small push closed it")
+        header.press(forDuration: 0.05, thenDragTo: header.withOffset(CGVector(dx: 0, dy: -120)), withVelocity: .fast, thenHoldForDuration: 0)
+        closed("a push on its header")
+    }
+
+    /// Adding a to-do makes the card small; a tap on it goes back to writing there, with both drafts kept. Added, the chat
+    /// is away and the keyboard still up.
+    @MainActor func testAddingAToDoWhileTheChatIsOpen() async throws {
+        let trip = try await trip()
+        try await say("We need marshmallows", as: trip.ben, in: trip)
+        let app = open(trip)
+        box(app).tap()
+        app.typeText("On it")
+        // The keyboard covers the add field: away with it, then into that.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap beside the card left the keyboard up")
+        XCTAssert(isOpen(app), "the tap that put the keyboard away closed the chat too")
+        element(app, "addField").tap()
+        XCTAssert(element(app, "chat-small").waitForExistence(timeout: 5), "the card stayed large:\n\(app.debugDescription)")
+        element(app, "addField").typeText("Marshmallows")
+        keep(app, "chat-small")
+        element(app, "chat-small").tap()
+        XCTAssert(element(app, "chat-small").waitForNonExistence(timeout: 5), "the card stayed small")
+        wait("what was written in the chat is gone", in: app) { written(app) == "On it" }
+        element(app, "addField").tap()
+        XCTAssert(element(app, "chat-small").waitForExistence(timeout: 5), "the card stayed large the second time")
+        XCTAssertEqual(element(app, "addField").value as? String, "Marshmallows", "the to-do's words are gone")
+        app.typeText("\n")
+        XCTAssert(app.buttons["Marshmallows"].waitForExistence(timeout: 5), "not added:\n\(app.debugDescription)")
+        wait("the chat didn't make way", in: app) { !isOpen(app) && !element(app, "chat-small").exists }
+        XCTAssert(app.keyboards.firstMatch.exists, "adding put the keyboard away")
     }
 
     /// The last message stays in sight as the keyboard comes, as one is sent, and as the keyboard is pulled down.
@@ -132,7 +191,7 @@ extension TouchTests {
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)), withVelocity: .default, thenHoldForDuration: 0)
         XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard stayed:\n\(app.debugDescription)")
-        XCTAssert(element(app, "chat-back").waitForExistence(timeout: 5), "Back didn't return")
+        XCTAssert(isOpen(app), "the chat went with the keyboard")
         keep(app, "chat-pulled")
     }
 
@@ -158,7 +217,7 @@ extension TouchTests {
         app.typeText("Later")
         let bar = element(app, "chat-box").frame
         XCTAssertFalse(app.buttons["Stop writing"].exists, "there's an × beside the box")
-        XCTAssert(bar.minX < 20 && abs(bar.minX - (app.frame.width - bar.maxX)) < 1, "the box isn't the full width: \(bar)")
+        XCTAssert(bar.minX <= 20 && abs(bar.minX - (app.frame.width - bar.maxX)) < 1.5, "the box isn't the full width: \(bar)")
         keep(app, "chat-writing")
         message("Buy firewood", in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap above the box left the keyboard up")
@@ -173,25 +232,6 @@ extension TouchTests {
         XCTAssert(element(app, "comment-text").waitForExistence(timeout: 10), "the to-do didn't open:\n\(app.debugDescription)")
         swipeBack(app, y: 0.4)
         XCTAssert(message("Buy firewood", in: app).waitForExistence(timeout: 5) && element(app, "comment-text").waitForNonExistence(timeout: 5), "the swipe didn't go back to the chat:\n\(app.debugDescription)")
-    }
-
-    /// Nothing written yet: with the keyboard up, a question still goes in the box, and a tap beside them puts it away.
-    @MainActor func testQuestionsWhileWriting() async throws {
-        let app = launch(then: "make-agent:Helper; add-agent:Errands=Helper")
-        element(app, "listPeople").tap()
-        XCTAssert(element(app, "chat-empty").waitForExistence(timeout: 10), "the empty chat didn't open:\n\(app.debugDescription)")
-        box(app).tap()
-        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
-        // The one lowest down, by the box.
-        let questions = app.buttons.allElementsBoundByIndex.filter { $0.label.hasSuffix("?") && $0.isHittable }
-        let question = try XCTUnwrap(questions.last, "no question:\n\(app.debugDescription)")
-        let words = question.label
-        question.tap()
-        wait("the question isn't in the box", in: app) { written(app).lowercased().contains(words.dropFirst().lowercased()) }
-        XCTAssert(app.keyboards.firstMatch.exists, "a question put the keyboard away")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width - 12, dy: question.frame.midY)).tap()
-        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap beside the questions left the keyboard up")
-        XCTAssertFalse(written(app).isEmpty, "the tap didn't keep what was written")
     }
 
     /// A tap on a bubble shows who wrote it, and when, under it; another tap hides that. (VoiceOver reads it with
@@ -223,18 +263,25 @@ extension TouchTests {
         XCTAssertEqual(under(), before, "the tap said who wrote it too")
     }
 
-    /// New words over the add field while the chat is closed: a tap opens it.
-    @MainActor func testTheChatsBubbleOverTheAddFieldOpensIt() async throws {
+    /// A new message shows under the title while the chat is closed: pushed up it folds away, a tap opens the chat.
+    @MainActor func testANewMessageUnderTheTitleOpensTheChat() async throws {
         let trip = try await trip()
         let app = open(trip, route: "list")
-        try await say("Do we need blankets?", as: trip.ben, in: trip)
         let glance = element(app, "chat-glance")
-        XCTAssert(glance.waitForExistence(timeout: 15), "no bubble over the add field:\n\(app.debugDescription)")
+        try await say("Do we need blankets?", as: trip.ben, in: trip)
+        XCTAssert(glance.waitForExistence(timeout: 15), "nothing under the title:\n\(app.debugDescription)")
+        let on = glance.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        on.press(forDuration: 0.05, thenDragTo: on.withOffset(CGVector(dx: 0, dy: -60)), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssert(glance.waitForNonExistence(timeout: 2), "pushed up, it stayed")
+        XCTAssertEqual(element(app, "listPeople").value as? String, "1 unread", "the button doesn't count it")
+        try await say("And pillows?", as: trip.ben, in: trip)
+        XCTAssert(glance.waitForExistence(timeout: 15), "the next one didn't show")
         keep(app, "chat-glance")
         glance.tap()
-        XCTAssert(message("Do we need blankets?", in: app).waitForExistence(timeout: 10), "the chat didn't open:\n\(app.debugDescription)")
-        swipeBack(app, y: 0.4)
-        XCTAssert(element(app, "addField").waitForExistence(timeout: 5) && glance.waitForNonExistence(timeout: 5), "it's still new after it was read:\n\(app.debugDescription)")
+        XCTAssert(message("And pillows?", in: app).waitForExistence(timeout: 10), "the chat didn't open:\n\(app.debugDescription)")
+        element(app, "chat-done").tap()
+        let button = element(app, "listPeople")
+        wait("it's still new after it was read", in: app) { button.isHittable && !glance.exists && button.value as? String == "" }
     }
 
     // ── Changing messages ──

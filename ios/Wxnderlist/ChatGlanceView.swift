@@ -2,8 +2,9 @@ import SwiftUI
 import WxCore
 
 /// What's new in a list's chat while it's closed (WxCore's `ChatGlance`): whose face, their words for a
-/// few seconds, and how many you haven't read. On an iPhone a glass bubble over the add field, which
-/// shrinks to its right end; on an iPad the Mac's pill beside the list's people. A tap opens the chat.
+/// few seconds, and how many you haven't read. Where the chat opens beside its list: on an iPad a pill beside
+/// the list's people, on an open folding iPhone a glass bubble over the add field, which shrinks to its right
+/// end. A tap opens the chat. (Elsewhere the chat's own button grows: FloatingChatLayer.)
 struct ChatGlanceView: View {
     @CurrentSession var session
     let listID: String
@@ -100,6 +101,8 @@ struct ChatGlanceReader<Content: View>: View {
     @CurrentSession var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let listID: String
+    /// What's in it moves by itself when the glance changes.
+    var moves = true
     @ViewBuilder let content: (ChatGlance?) -> Content
     /// When it was last read for the time alone.
     @State private var now = Date()
@@ -109,7 +112,7 @@ struct ChatGlanceReader<Content: View>: View {
         let glance = session.chat.glance(listID, store: session.store, now: max(now, Date()))
         content(glance)
             // One short, eased movement; a fade with Reduce Motion.
-            .animation(reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.25), value: glance)
+            .animation(!moves ? nil : reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.25), value: glance)
             .task(id: glance?.changesAt) {
                 guard let at = glance?.changesAt else { return }
                 try? await Task.sleep(for: .seconds(max(0, at.timeIntervalSinceNow) + 0.02))

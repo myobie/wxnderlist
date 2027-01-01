@@ -141,6 +141,11 @@ struct Swatch {
         colors = appearance.colors(systemDark: systemDark)
     }
 
+    private init(appearance: WxCore.Appearance, colors: ColorSet.Colors) { (self.appearance, self.colors) = (appearance, colors) }
+
+    /// For a card floating over the rows (the chat): in dark a step lighter.
+    var floating: Swatch { dark ? Swatch(appearance: appearance, colors: appearance.set(systemDark: true).floating.colors) : self }
+
     var dark: Bool { colors.dark }
     /// What to ask iOS for: nothing when following the device (so `colorScheme` stays the device's).
     var colorScheme: ColorScheme? { appearance.mode == .system ? nil : (dark ? .dark : .light) }
