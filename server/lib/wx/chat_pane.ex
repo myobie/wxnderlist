@@ -1,8 +1,8 @@
 defmodule Wx.ChatPane do
   @moduledoc """
   A list's chat as the web app draws it, read from the database each time (WxCore's `ChatPane` and
-  `Store.chatGlance`): its messages, what the agents asked in it are doing, what an empty one offers, and what
-  shows beside the list's people while it's closed. The rules are `Wx.ListChat`'s.
+  `Store.chatGlance`): its messages, what the agents asked in it are doing, and what shows beside the
+  list's people while it's closed. The rules are `Wx.ListChat`'s.
   """
 
   import Ecto.Query
@@ -27,13 +27,13 @@ defmodule Wx.ChatPane do
 
   @doc """
   The chat, with its `limit` latest messages (more, if older ones are unread); nil when there's none to show.
-  `today` is your day, `clock` says a time (a DateTime) in your time zone.
+  `clock` says a time (a DateTime) in your time zone.
   """
-  def read(%User{} = user, list, users, limit, today, clock) do
-    if people = people(user, list), do: read(user, list, people, users, limit, today, clock)
+  def read(%User{} = user, list, users, limit, clock) do
+    if people = people(user, list), do: read(user, list, people, users, limit, clock)
   end
 
-  defp read(user, list, people, users, limit, today, clock) do
+  defp read(user, list, people, users, limit, clock) do
     now = DateTime.utc_now()
     unread = unread(user, list.id)
     {messages, more} = Messages.latest(user, list.id, max(limit, unread.count + 20))
@@ -42,9 +42,6 @@ defmodule Wx.ChatPane do
     others = Enum.reject(people, &(&1.id == user.id))
     can_write = can_write?(user, list.id)
     statuses = statuses(user, list, people, users, List.last(messages), now, clock)
-    # Your own agent first: it's the one sure to take what you ask.
-    agents = Enum.filter(others, &(&1.kind == "agent"))
-    agent = if(messages == [] and can_write, do: Enum.find(agents, &(&1.owner_id == user.id)) || Enum.find(agents, &(&1.pickup_from == "anyone")))
 
     %{
       list_id: list.id,
@@ -64,8 +61,8 @@ defmodule Wx.ChatPane do
       more: more,
       first_unread: unread.first,
       can_write: can_write,
-      agent: agent && %{id: agent.id, name: agent.name},
-      questions: if(agent, do: ListChat.questions(soonest(list.id, today), today, for(p <- others, p.kind != "agent", do: first_name(p.name))), else: []),
+      # An empty chat names an agent only when it's the one other on the list.
+      only_agent: with([%{kind: "agent", name: name}] <- others, do: name, else: (_ -> nil)),
       changes_at: statuses |> Enum.map(& &1.changes_at) |> Enum.reject(&is_nil/1) |> Enum.min(fn -> nil end)
     }
   end
@@ -164,10 +161,6 @@ defmodule Wx.ChatPane do
     )
     |> Repo.all()
     |> Enum.reverse()
-  end
-
-  defp soonest(list_id, today) do
-    Repo.one(from t in Wx.Task, where: t.list_id == ^list_id and not t.completed and is_nil(t.deleted_at) and t.due_date >= ^today, select: min(t.due_date))
   end
 
   defp first_name(name), do: name |> to_string() |> String.split() |> List.first() || ""

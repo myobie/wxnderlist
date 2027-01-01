@@ -1,6 +1,6 @@
 defmodule WxWeb.ChatView do
   @moduledoc """
-  A list's chat on the web: the pane it opens in (`chat/1`, what `Wx.ChatPane.read/6` gives) and what shows of it
+  A list's chat on the web: the pane it opens in (`chat/1`, what `Wx.ChatPane.read/5` gives) and what shows of it
   beside the list's people while it's closed (`glance/1`). The events are `WxWeb.AppLive`'s; how wide the bubbles
   are, their corners, scrolling and writing are assets/js/chat.js; sizes and colours the "A list's chat" part of app.css.
   """
@@ -8,13 +8,11 @@ defmodule WxWeb.ChatView do
 
   import WxWeb.AppLive, only: [agent_ask: 1, avatar: 1, comment_text: 1, comment_when: 3, member_of: 2, page_menu: 1]
 
-  alias Wx.ListChat
-
   attr :chat, :map, required: true
   attr :users, :map, required: true
   attr :today, :any, required: true
   attr :tz_offset, :integer, required: true
-  attr :offers, :map, default: nil, doc: "Your agents to add, in a list with none (Wx.AgentOffers)."
+  attr :offers, :map, default: nil, doc: "Your agents that @ offers, in a list with none (Wx.AgentOffers)."
   attr :ask, :map, default: nil, doc: "The one picked: asks before it's added."
   attr :editing, :string, default: nil, doc: "The message of yours whose words are in the box."
   attr :origin, :string, required: true, doc: "This server's address, for an agent's setup prompt."
@@ -22,7 +20,7 @@ defmodule WxWeb.ChatView do
   attr :owners, :string, required: true
 
   def chat(assigns) do
-    assigns = assign(assigns, empty: assigns.chat.runs == [], several: assigns.offers != nil and length(assigns.offers.offers) > 1)
+    assigns = assign(assigns, empty: assigns.chat.runs == [])
 
     ~H"""
     <section class="wx-card wx-chat" id="chat-card" aria-label={"Chat, #{@chat.title}"}>
@@ -58,25 +56,9 @@ defmodule WxWeb.ChatView do
       <p class="wx-sr" id={"chat-heard-#{@chat.list_id}"} role="status" phx-update="ignore"></p>
 
       <div :if={@empty} class="wx-chat-empty" id="chat-empty">
-        <.avatar :if={@chat.agent} user={@users[@chat.agent.id]} users={@users} size={32} />
         <h3>{elem(empty_words(@chat), 0)}</h3>
         <p>{elem(empty_words(@chat), 1)}</p>
-        <button :for={q <- @chat.questions} type="button" class="wx-chat-pill" phx-click={JS.dispatch("wx:write", to: "#chat-text", detail: %{text: ListChat.ask(q, @chat.agent.name)})}>{q}</button>
         <button :if={@chat.others == [] and @chat.can_write} type="button" class="wx-chat-pill" phx-click="share_chat"><.icon name="icon-person-2-16" /> Invite People</button>
-        <%= if @offers && !@several do %>
-          <% [offer] = @offers.offers %>
-          <button type="button" class="wx-chat-pill" id="chat-add-agent" phx-click="ask_agent" phx-value-agent={offer.id || ""} phx-value-for="chat">
-            <.icon :if={!offer.id} name="icon-agents-outline" /><.avatar :if={@chat.offered} user={@chat.offered} users={@users} size={16} /> {if offer.id, do: "Add #{offer.name}", else: "Add an Agent"}
-          </button>
-        <% end %>
-        <details :if={@several} class="wx-more wx-chat-agents" id="chat-agents">
-          <summary class="wx-chat-pill"><.icon name="icon-agents-outline" /> Add an Agent</summary>
-          <div class="wx-menu">
-            <button :for={o <- @offers.offers} type="button" phx-click="ask_agent" phx-value-agent={o.id} phx-value-for="chat">{o.name}</button>
-            <hr />
-            <.link patch={"/app/settings/agents/new?to=#{@offers.place.kind}:#{@offers.place.id}"}>New Agent…</.link>
-          </div>
-        </details>
       </div>
 
       <form phx-submit="message" id="chat-form" phx-hook="MessageForm" class={["wx-comment-form", !@chat.can_write && "wx-off", @editing && "wx-editing"]}>
@@ -104,8 +86,8 @@ defmodule WxWeb.ChatView do
 
   defp empty_words(%{can_write: false}), do: {"Nothing here yet", "You can read what people write about this list."}
   defp empty_words(%{others: []}), do: {"It’s just you here", "Add someone to talk to."}
-  defp empty_words(%{agent: nil}), do: {"Talk about this list", "Everyone on it can read along."}
-  defp empty_words(%{agent: agent}), do: {"Talk about this list", "Everyone on it can read along. Type @ to ask #{agent.name}."}
+  defp empty_words(%{only_agent: nil}), do: {"Talk about this list", "Everyone on it can read along."}
+  defp empty_words(%{only_agent: name}), do: {"Talk about this list", "Type @ to ask #{name}."}
 
   attr :status, :map, required: true
   attr :origin, :string, required: true

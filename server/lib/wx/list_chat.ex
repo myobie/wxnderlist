@@ -90,34 +90,6 @@ defmodule Wx.ListChat do
   def status_detail(%{last_seen: nil}, _owner), do: "It may not be running."
   def status_detail(%{last_seen: seen}, _owner), do: "It may not be running. Last seen #{seen}."
 
-  # ── Nothing written yet ──
-
-  @doc """
-  What to ask an agent. `due`: the soonest day something open is due, from today on. `others`: the first names of
-  the people (not agents) on the list with you.
-  """
-  def questions(due, today, others) do
-    left =
-      case due && Date.diff(due, today) do
-        0 -> "What’s left for today?"
-        1 -> "What’s left for tomorrow?"
-        n when n in 2..6 -> "What’s left for #{Calendar.strftime(due, "%A")}?"
-        _ -> "What’s left to do?"
-      end
-
-    split =
-      case others do
-        [] -> "What should I do first?"
-        [one] -> "Split this between #{one} and me"
-        _ -> "Split this between us"
-      end
-
-    [left, split, if(others == [], do: "What did I forget?", else: "What did we forget?")]
-  end
-
-  @doc "The message a picked question becomes."
-  def ask(question, name), do: "@#{name} #{question}"
-
   # ── While it's closed ──
 
   @doc """

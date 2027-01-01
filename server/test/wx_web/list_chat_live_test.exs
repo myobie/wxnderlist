@@ -197,8 +197,6 @@ defmodule WxWeb.ListChatLiveTest do
   test "an agent that's asked: waiting, at work, and done", c do
     claude = claude!(c.ann, c.list)
     {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
-    assert has_element?(view, "#chat-empty", "Type @ to ask Claude")
-    assert has_element?(view, "#chat-empty .wx-chat-pill", "Split this between Ben and me")
     asked = say!(c.ann, c.list, "@Claude split this")
     settle(view)
     assert has_element?(view, ".wx-chat-status", "Waiting for Claude…")
@@ -238,14 +236,18 @@ defmodule WxWeb.ListChatLiveTest do
     refute has_element?(bens, ".wx-chat-status button")
   end
 
-  test "with no agent on the list, your one agent is offered by name and asked first", c do
-    {:ok, %{agent: robin}} = Agents.create(c.ann, "Robin")
-    {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
-    view |> element("#chat-add-agent", "Add Robin") |> render_click()
-    assert has_element?(view, "#agent-ask")
-    view |> element("#agent-ask button.wx-agent-add") |> render_click()
-    assert has_element?(view, "#chat-empty", "Type @ to ask Robin")
-    assert Enum.any?(Wx.Mention.members(c.list.id), &(&1.id == robin.id))
+  test "an empty chat says what it's for, and only names an agent when there's nobody else", c do
+    {:ok, _} = Agents.create(c.ann, "Robin")
+    says = fn path -> {:ok, view, _} = live(c.conn, path <> "?chat=1"); view |> element("#chat-empty") |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("h3, p, button") |> Enum.map(&String.trim(LazyHTML.text(&1))) end
+    everyone = ["Talk about this list", "Everyone on it can read along."]
+    assert says.(c.path) == everyone
+    claude!(c.ann, c.list)
+    assert says.(c.path) == everyone
+
+    own = list!(c.ann, "Ideas")
+    assert says.("/app/lists/#{own.id}") == ["It’s just you here", "Add someone to talk to.", "Invite People"]
+    claude!(c.ann, own)
+    assert says.("/app/lists/#{own.id}") == ["Talk about this list", "Type @ to ask Claude."]
   end
 
   test "someone who can only view reads it, and the box is off", c do
