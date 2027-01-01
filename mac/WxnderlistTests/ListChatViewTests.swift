@@ -45,6 +45,7 @@ import Testing
                                      status: "accepted", invitedByID: "ann", sidebarPosition: "a0", privateFolderID: nil).insert(db)
             }
         }
+        model.chatHeight = nil
         controller = MainWindowController(model: model)
         controller.window?.setContentSize(NSSize(width: 1200, height: 800))
         model.selection = .list(list)
@@ -170,31 +171,41 @@ import Testing
         #expect(floating.button.isHidden && floating.alphaValue == 0 && !tasks.shareButton.isHidden)
     }
 
-    /// The card's top right corner is where the button's was. It's as tall as its messages, up to 496 and the window.
+    /// The card's top right corner is where the button's was. It's as tall as its messages, at least 440 and up to 600, or the window.
     @Test func theCardGrowsFromTheButton() async throws {
         let window = try #require(controller.window), button = card
         model.chatOpen = true
         await turn()
         #expect(card.minY == button.minY && card.maxX == button.maxX && card.width == 376 && card.height < 200, "\(card)")
         #expect(floating.facesShown.map(\.frame) == [NSRect(x: 12, y: 12, width: 24, height: 24), NSRect(x: 33, y: 12, width: 24, height: 24)])
-        #expect(floating.close.frame == NSRect(x: 376 - 38, y: 10, width: 28, height: 28) && floating.more.frame.maxX == floating.close.frame.minX - 4)
+        #expect(floating.close.frame == NSRect(x: 376 - 38, y: 10, width: 28, height: 28) && floating.more.frame.maxX == floating.close.frame.minX - 8)
+        // Round, as When and Who with nothing set.
+        #expect([floating.more, floating.close].allSatisfy { $0.glass == model.palette.floating.fillArea && $0.ink == model.palette.floating.pills && $0.isCircle })
+        #expect(floating.handle.isHidden, "an empty chat is as tall as what it says")
         #expect([floating.more, floating.close].allSatisfy { $0.image?.size == NSSize(width: 20, height: 20) })
         #expect(floating.shape.layer?.cornerRadius == 22 && chat.well.frame.minX == 12 && chat.well.frame.maxX == 364 && chat.well.radius == 10)
         for i in 0..<5 { try says("ben", "Message \(i)", ago: 300 - Double(i) * 200 / 5) }
         model.storeChanged()
         await turn()
-        let some = card.height
-        #expect(some >= 260 && some <= 496)
+        #expect(card.height == 440)
+        // A few are right above the box.
+        let last = try #require(chat.bubbles.last)
+        func gap() -> Double { chat.convert(last.bounds, from: last).minY - chat.well.frame.maxY }
+        #expect(abs(gap() - 24) < 1, "\(gap())")
+        model.chatHeight = 500
+        await turn()
+        #expect(abs(gap() - 24) < 1, "\(gap())")
+        model.chatHeight = nil
         for i in 0..<30 { try says("ben", "Another \(i)", ago: 90 - Double(i)) }
         model.storeChanged()
         await turn()
-        #expect(card.height == 496 && card.minY == button.minY)
+        #expect(card.height == 600 && card.minY == button.minY)
         // The messages go under all of the header.
         let header = chat.edges.view.convert(chat.edges.header, to: chat)
-        #expect(header == NSRect(x: 0, y: chat.isFlipped ? 0 : 448, width: 376, height: 48), "\(header)")
+        #expect(header == NSRect(x: 0, y: chat.isFlipped ? 0 : 552, width: 376, height: 48), "\(header)")
         window.setContentSize(NSSize(width: 1200, height: 420))
         await turn()
-        #expect(card.maxY <= floating.bounds.maxY - 12 && card.height < 496, "\(card) in \(floating.bounds)")
+        #expect(card.maxY <= floating.bounds.maxY - 12 && card.height < 600, "\(card) in \(floating.bounds)")
         // No room beside the name: under it, as wide as the rows.
         window.setContentSize(NSSize(width: 1200, height: 800))
         model.toggleBeside(.list(home))
@@ -206,6 +217,56 @@ import Testing
             #expect(card.minY > button.maxY)
             #expect(card.width == min(376, rows.width) && card.maxX == rows.maxX, "\(card) in \(rows)")
         }
+    }
+
+    /// Dragged under its box, the chat is as tall as you want it, in every list and a fresh view too. A double-click: as its messages.
+    @Test func itsAsTallAsYouDragIt() async throws {
+        let window = try #require(controller.window)
+        for i in 0..<30 { try says("ben", "Message \(i)", ago: 300 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        let handle = floating.handle, top = card.minY
+        #expect(!handle.isHidden && handle.frame == NSRect(x: card.minX, y: card.maxY - 12, width: 376, height: 16) && handle.mark.alphaValue == 0)
+        func mouse(_ type: NSEvent.EventType, _ y: Double, clicks: Int = 1) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 400, y: y), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
+        }
+        // The strip is its own; the box over it keeps its clicks.
+        let middle = NSPoint(x: card.midX, y: card.maxY - 6)
+        #expect(floating.hitTest(floating.convert(middle, to: floating.superview)) === handle)
+        #expect(floating.hitTest(floating.convert(NSPoint(x: card.midX, y: card.maxY - 14), to: floating.superview)) !== handle)
+        chat.showLatest()
+        // It follows the pointer at once, and the newest message stays at the end.
+        handle.mouseDown(with: try mouse(.leftMouseDown, 300))
+        #expect(handle.shows)
+        for (moved, height) in [(-50.0, 650.0), (-90, 690), (200, 400), (580, 240)] {
+            handle.mouseDragged(with: try mouse(.leftMouseDragged, 300 + moved))
+            #expect(card.height == height && card.minY == top, "\(moved): \(card)")
+            floating.layoutSubtreeIfNeeded()
+            #expect(chat.isAtEnd, "\(moved)")
+        }
+        handle.mouseDragged(with: try mouse(.leftMouseDragged, 400))
+        handle.mouseUp(with: try mouse(.leftMouseUp, 400))
+        #expect(card.height == 500 && model.chatHeight == 500 && !handle.shows)
+        // A view made now draws the same.
+        let fresh = FloatingChatView(model: model)
+        fresh.frame = floating.frame
+        fresh.place = floating.place
+        fresh.draw(floating.shown, animated: false)
+        fresh.layoutSubtreeIfNeeded()
+        #expect(fresh.shape.frame == card)
+        // A smaller window has less room for it; what's kept is kept.
+        let size = window.contentLayoutRect.size
+        window.setContentSize(NSSize(width: 1200, height: 420))
+        await turn()
+        #expect(card.height < 500 && model.chatHeight == 500)
+        window.setContentSize(size)
+        await turn()
+        #expect(card.height == 500)
+        #expect(handle.accessibilityLabel() == "Chat height" && handle.accessibilityValue() as? Int == 500)
+        #expect(handle.accessibilityPerformIncrement() && card.height == 540 && handle.accessibilityPerformDecrement() && card.height == 500)
+        handle.mouseDown(with: try mouse(.leftMouseDown, 300, clicks: 2))
+        await turn()
+        #expect(card.height == 600 && model.chatHeight == nil)
     }
 
     /// It can be turned round on its way: the same faces all along, and nothing of the list moves.

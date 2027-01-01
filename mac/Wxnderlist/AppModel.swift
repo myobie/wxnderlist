@@ -528,6 +528,27 @@ final class AppModel {
         }
     }
 
+    /// How tall you dragged the floating chat; nil: as tall as its messages. One height for every list and window, kept on
+    /// this Mac. (An app with a data folder of its own, as in the checks, forgets it.)
+    var chatHeight: Double? {
+        get {
+            if keeps, !Self.knowsChatHeight {
+                Self.knowsChatHeight = true
+                Self.keptChatHeight = UserDefaults.standard.object(forKey: Self.chatHeightKey) as? Double
+            }
+            return Self.keptChatHeight
+        }
+        set {
+            guard newValue != chatHeight else { return }
+            Self.keptChatHeight = newValue
+            if keeps { UserDefaults.standard.set(newValue, forKey: Self.chatHeightKey) }
+            NotificationCenter.default.post(name: Self.chatHeightDidChange, object: nil)
+        }
+    }
+    static let chatHeightDidChange = Notification.Name("WxChatHeightDidChange"), chatHeightKey = "chatHeight"
+    private static var keptChatHeight: Double?, knowsChatHeight = false
+    private let keeps = Account.customDirectory == nil
+
     /// Whichever of the window's lists has its chat open: closed.
     func closeChats() { for page in pages where page.chatOpen { page.chatOpen = false } }
 

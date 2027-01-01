@@ -31,7 +31,7 @@ public enum FloatingChat {
 
     public static let mac = Sizes(button: 32, face: 20, overlap: 4, inset: 6, beforeIcon: 6, afterIcon: 8, icon: 20, count: 24, countPad: 6, countText: 11,
                                   preview: 32, previewFace: 20, previewInset: 6, previewCount: 24,
-                                  header: 48, headerFace: 24, headerOverlap: 3, inside: 12, top: 22, bottom: 22, least: 260, most: 496)
+                                  header: 48, headerFace: 24, headerOverlap: 3, inside: 12, top: 22, bottom: 22, least: 440, most: 600)
     public static let phone = Sizes(button: 36, face: 24, overlap: 4, inset: 6, beforeIcon: 8, afterIcon: 8, icon: 20, count: 28, countPad: 8, countText: 13,
                                     preview: PhoneDetail.bubbleHeight, previewFace: PhoneDetail.bubbleAvatar, previewInset: 9, previewCount: PhoneDetail.bubbleBadge,
                                     header: 44, headerFace: 28, headerOverlap: 3, inside: 12, top: 26, bottom: 33, least: 300, most: 455)
@@ -79,17 +79,27 @@ public enum FloatingChat {
     }
 
     /// The Mac's open chat in its list, `width` by `height`, whose rows end `side` from both edges. `button`: where that
-    /// ends, and its top. `title`: where the list's name ends. `content`: how tall the messages are; `box`: what's under them.
-    /// Beside the title if that fits, else under it, as wide as the list allows.
-    public static func macCard(width: Double, height: Double, side: Double, button: (maxX: Double, y: Double), title: Double, content: Double, box: Double, bare: Bool) -> Box {
+    /// ends, and its top. `title`: where the list's name ends. `tall`: how tall it would be (`macTall`); it
+    /// never goes past the list. Beside the title if that fits, else under it, as wide as the list allows.
+    public static func macCard(width: Double, height: Double, side: Double, button: (maxX: Double, y: Double), title: Double, tall: Double) -> Box {
         let beside = button.maxX - macWidth >= title + 16
         let y = beside ? button.y : button.y + mac.button + 12
         let wide = beside ? macWidth : min(macWidth, max(0, width - 2 * side))
-        let most = max(0, min(mac.most, height - y - side))
         let right = beside ? button.maxX : width - side
-        let tall = min(max(mac.header + content + box, bare ? 0 : mac.least), most)
-        return Box(x: right - wide, y: y, width: wide, height: tall, top: mac.top, bottom: mac.bottom)
+        return Box(x: right - wide, y: y, width: wide, height: min(tall, max(0, height - y - side)), top: mac.top, bottom: mac.bottom)
     }
+
+    /// How tall the Mac's open chat is where there's room. `content`: everything in it, with its header and its box. `bare`:
+    /// nobody has written yet. `set`: the height you dragged it to.
+    public static func macTall(content: Double, bare: Bool, set: Double?) -> Double {
+        if bare { return min(content, mac.most) }
+        return set.map { max(leastSet, $0) } ?? min(max(content, mac.least), mac.most)
+    }
+    /// Dragged, it's at least this tall.
+    public static let leastSet = 240.0
+
+    /// The height to keep for a card dragged to `height`, in a list that has room for `most`.
+    public static func macSet(_ height: Double, most: Double) -> Double { max(leastSet, min(height, most)).rounded() }
     public static let macWidth = 376.0
 
     /// From the screen's sides to the iPhone's card and its new message, and from the keyboard to the card.
@@ -154,7 +164,7 @@ public enum FloatingChat {
 
     /// `previewFloats`: a new message has a shadow (the iPhone's; the Mac's is flat in the header).
     public static func parts(open: Double, preview v: Double, previewFloats: Bool) -> Parts {
-        Parts(icon: 1 - step(0.02, 0.4, open + v), words: step(0.5, 0.95, v) * (1 - step(0, 0.3, open)), chat: step(0.16, 0.6, open),
+        Parts(icon: 1 - step(0.02, 0.25, open + v), words: step(0.5, 0.95, v) * (1 - step(0, 0.3, open)), chat: step(0.05, 0.4, open),
               controls: step(0.45, 0.9, open), lift: step(0, 0.3, previewFloats ? open + v : open), chatY: (1 - step(0.3, 1, open)) * -8)
     }
 
@@ -166,20 +176,34 @@ public enum FloatingChat {
 
     // MARK: Movement
 
-    /// A spring of about 0.4 seconds. The Mac steps it itself; the iPhone gives its numbers to SwiftUI.
-    public struct Spring: Equatable, Sendable {
-        public static let response = 0.42, damping = 0.88
-        public var value: Double, speed = 0.0, target: Double
+    /// How fast a spring is, in seconds, and how little it swings past its end (1: not at all).
+    public struct Pace: Equatable, Sendable {
+        public var response, damping: Double
+        public init(_ response: Double, _ damping: Double) { (self.response, self.damping) = (response, damping) }
+    }
 
-        public init(_ value: Double) { self.value = value; target = value }
+    /// An app's own: for opening, closing, a new message, and the small card while a to-do is added.
+    public struct Paces: Sendable { public let opens, closes, preview, compact: Pace }
+    public static let macPaces = Paces(opens: Pace(0.26, 0.9), closes: Pace(0.22, 1), preview: Pace(0.28, 0.9), compact: Pace(0.28, 0.95))
+    public static let phonePaces = Paces(opens: Pace(0.30, 0.88), closes: Pace(0.26, 1), preview: Pace(0.30, 0.9), compact: Pace(0.28, 0.95))
+
+    /// A spring. Both apps step it themselves. It can change its pace and its target on its way, and keeps its speed.
+    public struct Spring: Equatable, Sendable {
+        public var value: Double, speed = 0.0, target: Double
+        public var pace: Pace
+
+        public init(_ value: Double, _ pace: Pace) { self.value = value; target = value; self.pace = pace }
+        /// There at once.
+        public mutating func jump(to end: Double) { (value, speed, target) = (end, 0, end) }
+        public mutating func settle() { jump(to: target) }
         public var rests: Bool { value == target && speed == 0 }
 
         /// `seconds` later. Turned round on its way, it keeps its speed.
         public mutating func move(_ seconds: Double) {
             guard !rests else { return }
-            let w = 2 * Double.pi / Self.response, steps = 4, h = min(max(0, seconds), 0.034) / Double(steps)
+            let w = 2 * Double.pi / pace.response, steps = 4, h = min(max(0, seconds), 0.034) / Double(steps)
             for _ in 0..<steps {
-                speed += (-w * w * (value - target) - 2 * Self.damping * w * speed) * h
+                speed += (-w * w * (value - target) - 2 * pace.damping * w * speed) * h
                 value += speed * h
             }
             if abs(value - target) < 0.0006, abs(speed) < 0.01 { (value, speed) = (target, 0) }

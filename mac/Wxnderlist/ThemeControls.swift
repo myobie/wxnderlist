@@ -273,7 +273,7 @@ enum StarImage {
 }
 
 /// A round "glass" button (the header's Share and ⋯).
-final class GlassButton: NSButton {
+class GlassButton: NSButton {
     var glass: NSColor = .controlBackgroundColor { didSet { needsDisplay = true } }
     var border: NSColor = .separatorColor { didSet { needsDisplay = true } }
     var ink: NSColor = .labelColor { didSet { needsDisplay = true; contentTintColor = ink } }

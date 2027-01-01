@@ -26,10 +26,10 @@ import WxCore
     private(set) var hasKeyboard = false
 
     @ObservationIgnored private(set) var target = Target()
-    @ObservationIgnored private var open = FloatingChat.Spring(0)
-    @ObservationIgnored private var preview = FloatingChat.Spring(0)
-    @ObservationIgnored private var compact = FloatingChat.Spring(0)
-    @ObservationIgnored private var content = FloatingChat.Spring(0)
+    @ObservationIgnored private var open = FloatingChat.Spring(0, FloatingChat.phonePaces.opens)
+    @ObservationIgnored private var preview = FloatingChat.Spring(0, FloatingChat.phonePaces.preview)
+    @ObservationIgnored private var compact = FloatingChat.Spring(0, FloatingChat.phonePaces.compact)
+    @ObservationIgnored private var content = FloatingChat.Spring(0, FloatingChat.phonePaces.opens)
     @ObservationIgnored private var heights: (messages: Double?, box: Double?) = (nil, nil)
     @ObservationIgnored private var held: (open: Double, preview: Double)?
     /// How far a finger has pulled it, with Reduce Motion.
@@ -49,6 +49,7 @@ import WxCore
         self.target = target
         guard held == nil else { return }
         open.target = target.open ? 1 : 0
+        open.pace = target.open ? FloatingChat.phonePaces.opens : FloatingChat.phonePaces.closes
         preview.target = target.preview && !target.open ? 1 : 0
         compact.target = target.compact && target.open ? 1 : 0
         if once || Self.still { settle() }
@@ -63,7 +64,7 @@ import WxCore
         let wanted = m + b
         guard wanted != content.target else { return }
         content.target = wanted
-        if content.value == 0 || open.value < 0.3 || Self.still || UIAccessibility.isReduceMotionEnabled { content = FloatingChat.Spring(wanted) }
+        if content.value == 0 || open.value < 0.3 || Self.still || UIAccessibility.isReduceMotionEnabled { content.jump(to: wanted) }
         move()
     }
 
@@ -107,9 +108,9 @@ import WxCore
     // MARK: Moving
 
     private func settle() {
-        open = FloatingChat.Spring(open.target)
-        preview = FloatingChat.Spring(preview.target)
-        compact = FloatingChat.Spring(compact.target)
+        open.settle()
+        preview.settle()
+        compact.settle()
     }
 
     private func move() {
@@ -155,7 +156,7 @@ import WxCore
 
     private func rested() {
         if hasKeyboard, !isWriting, follower.map({ $0.covers.now < 1 }) ?? true { hasKeyboard = false }
-        if open.value == 0 { heights = (nil, nil); content = FloatingChat.Spring(0) }
+        if open.value == 0 { heights = (nil, nil); content.jump(to: 0) }
         draw()
     }
 

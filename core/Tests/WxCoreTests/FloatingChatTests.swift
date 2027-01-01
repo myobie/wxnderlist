@@ -27,18 +27,31 @@ struct FloatingChatTests {
     }
 
     @Test func whereTheMacsCardIs() {
-        func card(_ width: Double, height: Double = 800, title: Double = 200, content: Double = 2000, bare: Bool = false) -> F.Box {
-            F.macCard(width: width, height: height, side: 16, button: (width - 58, 24), title: title, content: content, box: 57, bare: bare)
+        func card(_ width: Double, height: Double = 800, title: Double = 200, content: Double = 2000, bare: Bool = false, set: Double? = nil) -> F.Box {
+            F.macCard(width: width, height: height, side: 16, button: (width - 58, 24), title: title, tall: F.macTall(content: content, bare: bare, set: set))
         }
         // Where the button was, beside the title.
-        #expect(card(700) == F.Box(x: 266, y: 24, width: 376, height: 496, top: 22, bottom: 22))
+        #expect(card(700) == F.Box(x: 266, y: 24, width: 376, height: 600, top: 22, bottom: 22))
         // No taller than its messages, nor the window.
-        #expect(card(700, content: 250).height == 48 + 250 + 57)
-        #expect(card(700, content: 20).height == 260 && card(700, content: 120, bare: true).height == 225)
+        #expect(card(700, content: 500).height == 500)
+        #expect(card(700, content: 120).height == 440 && card(700, content: 225, bare: true).height == 225)
         #expect(card(700, height: 400).maxY == 384)
         // A narrow list: under the title, as wide as it allows.
         let narrow = card(360)
         #expect(narrow.x == 16 && narrow.maxX == 344 && narrow.y == 68)
+    }
+
+    @Test func theMacsCardIsAsTallAsYouDragIt() {
+        func height(_ content: Double = 300, window: Double = 800, bare: Bool = false, set: Double?) -> Double {
+            F.macCard(width: 700, height: window, side: 16, button: (642, 24), title: 200, tall: F.macTall(content: content, bare: bare, set: set)).height
+        }
+        #expect(height(set: 300) == 300 && height(2000, set: 300) == 300 && height(set: 700) == 700, "taller or smaller than its messages")
+        #expect(height(set: nil) == 440, "let go of: as its messages")
+        #expect(height(window: 400, set: 700) == 360 && height(window: 800, set: 700) == 700, "a small window doesn't change what's kept")
+        #expect(height(150, bare: true, set: 700) == 150, "nobody has written")
+        // What a drag keeps: whole points, at least 240, at most what there's room for.
+        #expect(F.macSet(320.4, most: 760) == 320 && F.macSet(100, most: 760) == 240 && F.macSet(900, most: 760) == 760)
+        #expect(F.macSet(100, most: 200) == 240 && height(window: 240, set: 240) == 200)
     }
 
     @Test func whereTheIPhonesCardIs() {
@@ -84,19 +97,34 @@ struct FloatingChatTests {
         #expect(said.icon == 0 && said.words == 1 && said.chat == 0 && said.lift == 1)
         #expect(open == F.Parts(icon: 0, words: 0, chat: 1, controls: 1, lift: 1, chatY: 0))
         #expect(F.parts(open: 0, preview: 1, previewFloats: false).lift == 0, "the Mac's is flat")
+        #expect(F.parts(open: 0.5, preview: 0, previewFloats: false).chat == 1 && F.parts(open: 0.25, preview: 0, previewFloats: false).icon == 0, "you can read it half way")
     }
 
     @Test func aSpringArrivesAndCanBeTurnedRound() {
-        var spring = F.Spring(0)
+        /// Until it's 95 % there, until it rests, and how far it went.
+        func run(_ pace: F.Pace) -> (most: Double, rest: Double, far: Double) {
+            var spring = F.Spring(0, pace), took = 0.0, most = 0.0, far = 0.0
+            spring.target = 1
+            while !spring.rests, took < 3 {
+                spring.move(1.0 / 120)
+                took += 1.0 / 120
+                if most == 0, spring.value >= 0.95 { most = took }
+                far = max(far, spring.value)
+            }
+            return (most, took, far)
+        }
+        for paces in [F.macPaces, F.phonePaces] {
+            let opens = run(paces.opens), closes = run(paces.closes)
+            #expect(opens.most < 0.2 && opens.rest < 0.5 && opens.far < 1.005, "\(opens)")
+            #expect(closes.most < 0.21 && closes.rest < 0.5 && closes.far <= 1.0001, "\(closes)")
+        }
+        var spring = F.Spring(0, F.macPaces.opens)
         spring.target = 1
-        var took = 0.0
-        while !spring.rests, took < 3 { spring.move(1.0 / 120); took += 1.0 / 120 }
-        #expect(spring.value == 1 && took > 0.3 && took < 1)
-        spring = F.Spring(0)
-        spring.target = 1
-        for _ in 0..<12 { spring.move(1.0 / 120) }
+        for _ in 0..<8 { spring.move(1.0 / 120) }
         let (value, speed) = (spring.value, spring.speed)
         spring.target = 0
+        spring.pace = F.macPaces.closes
+        #expect(spring.speed == speed, "it keeps its speed")
         spring.move(1.0 / 120)
         #expect(value > 0.1 && value < 0.9 && speed > 0 && abs(spring.value - value) < 0.1, "from where it is, no jump")
         for _ in 0..<400 { spring.move(1.0 / 120) }
