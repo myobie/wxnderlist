@@ -516,7 +516,7 @@ struct TaskDetailView: View {
         }
         if let list = session.listElsewhere(task) {
             // An iPad's list is beside the item, which stays open; an iPhone's list comes back in its place.
-            Button { saveTitle(); session.path = closeDetail == nil ? [.list(list.id)] : [.list(list.id), .task(task.id)] } label: {
+            Button { saveTitle(); if closeDetail == nil { session.path = [.list(list.id)] } else { session.show(.list(list.id), task: task.id) } } label: {
                 DetailPill(text: list.displayName, textColor: swatch.pills, fill: swatch.fillArea, leadingPadding: 10) {
                     WxImage("list.bullet", size: .iconSmall).foregroundStyle(swatch.pills)
                         .frame(width: D.pillIcon, height: D.pillIcon)

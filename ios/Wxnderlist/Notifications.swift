@@ -203,7 +203,7 @@ final class Notifications: NSObject, @preconcurrency UNUserNotificationCenterDel
         // (Before going there: that can ask again.)
         pending = done ? nil : tapped
         switch place {
-        case .task(let id, let list): session.path = [.list(list), .task(id)]
+        case .task(let id, let list): session.show(.list(list), task: id)
         case .chat(let list): session.openChat(list)
         case .list(let list): if session.path != [.list(list)] { session.path = [.list(list)] }
         case nil: break

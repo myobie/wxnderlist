@@ -16,14 +16,6 @@ struct AvatarStackAndCommentTests {
         #expect(stack.cut.x == stack.uncovered && stack.cut.side == stack.size + 2 * stack.gap)
     }
 
-    /// While the list's chat is open: the same stack, smaller, with the same room all round in its capsule.
-    @Test func theOpenChatsPicturesAreSmaller() {
-        let open = AvatarStack.headerOpen, closed = AvatarStack.header
-        #expect(open.size < closed.size && open.size + 2 * AvatarStack.openRoom == AvatarStack.openCapsule)
-        #expect(abs(open.overlap / open.size - closed.overlap / closed.size) < 0.02 && abs(open.gap / open.size - closed.gap / closed.size) < 0.0001)
-        #expect(closed.scaled(to: closed.size) == closed)
-    }
-
     /// In front of an agent the cut follows its hexagon, with no round notch:
     /// the next picture's outline, in its own frame, flat where the disc would reach furthest.
     @Test func theCutFollowsTheNextPicturesShape() {

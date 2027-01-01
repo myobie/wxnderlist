@@ -22,18 +22,6 @@ public struct AvatarStack: Equatable, Sendable {
     /// A list's header (Mac, iPhone and iPad).
     public static let header = AvatarStack(size: 28, overlap: 3, gap: 1.4, initialsScale: 0.36)
 
-    /// A list's header while its chat is open beside it (Mac and iPad): smaller, so the capsule round them shows.
-    public static let headerOpen = header.scaled(to: 20)
-    /// How tall that capsule is; there's as much room beside the pictures as above and below them.
-    public static let openCapsule = 32.0
-    public static let openRoom = (openCapsule - headerOpen.size) / 2
-
-    /// The same, larger or smaller (the overlap in half points).
-    public func scaled(to size: Double) -> AvatarStack {
-        let scale = size / self.size
-        return AvatarStack(size: size, overlap: (overlap * scale * 2).rounded() / 2, gap: gap * scale, initialsScale: initialsScale)
-    }
-
     public var initialsSize: Double { (size * initialsScale).rounded() }
 
     /// From a picture's left edge to where the next one's cut begins (on the line
