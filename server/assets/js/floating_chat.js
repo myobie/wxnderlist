@@ -225,6 +225,7 @@ export const FloatingChat = {
     window.addEventListener("resize", this.again)
     for (const change of ["resize", "scroll"]) window.visualViewport?.addEventListener(change, this.again)
     document.addEventListener("scroll", this.scrolled = e => { if (this.place && e.target.matches?.(".wx-main, .wx-pages")) this.draw() }, {capture: true, passive: true})
+    document.addEventListener("pointerdown", this.pressed = e => { this.from = e.target }, true)
     document.addEventListener("click", this.beside = e => this.clicked(e), true)
     document.addEventListener("keydown", this.keys = e => this.key(e))
     this.el.addEventListener("focusin", this.again)
@@ -266,6 +267,7 @@ export const FloatingChat = {
     window.removeEventListener("resize", this.again)
     for (const change of ["resize", "scroll"]) window.visualViewport?.removeEventListener(change, this.again)
     document.removeEventListener("scroll", this.scrolled, {capture: true})
+    document.removeEventListener("pointerdown", this.pressed, true)
     document.removeEventListener("click", this.beside, true)
     document.removeEventListener("keydown", this.keys)
     if (floating === this) floating = null
@@ -333,6 +335,8 @@ export const FloatingChat = {
   // Beside it, a click closes it, and then does what it does there. What lies over the page isn't beside it.
   clicked(e) {
     if (!this.wants || this.el.contains(e.target) || !e.isTrusted) return
+    // (Words selected in it, and the mouse let go beside it: that began in it.)
+    if (e.detail && this.el.contains(this.from)) return
     if (e.target.closest?.("dialog, .wx-scrim, .wx-command-bar, .wx-toasts, .wx-menu, #copied-note")) return
     // (Another list's button: that one opens in its place.)
     if (e.target.closest?.(".wx-chat-button")) return
