@@ -212,8 +212,8 @@ import Testing
         await turn()
         #expect(card.height == 600 && card.minY == button.minY)
         // The messages go under all of the header, and its edge a little further.
-        let header = chat.edges.view.convert(chat.edges.header, to: chat)
-        #expect(header == NSRect(x: 0, y: chat.isFlipped ? 0 : 540, width: 376, height: 60), "\(header)")
+        let header = chat.edges.convert(chat.edges.header, to: chat)
+        #expect(header == NSRect(x: 0, y: chat.edges.isFlipped ? 0 : 544, width: 376, height: 56), "\(header)")
         window.setContentSize(NSSize(width: 1200, height: 420))
         await turn()
         #expect(card.maxY <= floating.bounds.maxY - 12 && card.height < 600, "\(card) in \(floating.bounds)")
@@ -228,6 +228,60 @@ import Testing
             #expect(card.minY > button.maxY)
             #expect(card.width == min(376, rows.width) && card.maxX == rows.maxX, "\(card) in \(rows)")
         }
+    }
+
+    /// A few messages start under the header, also in a chat made when a height was kept from before, taller than they are.
+    @Test func aFewStartAtTheTopAtAKeptHeight() async throws {
+        defer { model.chatHeight = nil }
+        for (i, text) in ["Hi!", "Hello", "Who has the key?", "I do."].enumerated() { try says(i % 2 == 0 ? "ben" : "ann", text, ago: 90 - Double(i) * 10) }
+        model.chatHeight = 540
+        model.chatOpen = true
+        await turn()
+        let fresh = FloatingChatView(model: model)
+        fresh.frame = floating.frame
+        fresh.place = floating.place
+        fresh.draw(floating.shown, animated: false)
+        fresh.layoutSubtreeIfNeeded()
+        for view in [floating, fresh] {
+            let chat = view.chat, first = try #require(chat.bubbles.first), last = try #require(chat.bubbles.last)
+            #expect(view.shape.frame.height == 540)
+            let top = chat.convert(first.bounds, from: first), end = chat.convert(last.bounds, from: last), box = chat.convert(chat.well.bounds, from: chat.well)
+            let down = chat.isFlipped ? top.minY : chat.bounds.height - top.maxY, room = chat.isFlipped ? box.minY - end.maxY : end.minY - box.maxY
+            #expect(abs(down - ListChatView.floatingTop - ListChatView.firstBelow) < 1 && room > 100, "\(top), \(end), \(box)")
+        }
+    }
+
+    /// Words under the header are blurred, more the further up, and clear where the messages rest. The same above the box.
+    @Test func wordsBlurUnderTheEdges() async throws {
+        for i in 0..<30 { try says("ben", "lllllllllllllllllllllllllllllll \(i)", ago: 300 - Double(i)) }
+        model.chatOpen = true
+        await turn()
+        let window = controller.window
+        chat.scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
+        chat.scroll.reflectScrolledClipView(chat.scroll.contentView)
+        chat.layoutSubtreeIfNeeded()
+        let all = try #require(window?.contentView)
+        /// The sharpest step from one pixel to the next in these points from the card's top, over every scroll position of a row.
+        var sharp: [Range<Int>: Double] = [:]
+        let parts = [0..<12, 20..<32, 44..<52, 70..<100]
+        for step in stride(from: 300.0, to: 340, by: 4) {
+            chat.scroll.contentView.scroll(to: NSPoint(x: 0, y: step))
+            let rep = try #require(LayerPicture.of(all)), scale = rep.pixelsHigh / Int(all.bounds.height)
+            let at = all.convert(chat.bounds, from: chat), left = Int(at.minX) * scale, top = Int(all.isFlipped ? at.minY : all.bounds.height - at.maxY) * scale
+            for part in parts {
+                for y in stride(from: part.lowerBound * scale, to: part.upperBound * scale, by: 2) {
+                    var last: Double?
+                    for x in 70 * scale..<150 * scale {
+                        let now = Double(rep.colorAt(x: left + x, y: top + y)?.usingColorSpace(.sRGB)?.greenComponent ?? 0)
+                        if let last { sharp[part] = max(sharp[part] ?? 0, abs(now - last)) }
+                        last = now
+                    }
+                }
+            }
+        }
+        let steps = parts.map { sharp[$0] ?? 0 }
+        #expect(steps[0] < steps[1] && steps[1] < steps[2] && steps[2] < steps[3], "\(steps)")
+        #expect(steps[0] < 0.05 && steps[3] > 0.3, "\(steps)")
     }
 
     /// Dragged under its box, the chat is as tall as you want it, in every list and a fresh view too. A double-click: as its messages.
@@ -1206,5 +1260,19 @@ import Testing
     private func words(_ row: NSView) -> [String] {
         func texts(_ v: NSView) -> [String] { v is AvatarView ? [] : ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
         return texts(row).filter { !$0.isEmpty && $0.wholeMatch(of: /now|\d+m/) == nil }
+    }
+}
+
+/// A view with its layers' masks and gradients (`cacheDisplay` has only what views draw).
+@MainActor enum LayerPicture {
+    static func of(_ view: NSView, scale: CGFloat = 2) -> NSBitmapImageRep? {
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        let wide = Int(view.bounds.width * scale), high = Int(view.bounds.height * scale)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: wide, pixelsHigh: high, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { return nil }
+        if view.isFlipped { context.translateBy(x: 0, y: CGFloat(high)); context.scaleBy(x: scale, y: -scale) } else { context.scaleBy(x: scale, y: scale) }
+        view.layer?.render(in: context)
+        return rep
     }
 }
