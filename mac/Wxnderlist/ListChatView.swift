@@ -835,7 +835,7 @@ final class ChatPill: NSButton {
 
 /// A floating chat's messages under its header and its box: the system's own soft edge, which blurs them more the further
 /// under they are. AppKit has that for what lies over a scroll view as a split view item's accessory, so the messages are
-/// the one item of a split view. Under it the card's colour comes in too: the words on it stay readable without the blur.
+/// the one item of a split view. Under it the card's colour comes in too: the faces and the box stay clear of the words under them without the blur too (macOS 26.0).
 final class ChatEdges: NSSplitViewController {
     private final class Edge: NSView {
         let atTop: Bool
@@ -844,8 +844,8 @@ final class ChatEdges: NSSplitViewController {
         required init?(coder: NSCoder) { fatalError() }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func draw(_ dirtyRect: NSRect) {
-            let colors = [0, 0.55, 0.9].map { ground.withAlphaComponent($0) }
-            NSGradient(colors: colors, atLocations: [0, 0.6, 1], colorSpace: .sRGB)?.draw(in: bounds, angle: atTop ? 90 : -90)
+            let colors = [0, 0.88, 1].map { ground.withAlphaComponent($0) }
+            NSGradient(colors: colors, atLocations: [0, 0.45, 1], colorSpace: .sRGB)?.draw(in: bounds, angle: atTop ? 90 : -90)
         }
     }
 
