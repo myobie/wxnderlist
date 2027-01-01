@@ -196,6 +196,8 @@ struct WritingField: UIViewRepresentable {
     /// Return typed (the keyboard's blue key, or a hardware keyboard's), wherever the cursor is:
     /// it adds what's there and types no line break. Pasted lines still stay. nil: a new line.
     var onReturn: (() -> Void)?
+    /// With nothing written, the keyboard's Return is Done and puts it away. From the first letter on it's a new line.
+    var doneWhenEmpty = false
 
     struct Message {
         let names: [String]
@@ -231,11 +233,6 @@ struct WritingField: UIViewRepresentable {
         view.placeholderLabel.text = placeholder
         view.placeholderLabel.textColor = UIColor(enabled ? hint ?? swatch.fgSecondary : swatch.fgTertiary)
         view.accessibilityIdentifier = name
-        let returnKey: UIReturnKeyType = onReturn == nil ? .default : .done
-        if view.returnKeyType != returnKey {
-            view.returnKeyType = returnKey
-            if view.isFirstResponder { view.reloadInputViews() }
-        }
         if view.isEditable != enabled { view.isEditable = enabled; view.isSelectable = enabled }
         if coordinator.about != about {
             coordinator.about = about
@@ -243,6 +240,7 @@ struct WritingField: UIViewRepresentable {
         } else if view.text != text.text {
             view.show(text.text, caret: caret)
         }
+        coordinator.setReturnKey(view)
         view.colour(coloured, ink: UIColor(swatch.fgPrimary), link: UIColor(swatch.link))
         view.placeholderLabel.isHidden = !text.text.isEmpty
         view.accessibilityLabel = text.text.isEmpty ? placeholder : nil
@@ -310,6 +308,14 @@ struct WritingField: UIViewRepresentable {
             about = parent.about
         }
 
+        /// What Return says, for what's in the field. (Not in the middle of composing a letter: changing the key ends that.)
+        func setReturnKey(_ view: UITextView) {
+            let key: UIReturnKeyType = parent.onReturn != nil || parent.doneWhenEmpty && !view.hasText ? .done : .default
+            guard view.returnKeyType != key, view.markedTextRange == nil else { return }
+            view.returnKeyType = key
+            if view.isFirstResponder { view.reloadInputViews() }
+        }
+
         func textViewDidChange(_ view: UITextView) {
             guard !updating else { return }
             let (words, caret) = ((view.text ?? ""), (view as? WritingTextView)?.caret ?? 0)
@@ -320,6 +326,7 @@ struct WritingField: UIViewRepresentable {
             if parent.caret != at { parent.caret = at }
             parent.text = text
             (view as? WritingTextView)?.placeholderLabel.isHidden = !words.isEmpty
+            setReturnKey(view)
             view.invalidateIntrinsicContentSize()
         }
         func textViewDidChangeSelection(_ view: UITextView) {
@@ -327,10 +334,15 @@ struct WritingField: UIViewRepresentable {
             guard !updating, view.text == parent.text.text, let caret = (view as? WritingTextView)?.caret, caret != parent.caret else { return }
             parent.caret = caret
         }
-        /// A Return typed in the middle of the text adds, as one at the end does.
+        /// A Return typed in the middle of the text adds, as one at the end does. In an empty message it's Done.
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText typed: String) -> Bool {
-            guard typed == "\n", let onReturn = parent.onReturn else { return true }
-            onReturn()
+            guard typed == "\n" else { return true }
+            if let onReturn = parent.onReturn {
+                onReturn()
+                return false
+            }
+            guard parent.doneWhenEmpty, !view.hasText else { return true }
+            parent.focused = false
             return false
         }
         func textViewDidBeginEditing(_ view: UITextView) { if !parent.focused { parent.focused = true } }

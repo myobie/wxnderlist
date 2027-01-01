@@ -182,12 +182,12 @@ import XCTest
     /// The field the chat, the add field and the comments are written in, in a window.
     @MainActor private final class Box {
         var text = LinkedText(), caret = 0, focused = false, returned = 0
-        let titles: [String: String], returns: Bool
+        let titles: [String: String], returns: Bool, done: Bool
         private(set) var host: UIHostingController<AnyView>!
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
 
-        init(_ titles: [String: String] = [:], returns: Bool = false) {
-            (self.titles, self.returns) = (titles, returns)
+        init(_ titles: [String: String] = [:], returns: Bool = false, done: Bool = false) {
+            (self.titles, self.returns, self.done) = (titles, returns, done)
             host = UIHostingController(rootView: field)
             window.rootViewController = host
             window.makeKeyAndVisible()
@@ -200,7 +200,7 @@ import XCTest
                                  focused: Binding { self.focused } set: { self.focused = $0 }, placeholder: "Message…",
                                  swatch: Swatch(appearance: .default, systemDark: false),
                                  message: .init(names: ["Ben Okafor"], linkTitle: { [titles] in titles[$0] }),
-                                 about: about, saysStop: saysStop, onReturn: returns ? { self.returned += 1 } : nil))
+                                 about: about, saysStop: saysStop, onReturn: returns ? { self.returned += 1 } : nil, doneWhenEmpty: done))
         }
 
         func draw() {
@@ -267,6 +267,25 @@ import XCTest
         toDo.type("One"); toDo.type("\n")
         XCTAssertEqual(toDo.text.text, "One")
         XCTAssertEqual(toDo.returned, 1)
+    }
+
+    /// With nothing written, a message's Return is Done. It's a new line with words there, and Done again once they're sent.
+    func testReturnIsDoneInAnEmptyMessage() {
+        let box = Box(done: true)
+        box.focused = true
+        box.draw()
+        XCTAssertEqual(box.view.returnKeyType, .done)
+        box.type("One")
+        XCTAssertEqual(box.view.returnKeyType, .default)
+        box.type("\n")
+        XCTAssertEqual(box.text.text, "One\n")
+        XCTAssert(box.focused)
+        (box.text, box.caret) = (LinkedText(), 0)
+        box.draw()
+        XCTAssertEqual(box.view.returnKeyType, .done)
+        box.type("\n")
+        XCTAssertEqual(box.text.text, "")
+        XCTAssertFalse(box.focused)
     }
 
     /// Words put in from outside (a name picked, a draft emptied by Send) show, with the caret where it's said to be.

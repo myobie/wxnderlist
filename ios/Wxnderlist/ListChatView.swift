@@ -453,7 +453,7 @@ struct ListChatView: View {
                          caret: $caret, focused: $writing,
                          placeholder: pane.canWrite ? String(localized: "Message \(title)…") : String(localized: "You can only view this list"), swatch: swatch,
                          message: .init(names: pane.names, linkTitle: session.store.linkTitle), maxLines: 6, enabled: pane.canWrite,
-                         about: session.chat.writing(listID).edit?.messageID, hint: floats ? swatch.ink(\.detailActions, on: \.fillOver) : nil, name: "chat-text", saysStop: !inCard)
+                         about: session.chat.writing(listID).edit?.messageID, hint: floats ? swatch.ink(\.detailActions, on: \.fillOver) : nil, name: "chat-text", saysStop: !inCard, doneWhenEmpty: true)
                 .padding(.top, editing ? 10 : (navControl - 22) / 2)
                 .padding(.bottom, (navControl - 22) / 2)
                 .frame(maxWidth: .infinity, minHeight: editing ? nil : navControl, alignment: .leading)
