@@ -487,6 +487,7 @@ private struct ChatScreen: ViewModifier {
 /// soft edge, which blurs them more the further under they are. The card's colour fades in over that, as on the Mac, so the header
 /// and the box are on a calm ground.
 private struct ChatEdges: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var solid
     let floats: Bool
     let ground: Color
     let bar: AnyView
@@ -495,16 +496,17 @@ private struct ChatEdges: ViewModifier {
     /// How much is scrolled under the header and under the box, 0 to 1: at rest the first and the last message are clear.
     @State private var under = Under()
     private struct Under: Equatable { var top = 0.0, bottom = 0.0 }
-    /// How far the edges go past the header and the box: they're whole at the middle of ⋯ and of the box.
-    private static let past = ColorSet.Colors.veilSoft - 24
+    /// How far the edges go past the header and the box: they're whole at the middle of ⋯ and of the box. Solid (Reduce
+    /// Transparency), they end where those do.
+    private var past: Double { solid ? 0 : ColorSet.Colors.veilSoft - 24 }
 
     func body(content: Content) -> some View {
         if floats {
             content
                 // (Taller than the room it takes, by as much as is scrolled under it: the system's blur reaches as far as the
                 // colour does.)
-                .safeAreaBar(edge: .top, spacing: -Self.past * under.top) { edge(.top, FloatingChat.phone.header, under.top) }
-                .safeAreaBar(edge: .bottom, spacing: -Self.past * under.bottom) { edge(.bottom, box, under.bottom) }
+                .safeAreaBar(edge: .top, spacing: -past * under.top) { edge(.top, FloatingChat.phone.header, under.top) }
+                .safeAreaBar(edge: .bottom, spacing: -past * under.bottom) { edge(.bottom, box, under.bottom) }
                 .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
                 .onScrollGeometryChange(for: Under.self) { at in
                     // (The container is what's between the insets.)
@@ -519,8 +521,8 @@ private struct ChatEdges: ViewModifier {
     }
 
     private func edge(_ edge: UnitPoint, _ height: Double, _ under: Double) -> some View {
-        Color.clear.frame(height: height + Self.past * under)
-            .overlay(alignment: edge == .top ? .top : .bottom) { veil(edge, height: height + Self.past).opacity(under) }
+        Color.clear.frame(height: height + past * under)
+            .overlay(alignment: edge == .top ? .top : .bottom) { veil(edge, height: height + past).opacity(under) }
             .allowsHitTesting(false)
     }
 
