@@ -24,6 +24,19 @@ defmodule Wx.ReleaseNameTest do
     assert node_named(fly) == "name wx-1@fdaa::2"
   end
 
+  test "without other machines, only this machine can reach the node and the program that says where nodes are" do
+    # What Erlang makes of the flags.
+    erl = ~s|io:format("~p", [application:get_env(kernel, inet_dist_use_interface)]), halt().|
+    clean = Map.new(["ERL_AFLAGS", "ERL_EPMD_ADDRESS" | @names], &{&1, nil})
+    assert {"127.0.0.1\n{ok,{127,0,0,1}}", 0} = System.cmd("sh", ["-c", ". ./rel/env.sh.eex; echo \"$ERL_EPMD_ADDRESS\"; erl -noshell -eval \"$1\"", "sh", erl], env: clean)
+
+    # Its own flags stay, and a node that's given a name decides for itself.
+    {out, 0} = System.cmd("sh", ["-c", ". ./rel/env.sh.eex; echo \"$ERL_AFLAGS\""], env: %{clean | "ERL_AFLAGS" => "+Bd"})
+    assert out =~ ~r/^\+Bd .*inet_dist_use_interface/
+    {out, 0} = System.cmd("sh", ["-c", ". ./rel/env.sh.eex; echo \"$ERL_AFLAGS$ERL_EPMD_ADDRESS\""], env: %{clean | "RELEASE_NODE" => "wx@10.0.0.2"})
+    assert out == "\n"
+  end
+
   test "a server's files, the temporary ones too, are only for the user it runs as" do
     mode = fn command ->
       {out, 0} = System.cmd("sh", ["-c", "umask 022; . rel/env.sh.eex; umask"], env: [{"RELEASE_COMMAND", command}])

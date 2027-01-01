@@ -369,7 +369,7 @@ defmodule Wx.Accounts do
       id: UUIDv7.generate(),
       user_id: user_id,
       token_hash: hash(token),
-      name: device_name
+      name: Wx.Security.device_name(device_name)
     })
 
     token

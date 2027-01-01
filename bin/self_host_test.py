@@ -437,6 +437,27 @@ class SelfHost(unittest.TestCase):
         self.assertIn("The address was http://192.0.2.20", self.out)
         self.assertFalse(os.path.exists(f"{self.repo}/.restoring"))
 
+    def test_a_backup_cant_give_docker_compose_other_files_to_run(self):
+        """Compose takes settings of its own from .env, in all of these ways (tried with 5.8)."""
+        self.set_up()
+        self.ok("backup")
+        [name] = self.backups()
+        folder, saved = f"{self.repo}/backups/{name}", self.env_file()
+        with open(f"{folder}/env", "a") as f:
+            f.write("MAIL_FROM=ann@example.com\nCOMPOSE_FILE=x.yaml\nexport COMPOSE_FILE=x.yaml\n  COMPOSE_FILE = x.yaml\nCOMPOSE_FILE: x.yaml\n"
+                    "A=\"b\" COMPOSE_FILE=x.yaml\n\rCOMPOSE_FILE=x.yaml\n\u00a0COMPOSE_FILE=x.yaml\nCOMPOSE_PROFILES=x\nDOCKER_HOST=tcp://192.0.2.9\nCOMPOSE_PROJECT_NAME=other")
+        sums = subprocess.run(["openssl", "dgst", "-r", "-sha256", "database.dump", "files.tgz", "env"], cwd=folder, capture_output=True, text=True, check=True).stdout
+        with open(f"{folder}/checksums", "w") as f:
+            f.write(sums)
+        self.new_machine()
+        self.ok("restore", folder)
+        here = self.env_file()
+        here.pop("WX_RESTORED")
+        self.assertEqual(here, {**saved, "MAIL_FROM": "ann@example.com"})
+        with open(f"{self.repo}/.env") as f:
+            self.assertNotRegex(f.read(), "COMPOSE_|DOCKER_")
+        self.assertIn("weren't taken over", self.out)
+
     def test_each_restore_is_new_to_the_apps_but_not_a_move(self):
         folder = self.a_backup()
         seen = set()

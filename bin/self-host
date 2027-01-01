@@ -81,7 +81,7 @@ setup() {
 main() {
   local command=${1:-help} argument=""
   [ $# = 0 ] || shift
-  address="" way="" storage_address="" port="" storage_port="" email="" name="" admin="" keep="" nightly="" undo="" moving="" yes="" made="" restoring="" settings_file=.env
+  address="" way="" storage_address="" port="" storage_port="" email="" name="" admin="" keep="" nightly="" undo="" moving="" yes="" made="" restoring=""
   while [ $# -gt 0 ]; do
     case $1 in
       --yes) yes=1; shift; continue ;;

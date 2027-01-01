@@ -160,8 +160,19 @@ defmodule Wx.Security do
   @doc "The id of the device signed in with this token, as `devices/1` has it, or nil."
   def device_id(token) when is_binary(token), do: Repo.one(from t in ApiToken, where: t.token_hash == ^Wx.Accounts.hash_token(token), select: t.id)
 
+  @doc "What a device calls itself, as it's kept, shown and emailed: one short line. nil for anything else: a name never stops a sign-in."
+  def device_name(name) when is_binary(name) do
+    case name |> String.replace(~r/[[:cntrl:]]/u, "") |> String.trim() |> String.slice(0, 100) do
+      "" -> nil
+      name -> name
+    end
+  end
+
+  def device_name(_), do: nil
+
   @doc "Logs a sign-in, and emails existing accounts about the new device."
   def signed_in(user, device, method, new_user?) do
+    device = device_name(device)
     record(user, :signed_in, device: device, method: method)
     unless new_user? or user.kind == "agent" do
       user |> Wx.Emails.new_sign_in(device, method) |> Wx.Mailer.send("new_sign_in")

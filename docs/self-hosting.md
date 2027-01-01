@@ -296,6 +296,8 @@ bin/self-host restore ~/wx-backups/wx-2026-01-31-030000 --https off --address 19
 
 `--address` is the new machine's own address. `restore` never replaces anything: where there's already a Wxnderlist, it refuses and changes nothing. If it fails halfway, it removes what it made, and you can run it again.
 
+Settings for Docker itself (`COMPOSE_…`, `DOCKER_…`) in the backup's `env` aren't taken over, since they could make Docker run something else. The rest of a backup is trusted: restore only your own.
+
 It compares the number of rows in every table with the backup, and checks that every attached file is there. Then check it yourself:
 
 1. Sign in. `bin/self-host sign-in-link you@example.com` makes a link.
@@ -520,6 +522,8 @@ You need at least Postgres 17, and Elixir, Rust, Node and a C compiler to build 
 2. **Set the settings** as environment variables. They're in [`compose.yaml`](../compose.yaml), under `app`, with `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` beside them. Garage's configuration is in [`garage/garage.toml`](../garage/garage.toml). Also set `PHX_SERVER=true`, `PORT=4000`, and `WX_RELEASE` to the full path of the release's `bin/wxnderlist`. `SELF_HOSTED=on` keeps strangers from making accounts.
 3. **Start it** with [`bin/container-entrypoint`](../bin/container-entrypoint). It updates the database, then runs the server.
 4. **Add yourself** with the same settings: `bin/container-people add you@example.com --admin`. It prints a link that signs you in. `bin/container-sign-in-link you@example.com` makes another.
+
+The server listens on all of the machine's addresses, on port 4000 (and on `METRICS_PORT`, when that's set). `WX_LISTEN` is for Docker and does nothing here. Let only the proxy reach those ports, with your firewall.
 
 Files can be in a folder instead of Garage: set `FILES_DIR` to it, and leave out every setting that starts with `STORAGE_`. Then the server's address is the only one. It works for a server on one machine. Back up the folder with the database.
 

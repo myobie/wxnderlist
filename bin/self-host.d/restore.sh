@@ -5,7 +5,6 @@
 
 restore() {
   local from=$1 old_url trouble=""
-  settings_file=$from/env
   nothing_here
   [ -r "$from/checksums" ] || die "There's no backup in $from that you can read. Nothing was changed."
   [ "$(checksums "$from" 2>/dev/null)" = "$(cat "$from/checksums")" ] || die "The backup in $from is damaged or not whole. Nothing was changed."
@@ -14,7 +13,11 @@ restore() {
   trap undo_restore EXIT
 
   ask_settings "$from/env"
-  cp "$from/env" .env || die "Couldn't write .env."
+  # Docker Compose takes settings of its own from .env, such as which files say what to run, and
+  # any program on this machine could be in those. A backup doesn't get to say that. Compose reads
+  # them in more places than the start of a line, so a line that has one anywhere stays behind.
+  LC_ALL=C sed -e '/COMPOSE_/d' -e '/DOCKER_/d' "$from/env" > .env || die "Couldn't write .env."
+  ! LC_ALL=C grep -qaE 'COMPOSE_|DOCKER_' "$from/env" || say "The backup has settings for Docker itself (COMPOSE_… or DOCKER_…). They weren't taken over."
   old_url=$(public_url)
   write_settings
   # The apps see it's new, and ask people to sign out and in again (docs/self-hosting.md).
