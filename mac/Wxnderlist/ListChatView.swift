@@ -1,5 +1,5 @@
+import Accelerate
 import AppKit
-import CoreImage
 import WxCore
 
 /// A list's chat: its messages in bubbles, what the agents are doing, and a box to write in. It floats over its list
@@ -444,8 +444,9 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     private func drawWho(now: Date) {
         let views = bubbles, row = pointed.flatMap { rows[$0] }
         let at = row.flatMap { row in views.firstIndex { $0 === row.view } }.map { run(of: $0).upperBound }
-        for (i, view) in views.enumerated() { view.showWho(i == at ? row?.message.who(now: now) : nil, palette: palette) }
-        if floats { edges.redraw() }
+        // (Scrolling moves other messages under the pointer: only what changed is blurred again.)
+        let changed = views.enumerated().filter { i, view in view.showWho(i == at ? row?.message.who(now: now) : nil, palette: palette) }.map(\.element)
+        if floats, !changed.isEmpty { edges.redraw(changed) }
     }
 
     /// A message's text as a comment's, and who it names in the link colour.
@@ -854,11 +855,12 @@ final class ChatEdges: NSView {
     static let veil = ColorSet.Colors.veil, soft = CGFloat(ColorSet.Colors.veilSoft)
     /// The blurs, one over the other: from none at the inner end, over each of these, to the last at the card's edge.
     /// Each is little stronger than the one before, so a line half way in doesn't look double.
-    static let radii: [CGFloat] = [0.5, 1, 2, 3.5, 6, 9, 13, 18]
+    nonisolated static let radii: [CGFloat] = [0.5, 1, 2, 3.5, 6, 9, 13, 18]
     /// Where each is whole, as part of the way in: it gets stronger with the square of the distance.
     static let places = radii.map { ($0 / radii.last!).squareRoot() }
     /// And behind what lies over the messages: no letter is left, and their colours are a little stronger.
-    static let behind = (radius: 18.0, saturation: 1.5)
+    nonisolated static let behind = (radius: 18.0, saturation: 1.5)
+    nonisolated static let pad = (behind.radius * 2).rounded(.up)
     /// How far the edges go past the header and the box: they're whole at the middle of ⋯ and of the box. (They come in as
     /// messages go under them: at rest, the first and the last message are clear.)
     static let past = (top: soft - 24, bottom: soft - 24)
@@ -911,10 +913,16 @@ final class ChatEdges: NSView {
             let under = pictures.under(messages.convert(bounds.insetBy(dx: 0, dy: -Pictures.pad), from: self), in: messages)
             let way = ChatEdges.soft / strength
             for (k, blur) in blurs.enumerated() {
-                blur.all.isHidden = false
-                blur.all.frame = bounds
+                // (Only as far as it's seen: where the next one is whole, it's under that.)
+                let from = (k == 0 ? 0 : ChatEdges.places[k - 1] * way).rounded(.down), to = k + 1 < blurs.count ? min(bounds.height, (ChatEdges.places[k + 1] * way).rounded(.up)) : bounds.height
+                blur.all.isHidden = from >= bounds.height
+                guard !blur.all.isHidden else { continue }
+                let part = CGRect(x: 0, y: atTop == isFlipped ? bounds.height - to : from, width: bounds.width, height: to - from)
+                func at(_ out: CGFloat) -> CGPoint { CGPoint(x: 0.5, y: atTop ? (out - from) / part.height : 1 - (out - from) / part.height) }
+                blur.all.frame = part
+                blur.all.bounds = part
                 blur.all.backgroundColor = ground.cgColor
-                blur.mask.frame = bounds
+                blur.mask.frame = part
                 blur.mask.startPoint = at(k == 0 ? 0 : ChatEdges.places[k - 1] * way)
                 blur.mask.endPoint = at(ChatEdges.places[k] * way)
                 while (blur.all.sublayers?.count ?? 0) < under.count { blur.all.addSublayer(CALayer()) }
@@ -937,51 +945,138 @@ final class ChatEdges: NSView {
         override func layout() { super.layout(); place() }
     }
 
-    /// Each message blurred, with the room under it, once for each of the blurs, kept until something in the chat changes:
-    /// a step of a scroll only puts them in their places.
+    /// Each message blurred, with the room under it, once for each of the blurs, kept until it changes: a step of a scroll only
+    /// puts them in their places. Those a scroll comes to next are made before it does, beside the main thread.
     private final class Pictures {
         /// The blur goes this far out around a message.
-        static let pad = (ChatEdges.behind.radius * 2).rounded(.up)
-        private static let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
-        private var kept: [ObjectIdentifier: (NSRect, [CGImage])] = [:]
-        func forget() { kept = [:] }
+        static let pad = ChatEdges.pad
+        /// The messages this far above and under what's shown are made ahead, and kept twice as far.
+        private static let ahead = 1200.0
+        private static let queue = DispatchQueue(label: "chat-edges", qos: .userInitiated)
+        private var kept: [ObjectIdentifier: (at: NSRect, blurs: [CGImage])] = [:]
+        /// Being made, and since which change.
+        private var making: [ObjectIdentifier: Int] = [:], change = 0
 
-        func under(_ rect: NSRect, in messages: NSStackView) -> [(NSRect, [CGImage])] {
+        func forget() { kept = [:]; making = [:]; change += 1 }
+        func forget(_ rows: [NSView]) { for row in rows { kept[ObjectIdentifier(row)] = nil; making[ObjectIdentifier(row)] = nil } }
+
+        /// The messages here, from the top, each with the room under it.
+        private func rows(_ rect: NSRect, in messages: NSStackView) -> [(row: NSView, id: ObjectIdentifier, part: NSRect)] {
             let rows = messages.arrangedSubviews
-            return rows.indices.compactMap { i in
+            var low = 0, high = rows.count
+            while low < high { let mid = (low + high) / 2; if rows[mid].frame.maxY < rect.minY { low = mid + 1 } else { high = mid } }
+            var found: [(NSView, ObjectIdentifier, NSRect)] = []
+            // (The room under the one before can reach in here.)
+            for i in max(0, low - 1)..<max(rows.count, max(0, low - 1)) {
                 let row = rows[i].frame, end = i + 1 < rows.count ? rows[i + 1].frame.minY : messages.bounds.maxY
                 let part = NSRect(x: 0, y: row.minY, width: messages.bounds.width, height: end - row.minY)
-                guard part.height > 0, part.intersects(rect) else { return nil }
-                if let (at, blurs) = kept[ObjectIdentifier(rows[i])], at == part { return (part, blurs) }
-                guard let blurs = blurred(part, of: messages) else { return nil }
-                kept[ObjectIdentifier(rows[i])] = (part, blurs)
+                if part.minY > rect.maxY { break }
+                if part.height > 0, part.intersects(rect) { found.append((rows[i], ObjectIdentifier(rows[i]), part)) }
+            }
+            return found
+        }
+
+        func under(_ rect: NSRect, in messages: NSStackView) -> [(NSRect, [CGImage])] {
+            rows(rect, in: messages).compactMap { row, id, part in
+                if let (at, blurs) = kept[id], at == part { return (part, blurs) }
+                guard let picture = picture(part, of: messages, row), let blurs = Self.blurred(picture, part.size) else { return nil }
+                kept[id] = (part, blurs)
+                making[id] = nil
                 return (part, blurs)
             }
         }
 
-        private func blurred(_ part: NSRect, of messages: NSView) -> [CGImage]? {
-            guard let rep = messages.bitmapImageRepForCachingDisplay(in: part) else { return nil }
-            messages.cacheDisplay(in: part, to: rep)
-            guard let picture = rep.cgImage else { return nil }
-            let full = CIImage(cgImage: picture, options: [.colorSpace: NSNull()])
-            /// These blurs in one picture, one over the other: one trip to the GPU. `scale`: pixels a point.
-            func drawn(_ blurs: [(radius: CGFloat, saturation: Double)], scale: CGFloat) -> [CGImage]? {
-                let sharp = full.transformed(by: .init(scaleX: part.width * scale / CGFloat(picture.width), y: part.height * scale / CGFloat(picture.height)), highQualityDownsample: true)
-                let all = CGRect(x: 0, y: 0, width: part.width * scale, height: part.height * scale).insetBy(dx: -Self.pad * scale, dy: -Self.pad * scale).integral
-                let sheet = blurs.enumerated().reduce(CIImage.empty()) { sheet, blur in
-                    var image = sharp.applyingGaussianBlur(sigma: blur.element.radius * scale * 0.6)
-                    if blur.element.saturation != 1 { image = image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: blur.element.saturation]) }
-                    return image.cropped(to: all).transformed(by: .init(translationX: 0, y: CGFloat(blurs.count - 1 - blur.offset) * all.height)).composited(over: sheet)
-                }
-                let size = CGRect(x: all.minX, y: all.minY, width: all.width, height: all.height * CGFloat(blurs.count))
-                guard let drawn = Self.context.createCGImage(sheet, from: size, format: .BGRA8, colorSpace: picture.colorSpace) else { return nil }
-                let cut = blurs.indices.compactMap { drawn.cropping(to: CGRect(x: 0, y: CGFloat($0) * all.height, width: all.width, height: all.height)) }
-                return cut.count == blurs.count ? cut : nil
+        /// The next messages above and under what's shown, the nearest first. A few at a time: their pictures are taken here.
+        func makeAhead(in view: NSView) {
+            guard view.window != nil, !view.isHiddenOrHasHiddenAncestor, making.count < 6, let edges = view as? ChatEdges, let messages = edges.scroll.documentView as? NSStackView else { return }
+            let shown = edges.scroll.contentView.bounds
+            if kept.count > 24 {
+                let near = Set(rows(shown.insetBy(dx: 0, dy: -2 * Self.ahead), in: messages).map(\.id))
+                kept = kept.filter { near.contains($0.key) }
             }
+            func far(_ part: NSRect) -> Double { max(part.minY - shown.maxY, shown.minY - part.maxY) }
+            let next = rows(shown.insetBy(dx: 0, dy: -Self.ahead), in: messages).filter { kept[$0.id]?.at != $0.part && making[$0.id] == nil }
+                .sorted { far($0.part) < far($1.part) }.prefix(2)
+            for (row, id, part) in next {
+                guard let picture = picture(part, of: messages, row) else { continue }
+                change += 1
+                let mine = change
+                making[id] = mine
+                Self.queue.async {
+                    let blurs = Self.blurred(picture, part.size)
+                    DispatchQueue.main.async { [weak self, weak view] in
+                        guard let self, making[id] == mine else { return }
+                        making[id] = nil
+                        guard let blurs else { return }
+                        kept[id] = (part, blurs)
+                        if let view { makeAhead(in: view) }
+                    }
+                }
+            }
+        }
+
+        /// A message with the room under it, where who wrote it can be. (Of the message alone: from all of them, each was drawn.)
+        private func picture(_ part: NSRect, of messages: NSView, _ row: NSView) -> CGImage? {
+            let part = row.convert(part, from: messages)
+            guard let rep = row.bitmapImageRepForCachingDisplay(in: part) else { return nil }
+            row.cacheDisplay(in: part, to: rep)
+            return rep.cgImage
+        }
+
+        /// A picture of this size in points, in each of the blurs, with `pad` around it.
+        nonisolated private static func blurred(_ picture: CGImage, _ size: CGSize) -> [CGImage]? {
+            let fine = CGFloat(picture.width) / size.width
+            guard let sharp = Pixels(picture, size, scale: fine), let small = fine == 1 ? sharp : Pixels(picture, size, scale: 1) else { return nil }
             // (The strong ones a point a pixel: as good, and quicker.)
-            let fine = ChatEdges.radii.prefix { $0 < 4 }.map { ($0, 1.0) }, strong = ChatEdges.radii.dropFirst(fine.count).map { ($0, 1.0) } + [(ChatEdges.behind.radius, ChatEdges.behind.saturation)]
-            guard let a = drawn(fine, scale: CGFloat(picture.width) / part.width), let b = drawn(strong, scale: 1) else { return nil }
-            return a + b
+            var blurs = ChatEdges.radii.map { $0 < 3 ? sharp.blurred($0 * fine * 0.6) : small.blurred($0 * 0.6) }
+            blurs.append((blurs.last ?? nil)?.saturated(ChatEdges.behind.saturation))
+            let images = blurs.compactMap { $0?.image }
+            return images.count == ChatEdges.radii.count + 1 ? images : nil
+        }
+    }
+
+    /// A picture's pixels, with nothing around it.
+    private nonisolated final class Pixels {
+        private let context: CGContext
+        private init(_ context: CGContext) { self.context = context }
+
+        private static func empty(_ width: Int, _ height: Int, _ space: CGColorSpace) -> CGContext? {
+            CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        }
+
+        init?(_ picture: CGImage, _ size: CGSize, scale: CGFloat) {
+            let pad = ChatEdges.pad * scale, width = size.width * scale, height = size.height * scale
+            guard let space = picture.colorSpace, let context = Self.empty(Int((width + 2 * pad).rounded(.up)), Int((height + 2 * pad).rounded(.up)), space) else { return nil }
+            context.interpolationQuality = .high
+            context.draw(picture, in: CGRect(x: pad, y: CGFloat(context.height) - pad - height, width: width, height: height))
+            self.context = context
+        }
+
+        private var buffer: vImage_Buffer { vImage_Buffer(data: context.data, height: vImagePixelCount(context.height), width: vImagePixelCount(context.width), rowBytes: context.bytesPerRow) }
+        var image: CGImage? { context.makeImage() }
+
+        func blurred(_ sigma: CGFloat) -> Pixels? {
+            guard let space = context.colorSpace, let to = Self.empty(context.width, context.height, space) else { return nil }
+            let reach = max(1, Int((sigma * 3).rounded(.up))), plain = (-reach...reach).map { Float(exp(-Double($0 * $0) / (2 * sigma * sigma))) }
+            let all = plain.reduce(0, +), kernel = plain.map { $0 / all }
+            var from = buffer, out = Pixels(to).buffer
+            let none: [UInt8] = [0, 0, 0, 0]
+            // (Each colour by itself, and rounded: nothing gets darker.)
+            guard vImageSepConvolve_ARGB8888(&from, &out, nil, 0, 0, kernel, UInt32(kernel.count), kernel, UInt32(kernel.count), 0, none, vImage_Flags(kvImageBackgroundColorFill)) == kvImageNoError else { return nil }
+            return Pixels(to)
+        }
+
+        /// Its colours this much stronger.
+        func saturated(_ by: Double) -> Pixels? {
+            guard let space = context.colorSpace, let to = Self.empty(context.width, context.height, space) else { return nil }
+            // (Blue, green, red, opacity: as they are in the picture.)
+            let light = [0.0722, 0.7152, 0.2126]
+            var matrix = [Int16](repeating: 0, count: 16)
+            for i in 0..<3 { for o in 0..<3 { matrix[i * 4 + o] = Int16((4096 * ((1 - by) * light[i] + (i == o ? by : 0))).rounded()) } }
+            matrix[15] = 4096
+            var from = buffer, out = Pixels(to).buffer
+            guard vImageMatrixMultiply_ARGB8888(&from, &out, matrix, 4096, nil, [2048, 2048, 2048, 2048], vImage_Flags(kvImageNoFlags)) == kvImageNoError else { return nil }
+            return Pixels(to)
         }
     }
 
@@ -1036,6 +1131,7 @@ final class ChatEdges: NSView {
         override func layout() { super.layout(); place() }
     }
 
+    private let scroll: NSScrollView
     private let pictures = Pictures()
     private let back: Behind
     /// What lies over the messages, and how round it is.
@@ -1047,6 +1143,7 @@ final class ChatEdges: NSView {
     var bottom: CGFloat { get { height.constant - Self.past.bottom } set { height.constant = newValue + Self.past.bottom } }
 
     init(_ scroll: NSScrollView) {
+        self.scroll = scroll
         over = Edge(atTop: true, scroll, pictures); under = Edge(atTop: false, scroll, pictures); back = Behind(scroll, pictures)
         super.init(frame: .zero)
         for v in [scroll, over, under, back] {
@@ -1067,7 +1164,12 @@ final class ChatEdges: NSView {
 
     /// The messages changed, or how they look.
     func redraw() { pictures.forget(); moved() }
-    @objc private func moved() { over.place(); under.place(); back.place() }
+    /// Only these messages changed.
+    func redraw(_ rows: [NSView]) { pictures.forget(rows); moved() }
+    @objc private func moved() {
+        over.place(); under.place(); back.place()
+        pictures.makeAhead(in: self)
+    }
     override func layout() { super.layout(); moved() }
 
     /// Where the header's edge is, for the checks.

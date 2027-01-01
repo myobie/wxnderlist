@@ -96,12 +96,13 @@ class ChatBubbleView: NSView {
     }
 
     /// Who and when, in the gap below: it's outside the view, so nothing moves.
-    func showWho(_ words: String?, palette: Palette) {
-        guard let words else { who?.removeFromSuperview(); who = nil; return }
-        let label = who ?? NSTextField(labelWithString: "")
+    /// Whether it says something else now.
+    @discardableResult func showWho(_ words: String?, palette: Palette) -> Bool {
+        guard let words else { defer { who?.removeFromSuperview(); who = nil }; return who != nil }
+        let label = who ?? NSTextField(labelWithString: ""), before = who?.attributedStringValue
         label.attributedStringValue = NSAttributedString(string: words, attributes: DetailLayout.attributes(
             palette.font(DetailLayout.commentMetaSize), line: DetailLayout.commentMetaLine, color: palette.fgSecondary, wraps: false))
-        guard who == nil else { return }
+        guard who == nil else { return before != label.attributedStringValue }
         who = label
         label.setAccessibilityElement(false)
         label.lineBreakMode = .byTruncatingTail
@@ -113,6 +114,7 @@ class ChatBubbleView: NSView {
             isMine ? label.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -4) : label.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 4),
             isMine ? label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor) : label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
         ])
+        return true
     }
 
     override func draw(_ dirtyRect: NSRect) {
