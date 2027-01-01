@@ -211,9 +211,9 @@ import Testing
         model.storeChanged()
         await turn()
         #expect(card.height == 600 && card.minY == button.minY)
-        // The messages go under all of the header.
+        // The messages go under all of the header, and its edge a little further.
         let header = chat.edges.view.convert(chat.edges.header, to: chat)
-        #expect(header == NSRect(x: 0, y: chat.isFlipped ? 0 : 552, width: 376, height: 48), "\(header)")
+        #expect(header == NSRect(x: 0, y: chat.isFlipped ? 0 : 540, width: 376, height: 60), "\(header)")
         window.setContentSize(NSSize(width: 1200, height: 420))
         await turn()
         #expect(card.maxY <= floating.bounds.maxY - 12 && card.height < 600, "\(card) in \(floating.bounds)")
@@ -296,10 +296,15 @@ import Testing
         await turn()
         var last = card
         #expect(last.width < 376)
+        // The chat itself is in its place all along, and only uncovered. (Moved, every message was drawn again in every frame.)
+        let place = chat.convert(chat.bounds, to: nil)
+        #expect(floating.stage.layer?.contentsAreFlipped() == true, "what's uncovered counts from the top")
         for _ in 0..<8 {
             floating.move(1 / 60)
             #expect(abs(card.maxX - button.maxX) < 0.01 && card.minY == button.minY && card.width > last.width && card.height >= last.height)
             #expect(floating.facesShown.map(\.id) == faces)
+            #expect(chat.convert(chat.bounds, to: nil) == place && floating.stage.layer?.mask === floating.uncovered)
+            #expect(floating.uncovered.frame.offsetBy(dx: floating.stage.frame.minX, dy: floating.stage.frame.minY) == card)
             last = card
         }
         #expect(floating.open.value > 0.1 && floating.open.value < 1)
@@ -309,6 +314,23 @@ import Testing
         #expect(!floating.close.hasHand && !floating.button.hasHand, "no hand while it closes")
         for _ in 0..<90 { floating.move(1 / 60) }
         #expect(card == button && chat.isHidden && tasks.table.frame == rows && !floating.button.isHidden && floating.button.hasHand)
+    }
+
+    /// Pointed at, the button has the chat ready: nothing shows, and nothing is read.
+    @Test func itsReadyBeforeTheClick() async throws {
+        try says("ben", "Who has the key?", ago: 50)
+        model.storeChanged()
+        await turn()
+        let button = card
+        floating.button.onPoint?(true)
+        #expect(!chat.isHidden && chat.alphaValue == 0 && chat.bubbles.count == 1 && card == button && !floating.button.isHidden)
+        let middle = floating.convert(NSPoint(x: button.midX, y: button.midY), to: floating.superview)
+        #expect(floating.hitTest(middle) === floating.button)
+        await turn()
+        #expect(try model.store.unreadMessages(inList: list).count == 1)
+        model.chatOpen = true
+        await turn()
+        #expect(chat.alphaValue == 1 && chat.bubbles.count == 1)
     }
 
     @Test func aToDoStaysOpenBesideItAndAnotherListClosesIt() async throws {
@@ -997,7 +1019,7 @@ import Testing
             await turn()
             let palette = model.palette
             #expect(palette.dark == (mode == "dark"))
-            #expect(floating.shape.layer?.borderWidth == 0 && floating.shape.layer?.backgroundColor == palette.bgRaised.cgColor)
+            #expect(floating.shape.layer?.borderWidth == 0 && floating.ground.layer?.backgroundColor == palette.bgRaised.cgColor)
             #expect(floating.count.layer?.backgroundColor == palette.bgBase.cgColor)
             for button in [tasks.menuButton, tasks.shareButton] { #expect(button.border == .clear && button.glass == palette.bgRaised) }
             // Open, it's a step lighter than the rows in dark.

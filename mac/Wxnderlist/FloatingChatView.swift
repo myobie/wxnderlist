@@ -32,7 +32,13 @@ final class FloatingChatView: NSView {
     let chat: ListChatView
     /// The button, or the new message: what's clicked while the chat is closed.
     let button = Area()
-    let shape = Flipped()
+    /// The button, growing: its faces, and what's on it. Over the chat.
+    let shape = Through()
+    /// The shape's colour, under the chat.
+    let ground = Flipped()
+    /// The chat, where it is when it's open, all along: the shape only uncovers it. (Moved with the shape, AppKit drew every
+    /// message again in every frame.)
+    let stage = Flipped(), uncovered = CALayer()
     let more = CardButton(), close = CardButton()
     /// Under the box: dragged, the chat gets taller or smaller.
     let handle = Handle()
@@ -63,9 +69,14 @@ final class FloatingChatView: NSView {
         chat = ListChatView(model: model, floats: true)
         super.init(frame: .zero)
         wantsLayer = true
-        shape.wantsLayer = true
-        shape.layer?.masksToBounds = true
-        shape.layer?.cornerCurve = .continuous
+        for v in [ground, stage, shape] {
+            v.wantsLayer = true
+            v.layer?.masksToBounds = true
+            v.layer?.cornerCurve = .continuous
+        }
+        uncovered.backgroundColor = .black
+        uncovered.cornerCurve = .continuous
+        stage.addSubview(chat)
         icon.image = NSImage.icon("bubble.left", side: s.icon)
         chat.isHidden = true
         chat.wantsLayer = true
@@ -86,15 +97,15 @@ final class FloatingChatView: NSView {
         wordsRoom.wantsLayer = true
         wordsRoom.layer?.masksToBounds = true
         wordsRoom.addSubview(words)
-        for v in [chat, icon, count, wordsRoom, newCount, others, more, close] as [NSView] { shape.addSubview(v) }
-        for v in [shade, shape, handle, button, chat.mentionList] as [NSView] { addSubview(v) }
+        for v in [icon, count, wordsRoom, newCount, others, more, close] as [NSView] { shape.addSubview(v) }
+        for v in [shade, ground, stage, shape, handle, button, chat.mentionList] as [NSView] { addSubview(v) }
         NSLayoutConstraint.activate([
             chat.mentionList.leadingAnchor.constraint(equalTo: chat.well.leadingAnchor),
             chat.mentionList.trailingAnchor.constraint(lessThanOrEqualTo: chat.well.trailingAnchor),
         ])
         button.onClick = { [weak self] in self?.openChat() }
         button.onDoubleClick = { [weak self] in self?.onDoubleClick?() }
-        button.onPoint = { [weak self] in self?.onPoint?($0) }
+        button.onPoint = { [weak self] in self?.onPoint?($0); if $0 { self?.prepare() } }
         handle.height = { [weak self] in Double(self?.shape.frame.height ?? 0) }
         handle.onDrag = { [weak self] in self?.setHeight($0) }
         handle.onReset = { [weak self] in self?.model.chatHeight = nil }
@@ -215,6 +226,16 @@ final class FloatingChatView: NSView {
     // MARK: Opening and closing
 
     private func openChat() { model.chatOpen = true }
+
+    /// The pointer is on the button: the chat's messages are made now, unseen, so it opens at once.
+    func prepare() {
+        guard let shown, !shown.open, chat.isHidden, window != nil else { return }
+        chat.isHidden = false
+        fitWidth()
+        chat.prepare(shown.listID)
+        apply()
+        Deferred.after(1, DispatchWorkItem { [weak self] in if let self, open.value == 0, open.target == 0 { chat.isHidden = true } })
+    }
 
     @objc private func closeChat() {
         model.chatOpen = false
@@ -388,7 +409,11 @@ final class FloatingChatView: NSView {
         if alone, let share = place.share { from = .init(x: share.minX, y: share.minY, width: share.width, height: share.height, top: share.height / 2, bottom: share.height / 2) }
         let said = FloatingChat.Box(x: place.right - wide.value, y: place.top, width: wide.value, height: s.preview, top: s.preview / 2, bottom: s.preview / 2)
         let card = card(tall.value), box = FloatingChat.shape(button: from, preview: said, card: card, open: o, preview: v)
-        let rect = NSRect(x: box.x, y: box.y, width: box.width, height: box.height)
+        // (On whole pixels: between them, AppKit draws everything in it again each time it moves.)
+        let scale = window?.backingScaleFactor ?? 2
+        func whole(_ v: Double) -> Double { (v * scale).rounded() / scale }
+        let left = whole(box.x), right = whole(box.maxX)
+        let rect = NSRect(x: left, y: whole(box.y), width: right - left, height: whole(box.height))
         alphaValue = alone ? FloatingChat.step(0, 0.25, o) : 1
 
         let palette = model.palette, lifted = palette.floating, strength = FloatingShadow.opacity(dark: palette.dark)
@@ -396,14 +421,22 @@ final class FloatingChatView: NSView {
         let shadow = palette.dark ? NSColor.black : Palette.color(FloatingShadow.color)
         shape.frame = rect
         shape.layer?.cornerRadius = box.top
-        shape.layer?.backgroundColor = ground.cgColor
+        self.ground.frame = rect
+        self.ground.layer?.cornerRadius = box.top
+        self.ground.layer?.backgroundColor = ground.cgColor
         shade.frame = bounds
         shade.draw(rect, radius: box.top, color: shadow, lift: parts.lift, strength: strength)
         button.frame = rect
         // (Not on the way back to it.)
         button.hasHand = !shown.open && o == 0
 
-        chat.frame = NSRect(x: box.width - card.width, y: parts.chatY, width: card.width, height: card.height)
+        stage.frame = NSRect(x: whole(card.x), y: whole(card.y), width: card.width, height: card.height)
+        if chat.frame != stage.bounds { chat.frame = stage.bounds }
+        stage.layer?.cornerRadius = card.top
+        stage.layer?.mask = o == 1 ? nil : uncovered
+        uncovered.frame = rect.offsetBy(dx: -stage.frame.minX, dy: -stage.frame.minY)
+        uncovered.cornerRadius = box.top
+        stage.layer?.sublayerTransform = CATransform3DMakeTranslation(0, parts.chatY, 0)
         chat.alphaValue = parts.chat
         for (i, b) in [close, more].enumerated() {
             b.frame = NSRect(x: box.width - 10 - 28 - Double(i) * (28 + 8), y: 10, width: 28, height: 28)
@@ -431,9 +464,9 @@ final class FloatingChatView: NSView {
         icon.alphaValue = count.isHidden && !alone ? parts.icon : 0
         count.frame = NSRect(x: box.width - s.afterIcon + (s.count - s.icon) / 2 - count.wanted, y: (s.button - s.count) / 2, width: count.wanted, height: s.count)
         count.alphaValue = parts.icon
-        let left = s.previewInset + s.previewFace + 8 - 2, counted = newCount.isHidden ? 13.0 : 8 + newCount.wanted + 4
-        wordsRoom.frame = NSRect(x: left, y: 0, width: max(0, min(wide.target, box.width) - left - counted + 2), height: s.preview)
-        words.frame = NSRect(x: 0, y: ((s.preview - words.intrinsicContentSize.height) / 2).rounded(), width: max(0, wide.target - left - counted + 2), height: words.intrinsicContentSize.height)
+        let first = s.previewInset + s.previewFace + 8 - 2, counted = newCount.isHidden ? 13.0 : 8 + newCount.wanted + 4
+        wordsRoom.frame = NSRect(x: first, y: 0, width: max(0, min(wide.target, box.width) - first - counted + 2), height: s.preview)
+        words.frame = NSRect(x: 0, y: ((s.preview - words.intrinsicContentSize.height) / 2).rounded(), width: max(0, wide.target - first - counted + 2), height: words.intrinsicContentSize.height)
         wordsRoom.alphaValue = parts.words
         wordsRoom.isHidden = parts.words == 0
         newCount.frame = NSRect(x: box.width - 4 - newCount.wanted, y: (s.preview - s.previewCount) / 2, width: newCount.wanted, height: s.previewCount)
@@ -588,6 +621,13 @@ extension FloatingChatView {
         override func accessibilityValue() -> Any? { Int(height()) }
         override func accessibilityPerformIncrement() -> Bool { onDrag?(height() + 40); return true }
         override func accessibilityPerformDecrement() -> Bool { onDrag?(height() - 40); return true }
+    }
+
+    /// What isn't on something in it is for what's under it.
+    final class Through: NSView {
+        nonisolated override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point).flatMap { $0 === self ? nil : $0 } }
+        override func mouseDown(with event: NSEvent) {}
     }
 
     /// The button: what a click, the pointer and VoiceOver find.

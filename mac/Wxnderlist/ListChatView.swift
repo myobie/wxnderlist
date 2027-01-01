@@ -244,6 +244,13 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         draw(pane)
     }
 
+    /// A list's messages, laid out before its chat opens. Nothing is read or announced yet.
+    func prepare(_ listID: String) {
+        guard floats, let pane = (try? model.store.chatPane(list: listID)) ?? nil else { return }
+        drawRows(pane, palette: palette, themed: drawnTheme != palette.signature, now: Date())
+        layoutSubtreeIfNeeded()
+    }
+
     // MARK: Drawing
 
     func draw(_ pane: ChatPane, now: Date = Date()) {
@@ -837,6 +844,12 @@ final class ChatPill: NSButton {
 /// under they are. AppKit has that for what lies over a scroll view as a split view item's accessory, so the messages are
 /// the one item of a split view. Under it the card's colour comes in too: the faces and the box stay clear of the words under them without the blur too (macOS 26.0).
 final class ChatEdges: NSSplitViewController {
+    /// How much of the card's colour lies over the messages, from the inner end of an edge to the card's: a veil, so the
+    /// system's blur shows through it. Before macOS 26.1 there's no blur, so it hides them.
+    static let veil: [Double] = if #available(macOS 26.1, *) { [0, 0.35, 0.6] } else { [0, 0.88, 1] }
+    /// How far the edges go past the header and the box, for the blur to come gradually.
+    static let reach: CGFloat = 12
+
     private final class Edge: NSView {
         let atTop: Bool
         var ground: NSColor = .clear { didSet { needsDisplay = true } }
@@ -844,7 +857,7 @@ final class ChatEdges: NSSplitViewController {
         required init?(coder: NSCoder) { fatalError() }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func draw(_ dirtyRect: NSRect) {
-            let colors = [0, 0.88, 1].map { ground.withAlphaComponent($0) }
+            let colors = ChatEdges.veil.map { ground.withAlphaComponent($0) }
             NSGradient(colors: colors, atLocations: [0, 0.45, 1], colorSpace: .sRGB)?.draw(in: bounds, angle: atTop ? 90 : -90)
         }
     }
@@ -853,7 +866,7 @@ final class ChatEdges: NSSplitViewController {
     private lazy var height = under.heightAnchor.constraint(equalToConstant: 0)
     var ground: NSColor = .clear { didSet { over.ground = ground; under.ground = ground } }
     /// How much the box takes, with its room.
-    var bottom: CGFloat { get { height.constant } set { height.constant = newValue } }
+    var bottom: CGFloat { get { height.constant - Self.reach } set { height.constant = newValue + Self.reach } }
 
     init(_ scroll: NSScrollView) {
         super.init(nibName: nil, bundle: nil)
@@ -867,7 +880,7 @@ final class ChatEdges: NSSplitViewController {
             if #available(macOS 26.1, *) { bar.preferredScrollEdgeEffectStyle = .soft }
             if edge.atTop { item.addTopAlignedAccessoryViewController(bar) } else { item.addBottomAlignedAccessoryViewController(bar) }
         }
-        NSLayoutConstraint.activate([over.heightAnchor.constraint(equalToConstant: ListChatView.floatingTop), height])
+        NSLayoutConstraint.activate([over.heightAnchor.constraint(equalToConstant: ListChatView.floatingTop + Self.reach), height])
         addSplitViewItem(item)
     }
 
