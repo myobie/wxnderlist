@@ -1900,6 +1900,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app { --step: 20px; --face: 24px; }
   .wx-app .wx-chat-slot, .wx-app .wx-header-actions button.wx-chat-button { height: 36px; }
   .wx-app .wx-header-actions .wx-chat-slot ~ .wx-more > summary { width: 36px; height: 36px; min-width: 0; }
+  .wx-app .wx-header-actions .wx-chat-slot ~ .wx-more > summary::after { inset: -4px; }
   .wx-app .wx-header-actions button.wx-chat-button { border-radius: 18px; font-size: 15px; }
   .wx-app .wx-chat-button::after { content: ""; position: absolute; inset: -4px 0; }
   .wx-app .wx-chat-more { font-size: 13px; padding-left: 2px; }
@@ -1910,13 +1911,13 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-chat-words { left: 51px; }
   .wx-app .wx-chat-words small { display: block; font-size: 13px; line-height: 16px; color: var(--fg-secondary); }
   .wx-app .wx-chat-new b { right: 8px; top: 8px; min-width: 36px; height: 36px; margin: 0; padding: 0 12px; border-radius: 18px; font-size: 15px; line-height: 36px; }
-  .wx-app .wx-chat-controls { top: 10px; right: 12px; gap: 8px; }
+  .wx-app .wx-chat-controls { top: 10px; right: 12px; gap: 12px; }
   .wx-app .wx-chat-controls button { width: 32px; height: 32px; }
-  .wx-app .wx-chat-controls button::after { content: ""; position: absolute; inset: -8px -4px; }
+  .wx-app :is(.wx-chat-controls button, .wx-chat-latest, .wx-chat-send)::after { content: ""; position: absolute; inset: -6px; }
   .wx-app .wx-chat-controls [class^=icon-] { width: 18px; height: 18px; }
   .wx-app .wx-chat .wx-comment-form { min-height: 42px; padding: 0 5px 0 16px; border-radius: 21px; }
   .wx-app .wx-chat .wx-comment-form textarea { min-height: 42px; padding: 10px 0; line-height: 22px; }
-  .wx-app .wx-chat .wx-chat-send { width: 32px; height: 32px; margin: 0 0 5px; }
+  .wx-app .wx-chat .wx-chat-send { position: relative; width: 32px; height: 32px; margin: 0 0 5px; }
   .wx-app .wx-chat-height { display: none; }
   .wx-app .wx-chat-empty h3 { font-size: 17px; line-height: 22px; margin-bottom: -4px; }
   .wx-app .wx-chat-empty > p { font-size: 15px; line-height: 20px; }

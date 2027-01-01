@@ -196,7 +196,16 @@ try {
   await go(list)
   await opens("the add menu", ".wx-add-menu-button", "#add-menu")
   await go(list)
-  await opens("sharing", ".wx-share", "dialog.wx-share-sheet")
+  // (Where the list has a chat, the people are its button, and sharing is in the ⋯.)
+  const chat = await page.run(`!!document.querySelector(".wx-chat-button")`)
+  if (chat) {
+    await opens("the chat", ".wx-chat-button", "#chat-card")
+    await shows("it's over the list, and in the address", LIST, `${list}?chat=1`)
+    await page.run("history.back()")
+    check("the browser's back closes it", await until(`!document.querySelector(".wx-float.wx-shows") && !location.search`))
+    await tap(".wx-header-actions .wx-more summary")
+  }
+  await opens("sharing", chat ? "#menu-share" : ".wx-share", "dialog.wx-share-sheet")
   // Over the sheet and over the dimmed page beside it.
   for (const y of [650, 150]) await page.send("Input.synthesizeScrollGesture", {x: 190, y, yDistance: -140, gestureSourceType: "touch"})
   const moved = await page.run(`document.querySelector(".wx-main").scrollTop + scrollY`)
