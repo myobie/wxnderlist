@@ -853,11 +853,15 @@ final class ChatEdges: NSView {
     /// How much of the card's colour lies over the messages, and how far out it and the blur come in.
     static let veil = ColorSet.Colors.veil, soft = CGFloat(ColorSet.Colors.veilSoft)
     /// The blurs, one over the other: from none at the inner end, over each of these, to the last at the card's edge.
-    static let radii: [CGFloat] = [2.5, 8, 18]
+    /// Each is little stronger than the one before, so a line half way in doesn't look double.
+    static let radii: [CGFloat] = [0.5, 1, 2, 3.5, 6, 9, 13, 18]
+    /// Where each is whole, as part of the way in: it gets stronger with the square of the distance.
+    static let places = radii.map { ($0 / radii.last!).squareRoot() }
     /// And behind what lies over the messages: no letter is left, and their colours are a little stronger.
     static let behind = (radius: 18.0, saturation: 1.5)
-    /// How far the edges go past the header and the box: to where the first and the last message rest, so those are clear.
-    static let past = (top: ListChatView.firstBelow, bottom: ListChatView.lastAbove)
+    /// How far the edges go past the header and the box: they're whole at the middle of ⋯ and of the box. (They come in as
+    /// messages go under them: at rest, the first and the last message are clear.)
+    static let past = (top: soft - 24, bottom: soft - 24)
 
     private final class Edge: NSView {
         let atTop: Bool
@@ -889,7 +893,7 @@ final class ChatEdges: NSView {
             guard let messages = scroll.documentView else { return 0 }
             let shown = scroll.contentView.bounds
             let under: CGFloat = atTop ? shown.minY : messages.frame.height - shown.maxY
-            return min(1, max(0, under / 24))
+            return FloatingChat.step(0, 48, under)
         }
 
         /// The messages' pictures, where the messages are now.
@@ -905,14 +909,14 @@ final class ChatEdges: NSView {
             /// This far out, as part of its height.
             func at(_ out: CGFloat) -> CGPoint { CGPoint(x: 0.5, y: atTop ? out / bounds.height : 1 - out / bounds.height) }
             let under = pictures.under(messages.convert(bounds.insetBy(dx: 0, dy: -Pictures.pad), from: self), in: messages)
-            let step = ChatEdges.soft / CGFloat(blurs.count) / strength
+            let way = ChatEdges.soft / strength
             for (k, blur) in blurs.enumerated() {
                 blur.all.isHidden = false
                 blur.all.frame = bounds
                 blur.all.backgroundColor = ground.cgColor
                 blur.mask.frame = bounds
-                blur.mask.startPoint = at(CGFloat(k) * step)
-                blur.mask.endPoint = at(CGFloat(k + 1) * step)
+                blur.mask.startPoint = at(k == 0 ? 0 : ChatEdges.places[k - 1] * way)
+                blur.mask.endPoint = at(ChatEdges.places[k] * way)
                 while (blur.all.sublayers?.count ?? 0) < under.count { blur.all.addSublayer(CALayer()) }
                 for (i, l) in (blur.all.sublayers ?? []).enumerated() {
                     l.isHidden = i >= under.count
@@ -959,20 +963,25 @@ final class ChatEdges: NSView {
             guard let rep = messages.bitmapImageRepForCachingDisplay(in: part) else { return nil }
             messages.cacheDisplay(in: part, to: rep)
             guard let picture = rep.cgImage else { return nil }
-            // (A point a pixel: blurred, it's as good, and quicker.)
-            let scale: CGFloat = 1, full = CIImage(cgImage: picture, options: [.colorSpace: NSNull()])
-            let sharp = full.transformed(by: .init(scaleX: part.width / CGFloat(picture.width), y: part.height / CGFloat(picture.height)), highQualityDownsample: true)
-            let all = sharp.extent.insetBy(dx: -Self.pad * scale, dy: -Self.pad * scale).integral
-            // All of them in one picture, one over the other: one trip to the GPU.
-            func blur(_ radius: CGFloat) -> CIImage { sharp.applyingGaussianBlur(sigma: radius * scale * 0.6) }
-            let steps = ChatEdges.radii.map(blur) + [blur(ChatEdges.behind.radius).applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: ChatEdges.behind.saturation])]
-            let sheet = steps.enumerated().reduce(CIImage.empty()) { sheet, step in
-                step.element.cropped(to: all).transformed(by: .init(translationX: 0, y: CGFloat(steps.count - 1 - step.offset) * all.height)).composited(over: sheet)
+            let full = CIImage(cgImage: picture, options: [.colorSpace: NSNull()])
+            /// These blurs in one picture, one over the other: one trip to the GPU. `scale`: pixels a point.
+            func drawn(_ blurs: [(radius: CGFloat, saturation: Double)], scale: CGFloat) -> [CGImage]? {
+                let sharp = full.transformed(by: .init(scaleX: part.width * scale / CGFloat(picture.width), y: part.height * scale / CGFloat(picture.height)), highQualityDownsample: true)
+                let all = CGRect(x: 0, y: 0, width: part.width * scale, height: part.height * scale).insetBy(dx: -Self.pad * scale, dy: -Self.pad * scale).integral
+                let sheet = blurs.enumerated().reduce(CIImage.empty()) { sheet, blur in
+                    var image = sharp.applyingGaussianBlur(sigma: blur.element.radius * scale * 0.6)
+                    if blur.element.saturation != 1 { image = image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: blur.element.saturation]) }
+                    return image.cropped(to: all).transformed(by: .init(translationX: 0, y: CGFloat(blurs.count - 1 - blur.offset) * all.height)).composited(over: sheet)
+                }
+                let size = CGRect(x: all.minX, y: all.minY, width: all.width, height: all.height * CGFloat(blurs.count))
+                guard let drawn = Self.context.createCGImage(sheet, from: size, format: .BGRA8, colorSpace: picture.colorSpace) else { return nil }
+                let cut = blurs.indices.compactMap { drawn.cropping(to: CGRect(x: 0, y: CGFloat($0) * all.height, width: all.width, height: all.height)) }
+                return cut.count == blurs.count ? cut : nil
             }
-            let size = CGRect(x: all.minX, y: all.minY, width: all.width, height: all.height * CGFloat(steps.count))
-            guard let drawn = Self.context.createCGImage(sheet, from: size, format: .BGRA8, colorSpace: picture.colorSpace) else { return nil }
-            let blurs = steps.indices.compactMap { drawn.cropping(to: CGRect(x: 0, y: CGFloat($0) * all.height, width: all.width, height: all.height)) }
-            return blurs.count == steps.count ? blurs : nil
+            // (The strong ones a point a pixel: as good, and quicker.)
+            let fine = ChatEdges.radii.prefix { $0 < 4 }.map { ($0, 1.0) }, strong = ChatEdges.radii.dropFirst(fine.count).map { ($0, 1.0) } + [(ChatEdges.behind.radius, ChatEdges.behind.saturation)]
+            guard let a = drawn(fine, scale: CGFloat(picture.width) / part.width), let b = drawn(strong, scale: 1) else { return nil }
+            return a + b
         }
     }
 

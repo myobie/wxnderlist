@@ -215,7 +215,7 @@ import Testing
         #expect(card.height == 600 && card.minY == button.minY)
         // The messages go under all of the header, and its edge a little further.
         let header = chat.edges.convert(chat.edges.header, to: chat)
-        #expect(header == NSRect(x: 0, y: chat.edges.isFlipped ? 0 : 544, width: 376, height: 56), "\(header)")
+        #expect(header == NSRect(x: 0, y: chat.edges.isFlipped ? 0 : 516, width: 376, height: 84), "\(header)")
         window.setContentSize(NSSize(width: 1200, height: 420))
         await turn()
         #expect(card.maxY <= floating.bounds.maxY - 12 && card.height < 600, "\(card) in \(floating.bounds)")

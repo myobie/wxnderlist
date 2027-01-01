@@ -310,8 +310,8 @@ extension ColorSet.Colors {
 
     /// The card's colour over the messages under the header and the box: from the inner end of that edge in even steps to
     /// `veilSoft` further out, and then at the card's edge.
-    public static let veil: [Double] = [0, 0.08, 0.24, 0.42, 0.54, 0.7]
-    public static let veilSoft = 26.0
+    public static let veil: [Double] = [0, 0.05, 0.18, 0.36, 0.56, 0.7]
+    public static let veilSoft = 60.0
 
     /// `color` for something that lies over the messages: where there are none it looks like `color` on the card.
     public func surface(_ color: String, alpha: Double = surfaceAlpha) -> String {
