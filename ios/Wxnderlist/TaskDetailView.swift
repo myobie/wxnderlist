@@ -604,10 +604,10 @@ struct TaskDetailView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 WritingField(text: $comment, caret: $commentCaret, focused: $writingComment, placeholder: String(localized: "Add a comment…"), swatch: swatch,
                              message: .init(names: (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? [], linkTitle: session.store.linkTitle),
-                             maxLines: 6, themed: false, name: "comment-text")
+                             maxLines: 6, themed: false, name: "comment-text", doneWhenEmpty: true)
                     // The tap above the field, for VoiceOver.
                     .accessibilityAction(named: "Stop writing") { writingComment = false }
-                    // Return is a new line; the button sends.
+                    // Return is a new line (Done with nothing written); the button sends.
                     .padding(.vertical, (navControl - 22) / 2)
                     // One line (17 type, about 22) is less than the capsule, so the + and Send sit centred in it.
                     .frame(maxWidth: .infinity, minHeight: navControl, alignment: .leading)

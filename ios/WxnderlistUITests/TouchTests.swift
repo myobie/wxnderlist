@@ -1052,14 +1052,21 @@ final class TouchTests: XCTestCase {
         // No × beside it: the field is as wide as the bar, the same room at both sides.
         XCTAssertFalse(cancel.exists, "there's still an × beside the field")
         // (Once the keyboard is up and Back has moved aside: both slide.)
-        let returnKey = app.keyboards.buttons["Return"].firstMatch
+        // (Nothing is written: the keyboard's Return is Done.)
+        let returnKey = app.keyboards.buttons["Return"].firstMatch, done = app.keyboards.buttons["Done"].firstMatch
         func wide() -> Bool { field.frame.minX < 40 && send.frame.maxX > app.frame.width - 30 }
         let settled = Date().addingTimeInterval(10)
-        while Date() < settled, !(wide() && returnKey.frame.maxY <= app.frame.height) { Thread.sleep(forTimeInterval: 0.2) }
+        while Date() < settled, !(wide() && done.exists && done.frame.maxY <= app.frame.height) { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssert(wide(), "the field isn't the full width: \(field.frame) \(send.frame)")
         XCTAssertFalse(send.isEnabled, "Send works with nothing typed")
+        XCTAssertFalse(returnKey.exists, "Return is there with nothing written")
+        done.tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done didn't put the keyboard away")
+        field.tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard after Done")
         field.typeText("Bring the receipt")
         // Return is a new line, not Send.
+        XCTAssert(returnKey.waitForExistence(timeout: 5), "no Return with words typed:\n\(app.debugDescription)")
         returnKey.tap()
         field.typeText("and the bag")
         XCTAssertEqual(field.value as? String, "Bring the receipt\nand the bag", "Return didn't make a new line")
