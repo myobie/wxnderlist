@@ -288,6 +288,76 @@ struct FloatingChatLayer: View {
     }
 }
 
+/// What's beside an open chat. The rows under it hear of no taps, but the list still scrolls: its own scrolling gesture is on
+/// this view while the chat is open.
+private struct ChatOutside: UIViewRepresentable {
+    let tapped: () -> Void
+
+    func makeUIView(context: Context) -> Outside { Outside() }
+    func updateUIView(_ view: Outside, context: Context) { view.tapped = tapped }
+    static func dismantleUIView(_ view: Outside, coordinator: ()) { view.giveBack() }
+
+    final class Outside: UIView, UIGestureRecognizerDelegate {
+        var tapped: () -> Void = {}
+        private weak var list: UICollectionView?
+        private var seeking = false
+
+        init() {
+            super.init(frame: .zero)
+            addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
+            // Sideways nothing happens: no other list comes in under the chat.
+            let sideways = UIPanGestureRecognizer()
+            sideways.delegate = self
+            addGestureRecognizer(sideways)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        @objc private func tap() { tapped() }
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            guard !seeking else { return nil }
+            let hit = super.hitTest(point, with: event)
+            if hit === self { take(at: point) }
+            return hit
+        }
+
+        /// The list under the finger.
+        private func take(at point: CGPoint) {
+            guard let window else { return }
+            seeking = true
+            var under = window.hitTest(convert(point, to: window), with: nil)
+            seeking = false
+            while let v = under, !(v is UICollectionView) { under = v.superview }
+            guard let found = under as? UICollectionView, found.isScrollEnabled, found.panGestureRecognizer.view !== self else { return }
+            giveBack()
+            list = found
+            addGestureRecognizer(found.panGestureRecognizer)
+        }
+
+        func giveBack() {
+            guard let list, list.panGestureRecognizer.view === self else { return }
+            list.addGestureRecognizer(list.panGestureRecognizer)
+            self.list = nil
+        }
+
+        override func willMove(toWindow window: UIWindow?) {
+            super.willMove(toWindow: window)
+            if window == nil { giveBack() }
+        }
+
+        override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let pan = gesture as? UIPanGestureRecognizer, pan.delegate === self else { return true }
+            let v = pan.velocity(in: self)
+            return abs(v.x) > abs(v.y)
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view !== self
+        }
+    }
+}
+
 /// A view that knows nothing of the keyboard and the screen's edges. The card makes its own room for both; told of them
 /// too, its scroll view grew under the keyboard as they met, and lost its place.
 private struct NoSafeArea<Content: View>: UIViewControllerRepresentable {
@@ -336,7 +406,16 @@ private struct FloatingChatCard: View {
             if reduceMotion {
                 // Only fades: each where it ends.
                 if now.preview > 0 { shape(faces, unread, preview, open: 0, preview: 1, now, full, pane).opacity(now.preview) }
-                if now.open > 0 || target.open { shape(faces, unread, small, open: 1, preview: 0, now, full, pane).opacity(now.open) }
+                if now.open > 0 || target.open {
+                    let large = FloatingChat.Box(x: rest.x, y: rest.y, width: rest.width, height: full.height, top: rest.top, bottom: rest.bottom)
+                    shape(faces, unread, large, open: 1, preview: 0, now.with(compact: 0), full, pane).opacity(now.open * (1 - now.compact))
+                        .allowsHitTesting(!target.compact).accessibilityHidden(target.compact)
+                    if now.compact > 0 {
+                        let tiny = FloatingChat.Box(x: rest.x, y: rest.y, width: rest.width, height: FloatingChat.compactHeight, top: rest.top, bottom: rest.bottom)
+                        shape(faces, unread, tiny, open: 1, preview: 0, now.with(compact: 1), full, pane, chat: false).opacity(now.open * now.compact)
+                            .allowsHitTesting(target.compact).accessibilityHidden(!target.compact)
+                    }
+                }
                 if now.open + now.preview < 1, !faces.people.isEmpty { shape(faces, unread, button, open: 0, preview: 0, now, full, nil).opacity(1 - now.open - now.preview) }
             } else {
                 shape(faces, unread, FloatingChat.shape(button: button, preview: preview, card: small, open: now.open, preview: now.preview), open: now.open, preview: now.preview, now, full, pane)
@@ -363,14 +442,12 @@ private struct FloatingChatCard: View {
         return FloatingChat.Box(x: at.maxX - origin.x - width, y: place.gone ? -2 * s.button : at.midY - origin.y - s.button / 2, width: width, height: s.button, top: s.button / 2, bottom: s.button / 2)
     }
 
-    /// Everywhere else on the list. A tap there puts the keyboard away first, and then the chat.
+    /// Everywhere else on the list. A tap there puts the keyboard away first, and then the chat; a drag scrolls the list.
     private var outside: some View {
-        Color.clear.contentShape(Rectangle())
-            .onTapGesture {
-                if adding || motion.isWriting { stopAdding(); Self.endWriting() } else { close() }
-            }
-            .gesture(DragGesture(minimumDistance: 10))
-            .accessibilityHidden(true)
+        ChatOutside {
+            if adding || motion.isWriting { stopAdding(); Self.endWriting() } else { close() }
+        }
+        .accessibilityHidden(true)
     }
 
     static func endWriting() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
@@ -397,10 +474,10 @@ private struct FloatingChatCard: View {
         .accessibilityHidden(!target.open)
     }
 
-    private func shape(_ faces: ChatFaces, _ unread: Int, _ box: FloatingChat.Box, open: Double, preview: Double, _ now: ChatMotion.Now, _ full: CGSize, _ pane: ChatPane?) -> some View {
+    private func shape(_ faces: ChatFaces, _ unread: Int, _ box: FloatingChat.Box, open: Double, preview: Double, _ now: ChatMotion.Now, _ full: CGSize, _ pane: ChatPane?, chat: Bool = true) -> some View {
         ChatShape(listID: listID, faces: faces, unread: unread, glance: glance, box: box, open: open, preview: preview, compact: now.compact,
                   alone: faces.people.isEmpty && preview == 0, screen: size.width, chatSize: full) {
-            if open > 0 || target.open, pane != nil { NoSafeArea { ListChatView(listID: listID, motion: motion).id(listID) }.allowsHitTesting(target.open && !target.compact) }
+            if chat, open > 0 || target.open, pane != nil { NoSafeArea { ListChatView(listID: listID, motion: motion).id(listID) }.allowsHitTesting(target.open && !target.compact) }
         }
         .overlay(alignment: .topTrailing) { if target.open, !target.compact { header(full, open: open) } }
         .overlay(alignment: .topLeading) {

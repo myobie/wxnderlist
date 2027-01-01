@@ -12,6 +12,7 @@ import WxCore
         var content = 0.0
         /// How much of the screen the keyboard of the chat's box covers, and covers once it's up.
         var keyboard = 0.0, keyboardFull = 0.0
+        func with(compact: Double) -> Now { var now = self; now.compact = compact; return now }
     }
 
     struct Target: Equatable { var open = false, preview = false, compact = false }
@@ -31,6 +32,8 @@ import WxCore
     @ObservationIgnored private var content = FloatingChat.Spring(0)
     @ObservationIgnored private var heights: (messages: Double?, box: Double?) = (nil, nil)
     @ObservationIgnored private var held: (open: Double, preview: Double)?
+    /// How far a finger has pulled it, with Reduce Motion.
+    @ObservationIgnored private var pulled: Double?
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var last: CFTimeInterval = 0
     @ObservationIgnored private var watched = (at: 0.0, left: 0.0)
@@ -60,7 +63,7 @@ import WxCore
         let wanted = m + b
         guard wanted != content.target else { return }
         content.target = wanted
-        if content.value == 0 || open.value < 0.3 || Self.still { content = FloatingChat.Spring(wanted) }
+        if content.value == 0 || open.value < 0.3 || Self.still || UIAccessibility.isReduceMotionEnabled { content = FloatingChat.Spring(wanted) }
         move()
     }
 
@@ -82,7 +85,9 @@ import WxCore
 
     /// `moved`: how far down since it took hold. `reach`: how far it is from closed to open.
     func drag(_ moved: Double, reach: Double) {
-        guard let held, !UIAccessibility.isReduceMotionEnabled else { return }
+        guard let held else { return }
+        // (With Reduce Motion nothing follows the finger, but it opens and closes the chat all the same.)
+        guard !UIAccessibility.isReduceMotionEnabled else { return pulled = FloatingChat.dragged(from: held.open, moved: moved, reach: reach) }
         open.value = FloatingChat.dragged(from: held.open, moved: moved, reach: reach)
         // Pulled open, the words make way.
         preview.value = held.preview * max(0, 1 - open.value)
@@ -91,8 +96,9 @@ import WxCore
 
     /// Let go: whether the chat is open then. The state says so next (`go`), and it goes on at this speed.
     func letGo(speed: Double, reach: Double) -> Bool {
-        let opens = FloatingChat.opens(at: open.value, speed: speed, wasOpen: target.open)
+        let opens = FloatingChat.opens(at: pulled ?? open.value, speed: speed, wasOpen: target.open)
         held = nil
+        pulled = nil
         open.speed = UIAccessibility.isReduceMotionEnabled ? 0 : min(8, max(-8, speed / reach))
         go(target)
         return opens

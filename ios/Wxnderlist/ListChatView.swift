@@ -483,9 +483,9 @@ private struct ChatScreen: ViewModifier {
     }
 }
 
-/// What's over the messages: the box. Floating, the card's header too, and they scroll under both with the system's
-/// own soft edge. That draws nothing for a bar with nothing in it, and on some versions nothing at all: a light fade to
-/// the card's ground is in both.
+/// What's over the messages: the box. Floating, the card's header too, and they scroll under both with the system's own
+/// soft edge, which blurs them more the further under they are. A light fade to the card's ground is under it, for a
+/// version of iOS that draws no soft edge.
 private struct ChatEdges: ViewModifier {
     let floats: Bool
     let ground: Color
@@ -506,7 +506,7 @@ private struct ChatEdges: ViewModifier {
     }
 
     private func fade(_ edge: UnitPoint) -> some View {
-        LinearGradient(stops: [.init(color: ground.opacity(0.9), location: 0), .init(color: ground.opacity(0.6), location: 0.55), .init(color: ground.opacity(0), location: 1)],
+        LinearGradient(stops: [.init(color: ground.opacity(0.3), location: 0), .init(color: ground.opacity(0.2), location: 0.55), .init(color: ground.opacity(0), location: 1)],
                        startPoint: edge, endPoint: edge == .top ? .bottom : .top)
     }
 }

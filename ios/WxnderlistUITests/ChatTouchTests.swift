@@ -131,6 +131,34 @@ extension TouchTests {
         closed("a push on its header")
     }
 
+    /// Beside the open card the list scrolls, and the chat stays. A tap there still only closes it, and then the rows work.
+    @MainActor func testTheListScrollsBesideTheOpenChat() async throws {
+        let trip = try await trip()
+        for i in 0..<24 { try await add("tasks", as: trip.ann, ["list_id": trip.list, "title": "Thing \(i) to pack"]) }
+        let app = open(trip)
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Thing 12 '")).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 10), "no row beside the chat:\n\(app.debugDescription)")
+        let before = row.frame, from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -150)), withVelocity: .default, thenHoldForDuration: 0.2)
+        try await Task.sleep(for: .seconds(0.6))
+        keep(app, "chat-list-scrolled")
+        XCTAssert(isOpen(app), "scrolling the list closed the chat")
+        XCTAssert(!row.exists || row.frame.minY < before.minY - 80, "the list didn't scroll: \(row.frame), was \(before)")
+        // Sideways nothing happens.
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -200, dy: 0)), withVelocity: .default, thenHoldForDuration: 0.1)
+        try await Task.sleep(for: .seconds(0.6))
+        XCTAssert(isOpen(app), "a drag sideways closed the chat")
+        from.tap()
+        wait("a tap beside it didn't close the chat", in: app) { !isOpen(app) }
+        XCTAssert(element(app, "addField").exists, "the tap opened a to-do")
+        // The list has its scrolling back.
+        let other = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Thing '")).allElementsBoundByIndex.last { $0.isHittable }
+        let last = try XCTUnwrap(other), place = last.frame.minY
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 100)), withVelocity: .default, thenHoldForDuration: 0.2)
+        try await Task.sleep(for: .seconds(0.6))
+        XCTAssert(!last.exists || last.frame.minY > place + 40, "the list doesn't scroll any more")
+    }
+
     /// Adding a to-do makes the card small; a tap on it goes back to writing there, with both drafts kept. Added, the chat
     /// is away and the keyboard still up.
     @MainActor func testAddingAToDoWhileTheChatIsOpen() async throws {
