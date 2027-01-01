@@ -610,7 +610,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             // Flat, in the to-dos' own colour.
             b.glass = palette.bgRaised
             b.border = .clear
-            b.ink = palette.fgPrimary
+            b.ink = b === menuButton ? palette.fgSecondary : palette.fgPrimary
         }
         shareButton.attributedTitle = NSAttributedString(string: " " + String(localized: "Share"), attributes: [.foregroundColor: palette.fgPrimary, .font: palette.font(14)])
         // A list of your own (not the Inbox): Share, or who it's shared with; ⋯ for its history.
