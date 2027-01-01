@@ -468,11 +468,15 @@ extension TouchTests {
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
         XCTAssert(isOpen(app), "a tap in the box closed it")
         XCTAssertFalse(handle.exists, "a handle over the keyboard")
-        app.typeText("I will")
+        try await Task.sleep(for: .seconds(0.6))
+        // (On its keys: after typeText iPadOS shrinks its keyboard to a bar, and the next touch only puts that away.)
+        func press(_ keys: String...) { for key in keys { app.keyboards.keys[key].firstMatch.tap() } }
+        press("I")
         element(app, "chat-send").tap()
-        XCTAssert(message("I will", in: app).waitForExistence(timeout: 5), "not sent:\n\(app.debugDescription)")
+        XCTAssert(message("I", in: app).waitForExistence(timeout: 5), "not sent:\n\(app.debugDescription)")
         app.keyboards.buttons["Hide keyboard"].firstMatch.tap()
         wait("the card isn't as tall again", in: app) { handle.exists && abs(handle.frame.midY - height) < 1 }
+        try await Task.sleep(for: .seconds(0.6))
 
         func drag(_ y: CGFloat) {
             let at = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
@@ -498,6 +502,21 @@ extension TouchTests {
         row("Buy firewood").tap()
         closed("a tap on a to-do")
         XCTAssert(row("Buy firewood").exists && element(app, "comment-field").waitForExistence(timeout: 5), "no to-do open")
+        // Writing in the chat, a tap in the to-do closes it and writes there.
+        people.tap()
+        XCTAssert(element(app, "chat-box").waitForExistence(timeout: 5))
+        let comment = element(app, "comment-field"), resting = comment.frame
+        box(app).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        try await Task.sleep(for: .seconds(0.6))
+        XCTAssertEqual(comment.frame.minY, resting.minY, accuracy: 1, "the to-do moved for the chat's keyboard")
+        app.textViews.matching(NSPredicate(format: "label == 'Page'")).firstMatch.tap()
+        closed("a tap in the to-do")
+        try await Task.sleep(for: .seconds(0.6))
+        press("N", "o")
+        XCTAssert(app.textViews.matching(NSPredicate(format: "value CONTAINS 'No'")).firstMatch.waitForExistence(timeout: 5), "not written in the to-do:\n\(app.debugDescription)")
+        element(app, "keyboard-done").tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done left the keyboard up")
         // The to-do closed, there's room beside the name: the card is in the button's place.
         row("Buy firewood").tap()
         XCTAssert(element(app, "comment-field").waitForNonExistence(timeout: 5), "the to-do stayed")

@@ -3102,13 +3102,15 @@ struct IgnoresKeyboardOver: ViewModifier {
     var over = false
     /// This one's own field has the keyboard.
     var takes = false
+    /// In the iPad's card, which ends above the home indicator: no room for that either, as without a keyboard.
+    var inCard = false
     /// Another screen is over this one, or was and its keyboard is still going away.
     @State private var covered = false
 
     func body(content: Content) -> some View {
         let _ = KeyboardUp.shared
         content
-            .ignoresSafeArea(on && (covered || over) ? .keyboard : [], edges: .bottom)
+            .ignoresSafeArea(on && (covered || over) ? (inCard ? .all : .keyboard) : [], edges: .bottom)
             .onDisappear { covered = true }
             .onAppear { if !KeyboardUp.shared.now { covered = false } }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in covered = false }

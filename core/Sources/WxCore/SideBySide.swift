@@ -1,7 +1,7 @@
 import Foundation
 
 /// An iPhone that folds, open and wider than it's tall: the lists (or a list) in the left half and
-/// what's opened beside it (a to-do, or the list's chat) in the right one, the same width, so they
+/// what's opened beside it (a to-do) in the right one, the same width, so they
 /// meet at the fold. Everywhere else the iPhone shows one screen at a time. Both are drawn from the one path, so folding the phone
 /// with a to-do open shows that to-do, with Back to its list.
 public enum SideBySide {
@@ -18,7 +18,7 @@ public enum SideBySide {
     }
 
     /// The path's two parts: what's on the left, and on the right what's opened beside a list
-    /// (`isBeside`: a to-do or the list's chat), then the to-dos opened from it.
+    /// (`isBeside`: a to-do), then the to-dos opened from it.
     public static func split<Screen>(_ path: [Screen], isBeside: (Screen) -> Bool) -> (left: [Screen], right: [Screen]) {
         let at = path.firstIndex(where: isBeside) ?? path.count
         return (Array(path[..<at]), Array(path[at...]))

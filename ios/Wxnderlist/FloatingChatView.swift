@@ -561,12 +561,13 @@ private struct FloatingChatCard: View {
                 // (Beside the card, not in it: the chat under it would take its touches.)
                 handle(pull).frame(width: rest.width)
                     .opacity(FloatingChat.step(0.45, 0.9, now.open) * (reduceMotion ? min(1, abs(2 * now.tall - 1)) : 1))
-                    .offset(x: rest.x, y: rest.maxY * now.open + button.maxY * (1 - now.open) - FloatingChat.phone.inside)
+                    .offset(x: rest.x, y: (reduceMotion ? rest.maxY : rest.maxY * now.open + button.maxY * (1 - now.open)) - FloatingChat.phone.inside)
             }
-            if target.open, layout.wide, !bare, !motion.hasKeyboard {
+            // (With a keyboard of its own the iPad shows at most a small bar: it can still be dragged.)
+            if target.open, layout.wide, !bare, now.keyboard < 200 {
                 sizeHandle(rest, most: card(now, button, keyboard: 0, bare: false, top: top, wanted: .greatestFiniteMagnitude).height).frame(width: rest.width)
-                    .opacity(FloatingChat.step(0.45, 0.9, now.open))
-                    .offset(x: rest.x, y: rest.maxY * now.open + button.maxY * (1 - now.open) - s.inside)
+                    .opacity(FloatingChat.step(0.45, 0.9, now.open) * min(1, (200 - now.keyboard) / 100))
+                    .offset(x: rest.x, y: (reduceMotion ? rest.y + full.height : (rest.y + full.height) * now.open + button.maxY * (1 - now.open)) - s.inside)
             }
             if !layout.wide { done(button, shown: FloatingChat.step(0.45, 0.9, now.open)) }
         }
