@@ -2,61 +2,12 @@ import Foundation
 import Testing
 @testable import WxCore
 
+/// What the shared cases don't say (FloatingChatCasesTests, fixtures/floating_chat.json): the Mac's window, the colours, and
+/// what's true of every spring.
 struct FloatingChatTests {
     typealias F = FloatingChat
 
-    @Test func howWideTheButtonIs() {
-        // The design's: the Mac's 44 and 16 a face, the iPhone's 46 and 20.
-        #expect((1...3).map { F.buttonWidth(faces: $0, count: nil, F.mac) } == [60, 76, 92])
-        #expect((1...3).map { F.buttonWidth(faces: $0, count: nil, F.phone) } == [66, 86, 106])
-        // A short count takes the icon's place; a long one needs more.
-        #expect(F.buttonWidth(faces: 2, count: 7, F.mac) == 76)
-        #expect(F.buttonWidth(faces: 2, count: 22, F.mac) == 86)
-    }
-
-    @Test func theCount() {
-        #expect([0, 1, 99, 100].map(F.count) == [nil, "1", "99", "99+"])
-        #expect([0, 1, 2, 250].map(F.previewCount) == [nil, nil, "2", "99+"])
-    }
-
-    @Test func theMacsNewMessageFitsItsWordsAndTheHeader() {
-        #expect(F.macPreviewWidth(words: 100, count: 0, room: 500) == 147)
-        #expect(F.macPreviewWidth(words: 900, count: 24, room: 500) == 328)
-        #expect(F.macPreviewWidth(words: 900, count: 24, room: 200) == 200)
-        #expect(F.macPreviewWidth(words: 20, count: 0, room: 100) == nil, "never over the title")
-    }
-
-    @Test func whereTheMacsCardIs() {
-        func card(_ width: Double, height: Double = 800, title: Double = 200, content: Double = 2000, bare: Bool = false, set: Double? = nil) -> F.Box {
-            F.macCard(width: width, height: height, side: 16, button: (width - 58, 24), title: title, tall: F.macTall(content: content, bare: bare, set: set))
-        }
-        // Where the button was, beside the title.
-        #expect(card(700) == F.Box(x: 266, y: 24, width: 376, height: 600, top: 22, bottom: 22))
-        // No taller than its messages, nor the window.
-        #expect(card(700, content: 500).height == 500)
-        #expect(card(700, content: 120).height == 440 && card(700, content: 225, bare: true).height == 225)
-        #expect(card(700, height: 400).maxY == 384)
-        // A narrow list: under the title, as wide as it allows.
-        let narrow = card(360)
-        #expect(narrow.x == 16 && narrow.maxX == 344 && narrow.y == 68)
-    }
-
-    @Test func theMacsCardIsAsTallAsYouDragIt() {
-        func height(_ content: Double = 300, window: Double = 800, bare: Bool = false, set: Double?) -> Double {
-            F.macCard(width: 700, height: window, side: 16, button: (642, 24), title: 200, tall: F.macTall(content: content, bare: bare, set: set)).height
-        }
-        #expect(height(set: 300) == 300 && height(2000, set: 300) == 300 && height(set: 700) == 700, "taller or smaller than its messages")
-        #expect(height(set: nil) == 440, "let go of: as its messages")
-        #expect(height(window: 400, set: 700) == 360 && height(window: 800, set: 700) == 700, "a small window doesn't change what's kept")
-        #expect(height(150, bare: true, set: 700) == 150, "nobody has written")
-        // What a drag keeps: whole points, at least 240, at most what there's room for.
-        #expect(F.macSet(320.4, most: 760) == 320 && F.macSet(100, most: 760) == 240 && F.macSet(900, most: 760) == 760)
-        #expect(F.macSet(100, most: 200) == 240 && height(window: 240, set: 240) == 200)
-    }
-
-    @Test func whenItsPulledOut() {
-        #expect(F.pull(x: 2, y: -2) == .still && F.pull(x: 0, y: 4) == .held && F.pull(x: -25, y: 25) == .held && F.pull(x: 36, y: 0) == .out)
-        #expect(F.pull(x: 1, y: 0, caught: true) == .held)
+    @Test func theWindowItBecomes() {
         // The card, where it is; a small one grows to the right and down.
         #expect(F.window(pulled: CGRect(x: 10, y: 100, width: 376, height: 440)) == CGRect(x: 10, y: 100, width: 376, height: 440))
         #expect(F.window(pulled: CGRect(x: 10, y: 400, width: 300, height: 150)) == CGRect(x: 10, y: 230, width: 320, height: 320))
@@ -83,45 +34,6 @@ struct FloatingChatTests {
         #expect(at(lists, kept: left, screens: [screen, second], taken: [left]) == left.offsetBy(dx: 28, dy: -28))
     }
 
-    @Test func whereTheIPhonesCardIs() {
-        func card(content: Double = 2000, keyboard: Double = 0, bare: Bool = false, writing: Bool = false, height: Double = 874) -> F.Box {
-            F.phoneCard(width: 402, height: height, keyboard: keyboard, top: 110, content: content, box: 60, bare: bare, writing: writing)
-        }
-        #expect(card() == F.Box(x: 8, y: 110, width: 386, height: 455, top: 26, bottom: 33))
-        #expect(card(content: 250).height == 354 && card(content: 10).height == 300)
-        #expect(card(height: 667).height == 374)
-        // Writing: down to 8 above the keyboard; an empty one only as tall as it needs.
-        #expect(card(content: 250, keyboard: 336, writing: true).maxY == 874 - 336 - 8)
-        #expect(card(content: 150, keyboard: 336, bare: true, writing: true).height == 254)
-    }
-
-    /// Pulled down by its handle it reaches the bar at the bottom; with the keyboard up it's as tall as ever.
-    @Test func theIPhonesCardPulledTall() {
-        func card(_ tall: Double, keyboard: Double = 0, bare: Bool = false) -> Double {
-            F.phoneCard(width: 402, height: 874, keyboard: keyboard, top: 110, content: 2000, box: 0, bare: bare, writing: keyboard > 0, tall: tall).height
-        }
-        #expect(card(0) == 455 && card(1) == 674 && card(0.5) == (455 + 674) / 2)
-        #expect(card(1, keyboard: 336) == card(0, keyboard: 336) && card(1, bare: true) == card(0, bare: true))
-        func shows(_ content: Double, tall: Bool = false, bare: Bool = false, keyboard: Bool = false, compact: Bool = false, height: Double = 874) -> Bool {
-            F.phoneHandle(height: height, top: 110, content: content, tall: tall, bare: bare, keyboard: keyboard, compact: compact)
-        }
-        #expect(shows(412) && !shows(411), "more messages than fit")
-        #expect(shows(200, tall: true), "to get back")
-        #expect(!shows(2000, bare: true) && !shows(2000, keyboard: true) && !shows(2000, compact: true) && !shows(2000, height: 480))
-    }
-
-    @Test func whereTheHandleLetsGo() {
-        func at(_ moved: Double, _ tall: Bool) -> (Double, Double) { let p = F.pulled(moved: moved, wasTall: tall, span: 200, reach: 360); return (p.tall, p.open) }
-        #expect(at(0, false) == (0, 1) && at(50, false) == (0.25, 1) && at(200, false) == (1, 1) && at(-50, true) == (0.75, 1))
-        #expect(at(300, false).0 > 1 && at(900, false).0 < 1.07, "it gives a little")
-        #expect(at(-180, false) == (0, 0.5) && at(-380, true) == (0, 0.5), "on up, it closes")
-        func size(_ moved: Double, _ speed: Double = 0, _ tall: Bool = false) -> F.PhoneSize { F.size(moved: moved, speed: speed, wasTall: tall, span: 200, reach: 360) }
-        #expect(size(90) == .normal && size(110) == .tall && size(30, 600) == .tall && size(150, -600) == .normal)
-        #expect(size(-60) == .normal && size(-120) == .closed && size(-20, -600) == .closed, "as the header")
-        #expect(size(-90, 0, true) == .tall && size(-110, 0, true) == .normal && size(-30, -900, true) == .normal)
-        #expect(size(-250, 0, true) == .normal && size(-320, 0, true) == .closed && size(-60, -3000, true) == .closed, "only a long or a fast one")
-    }
-
     /// What lies over the messages has its own colour where there are none. Over your own message it stays readable, and
     /// stands out from what's beside it more than half as much as a bubble does from the card. In every theme.
     @Test func whatLiesOverTheMessagesIsReadable() {
@@ -140,40 +52,6 @@ struct FloatingChatTests {
                 }
             }
         }
-    }
-
-    @Test func itEndsAsEachOfTheThree() {
-        let button = F.Box(x: 300, y: 65, width: 86, height: 36, top: 18, bottom: 18)
-        let message = F.phonePreview(width: 402, top: 110)
-        let card = F.Box(x: 8, y: 110, width: 386, height: 455, top: 26, bottom: 33)
-        #expect(F.shape(button: button, preview: message, card: card, open: 0, preview: 0) == button)
-        #expect(F.shape(button: button, preview: message, card: card, open: 0, preview: 1) == message)
-        #expect(F.shape(button: button, preview: message, card: card, open: 1, preview: 0) == card)
-        // Past either end, still a shape.
-        for open in stride(from: -0.1, through: 1.1, by: 0.05) {
-            let s = F.shape(button: button, preview: message, card: card, open: open, preview: 0)
-            #expect(s.width > 0 && s.height > 0 && s.top * 2 <= s.height && s.bottom * 2 <= s.height)
-        }
-    }
-
-    @Test func theFacesTravel() {
-        for s in [F.mac, F.phone] {
-            #expect(F.face(1, writes: false, open: 0, preview: 0, s) == F.Face(x: s.inset + s.face - s.overlap, y: (s.button - s.face) / 2, size: s.face, opacity: 1))
-            #expect(F.face(1, writes: false, open: 1, preview: 0, s) == F.Face(x: 12 + s.headerFace - 3, y: 12, size: s.headerFace, opacity: 1))
-            // A new message has only its writer's.
-            #expect(F.face(0, writes: false, open: 0, preview: 1, s).opacity == 0)
-            #expect(F.face(2, writes: true, open: 0, preview: 1, s) == F.Face(x: s.previewInset, y: (s.preview - s.previewFace) / 2, size: s.previewFace, opacity: 1))
-            #expect(F.face(0, writes: true, extra: true, open: 0, preview: 0, s).opacity == 0)
-        }
-    }
-
-    @Test func whatShowsAtEachEnd() {
-        let closed = F.parts(open: 0, preview: 0, previewFloats: true), said = F.parts(open: 0, preview: 1, previewFloats: true), open = F.parts(open: 1, preview: 0, previewFloats: true)
-        #expect(closed == F.Parts(icon: 1, words: 0, chat: 0, controls: 0, lift: 0, chatY: -8))
-        #expect(said.icon == 0 && said.words == 1 && said.chat == 0 && said.lift == 1)
-        #expect(open == F.Parts(icon: 0, words: 0, chat: 1, controls: 1, lift: 1, chatY: 0))
-        #expect(F.parts(open: 0, preview: 1, previewFloats: false).lift == 0, "the Mac's is flat")
-        #expect(F.parts(open: 0.5, preview: 0, previewFloats: false).chat == 1 && F.parts(open: 0.25, preview: 0, previewFloats: false).icon == 0, "you can read it half way")
     }
 
     @Test func aSpringArrivesAndCanBeTurnedRound() {
@@ -218,17 +96,6 @@ struct FloatingChatTests {
                 #expect(far < 0.01 && spring.value == end, "\(from) to \(end): \(far)")
             }
         }
-    }
-
-    @Test func theFingerDecides() {
-        let reach = F.reach(card: 455)
-        #expect(F.dragged(from: 1, moved: -reach / 2, reach: reach) == 0.5)
-        #expect(F.dragged(from: 1, moved: -1000, reach: reach) == 0)
-        let pulled = F.dragged(from: 1, moved: 300, reach: reach)
-        #expect(pulled > 1 && pulled < 1.02)
-        #expect(F.opens(at: 0.8, speed: 0, wasOpen: true) && !F.opens(at: 0.6, speed: 0, wasOpen: true) && !F.opens(at: 0.95, speed: -500, wasOpen: true))
-        #expect(F.opens(at: 0.4, speed: 0, wasOpen: false) && !F.opens(at: 0.2, speed: 0, wasOpen: false) && F.opens(at: 0.1, speed: 500, wasOpen: false))
-        #expect(F.folds(moved: -30, speed: 0) && F.folds(moved: -5, speed: -300) && !F.folds(moved: -5, speed: 0) && !F.folds(moved: 40, speed: 0))
     }
 
     @Test func theChatIsNoScreenOfItsOwn() {
