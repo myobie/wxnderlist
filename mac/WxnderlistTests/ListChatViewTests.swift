@@ -178,6 +178,7 @@ import Testing
         #expect(card.minY == button.minY && card.maxX == button.maxX && card.width == 376 && card.height < 200, "\(card)")
         #expect(floating.facesShown.map(\.frame) == [NSRect(x: 12, y: 12, width: 24, height: 24), NSRect(x: 33, y: 12, width: 24, height: 24)])
         #expect(floating.close.frame == NSRect(x: 376 - 38, y: 10, width: 28, height: 28) && floating.more.frame.maxX == floating.close.frame.minX - 4)
+        #expect([floating.more, floating.close].allSatisfy { $0.image?.size == NSSize(width: 20, height: 20) })
         #expect(floating.shape.layer?.cornerRadius == 22 && chat.well.frame.minX == 12 && chat.well.frame.maxX == 364 && chat.well.radius == 10)
         for i in 0..<5 { try says("ben", "Message \(i)", ago: 300 - Double(i) * 200 / 5) }
         model.storeChanged()

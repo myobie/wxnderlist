@@ -72,7 +72,7 @@ final class FloatingChatView: NSView {
         words.lineBreakMode = .byTruncatingTail
         words.maximumNumberOfLines = 1
         for (b, name, label, action) in [(more, "ellipsis", String(localized: "Share"), #selector(share)), (close, "xmark", String(localized: "Close chat"), #selector(closeChat))] {
-            b.image = NSImage.icon(name, label, side: 16)
+            b.image = NSImage.icon(name, label)
             b.imagePosition = .imageOnly
             b.isBordered = false
             b.setButtonType(.momentaryChange)
