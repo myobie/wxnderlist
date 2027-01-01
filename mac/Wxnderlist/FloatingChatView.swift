@@ -210,7 +210,7 @@ final class FloatingChatView: NSView {
         icon.contentTintColor = palette.fgSecondary
         count.draw(FloatingChat.count(now.unread), palette: palette)
         for b in [more, close] { b.draw(palette.floating) }
-        handle.ink = palette.floating.fgTertiary
+        handle.ink = palette.floating.fgTertiary.withAlphaComponent(0.6)
     }
 
     /// How wide the button is.
@@ -536,10 +536,10 @@ extension FloatingChatView {
         override var ground: NSColor { cell?.isHighlighted == true ? pressed : glass }
 
         func draw(_ palette: Palette) {
-            pressed = palette.surface(palette.fillBase)
-            let surface = palette.surface(palette.fillArea)
+            pressed = palette.surface(\.fillBase)
+            let surface = palette.surface(\.fillOver)
             if glass != surface { glass = surface }
-            let dots = palette.ink(palette.pills, on: palette.fillBase, least: 4.5)
+            let dots = palette.ink(\.pills, on: \.fillOver, least: 4.5)
             if ink != dots { ink = dots }
         }
 

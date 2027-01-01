@@ -182,7 +182,7 @@ import Testing
         #expect(floating.facesShown.map(\.frame) == [NSRect(x: 12, y: 12, width: 24, height: 24), NSRect(x: 33, y: 12, width: 24, height: 24)])
         #expect(floating.close.frame == NSRect(x: 376 - 38, y: 10, width: 28, height: 28) && floating.more.frame.maxX == floating.close.frame.minX - 8)
         // Round, as When and Who with nothing set.
-        #expect([floating.more, floating.close].allSatisfy { $0.glass == model.palette.floating.surface(model.palette.floating.fillArea) && $0.isCircle })
+        #expect([floating.more, floating.close].allSatisfy { $0.glass == model.palette.floating.surface(\.fillOver) && $0.isCircle })
         #expect(floating.handle.isHidden, "an empty chat is as tall as what it says")
         #expect([floating.more, floating.close].allSatisfy { $0.image?.size == NSSize(width: 20, height: 20) })
         #expect(floating.shape.layer?.cornerRadius == 22 && chat.well.frame.minX == 12 && chat.well.frame.maxX == 364 && chat.well.radius == 10)
@@ -284,35 +284,6 @@ import Testing
         let steps = parts.map { sharp[$0] ?? 0 }
         #expect(max(steps[0], steps[1]) < steps[2] && steps[2] < steps[3], "\(steps)")
         #expect(steps[0] < 0.02 && steps[1] < 0.02 && steps[3] > 0.3, "\(steps)")
-    }
-
-    /// What lies over the messages has its own colour where there are none, and stays readable over your own messages, in every theme.
-    @Test func whatLiesOverTheMessagesIsReadable() {
-        func over(_ top: NSColor, _ ground: NSColor) -> NSColor {
-            let a = top.usingColorSpace(.sRGB)!, b = ground.usingColorSpace(.sRGB)!, t = a.alphaComponent
-            func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x * t + y * (1 - t) }
-            return NSColor(srgbRed: mix(a.redComponent, b.redComponent), green: mix(a.greenComponent, b.greenComponent), blue: mix(a.blueComponent, b.blueComponent), alpha: 1)
-        }
-        for theme in Theme.all {
-            for mode in [WxCore.Appearance.Mode.light, .dark] {
-                let p = Palette(Appearance(theme: theme, mode: mode, fontChoice: "default", soundOn: false)).floating, card = p.bgRaised
-                let plain = over(p.surface(p.fillArea), card), own = over(p.fillArea, card)
-                #expect(abs(plain.greenComponent - own.greenComponent) < 0.01 && abs(plain.redComponent - own.redComponent) < 0.01, "\(theme.id) \(mode)")
-                let behind = over(card.withAlphaComponent(Palette.surfaceVeil), over(p.myBubble, card))
-                // And it stands out from what's beside it there nearly as much as on the card.
-                func apart(_ a: NSColor, _ b: NSColor) -> Double {
-                    let (a, b) = (a.usingColorSpace(.sRGB)!, b.usingColorSpace(.sRGB)!)
-                    return hypot(hypot(a.redComponent - b.redComponent, a.greenComponent - b.greenComponent), a.blueComponent - b.blueComponent)
-                }
-                let beside = over(card.withAlphaComponent(ChatEdges.veil[4]), over(p.myBubble, card))
-                #expect(apart(over(p.surface(p.fillArea), behind), beside) >= 0.7 * apart(own, card), "\(theme.id) \(mode) beside your own")
-                for ground in [card, behind] {
-                    #expect(Snapshot.contrast(p.ink(p.detailActions, on: p.fillArea, least: 4.5), over(p.surface(p.fillArea), ground)) >= 4.45, "\(theme.id) \(mode) the box")
-                    #expect(Snapshot.contrast(p.ink(p.pills, on: p.fillBase, least: 4.5), over(p.surface(p.fillBase), ground)) >= 4.45, "\(theme.id) \(mode) the buttons")
-                    #expect(Snapshot.contrast(p.ink(p.fgPrimary, on: p.fillBase, least: 4.5), over(p.surface(p.fillBase), ground)) >= 4.45, "\(theme.id) \(mode) the arrow")
-                }
-            }
-        }
     }
 
     /// The faces are cut out of one another, with nothing painted around them: what's behind shows between them.

@@ -527,8 +527,8 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         if showsEnd { missed = false }
         let palette = palette
         latest.isHidden = showsEnd || pane?.isEmpty != false
-        latest.glass = missed ? palette.solidBase : palette.surface(palette.fillBase, alpha: 0.94)
-        latest.ink = missed ? palette.onSolid : palette.ink(palette.fgPrimary, on: palette.fillBase, least: 4.5)
+        latest.glass = missed ? palette.solidBase : palette.surface(\.fillBase, alpha: 0.94)
+        latest.ink = missed ? palette.onSolid : palette.ink(\.fgPrimary, on: \.fillBase, least: 4.5)
         placeBehind()
     }
 
@@ -619,7 +619,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
     // MARK: Writing
 
     private func drawBox(_ pane: ChatPane, palette: Palette) {
-        well.fill = floats ? palette.surface(palette.fillArea) : palette.fillArea
+        well.fill = floats ? palette.surface(\.fillOver) : palette.fillArea
         field.draw(palette)
         field.names = pane.names
         let line = NSMutableParagraphStyle()
@@ -628,7 +628,7 @@ final class ListChatView: NSView, NSTextFieldDelegate {
         field.isEnabled = pane.canWrite
         let words = pane.canWrite ? String(localized: "Message \(pane.title)…") : String(localized: "You can only view this list")
         field.placeholderAttributedString = NSAttributedString(string: words, attributes: [
-            .foregroundColor: !pane.canWrite ? palette.fgTertiary : floats ? palette.ink(palette.detailActions, on: palette.fillArea, least: 4.5) : palette.detailActions, .font: palette.font(14), .paragraphStyle: line])
+            .foregroundColor: !pane.canWrite ? palette.fgTertiary : floats ? palette.ink(\.detailActions, on: \.fillOver, least: 4.5) : palette.detailActions, .font: palette.font(14), .paragraphStyle: line])
         // Another list's, a message that's being changed, or one that couldn't be sent: what's written comes from the model.
         let draft = pane.canWrite ? model.chatDraft(pane.listID) : ""
         editing.isHidden = !isEditing
@@ -850,11 +850,8 @@ final class ChatPill: NSButton {
 /// card's colour. It's drawn here (Core Image), from the messages as they are: the system's own soft edge
 /// (`preferredScrollEdgeEffectStyle`) doesn't blur in a card inside a window (macOS 27.2).
 final class ChatEdges: NSView {
-    /// How much of the card's colour lies over the messages: from the inner end of an edge in even steps to `soft` further out,
-    /// and then at the card's edge. So the box and the round buttons are on a calm ground.
-    static let veil: [Double] = [0, 0.13, 0.38, 0.63, 0.78, 0.93]
-    /// How far out from the inner end the blur and the veil come in.
-    static let soft: CGFloat = 26
+    /// How much of the card's colour lies over the messages, and how far out it and the blur come in.
+    static let veil = ColorSet.Colors.veil, soft = CGFloat(ColorSet.Colors.veilSoft)
     /// The blurs, one over the other: from none at the inner end, over each of these, to the last at the card's edge.
     static let radii: [CGFloat] = [2.5, 8, 18]
     /// And behind what lies over the messages: no letter is left, and their colours are a little stronger.
@@ -1013,7 +1010,7 @@ final class ChatEdges: NSView {
             mask.path = path
             for l in [all, veil] { l.frame = bounds }
             all.backgroundColor = ground.cgColor
-            veil.backgroundColor = ground.withAlphaComponent(Palette.surfaceVeil).cgColor
+            veil.backgroundColor = ground.withAlphaComponent(ColorSet.Colors.surfaceVeil).cgColor
             var under: [(NSRect, [CGImage])] = []
             for (rect, _) in shapes {
                 for part in pictures.under(messages.convert(rect.insetBy(dx: -Pictures.pad, dy: -Pictures.pad), from: self), in: messages) where !under.contains(where: { $0.0 == part.0 }) { under.append(part) }

@@ -108,18 +108,29 @@ public enum FloatingChat {
     public static let compactHeight = 104.0
 
     /// The iPhone's: under the title (`top`), in a screen `width` by `height` with the keyboard over its last `keyboard`.
-    public static func phoneCard(width: Double, height: Double, keyboard: Double, top: Double, content: Double, box: Double, bare: Bool, writing: Bool) -> Box {
+    /// `tall`: how far it's pulled from as tall as its messages (0) to down to the bar at the bottom (1).
+    public static func phoneCard(width: Double, height: Double, keyboard: Double, top: Double, content: Double, box: Double, bare: Bool, writing: Bool, tall pulled: Double = 0) -> Box {
         let wanted = phone.header + content + box
         let tall: Double
         if writing, keyboard > 0 {
             let room = height - keyboard - phoneSide - top
             tall = bare ? min(wanted, room) : room
         } else {
-            // (90: the bar at the bottom, where a to-do is added.)
-            let most = min(phone.most, (height * 0.56).rounded(), height - top - 90)
-            tall = min(max(wanted, bare ? 0 : phone.least), most)
+            let normal = min(max(wanted, bare ? 0 : phone.least), phoneMost(height: height, top: top))
+            tall = bare ? normal : normal + (max(normal, phoneTall(height: height, top: top)) - normal) * pulled
         }
         return Box(x: phoneSide, y: top, width: width - 2 * phoneSide, height: max(0, tall), top: phone.top, bottom: phone.bottom)
+    }
+
+    /// The most it is by itself, and how tall it is pulled down. (90: the bar at the bottom, where a to-do is added.)
+    public static func phoneMost(height: Double, top: Double) -> Double { min(phone.most, (height * 0.56).rounded(), height - top - 90) }
+    public static func phoneTall(height: Double, top: Double) -> Double { height - top - 90 }
+
+    /// Whether the iPhone's card has a handle under its box: with more messages than fit, and while it's tall (to get back).
+    /// `content`: the messages and the box.
+    public static func phoneHandle(height: Double, top: Double, content: Double, tall: Bool, bare: Bool, keyboard: Bool, compact: Bool) -> Bool {
+        guard !bare, !keyboard, !compact, phoneTall(height: height, top: top) - phoneMost(height: height, top: top) >= 40 else { return false }
+        return tall || phone.header + content > phoneMost(height: height, top: top)
     }
 
     /// The iPhone's new message, across the screen where the card would be.
@@ -234,6 +245,28 @@ public enum FloatingChat {
         wasOpen ? open >= 0.7 && speed >= -450 : open > 0.35 || speed > 450
     }
 
+    public enum PhoneSize: Equatable, Sendable { case normal, tall, closed }
+
+    /// The handle under the box, `moved` down from a card that was tall or not: how tall it is now (0 to 1), and how open.
+    /// `span`: how much taller tall is. Pushed up past its normal height, it closes as with the header.
+    public static func pulled(moved: Double, wasTall: Bool, span: Double, reach: Double) -> (tall: Double, open: Double) {
+        let at = (wasTall ? span : 0) + moved
+        if at < 0 { return (0, dragged(from: 1, moved: at, reach: reach)) }
+        // Past its end it gives a little.
+        let over = max(0, at - span)
+        return (min(1, at / span) + 12 * (1 - 1 / (1 + over / 90)) / span, 1)
+    }
+
+    /// Let go there, at `speed` (points a second, down).
+    public static func size(moved: Double, speed: Double, wasTall: Bool, span: Double, reach: Double) -> PhoneSize {
+        let now = pulled(moved: moved, wasTall: wasTall, span: span, reach: reach)
+        if now.open < 1 { return opens(at: now.open, speed: speed, wasOpen: true) ? .normal : .closed }
+        // A tall one goes back first: only a very fast push closes it at once.
+        if wasTall, speed < -2200 { return .closed }
+        if abs(speed) > 450 { return speed > 0 ? .tall : .normal }
+        return now.tall >= 0.5 ? .tall : .normal
+    }
+
     /// Whether a new message pushed up by this much folds away.
     public static func folds(moved: Double, speed: Double) -> Bool { moved < -18 || speed < -250 && moved < 0 }
 
@@ -262,6 +295,57 @@ extension ColorSet {
         }
         return ColorSet(dark: dark, values: lifted)
     }
+}
+
+/// What lies over the messages (the box, the round buttons) is see-through, over a stronger blur of them.
+extension ColorSet.Colors {
+    /// How much of its own colour it has, and how much of the card's colour lies over the blurred messages behind it.
+    public static let surfaceAlpha = 0.88, surfaceVeil = 0.4
+
+    /// The box's and the round buttons' colour: half a step stronger than a bubble's, so they stand out from one beside them.
+    public var fillOver: String {
+        let ground = Self.parts(bgRaised)
+        return Self.hex(zip(Self.parts(fillArea, over: ground), Self.parts(fillBase, over: ground)).map { ($0 + $1) / 2 })
+    }
+
+    /// The card's colour over the messages under the header and the box: from the inner end of that edge in even steps to
+    /// `veilSoft` further out, and then at the card's edge.
+    public static let veil: [Double] = [0, 0.08, 0.24, 0.42, 0.54, 0.7]
+    public static let veilSoft = 26.0
+
+    /// `color` for something that lies over the messages: where there are none it looks like `color` on the card.
+    public func surface(_ color: String, alpha: Double = surfaceAlpha) -> String {
+        let ground = Self.parts(bgRaised), own = Self.parts(color, over: ground)
+        let c = zip(own, ground).map { min(255, max(0, ($0 - $1 * (1 - alpha)) / alpha)) }
+        return "rgba(\(c[0]), \(c[1]), \(c[2]), \(alpha))"
+    }
+
+    /// `ink` on the surface of `color`, nearer the text's colour where it would have less contrast than `least`: on the card,
+    /// and with one of your own messages behind it.
+    public func ink(_ ink: String, on color: String, least: Double) -> String {
+        let ground = Self.parts(bgRaised), grounds = [ground, behind].map { Self.hex(Self.parts(surface(color), over: $0)) }
+        let from = Self.parts(ink, over: ground), to = Self.parts(fgPrimary, over: ground)
+        // (A few themes' text has less than that too: on from there to white or black.)
+        let end = [Double](repeating: dark ? 255 : 0, count: 3)
+        for step in 0...40 {
+            let t = Double(step) / 20, c = t <= 1 ? zip(from, to).map { $0 * (1 - t) + $1 * t } : zip(to, end).map { $0 * (2 - t) + $1 * (t - 1) }
+            if grounds.allSatisfy({ ColorSystem.M.contrast(Self.hex(c), $0) >= least }) { return step == 0 ? ink : Self.hex(c) }
+        }
+        return dark ? "#FFFFFF" : "#000000"
+    }
+
+    /// One of your own messages, as it is behind what lies over it.
+    var behind: [Double] { zip(Self.parts(myBubble, over: Self.parts(bgRaised)), Self.parts(bgRaised)).map { $0 * (1 - Self.surfaceVeil) + $1 * Self.surfaceVeil } }
+
+    /// Red, green and blue (0 to 255) of "#rrggbb" or "rgba(r, g, b, a)" on a ground.
+    static func parts(_ css: String, over ground: [Double] = [0, 0, 0]) -> [Double] {
+        if css.hasPrefix("#") { return ColorSystem.M.rgb(css).map { Double($0) } }
+        let c = css.drop { $0 != "(" }.dropFirst().prefix { $0 != ")" }.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard c.count == 4 else { return ground }
+        return zip(c, ground).map { $0 * c[3] + $1 * (1 - c[3]) }
+    }
+
+    static func hex(_ c: [Double]) -> String { "#" + c.map { String(format: "%02X", Int($0.rounded())) }.joined() }
 }
 
 /// The shadow of what floats over the rows: a wide one and a close one.

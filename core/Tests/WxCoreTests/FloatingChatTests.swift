@@ -66,6 +66,53 @@ struct FloatingChatTests {
         #expect(card(content: 150, keyboard: 336, bare: true, writing: true).height == 254)
     }
 
+    /// Pulled down by its handle it reaches the bar at the bottom; with the keyboard up it's as tall as ever.
+    @Test func theIPhonesCardPulledTall() {
+        func card(_ tall: Double, keyboard: Double = 0, bare: Bool = false) -> Double {
+            F.phoneCard(width: 402, height: 874, keyboard: keyboard, top: 110, content: 2000, box: 0, bare: bare, writing: keyboard > 0, tall: tall).height
+        }
+        #expect(card(0) == 455 && card(1) == 674 && card(0.5) == (455 + 674) / 2)
+        #expect(card(1, keyboard: 336) == card(0, keyboard: 336) && card(1, bare: true) == card(0, bare: true))
+        func shows(_ content: Double, tall: Bool = false, bare: Bool = false, keyboard: Bool = false, compact: Bool = false, height: Double = 874) -> Bool {
+            F.phoneHandle(height: height, top: 110, content: content, tall: tall, bare: bare, keyboard: keyboard, compact: compact)
+        }
+        #expect(shows(412) && !shows(411), "more messages than fit")
+        #expect(shows(200, tall: true), "to get back")
+        #expect(!shows(2000, bare: true) && !shows(2000, keyboard: true) && !shows(2000, compact: true) && !shows(2000, height: 480))
+    }
+
+    @Test func whereTheHandleLetsGo() {
+        func at(_ moved: Double, _ tall: Bool) -> (Double, Double) { let p = F.pulled(moved: moved, wasTall: tall, span: 200, reach: 360); return (p.tall, p.open) }
+        #expect(at(0, false) == (0, 1) && at(50, false) == (0.25, 1) && at(200, false) == (1, 1) && at(-50, true) == (0.75, 1))
+        #expect(at(300, false).0 > 1 && at(900, false).0 < 1.07, "it gives a little")
+        #expect(at(-180, false) == (0, 0.5) && at(-380, true) == (0, 0.5), "on up, it closes")
+        func size(_ moved: Double, _ speed: Double = 0, _ tall: Bool = false) -> F.PhoneSize { F.size(moved: moved, speed: speed, wasTall: tall, span: 200, reach: 360) }
+        #expect(size(90) == .normal && size(110) == .tall && size(30, 600) == .tall && size(150, -600) == .normal)
+        #expect(size(-60) == .normal && size(-120) == .closed && size(-20, -600) == .closed, "as the header")
+        #expect(size(-90, 0, true) == .tall && size(-110, 0, true) == .normal && size(-30, -900, true) == .normal)
+        #expect(size(-250, 0, true) == .normal && size(-320, 0, true) == .closed && size(-60, -3000, true) == .closed, "only a long or a fast one")
+    }
+
+    /// What lies over the messages has its own colour where there are none. Over your own message it stays readable, and
+    /// stands out from what's beside it more than half as much as a bubble does from the card. In every theme.
+    @Test func whatLiesOverTheMessagesIsReadable() {
+        typealias C = ColorSet.Colors
+        func apart(_ a: [Double], _ b: [Double]) -> Double { zip(a, b).map { ($0 - $1) * ($0 - $1) }.reduce(0, +).squareRoot() }
+        for theme in Theme.all {
+            for c in [theme.light.floating.colors, theme.dark.floating.colors] {
+                let card = C.parts(c.bgRaised), own = C.parts(c.fillOver, over: card), name = "\(theme.id) \(c.dark)"
+                #expect(zip(C.parts(c.surface(c.fillOver), over: card), own).allSatisfy { abs($0 - $1) < 1.5 }, "\(name)")
+                let beside = zip(C.parts(c.myBubble, over: card), card).map { $0 * (1 - C.veil[4]) + $1 * C.veil[4] }
+                #expect(apart(C.parts(c.surface(c.fillOver), over: c.behind), beside) >= 0.6 * apart(C.parts(c.fillArea, over: card), card), "\(name)")
+                for ground in [card, c.behind] {
+                    for (ink, fill) in [(c.detailActions, c.fillOver), (c.fgSecondary, c.fillOver), (c.pills, c.fillBase), (c.fgPrimary, c.fillBase)] {
+                        #expect(ColorSystem.M.contrast(c.ink(ink, on: fill, least: 4.5), C.hex(C.parts(c.surface(fill), over: ground))) >= 4.5, "\(name) \(ink) on \(fill)")
+                    }
+                }
+            }
+        }
+    }
+
     @Test func itEndsAsEachOfTheThree() {
         let button = F.Box(x: 300, y: 65, width: 86, height: 36, top: 18, bottom: 18)
         let message = F.phonePreview(width: 402, top: 110)
