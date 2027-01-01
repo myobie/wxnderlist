@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 import Testing
 @testable import WxCore
 @testable import Wxnderlist
@@ -900,6 +901,34 @@ import Testing
         model.putBack("Who drives?", in: list)
         await turn()
         #expect(chat.field.stringValue == "Who drives?\nand bring snacks")
+    }
+
+    /// The blurred messages at the edges are made once, and again only where a message changed, or a scroll stutters.
+    @Test func itsBlurredMessagesAreKept() async throws {
+        for i in 0..<30 { try says("ben", "Message \(i): bread, eggs, tomatoes and whatever else is left from Saturday", ago: 8000 - Double(i) * 60) }
+        model.chatOpen = true
+        await turn()
+        let clip = chat.scroll.contentView, top = try #require(chat.edges.both.first)
+        func go(_ y: CGFloat) { clip.scroll(to: NSPoint(x: 0, y: y)); chat.scroll.reflectScrolledClipView(clip) }
+        /// The pictures under the header, by where they are.
+        func pictures() -> [CGFloat: ObjectIdentifier] {
+            var out: [CGFloat: ObjectIdentifier] = [:]
+            for l in top.layer?.sublayers?.first?.sublayers ?? [] where !l.isHidden { if let p = l.contents as? IOSurface { out[l.frame.minY] = ObjectIdentifier(p) } }
+            return out
+        }
+        go(600)
+        let first = pictures()
+        #expect(first.count >= 2)
+        for y in stride(from: 600.0, through: 900, by: 20) { go(y) }
+        go(600)
+        #expect(pictures() == first, "scrolled away and back")
+        // A change elsewhere: what's shown stays, and is made again beside it.
+        model.storeChanged()
+        await turn()
+        #expect(pictures().keys.sorted() == first.keys.sorted())
+        #expect(try await until { Set(pictures().values).isDisjoint(with: first.values) })
+        // Words and faces are drawn only where they are: unclipped, each is drawn for every strip a scroll shows.
+        for case let b as ChatMessageView in chat.bubbles { #expect(b.text.clipsToBounds && b.avatar.clipsToBounds) }
     }
 
     private func rings() -> [Bool] { chat.bubbles.map { $0.ring != nil } }

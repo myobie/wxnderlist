@@ -33,6 +33,9 @@ class ChatBubbleView: NSView {
         avatar = AvatarView(model: model, size: ChatBubbles.mac.faceSize)
         super.init(frame: .zero)
         addLayoutGuide(bubble)
+        // Unclipped, a view is drawn again for every strip a scroll shows, however far from it: with a long
+        // chat that's every face and every message, each frame.
+        avatar.clipsToBounds = true
         addSubview(avatar)
         bubbleWidth = bubble.widthAnchor.constraint(equalToConstant: 0)
         bubbleSide = isMine ? bubble.trailingAnchor.constraint(equalTo: trailingAnchor) : bubble.leadingAnchor.constraint(equalTo: leadingAnchor, constant: face.indent(ChatBubbles.mac))
@@ -118,6 +121,8 @@ class ChatBubbleView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // (It can't clip: who wrote it goes under it, outside.)
+        guard dirtyRect.intersects(bounds) else { return }
         fill.setFill()
         Self.path(bubble.frame, corners: corners, nearLeft: !isMine).fill()
         guard !avatar.isHidden, face.ring > 0 else { return }
@@ -213,6 +218,7 @@ final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
         text.isSelectable = true
         text.allowsEditingTextAttributes = true
         text.translatesAutoresizingMaskIntoConstraints = false
+        text.clipsToBounds = true
         addSubview(text, positioned: .below, relativeTo: avatar)
         let inset = text.alignmentRectInsets
         textWidth = text.widthAnchor.constraint(equalToConstant: 0)

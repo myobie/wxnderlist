@@ -1,5 +1,6 @@
 import Accelerate
 import AppKit
+import IOSurface
 import WxCore
 
 /// A list's chat: its messages in bubbles, what the agents are doing, and a box to write in. It floats over its list
@@ -952,13 +953,16 @@ final class ChatEdges: NSView {
         static let pad = ChatEdges.pad
         /// The messages this far above and under what's shown are made ahead, and kept twice as far.
         private static let ahead = 1200.0
-        private static let queue = DispatchQueue(label: "chat-edges", qos: .userInitiated)
-        private var kept: [ObjectIdentifier: (at: NSRect, blurs: [CGImage])] = [:]
+        private static let queue = DispatchQueue(label: "chat-edges", qos: .userInitiated, attributes: .concurrent)
+        private var kept: [ObjectIdentifier: (at: NSRect, blurs: [IOSurface])] = [:]
+        /// To be made again: shown as they were until they are, a moment later, so a sync doesn't hold up a scroll.
+        private var old: Set<ObjectIdentifier> = []
         /// Being made, and since which change.
         private var making: [ObjectIdentifier: Int] = [:], change = 0
 
-        func forget() { kept = [:]; making = [:]; change += 1 }
-        func forget(_ rows: [NSView]) { for row in rows { kept[ObjectIdentifier(row)] = nil; making[ObjectIdentifier(row)] = nil } }
+        func forget() { kept = [:]; old = []; making = [:] }
+        func again() { old = Set(kept.keys); making = [:] }
+        func again(_ rows: [NSView]) { for id in rows.map(ObjectIdentifier.init) { if kept[id] != nil { old.insert(id) }; making[id] = nil } }
 
         /// The messages here, from the top, each with the room under it.
         private func rows(_ rect: NSRect, in messages: NSStackView) -> [(row: NSView, id: ObjectIdentifier, part: NSRect)] {
@@ -976,26 +980,28 @@ final class ChatEdges: NSView {
             return found
         }
 
-        func under(_ rect: NSRect, in messages: NSStackView) -> [(NSRect, [CGImage])] {
+        func under(_ rect: NSRect, in messages: NSStackView) -> [(NSRect, [IOSurface])] {
             rows(rect, in: messages).compactMap { row, id, part in
                 if let (at, blurs) = kept[id], at == part { return (part, blurs) }
                 guard let picture = picture(part, of: messages, row), let blurs = Self.blurred(picture, part.size) else { return nil }
                 kept[id] = (part, blurs)
+                old.remove(id)
                 making[id] = nil
                 return (part, blurs)
             }
         }
 
         /// The next messages above and under what's shown, the nearest first. A few at a time: their pictures are taken here.
-        func makeAhead(in view: NSView) {
-            guard view.window != nil, !view.isHiddenOrHasHiddenAncestor, making.count < 6, let edges = view as? ChatEdges, let messages = edges.scroll.documentView as? NSStackView else { return }
+        func makeAhead(in edges: ChatEdges) {
+            guard edges.window != nil, !edges.isHiddenOrHasHiddenAncestor, making.count < 6, let messages = edges.scroll.documentView as? NSStackView else { return }
             let shown = edges.scroll.contentView.bounds
             if kept.count > 24 {
                 let near = Set(rows(shown.insetBy(dx: 0, dy: -2 * Self.ahead), in: messages).map(\.id))
                 kept = kept.filter { near.contains($0.key) }
+                old.formIntersection(near)
             }
             func far(_ part: NSRect) -> Double { max(part.minY - shown.maxY, shown.minY - part.maxY) }
-            let next = rows(shown.insetBy(dx: 0, dy: -Self.ahead), in: messages).filter { kept[$0.id]?.at != $0.part && making[$0.id] == nil }
+            let next = rows(shown.insetBy(dx: 0, dy: -Self.ahead), in: messages).filter { (kept[$0.id]?.at != $0.part || old.contains($0.id)) && making[$0.id] == nil }
                 .sorted { far($0.part) < far($1.part) }.prefix(2)
             for (row, id, part) in next {
                 guard let picture = picture(part, of: messages, row) else { continue }
@@ -1004,12 +1010,13 @@ final class ChatEdges: NSView {
                 making[id] = mine
                 Self.queue.async {
                     let blurs = Self.blurred(picture, part.size)
-                    DispatchQueue.main.async { [weak self, weak view] in
+                    DispatchQueue.main.async { [weak self, weak edges] in
                         guard let self, making[id] == mine else { return }
                         making[id] = nil
                         guard let blurs else { return }
                         kept[id] = (part, blurs)
-                        if let view { makeAhead(in: view) }
+                        if old.remove(id) != nil { edges?.place() }
+                        if let edges { makeAhead(in: edges) }
                     }
                 }
             }
@@ -1024,59 +1031,67 @@ final class ChatEdges: NSView {
         }
 
         /// A picture of this size in points, in each of the blurs, with `pad` around it.
-        nonisolated private static func blurred(_ picture: CGImage, _ size: CGSize) -> [CGImage]? {
+        nonisolated private static func blurred(_ picture: CGImage, _ size: CGSize) -> [IOSurface]? {
             let fine = CGFloat(picture.width) / size.width
-            guard let sharp = Pixels(picture, size, scale: fine), let small = fine == 1 ? sharp : Pixels(picture, size, scale: 1) else { return nil }
+            guard let sharp = Pixels.of(picture, size, scale: fine), let small = fine == 1 ? sharp : Pixels.of(picture, size, scale: 1) else { return nil }
             // (The strong ones a point a pixel: as good, and quicker.)
             var blurs = ChatEdges.radii.map { $0 < 3 ? sharp.blurred($0 * fine * 0.6) : small.blurred($0 * 0.6) }
             blurs.append((blurs.last ?? nil)?.saturated(ChatEdges.behind.saturation))
-            let images = blurs.compactMap { $0?.image }
+            let images = blurs.compactMap { $0?.surface }
             return images.count == ChatEdges.radii.count + 1 ? images : nil
         }
     }
 
-    /// A picture's pixels, with nothing around it.
+    /// A picture's pixels, with nothing around it. They're in memory the graphics card reads too: shown
+    /// from a plain picture, they were copied and their colours converted on the main thread, as it scrolled.
     private nonisolated final class Pixels {
+        let surface: IOSurface
         private let context: CGContext
-        private init(_ context: CGContext) { self.context = context }
 
-        private static func empty(_ width: Int, _ height: Int, _ space: CGColorSpace) -> CGContext? {
-            CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        /// Empty, to be written once: `done()` when it is.
+        private init?(_ width: Int, _ height: Int, _ space: CGColorSpace) {
+            guard let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA]) else { return nil }
+            if let space = space.copyPropertyList() { IOSurfaceSetValue(surface, kIOSurfaceColorSpace, space) }
+            surface.lock(seed: nil)
+            guard let context = CGContext(data: surface.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: surface.bytesPerRow, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { surface.unlock(seed: nil); return nil }
+            context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+            self.surface = surface; self.context = context
         }
 
-        init?(_ picture: CGImage, _ size: CGSize, scale: CGFloat) {
+        private func done() -> Pixels { context.flush(); surface.unlock(seed: nil); return self }
+
+        static func of(_ picture: CGImage, _ size: CGSize, scale: CGFloat) -> Pixels? {
             let pad = ChatEdges.pad * scale, width = size.width * scale, height = size.height * scale
-            guard let space = picture.colorSpace, let context = Self.empty(Int((width + 2 * pad).rounded(.up)), Int((height + 2 * pad).rounded(.up)), space) else { return nil }
-            context.interpolationQuality = .high
-            context.draw(picture, in: CGRect(x: pad, y: CGFloat(context.height) - pad - height, width: width, height: height))
-            self.context = context
+            guard let space = picture.colorSpace, let to = Pixels(Int((width + 2 * pad).rounded(.up)), Int((height + 2 * pad).rounded(.up)), space) else { return nil }
+            to.context.interpolationQuality = .high
+            to.context.draw(picture, in: CGRect(x: pad, y: CGFloat(to.context.height) - pad - height, width: width, height: height))
+            return to.done()
         }
 
         private var buffer: vImage_Buffer { vImage_Buffer(data: context.data, height: vImagePixelCount(context.height), width: vImagePixelCount(context.width), rowBytes: context.bytesPerRow) }
-        var image: CGImage? { context.makeImage() }
 
         func blurred(_ sigma: CGFloat) -> Pixels? {
-            guard let space = context.colorSpace, let to = Self.empty(context.width, context.height, space) else { return nil }
+            guard let space = context.colorSpace, let to = Pixels(context.width, context.height, space) else { return nil }
             let reach = max(1, Int((sigma * 3).rounded(.up))), plain = (-reach...reach).map { Float(exp(-Double($0 * $0) / (2 * sigma * sigma))) }
             let all = plain.reduce(0, +), kernel = plain.map { $0 / all }
-            var from = buffer, out = Pixels(to).buffer
+            var from = buffer, out = to.buffer
             let none: [UInt8] = [0, 0, 0, 0]
             // (Each colour by itself, and rounded: nothing gets darker.)
             guard vImageSepConvolve_ARGB8888(&from, &out, nil, 0, 0, kernel, UInt32(kernel.count), kernel, UInt32(kernel.count), 0, none, vImage_Flags(kvImageBackgroundColorFill)) == kvImageNoError else { return nil }
-            return Pixels(to)
+            return to.done()
         }
 
         /// Its colours this much stronger.
         func saturated(_ by: Double) -> Pixels? {
-            guard let space = context.colorSpace, let to = Self.empty(context.width, context.height, space) else { return nil }
+            guard let space = context.colorSpace, let to = Pixels(context.width, context.height, space) else { return nil }
             // (Blue, green, red, opacity: as they are in the picture.)
             let light = [0.0722, 0.7152, 0.2126]
             var matrix = [Int16](repeating: 0, count: 16)
             for i in 0..<3 { for o in 0..<3 { matrix[i * 4 + o] = Int16((4096 * ((1 - by) * light[i] + (i == o ? by : 0))).rounded()) } }
             matrix[15] = 4096
-            var from = buffer, out = Pixels(to).buffer
+            var from = buffer, out = to.buffer
             guard vImageMatrixMultiply_ARGB8888(&from, &out, matrix, 4096, nil, [2048, 2048, 2048, 2048], vImage_Flags(kvImageNoFlags)) == kvImageNoError else { return nil }
-            return Pixels(to)
+            return to.done()
         }
     }
 
@@ -1115,7 +1130,7 @@ final class ChatEdges: NSView {
             for l in [all, veil] { l.frame = bounds }
             all.backgroundColor = ground.cgColor
             veil.backgroundColor = ground.withAlphaComponent(ColorSet.Colors.surfaceVeil).cgColor
-            var under: [(NSRect, [CGImage])] = []
+            var under: [(NSRect, [IOSurface])] = []
             for (rect, _) in shapes {
                 for part in pictures.under(messages.convert(rect.insetBy(dx: -Pictures.pad, dy: -Pictures.pad), from: self), in: messages) where !under.contains(where: { $0.0 == part.0 }) { under.append(part) }
             }
@@ -1138,7 +1153,7 @@ final class ChatEdges: NSView {
     var behind: [(NSRect, CGFloat)] { get { back.shapes } set { back.shapes = newValue } }
     private let over: Edge, under: Edge
     private lazy var height = under.heightAnchor.constraint(equalToConstant: 0)
-    var ground: NSColor = .clear { didSet { if ground != oldValue { over.ground = ground; under.ground = ground; back.ground = ground } } }
+    var ground: NSColor = .clear { didSet { if ground != oldValue { pictures.forget(); over.ground = ground; under.ground = ground; back.ground = ground } } }
     /// How much the box takes, with its room.
     var bottom: CGFloat { get { height.constant - Self.past.bottom } set { height.constant = newValue + Self.past.bottom } }
 
@@ -1163,11 +1178,12 @@ final class ChatEdges: NSView {
     }
 
     /// The messages changed, or how they look.
-    func redraw() { pictures.forget(); moved() }
+    func redraw() { pictures.again(); moved() }
     /// Only these messages changed.
-    func redraw(_ rows: [NSView]) { pictures.forget(rows); moved() }
+    func redraw(_ rows: [NSView]) { pictures.again(rows); moved() }
+    private func place() { over.place(); under.place(); back.place() }
     @objc private func moved() {
-        over.place(); under.place(); back.place()
+        place()
         pictures.makeAhead(in: self)
     }
     override func layout() { super.layout(); moved() }
