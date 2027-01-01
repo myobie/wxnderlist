@@ -167,6 +167,13 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// This Mac shows the system's notifications (PushSetting): what one says isn't said beside a list's people too.
+    @MainActor private(set) static var shows = false
+    /// Asked again when that may have changed (.pushDidChange), and as the app comes to the front.
+    @MainActor static func follow(_ transport: SocketTransport) async {
+        shows = PushSetting.shows(permission: await permission(), serverOn: await transport.pushOn, wanted: PushSetting.wanted, registered: await transport.pushRegistered)
+    }
+
     /// This list's chat is what you're looking at: open in the window in front, with nothing over it,
     /// or in a window of its own that shows.
     @MainActor static func showsChat(_ listID: String) -> Bool {

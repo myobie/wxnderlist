@@ -259,6 +259,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.importShared()
             }
+            for name in [Notification.Name.pushDidChange, NSApplication.didBecomeActiveNotification] {
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in Task { await Notifications.follow(model.transport) } }
+            }
             // Safari's button (and the share sheet) say when they've added something.
             SharedInbox.observeAdded { [weak self] in MainActor.assumeIsolated { self?.importShared() } }
             Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in

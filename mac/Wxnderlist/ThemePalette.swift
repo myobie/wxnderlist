@@ -19,6 +19,11 @@ struct Palette {
         colors = appearance.colors(systemDark: systemDark)
     }
 
+    private init(_ appearance: WxCore.Appearance, colors: ColorSet.Colors) { (self.appearance, self.colors) = (appearance, colors) }
+
+    /// For a card floating over the rows (the chat): in dark a step lighter.
+    var floating: Palette { dark ? Palette(appearance, colors: appearance.set(systemDark: true).floating.colors) : self }
+
     /// Whether the Mac is in Dark Mode now. Only asked for System, when the app's
     /// own appearance is left unset and so follows the Mac (`appAppearance`).
     static var systemDark: Bool { NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }

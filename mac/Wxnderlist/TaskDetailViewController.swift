@@ -326,14 +326,11 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         card.addSubview(star)
         mentionList.onPick = { [weak self] name in self?.pickMention(name) }
         card.addSubview(mentionList)
-        // Over all of it while the list's chat is open instead.
+        // Over all of it in a chat's own window.
         chat.translatesAutoresizingMaskIntoConstraints = false
         chat.isHidden = true
-        chat.onClose = { [weak self] in
-            // (A window of its own stays: Esc only leaves the box.)
-            if self?.fillsWindow == false { self?.model.chatOpen = false }
-            self?.leaveToList()
-        }
+        // (The window stays: Esc only leaves the box.)
+        chat.onClose = { [weak self] in self?.leaveToList() }
         card.addSubview(chat)
         NSLayoutConstraint.activate([
             chat.topAnchor.constraint(equalTo: card.topAnchor), chat.bottomAnchor.constraint(equalTo: card.bottomAnchor),
@@ -417,13 +414,12 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         pageLeft.isActive = true
     }
 
-    /// The list's chat (ListChatView.swift).
+    /// A list's chat in a window of its own (ListChatView.swift). In the lists' window it floats over its list (FloatingChatView).
     lazy var chat = ListChatView(model: model)
     var showsChat: Bool { !chat.isHidden }
 
-    /// The chat while it's open. Closed with nothing opened instead, it stays as the pane slides away.
     func drawChat() {
-        if let id = model.openChat, let pane = (try? model.store.chatPane(list: id)) ?? nil {
+        if fillsWindow, let id = model.openChat, let pane = (try? model.store.chatPane(list: id)) ?? nil {
             placeChat(true)
             drawTheme(model.palette)
             chat.layer?.cornerRadius = card.radius
