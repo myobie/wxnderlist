@@ -353,7 +353,7 @@ struct ListChatView: View {
         } label: {
             WxImage("arrow.down").foregroundStyle(latest.missed ? swatch.onSolid : swatch.fgPrimary)
                 .frame(width: 32, height: 32)
-                .background(Circle().fill(latest.missed ? swatch.solidBase : swatch.bgRaised).shadow(color: .black.opacity(0.18), radius: 5, y: 2))
+                .background(Circle().fill(latest.missed ? swatch.solidBase : swatch.fillBase))
                 .touchArea(width: 32, height: 32)
         }
         .buttonStyle(PressScale())

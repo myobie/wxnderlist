@@ -103,7 +103,7 @@ struct ChatShape<Chat: View>: View {
                 .offset(x: box.width - chatSize.width, y: parts.chatY)
                 .opacity(parts.chat * (1 - FloatingChat.step(0, 0.5, compact)))
             if let glance, parts.words > 0 { words(glance, swatch: card).opacity(parts.words) }
-            people(ground: ground)
+            people
             end(rows).opacity(parts.icon)
         }
         .frame(width: box.width, height: box.height, alignment: .topLeading)
@@ -124,15 +124,24 @@ struct ChatShape<Chat: View>: View {
 
     // MARK: The faces
 
-    private func people(ground: Color) -> some View {
+    private struct Shown: Identifiable {
+        var id: String, idle: Bool?, at: FloatingChat.Face, agent: Bool
+        /// The gap around it, and its ring's place in it.
+        var gap: Double { 1.4 * at.size / 28 }
+    }
+
+    private var people: some View {
         let shown = faces.shown, writer = glance?.userID
-        let known = shown.contains { $0.userID == writer }
+        func agent(_ id: String) -> Bool { (try? session.store.fetch(UserRecord.self, id: id))??.isAgent == true }
+        var all = shown.enumerated().map { i, p in
+            Shown(id: p.userID, idle: p.idle, at: FloatingChat.face(i, writes: p.userID == writer, open: open, preview: preview, s), agent: agent(p.userID))
+        }
+        if let writer, preview > 0, !shown.contains(where: { $0.userID == writer }) {
+            all.append(Shown(id: writer, idle: nil, at: FloatingChat.face(0, writes: true, extra: true, open: open, preview: preview, s), agent: agent(writer)))
+        }
         return ZStack(alignment: .topLeading) {
-            ForEach(Array(shown.enumerated()), id: \.element.userID) { i, p in
-                face(p.userID, idle: p.idle, at: FloatingChat.face(i, writes: p.userID == writer, open: open, preview: preview, s), ground: ground)
-            }
-            if let writer, !known, preview > 0 {
-                face(writer, idle: nil, at: FloatingChat.face(0, writes: true, extra: true, open: open, preview: preview, s), ground: ground)
+            ForEach(Array(all.enumerated()), id: \.element.id) { i, one in
+                face(one, under: all[(i + 1)...].first { $0.at.opacity > 0 })
             }
             if faces.more > 0 {
                 let last = FloatingChat.face(shown.count - 1, writes: false, open: open, preview: preview, s)
@@ -144,28 +153,37 @@ struct ChatShape<Chat: View>: View {
         }
     }
 
-    /// On a rim of the shape's colour, so each is cut out of the one before it. Someone who's here has a ring in the rim:
-    /// green, or yellow while idle.
-    private func face(_ id: String, idle: Bool?, at: FloatingChat.Face, ground: Color) -> some View {
-        let scale = at.size / 28, gap = 1.4 * scale, live = id == glance?.userID ? glance?.liveUntil : nil
-        let agent = (try? session.store.fetch(UserRecord.self, id: id))??.isAgent == true
-        return AvatarView(userID: id, size: at.size, initialSize: at.size * 0.36, initialWeight: .semibold,
+    /// The one over it is cut out of it, with a gap: what's behind them shows there. Someone who's here has a ring around
+    /// them: green, or yellow while idle.
+    private func face(_ one: Shown, under over: Shown?) -> some View {
+        let at = one.at, gap = one.gap, live = one.id == glance?.userID ? glance?.liveUntil : nil
+        return AvatarView(userID: one.id, size: at.size, initialSize: at.size * 0.36, initialWeight: .semibold,
                           agentStatus: live == nil ? nil : .working, agentTask: listID, agentLiveUntil: live)
             .background {
-                if agent {
-                    HexagonRim(grow: gap).fill(ground)
-                } else if let idle {
-                    ZStack {
-                        Circle().fill(ground).padding(-3.2 * gap)
-                        Circle().strokeBorder(idle ? Color(red: 0.96, green: 0.77, blue: 0.09) : Color(red: 0.2, green: 0.78, blue: 0.35), lineWidth: 1.2 * gap).padding(-2.2 * gap)
-                    }
-                } else {
-                    Circle().fill(ground).padding(-gap)
+                if !one.agent, let idle = one.idle {
+                    Circle().strokeBorder(idle ? Color(red: 0.96, green: 0.77, blue: 0.09) : Color(red: 0.2, green: 0.78, blue: 0.35), lineWidth: 1.2 * gap).padding(-2.2 * gap)
                 }
+            }
+            .mask {
+                ZStack(alignment: .topLeading) {
+                    Rectangle().padding(-6)
+                    if let over {
+                        outline(over).offset(x: over.at.x - at.x, y: over.at.y - at.y).opacity(over.at.opacity).blendMode(.destinationOut)
+                    }
+                }
+                .compositingGroup()
             }
             .opacity(at.opacity)
             .offset(x: at.x, y: at.y)
             .accessibilityHidden(true)
+    }
+
+    /// All of a face with the gap around it.
+    private func outline(_ one: Shown) -> some View {
+        Group {
+            if one.agent { HexagonRim(grow: one.gap) } else { Circle().padding(one.idle == nil ? -one.gap : -3.2 * one.gap) }
+        }
+        .frame(width: one.at.size, height: one.at.size)
     }
 
     // MARK: Its end, and a new message
