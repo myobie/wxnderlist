@@ -1,8 +1,9 @@
 import SwiftUI
 import WxCore
 
-/// A list's chat: the list's name and people with a + (sharing), its messages in bubbles, what the agents
-/// are doing, and a box to write in. A screen of its own on an iPhone; on an iPad the card a to-do opens in.
+/// A list's chat: its messages in bubbles, what the agents are doing, and a box to write in. On an iPhone it's in
+/// the card that floats over its list (FloatingChatLayer, which has its header). Where it opens beside the list,
+/// on an iPad and an open folding iPhone, it has the list's name and people and a + (sharing) above it.
 /// What it shows is WxCore's `ChatPane`, read from the store each time, and what `ChatSession` keeps.
 struct ListChatView: View {
     @CurrentSession var session
@@ -13,6 +14,11 @@ struct ListChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     let listID: String
+    /// It floats over its list: what's told how tall it is.
+    var motion: ChatMotion?
+    private var floats: Bool { motion != nil }
+    /// Scrolled up from its end, and whether something came in since.
+    @State private var latest: (away: Bool, missed: Bool) = (false, false)
     /// The keyboard is in the box.
     @State private var writing = false
     /// Where the caret is in it, in characters.
@@ -30,8 +36,8 @@ struct ListChatView: View {
     private let sizes = ChatBubbles.phone
 
     /// From the screen's sides (a card's) to the faces and your bubbles: the bottom bar's edges.
-    private var side: CGFloat { inCard ? PadPanes.cardNavigation : D.navSide }
-    private var navControl: CGFloat { inCard ? PadPanes.cardControl : D.navControl }
+    private var side: CGFloat { floats ? FloatingChat.phone.inside : inCard ? PadPanes.cardNavigation : D.navSide }
+    private var navControl: CGFloat { floats ? 42 : inCard ? PadPanes.cardControl : D.navControl }
     /// Between two people's bubbles: who wrote one, and when, fits there at any text size.
     private var gap: CGFloat { max(sizes.gap, ChatWho.line + 8) }
 
@@ -40,29 +46,27 @@ struct ListChatView: View {
         #if DEBUG
         let _ = Draws.count("chat")
         #endif
-        let swatch = session.swatch
+        let swatch = floats ? session.swatch.floating : session.swatch
         Group {
             if let pane = (try? session.store.chatPane(list: listID)) ?? nil {
                 chat(pane, swatch: swatch)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(swatch.bgRaised.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
+        .modifier(ChatScreen(on: !floats, ground: swatch.bgRaised))
     }
 
     private func chat(_ pane: ChatPane, swatch: Swatch) -> some View {
         // (The header isn't an inset of the messages: as it settled its height, they stayed scrolled by the difference.)
         VStack(spacing: 0) {
-            header(pane, swatch: swatch)
+            if !floats { header(pane, swatch: swatch) }
             Group {
                 if pane.isEmpty { empty(pane, swatch: swatch) } else { messages(pane, swatch: swatch) }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { AnyView(bar(pane, swatch: swatch)) }
+            .modifier(ChatEdges(floats: floats, ground: swatch.bgRaised, bar: AnyView(bar(pane, swatch: swatch).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { motion?.measured(box: $0) })))
         }
         // A to-do opened from a message has its own keyboard.
-        .modifier(IgnoresKeyboardOver(on: !inCard))
+        .modifier(IgnoresKeyboardOver(on: !inCard && !floats))
         .modifier(OpensLinks())
         .modifier(AgentAskAlert(inRow: false) { name, typing in
             // (Added from an empty chat's button: nothing was being written.)
@@ -70,6 +74,7 @@ struct ListChatView: View {
             change { $0.write(name, at: typing) }
         })
         .onChange(of: writing) { _, now in
+            motion?.writes(now)
             guard inCard else { return }
             if now { KeyboardDone.addToField() }
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { cardWriting?.wrappedValue = now }
@@ -223,16 +228,21 @@ struct ListChatView: View {
             .scrollPosition($position)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.top, for: .alignment)
+            // The card grows and shrinks a little every frame: the system keeps the end in place.
+            .defaultScrollAnchor(floats && !latest.away ? .bottom : nil, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
             // It follows its end (a new message, the keyboard, more lines in the box) until you scroll up.
             .onScrollGeometryChange(for: ChatScroll.self) {
-                ChatScroll(end: $0.contentSize.height, bottom: $0.contentOffset.y + $0.containerSize.height, height: $0.containerSize.height)
+                ChatScroll(end: $0.contentSize.height, bottom: $0.contentOffset.y + $0.contentInsets.top + $0.containerSize.height, height: $0.containerSize.height)
             } action: { old, new in
                 #if DEBUG
                 DetailMeasure.frames["chat-scroll"] = CGRect(x: 0, y: new.bottom - new.height, width: new.end, height: new.height)
                 #endif
                 scrolled.at = new
                 guard new.height > 0, new.end > 0 else { return }
+                motion?.measured(messages: new.end)
+                let away = floats && scrolled.opened && !scrolled.follows && !new.isAtEnd
+                if away != latest.away { latest = (away, away && latest.missed) }
                 // It opens at the first message you haven't seen (once it's laid out: before, it would go to its end after all).
                 if !scrolled.opened {
                     scrolled.opened = true
@@ -246,6 +256,7 @@ struct ListChatView: View {
                 } else if !scrolled.touched, new.leftItsEnd(since: old) {
                     scrolled.follows = true
                 }
+                if floats, old.height != new.height, new.bottom <= new.end + 0.5 { return }
                 guard !scrolled.touched, let move = new.move(follows: scrolled.follows) else { return }
                 DispatchQueue.main.async { position.scrollTo(edge: move == .end ? .bottom : .top) }
             }
@@ -256,7 +267,9 @@ struct ListChatView: View {
                 if phase == .idle, byHand(old) || UIAccessibility.isVoiceOverRunning, let at = scrolled.at { scrolled.follows = at.isAtEnd }
             }
             .onAppear { if scrolled.unread == nil { scrolled.unread = pane.firstUnread } }
+            .overlay(alignment: .bottom) { if floats { toLatest(swatch) } }
             .onChange(of: pane.messages.last?.id) {
+                if latest.away { latest.missed = true }
                 guard pane.messages.last?.isMine == true else { return }
                 scrolled.follows = true
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
@@ -317,26 +330,44 @@ struct ListChatView: View {
 
     private func empty(_ pane: ChatPane, swatch: Swatch) -> some View {
         ScrollView {
-            ChatEmpty(pane: pane, swatch: swatch) { words in
-                change { text in
-                    text = LinkedText(markdown: words)
-                    return text.text.count
-                }
-            }
-            .padding(.leading, inCard ? PhoneDetail.cardPadding + PhoneDetail.bodyInset : ListEdges.title)
+            ChatEmpty(pane: pane, swatch: swatch)
+            .padding(.top, floats ? 8 : 0)
+            .padding(.leading, floats ? 20 : inCard ? PhoneDetail.cardPadding + PhoneDetail.bodyInset : ListEdges.title)
             .padding(.trailing, side)
             .padding(.bottom, 18)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { motion?.measured(messages: $0) }
         }
         .defaultScrollAnchor(.bottom)
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        // Beside the questions: those still go in the box.
         .onTapGesture { if writing, !inCard { writing = false } }
     }
 
     // MARK: Writing
 
-    /// Changes what's being written (a name, a to-do, a picked question) and writes on after it.
+    /// Back to the newest message, filled when one came in meanwhile.
+    private func toLatest(_ swatch: Swatch) -> some View {
+        Button {
+            scrolled.follows = true
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+        } label: {
+            WxImage("arrow.down").foregroundStyle(latest.missed ? swatch.onSolid : swatch.ink(\.fgPrimary, on: \.fillBase))
+                .frame(width: 32, height: 32)
+                .modifier(ChatSurface(fill: latest.missed ? \.solidBase : \.fillBase, alpha: latest.missed ? 1 : 0.94, shape: Circle(), swatch: swatch))
+                .touchArea(width: 32, height: 32)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel("Newest message")
+        .accessibilityIdentifier("chat-latest")
+        .padding(.bottom, 6)
+        .scaleEffect(latest.away || reduceMotion ? 1 : 0.7)
+        .opacity(latest.away ? 1 : 0)
+        .allowsHitTesting(latest.away)
+        .accessibilityHidden(!latest.away)
+        .animation(.easeOut(duration: 0.18), value: latest.away)
+    }
+
+    /// Changes what's being written (a name, a to-do) and writes on after it.
     private func change(_ edit: (inout LinkedText) -> Int) {
         var text = session.chat.draft(listID)
         caret = edit(&text)
@@ -359,7 +390,7 @@ struct ListChatView: View {
             // One glass group (the native way to draw glass side by side).
             GlassEffectContainer(spacing: D.navGap) {
                 HStack(alignment: .bottom, spacing: D.navGap) {
-                    if !writing, closeDetail?.goesBack != false {
+                    if !writing, !floats, closeDetail?.goesBack != false {
                         Button { if let closeDetail { closeDetail.run() } else { dismiss() } } label: { DetailControl(symbol: "chevron.backward", swatch: swatch) }
                             .buttonStyle(PressScale())
                             .accessibilityLabel("Back to \(session.list(listID)?.displayName ?? pane.title)")
@@ -373,10 +404,10 @@ struct ListChatView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: writing)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: offers?.ids)
-        .padding(.horizontal, inCard ? PadPanes.cardNavigation : D.navSide(writing: writing))
-        .padding(.bottom, inCard ? PadPanes.cardNavigation : writing ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
+        .padding(.horizontal, floats ? side : inCard ? PadPanes.cardNavigation : D.navSide(writing: writing))
+        .padding(.bottom, floats ? side : inCard ? PadPanes.cardNavigation : writing ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
         // Flat controls don't blur what's under them, so the messages end above them.
-        .padding(.top, inCard ? PadPanes.cardNavigation : 0)
+        .padding(.top, floats ? 6 : inCard ? PadPanes.cardNavigation : 0)
         .background { if inCard { swatch.bgRaised } }
     }
 
@@ -405,10 +436,10 @@ struct ListChatView: View {
             if editing { editingLine(swatch) }
             words(pane, empty: empty, editing: editing, swatch: swatch)
         }
-        .padding(.leading, D.navFieldLeading)
-        .padding(.trailing, inCard ? (navControl - D.navSend) / 2 : D.navFieldTrailing)
+        .padding(.leading, floats ? 16 : D.navFieldLeading)
+        .padding(.trailing, floats || inCard ? (navControl - D.navSend) / 2 : D.navFieldTrailing)
         .frame(minHeight: navControl)
-        .navGlass(RoundedRectangle(cornerRadius: navControl / 2, style: .continuous), swatch: swatch)
+        .modifier(ChatBoxGround(floats: floats, shape: RoundedRectangle(cornerRadius: navControl / 2, style: .continuous), swatch: swatch))
         .measured("chat-box", global: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-box")
@@ -421,8 +452,8 @@ struct ListChatView: View {
             WritingField(text: Binding(get: { pane.canWrite ? session.chat.draft(listID) : LinkedText() }, set: { session.chat.setDraft($0, listID) }),
                          caret: $caret, focused: $writing,
                          placeholder: pane.canWrite ? String(localized: "Message \(title)…") : String(localized: "You can only view this list"), swatch: swatch,
-                         message: .init(names: pane.names, linkTitle: session.store.linkTitle), maxLines: 6, themed: false, enabled: pane.canWrite,
-                         about: session.chat.writing(listID).edit?.messageID, name: "chat-text", saysStop: !inCard)
+                         message: .init(names: pane.names, linkTitle: session.store.linkTitle), maxLines: 6, enabled: pane.canWrite,
+                         about: session.chat.writing(listID).edit?.messageID, hint: floats ? swatch.ink(\.detailActions, on: \.fillOver) : nil, name: "chat-text", saysStop: !inCard)
                 .padding(.top, editing ? 10 : (navControl - 22) / 2)
                 .padding(.bottom, (navControl - 22) / 2)
                 .frame(maxWidth: .infinity, minHeight: editing ? nil : navControl, alignment: .leading)
@@ -431,9 +462,108 @@ struct ListChatView: View {
                 .onTapGesture { if pane.canWrite { writing = true } }
             if writing || editing {
                 ChatSend(empty: empty, saves: editing, swatch: swatch) { session.sendDraft(listID) }
-                    .modifier(BesideFieldLine(side: D.navSend, control: navControl))
+                    .modifier(BesideFieldLine(side: D.navSend, control: navControl, design: swatch.appearance.font.design))
+                    // In the card the box has one ground: nothing to send, nothing there.
+                    .opacity(floats && empty ? 0 : 1)
             }
         }
+    }
+}
+
+/// What only a screen of its own has.
+private struct ChatScreen: ViewModifier {
+    let on: Bool
+    let ground: Color
+    func body(content: Content) -> some View {
+        if on {
+            content.background(ground.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden(true)
+        } else {
+            content
+        }
+    }
+}
+
+/// What's over the messages: the box. Floating, the card's header too, and they scroll under both with the system's own
+/// soft edge, which blurs them more the further under they are. The card's colour fades in over that, as on the Mac, so the header
+/// and the box are on a calm ground.
+private struct ChatEdges: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    let floats: Bool
+    let ground: Color
+    let bar: AnyView
+    /// How tall the box came out, with the room around it.
+    @State private var box: CGFloat = 60
+    /// How much is scrolled under the header and under the box, 0 to 1: at rest the first and the last message are clear.
+    @State private var under = Under()
+    private struct Under: Equatable { var top = 0.0, bottom = 0.0 }
+    /// How far the edges go past the header and the box: they're whole at the middle of ⋯ and of the box. Solid (Reduce
+    /// Transparency), they end where those do.
+    private var past: Double { solid ? 0 : ColorSet.Colors.veilSoft - 24 }
+
+    func body(content: Content) -> some View {
+        if floats {
+            content
+                // (Taller than the room it takes, by as much as is scrolled under it: the system's blur reaches as far as the
+                // colour does.)
+                .safeAreaBar(edge: .top, spacing: -past * under.top) { edge(.top, FloatingChat.phone.header, under.top) }
+                .safeAreaBar(edge: .bottom, spacing: -past * under.bottom) { edge(.bottom, box, under.bottom) }
+                .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+                .onScrollGeometryChange(for: Under.self) { at in
+                    // (The container is what's between the insets.)
+                    let top = at.contentOffset.y + at.contentInsets.top, bottom = at.contentSize.height - top - at.containerSize.height
+                    return Under(top: FloatingChat.step(0, 48, top), bottom: FloatingChat.step(0, 48, bottom))
+                } action: { under = $1 }
+                // (In the bar itself the box is in the scroll view: UIKit scrolled that to it as the keyboard came.)
+                .overlay(alignment: .bottom) { bar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { box = $0 } }
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) { bar }
+        }
+    }
+
+    private func edge(_ edge: UnitPoint, _ height: Double, _ under: Double) -> some View {
+        Color.clear.frame(height: height + past * under)
+            .overlay(alignment: edge == .top ? .top : .bottom) { veil(edge, height: height + past).opacity(under) }
+            .allowsHitTesting(false)
+    }
+
+    private func veil(_ edge: UnitPoint, height: Double) -> some View {
+        let steps = ColorSet.Colors.veil, soft = ColorSet.Colors.veilSoft / height
+        let stops = steps.indices.map { Gradient.Stop(color: ground.opacity(steps[$0]), location: $0 == steps.count - 1 ? 1 : min(1, soft * Double($0) / Double(steps.count - 2))) }
+        let inner: UnitPoint = edge == .top ? .bottom : .top
+        // (Larger letters are readable through the system's blur: where they're soft already, a second one comes over it.)
+        return Rectangle().fill(.ultraThinMaterial)
+            .mask(LinearGradient(stops: [.init(color: .clear, location: soft * 0.5), .init(color: .black, location: min(1, soft))], startPoint: inner, endPoint: edge))
+            .overlay(LinearGradient(stops: stops, startPoint: inner, endPoint: edge))
+            .frame(height: height)
+    }
+}
+
+/// Something over the floating chat's messages: they're blurred behind it, and come through its colour a little. Solid with
+/// Reduce Transparency.
+struct ChatSurface<S: Shape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    let fill: KeyPath<ColorSet.Colors, String>
+    var alpha = ColorSet.Colors.surfaceAlpha
+    let shape: S
+    let swatch: Swatch
+    func body(content: Content) -> some View {
+        content.background {
+            if solid || alpha == 1 {
+                shape.fill(Color(css: swatch.colors[keyPath: fill]))
+            } else {
+                shape.fill(.thinMaterial).overlay(shape.fill(Color(css: swatch.colors.surface(swatch.colors[keyPath: fill], alpha: alpha))))
+            }
+        }
+    }
+}
+
+/// The box see-through in the floating card, on glass elsewhere.
+private struct ChatBoxGround: ViewModifier {
+    let floats: Bool
+    let shape: RoundedRectangle
+    let swatch: Swatch
+    func body(content: Content) -> some View {
+        if floats { content.modifier(ChatSurface(fill: \.fillOver, shape: shape, swatch: swatch)) } else { content.navGlass(shape, swatch: swatch) }
     }
 }
 

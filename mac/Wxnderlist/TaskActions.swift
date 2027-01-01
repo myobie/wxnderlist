@@ -1280,9 +1280,11 @@ extension TaskTableView {
             if model?.selectedTaskIDs.count == 1 { NotificationCenter.default.post(name: .editTaskTitle, object: model) }
         case 49:  // space: Quick Look
             controller.quickLookSelected()
-        case 53:  // esc: deselect (or close the chat), then close the last of several lists
+        case 53:  // esc: close the chat, then deselect, then close the last of several lists
             let pages = model?.pages ?? []
-            if pages.allSatisfy({ $0.selectedTaskIDs.isEmpty && !$0.chatOpen }) { _ = model?.closeLastPage() } else { for page in pages { page.selectedTaskIDs = []; page.chatOpen = false } }
+            if pages.contains(where: \.chatOpen) { model?.closeChats() }
+            else if pages.allSatisfy(\.selectedTaskIDs.isEmpty) { _ = model?.closeLastPage() }
+            else { for page in pages { page.selectedTaskIDs = [] } }
         case _ where event.charactersIgnoringModifiers == "s" && event.modifierFlags.intersection([.command, .option, .control]).isEmpty:
             controller.toggleStarredSelected()
         case _ where event.characters == "?":

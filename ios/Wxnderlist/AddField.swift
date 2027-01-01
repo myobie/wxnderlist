@@ -186,6 +186,8 @@ struct WritingField: UIViewRepresentable {
     var enabled = true
     /// What it's written for (the message being changed): with another, the caret goes to the end of its words.
     var about: String?
+    /// The placeholder's colour, if it isn't the usual one.
+    var hint: Color?
     var name = "addField"
     /// No button beside it puts the keyboard away (a tap above it does): VoiceOver has an action for it.
     var saysStop = false
@@ -227,7 +229,7 @@ struct WritingField: UIViewRepresentable {
         if view.font != font { view.font = font; view.placeholderLabel.font = font }
         view.tintColor = UIColor(swatch.link)
         view.placeholderLabel.text = placeholder
-        view.placeholderLabel.textColor = UIColor(enabled ? swatch.fgSecondary : swatch.fgTertiary)
+        view.placeholderLabel.textColor = UIColor(enabled ? hint ?? swatch.fgSecondary : swatch.fgTertiary)
         view.accessibilityIdentifier = name
         let returnKey: UIReturnKeyType = onReturn == nil ? .default : .done
         if view.returnKeyType != returnKey {
@@ -446,10 +448,12 @@ struct BesideFieldLine: ViewModifier {
     @Environment(\.dynamicTypeSize) private var textSize
     let side: CGFloat
     let control: CGFloat
+    /// The field's font.
+    var design = Font.Design.default
 
     func body(content: Content) -> some View {
         let _ = textSize
-        content.padding(.bottom, Self.below(side: side, control: control, line: ceil(WritingField.font(.default).lineHeight)))
+        content.padding(.bottom, Self.below(side: side, control: control, line: ceil(WritingField.font(design).lineHeight)))
     }
 
     /// The field is `control` tall with one line, and taller once the line is over the 22 it has room for.

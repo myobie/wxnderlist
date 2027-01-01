@@ -76,7 +76,7 @@ final class ListPagesViewController: NSViewController {
     /// The list whose to-do's details are open.
     private var openPage: AppModel? { several ? model.pages.first(where: \.showsDetail) : endsInPane ? model : nil }
 
-    /// The page whose to-do's details (or chat) are open, when they're a page here.
+    /// The page whose to-do's details are open, when they're a page here.
     private var detailAfter: Int? { several ? model.pages.firstIndex(where: \.showsDetail) : nil }
 
     override func loadView() {
@@ -830,8 +830,10 @@ final class ListPagesViewController: NSViewController {
                 (NSApp.delegate as? AppDelegate)?.openDetailWindow(taskID: id)
                 return
             }
+            // An open chat closes, and that's all.
+            if FloatingChatView.closes(controller.model, event) { return }
             // The ground between the cards: nothing stays selected.
-            for page in controller.model.pages { page.selectedTaskIDs = []; page.chatOpen = false }
+            for page in controller.model.pages { page.selectedTaskIDs = [] }
         }
     }
 }

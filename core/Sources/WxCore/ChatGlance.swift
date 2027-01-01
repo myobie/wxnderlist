@@ -1,8 +1,8 @@
 import Foundation
 
-/// What shows of a list's chat beside its people while it's closed (the Mac's pill): the newest message you
-/// haven't read, else what an agent is doing with what you asked it, else, for a moment, what you just sent.
-/// Its words show briefly; then only the face. nil: nothing to show.
+/// What shows of a list's chat while it's closed: the newest message you haven't read, else what an agent is doing
+/// with what you asked it, else, for a moment, what you just sent. Its words show briefly, then only who and how many.
+/// On the Mac and the iPhone it's in the list's chat button (`FloatingChat`). nil: nothing to show.
 public struct ChatGlance: Equatable, Sendable {
     /// Whose face.
     public let userID: String
@@ -37,10 +37,12 @@ public struct ChatGlance: Equatable, Sendable {
     }
 
     /// `latest`: the newest unread message; `arrived`: when it came in while you were here (`ChatArrivals`).
-    /// `pointing`: the pointer is on it.
-    public static func of(latest: Line?, unread: Int, arrived: Date?, asked: Asked?, sent: Line?, now: Date, pointing: Bool) -> ChatGlance? {
+    /// `pointing`: the pointer is on it. `folded`: when what showed then was put away. `openFor`: how long words show.
+    public static func of(latest: Line?, unread: Int, arrived: Date?, asked: Asked?, sent: Line?, now: Date, pointing: Bool,
+                          folded: Date? = nil, openFor: TimeInterval = ChatPreview.openFor) -> ChatGlance? {
+        let arrived = arrived.flatMap { at in folded.map { at > $0 } ?? true ? at : nil }
         if let latest, unread > 0 {
-            let small = arrived.map { $0.addingTimeInterval(ChatPreview.openFor) }.flatMap { $0 > now ? $0 : nil }
+            let small = arrived.map { $0.addingTimeInterval(openFor) }.flatMap { $0 > now ? $0 : nil }
             return ChatGlance(userID: latest.userID, words: small != nil || pointing ? latest.words : nil, isStatus: false, unread: unread, liveUntil: nil, changesAt: small)
         }
         if let asked {
@@ -52,13 +54,13 @@ public struct ChatGlance: Equatable, Sendable {
             case .notPickedUp, .notTaken: (gone, live) = (.distantPast, nil)
             }
             if gone > now {
-                let small = asked.since.addingTimeInterval(ChatPreview.openFor)
+                let small = folded.map { asked.since <= $0 } == true ? .distantPast : asked.since.addingTimeInterval(openFor)
                 return ChatGlance(userID: asked.agentID, words: small > now || pointing ? asked.words : nil, isStatus: true, unread: 0, liveUntil: live,
                                   changesAt: small > now ? min(small, gone) : gone)
             }
         }
-        if let sent, case let gone = sent.at.addingTimeInterval(sentFor), gone > now {
-            return ChatGlance(userID: sent.userID, words: sent.words, isStatus: false, unread: 0, liveUntil: nil, changesAt: gone)
+        if let sent, folded.map({ sent.at > $0 }) ?? true, case let gone = sent.at.addingTimeInterval(sentFor), gone > now || pointing {
+            return ChatGlance(userID: sent.userID, words: sent.words, isStatus: false, unread: 0, liveUntil: nil, changesAt: gone > now ? gone : nil)
         }
         return nil
     }
@@ -96,7 +98,10 @@ extension Store {
     }
 
     /// What shows beside the list's people now; `arrivals` is told what's unread. `sent`: what you just sent from the list.
-    public func chatGlance(list listID: String, arrivals: inout ChatArrivals, sent: ChatGlance.Line? = nil, now: Date = Date(), pointing: Bool = false) throws -> ChatGlance? {
+    /// `notified`: this device shows the system's notifications (`PushSetting.shows`). One is shown for a message that's
+    /// for you, so its words don't show here too: only the count goes up.
+    public func chatGlance(list listID: String, arrivals: inout ChatArrivals, sent: ChatGlance.Line? = nil, now: Date = Date(), pointing: Bool = false,
+                           notified: Bool = false) throws -> ChatGlance? {
         guard try hasChat(list: listID), let me = try currentUserID() else { return nil }
         let unread = try unreadMessages(inList: listID), last = unread.last
         arrivals.look(at: listID, unread: unread, now: now)
@@ -121,6 +126,7 @@ extension Store {
             }
         }
         return ChatGlance.of(latest: last.map { ChatGlance.Line(userID: $0.authorID, words: chatLine($0.text), at: $0.writtenAt) }, unread: unread.count,
-                             arrived: arrivals.arrived(last), asked: asked, sent: sent, now: now, pointing: pointing)
+                             arrived: try notified && isNotified(last) ? nil : arrivals.arrived(last), asked: asked, sent: sent, now: now, pointing: pointing,
+                             folded: arrivals.folded(listID), openFor: FloatingChat.previewFor)
     }
 }

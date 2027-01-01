@@ -715,7 +715,7 @@ def state_chat_message_edited():
 
 
 def state_chat_glance_from_another_device():
-    # The chat closed: a new message's words show over the add field, then only its face and count, as at a launch.
+    # The chat closed: a new message shows under the title, then only its count in the button, as at a launch.
     friend, setup = chat_friend("glance")
     live, _, _ = oracle("glance", "list:Trip", "route:list:Trip; wait:1500; remote; wait:800",
                         setup=setup, remote=lambda cli: (friend("chat", "send", "Trip", "Do we need blankets?"), time.sleep(9)))

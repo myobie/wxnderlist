@@ -126,6 +126,11 @@ public enum PushSetting {
         }
     }
 
+    /// Whether this device shows a banner for each push while the app is in front.
+    public static func shows(permission: Permission, serverOn: Bool?, wanted: Bool, registered: Bool) -> Bool {
+        state(permission: permission, serverOn: serverOn, wanted: wanted, registered: registered).status == .on
+    }
+
     /// This device's choice, on unless turned off here.
     public static var wanted: Bool {
         get { !UserDefaults.standard.bool(forKey: "pushOff") }

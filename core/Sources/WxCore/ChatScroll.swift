@@ -18,7 +18,8 @@ public struct ChatScroll: Equatable, Sendable {
     /// taller box, larger text). `.top`: it all fits, but isn't at its top.
     public func move(follows: Bool) -> Move? {
         if end <= height { return abs(bottom - height) > 0.5 ? .top : nil }
-        return follows && bottom < end - 0.5 ? .end : nil
+        // Past its end there's nothing: back to it, whatever it follows.
+        return bottom > end + 0.5 || (follows && bottom < end - 0.5) ? .end : nil
     }
 
     /// It was at its end, and there's less room now (the keyboard) or more to show (a new message): nothing was

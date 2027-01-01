@@ -8,6 +8,9 @@ import WxCore
     private(set) var writings: [String: ChatWriting] = [:]
     /// The message whose author and time show (tapped).
     var pointed: String?
+    /// The lists whose chat is pulled down to the bar at the bottom.
+    private(set) var tall: Set<String> = []
+    func setTall(_ on: Bool, _ listID: String) { if on { tall.insert(listID) } else if tall.contains(listID) { tall.remove(listID) } }
     /// What was just sent from a list's add field: it shows there for a moment (ChatGlance).
     var sent: ChatGlance.Line?
     #if DEBUG
@@ -44,7 +47,17 @@ import WxCore
 
     /// What shows of the list's chat while it's closed.
     func glance(_ listID: String, store: Store, now: Date) -> ChatGlance? {
-        (try? store.chatGlance(list: listID, arrivals: &arrivals, sent: sent, now: now)) ?? nil
+        (try? store.chatGlance(list: listID, arrivals: &arrivals, sent: sent, now: now, notified: notified)) ?? nil
+    }
+
+    /// What it says is put away: only the count stays, until something new comes.
+    func fold(_ listID: String) { arrivals.fold(listID, now: Date()) }
+
+    /// This iPhone shows the system's notifications (PushSetting): what one says isn't said in the list too.
+    private(set) var notified = false
+    func followNotifications(_ transport: SocketTransport) async {
+        let now = PushSetting.shows(permission: await Notifications.permission(), serverOn: await transport.pushOn, wanted: PushSetting.wanted, registered: await transport.pushRegistered)
+        if notified != now { notified = now }
     }
 }
 
@@ -60,6 +73,12 @@ extension Session {
     func openChat(_ listID: String) {
         guard hasChat(listID) else { return }
         path = [.list(listID), .chat(listID)]
+    }
+
+    /// The list alone again; a to-do over both stays.
+    func closeChat(_ listID: String) {
+        guard let at = path.firstIndex(of: .chat(listID)) else { return }
+        path.remove(at: at)
     }
 
     /// A list that has no chat any more (you left it, the server's is off) leaves the path.

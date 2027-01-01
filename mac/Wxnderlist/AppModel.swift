@@ -211,8 +211,8 @@ final class AppModel {
         /// The lists open beside it, and which of them all the to-dos are selected in (0: the first).
         var beside: [Selection] = []
         var page = 0
-        /// That page's chat is open instead.
-        var chat = false
+        /// The list whose chat is open over it, counted the same way.
+        var chat: Int?
     }
     private(set) var backStack: [Place] = []
     private(set) var forwardStack: [Place] = []
@@ -238,7 +238,10 @@ final class AppModel {
             let wanted = ([place.selection] + place.beside).dropFirst(place.page).first
             let page = pages.first { $0.selection == wanted } ?? self
             page.selectedTaskIDs = place.taskIDs.filter { task($0) != nil }
-            if place.chat { page.chatOpen = true }
+            if let chat = place.chat {
+                let wanted = ([place.selection] + place.beside).dropFirst(chat).first
+                (pages.first { $0.selection == wanted } ?? self).chatOpen = true
+            }
             navigating = false
             NotificationCenter.default.post(name: .selectionDidChange, object: self)
             return
@@ -247,8 +250,8 @@ final class AppModel {
 
     /// This window as it is, for the way back, its first list being `first`.
     private func here(at first: Selection) -> Place {
-        let page = pages.firstIndex { !$0.selectedTaskIDs.isEmpty || $0.chatOpen } ?? 0
-        return Place(selection: first, taskIDs: pages[page].selectedTaskIDs, beside: beside.compactMap(\.selection), page: page, chat: pages[page].chatOpen)
+        let page = pages.firstIndex { !$0.selectedTaskIDs.isEmpty } ?? 0
+        return Place(selection: first, taskIDs: pages[page].selectedTaskIDs, beside: beside.compactMap(\.selection), page: page, chat: pages.firstIndex(where: \.chatOpen))
     }
 
     private func remember(_ place: Place) {
@@ -494,6 +497,7 @@ final class AppModel {
         // The pill hides it.
         let shown = visibleTasks()
         if itemFilter != .all, !(shown.open + shown.completed).contains(where: { $0.id == item }) { itemFilter = .all }
+        closeChats()
         selectedTaskIDs = [item]
     }
 
@@ -503,7 +507,6 @@ final class AppModel {
             // To-dos are selected in one list at a time.
             if !selectedTaskIDs.isEmpty {
                 for page in pages where page !== self && !page.selectedTaskIDs.isEmpty { page.selectedTaskIDs = [] }
-                for page in pages { page.chatOpen = false }
                 activate()
             }
             NotificationCenter.default.post(name: .taskSelectionDidChange, object: self)
@@ -513,21 +516,41 @@ final class AppModel {
 
     // MARK: The list's chat
 
-    /// The open list's chat is open, where a to-do's details would be (session state): one at a time
-    /// in a window, and instead of a selected to-do.
+    /// The open list's chat is open, over the list (session state): one at a time in a window. What's selected stays.
     var chatOpen = false {
         didSet {
             guard chatOpen != oldValue else { return }
             if chatOpen {
-                for page in pages {
-                    if page !== self { page.chatOpen = false }
-                    page.selectedTaskIDs = []
-                }
+                for page in pages where page !== self { page.chatOpen = false }
                 activate()
             }
             NotificationCenter.default.post(name: .taskSelectionDidChange, object: self)
         }
     }
+
+    /// How tall you dragged the floating chat; nil: as tall as its messages. One height for every list and window, kept on
+    /// this Mac. (An app with a data folder of its own, as in the checks, forgets it.)
+    var chatHeight: Double? {
+        get {
+            if keeps, !Self.knowsChatHeight {
+                Self.knowsChatHeight = true
+                Self.keptChatHeight = UserDefaults.standard.object(forKey: Self.chatHeightKey) as? Double
+            }
+            return Self.keptChatHeight
+        }
+        set {
+            guard newValue != chatHeight else { return }
+            Self.keptChatHeight = newValue
+            if keeps { UserDefaults.standard.set(newValue, forKey: Self.chatHeightKey) }
+            NotificationCenter.default.post(name: Self.chatHeightDidChange, object: nil)
+        }
+    }
+    static let chatHeightDidChange = Notification.Name("WxChatHeightDidChange"), chatHeightKey = "chatHeight"
+    private static var keptChatHeight: Double?, knowsChatHeight = false
+    private let keeps = Account.customDirectory == nil
+
+    /// Whichever of the window's lists has its chat open: closed.
+    func closeChats() { for page in pages where page.chatOpen { page.chatOpen = false } }
 
     /// Opens a list with its chat, from a notification.
     func open(chat listID: String) {
@@ -544,8 +567,8 @@ final class AppModel {
     /// The open chat's list.
     var openChat: String? { chatOpen ? chatList : nil }
 
-    /// The details are open: one to-do's, or the list's chat.
-    var showsDetail: Bool { selectedTaskIDs.count == 1 || openChat != nil }
+    /// A to-do's details are open.
+    var showsDetail: Bool { selectedTaskIDs.count == 1 }
 
     /// What's in each list's message box, a new message or one being changed: kept while the app runs, for every window.
     private var chatWritings: [String: ChatWriting] = [:]
@@ -604,8 +627,8 @@ final class AppModel {
     func putBack(_ text: String, in listID: String) {
         changeChatWriting(listID) { $0.draft = LinkedText(markdown: ListChat.putBack(text, in: $0.draft.markdown)) }
         chatWritingChanged()
-        // Sent from the list: its words are in the chat's box now, so that opens (unless a to-do is open).
-        if chatList == listID, selectedTaskIDs.isEmpty { chatOpen = true }
+        // Sent from the list: its words are in the chat's box now, so that opens.
+        if chatList == listID { chatOpen = true }
     }
 
     /// A changed message the server refused: its words go back in the box too.
@@ -620,6 +643,7 @@ final class AppModel {
         let place = Selection.list(task.listID), window = windowModel
         guard selection != place else {
             if let first = window.selection { window.remember(window.here(at: first)) }
+            closeChats()
             selectedTaskIDs = [taskID]
             NotificationCenter.default.post(name: .selectionDidChange, object: window)
             return true

@@ -33,6 +33,9 @@ class ChatBubbleView: NSView {
         avatar = AvatarView(model: model, size: ChatBubbles.mac.faceSize)
         super.init(frame: .zero)
         addLayoutGuide(bubble)
+        // Unclipped, a view is drawn again for every strip a scroll shows, however far from it: with a long
+        // chat that's every face and every message, each frame.
+        avatar.clipsToBounds = true
         addSubview(avatar)
         bubbleWidth = bubble.widthAnchor.constraint(equalToConstant: 0)
         bubbleSide = isMine ? bubble.trailingAnchor.constraint(equalTo: trailingAnchor) : bubble.leadingAnchor.constraint(equalTo: leadingAnchor, constant: face.indent(ChatBubbles.mac))
@@ -96,12 +99,13 @@ class ChatBubbleView: NSView {
     }
 
     /// Who and when, in the gap below: it's outside the view, so nothing moves.
-    func showWho(_ words: String?, palette: Palette) {
-        guard let words else { who?.removeFromSuperview(); who = nil; return }
-        let label = who ?? NSTextField(labelWithString: "")
+    /// Whether it says something else now.
+    @discardableResult func showWho(_ words: String?, palette: Palette) -> Bool {
+        guard let words else { defer { who?.removeFromSuperview(); who = nil }; return who != nil }
+        let label = who ?? NSTextField(labelWithString: ""), before = who?.attributedStringValue
         label.attributedStringValue = NSAttributedString(string: words, attributes: DetailLayout.attributes(
             palette.font(DetailLayout.commentMetaSize), line: DetailLayout.commentMetaLine, color: palette.fgSecondary, wraps: false))
-        guard who == nil else { return }
+        guard who == nil else { return before != label.attributedStringValue }
         who = label
         label.setAccessibilityElement(false)
         label.lineBreakMode = .byTruncatingTail
@@ -113,9 +117,12 @@ class ChatBubbleView: NSView {
             isMine ? label.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -4) : label.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 4),
             isMine ? label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor) : label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
         ])
+        return true
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // (It can't clip: who wrote it goes under it, outside.)
+        guard dirtyRect.intersects(bounds) else { return }
         fill.setFill()
         Self.path(bubble.frame, corners: corners, nearLeft: !isMine).fill()
         guard !avatar.isHidden, face.ring > 0 else { return }
@@ -211,6 +218,7 @@ final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
         text.isSelectable = true
         text.allowsEditingTextAttributes = true
         text.translatesAutoresizingMaskIntoConstraints = false
+        text.clipsToBounds = true
         addSubview(text, positioned: .below, relativeTo: avatar)
         let inset = text.alignmentRectInsets
         textWidth = text.widthAnchor.constraint(equalToConstant: 0)
