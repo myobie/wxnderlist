@@ -17,6 +17,10 @@ import UIKit
     /// Paused at one end only: where its count went wrong.
     private static var changed: [(String, Added)] = []
     private static var left: [ObjectIdentifier: Entry] = [:]
+    /// Said to have started a second time before it stopped (it stops once): each leaves the count one too high.
+    private static var again: [(String, Added)] = []
+    /// UIKit also says so without an animation, when there was nothing to animate. XCUITest counts those too.
+    private static var noneStarted = 0, noneStopped = 0
     /// Stopped without having started: the count is off the other way.
     private static var extraStops: [(String, Added)] = []
     /// What was given to a layer, by its key and the animation state it reports to.
@@ -28,24 +32,29 @@ import UIKit
 
     static func watch() {
         guard Automation.env["WX_ACTIONS"] != nil, !Automation.noAnimations, let state = NSClassFromString("UIViewAnimationState") else { return }
-        typealias Start = @convention(c) (AnyObject, Selector, CAAnimation) -> Void
-        typealias Stop = @convention(c) (AnyObject, Selector, CAAnimation, Bool) -> Void
+        typealias Start = @convention(c) (AnyObject, Selector, CAAnimation?) -> Void
+        typealias Stop = @convention(c) (AnyObject, Selector, CAAnimation?, Bool) -> Void
         typealias Add = @convention(c) (CALayer, Selector, CAAnimation, NSString?) -> Void
         let start = NSSelectorFromString("animationDidStart:"), stop = NSSelectorFromString("animationDidStop:finished:"), add = #selector(CALayer.add(_:forKey:))
         guard let a = class_getInstanceMethod(state, start), let b = class_getInstanceMethod(state, stop), let c = class_getInstanceMethod(CALayer.self, add) else { return }
         let started = unsafeBitCast(method_getImplementation(a), to: Start.self)
         let stopped = unsafeBitCast(method_getImplementation(b), to: Stop.self)
         let adding = unsafeBitCast(method_getImplementation(c), to: Add.self)
-        let onStart: @convention(block) (AnyObject, CAAnimation) -> Void = { me, animation in
+        let onStart: @convention(block) (AnyObject, CAAnimation?) -> Void = { me, animation in
             MainActor.assumeIsolated {
                 starts += 1
+                guard let animation else { noneStarted += 1; waitingFor += 1; return }
+                if let began = left[ObjectIdentifier(animation)] {
+                    again.append(("\(Date()) \(key(animation)) speed \(animation.speed), \(String(format: "%.2f", Date().timeIntervalSince(began.at))) s after the first", began.what))
+                }
                 if animation.speed != 0 { waitingFor += 1 }
                 left[ObjectIdentifier(animation)] = Entry(key: key(animation), what: added[key(animation)] ?? Added(), at: Date(), animation: animation, speed: animation.speed)
             }
             started(me, start, animation)
         }
-        let onStop: @convention(block) (AnyObject, CAAnimation, Bool) -> Void = { me, animation, finished in
+        let onStop: @convention(block) (AnyObject, CAAnimation?, Bool) -> Void = { me, animation, finished in
             MainActor.assumeIsolated {
+                guard let animation else { noneStopped += 1; waitingFor -= 1; return }
                 if animation.speed != 0 { waitingFor -= 1 }
                 if let began = left.removeValue(forKey: ObjectIdentifier(animation)) {
                     if (began.speed == 0) != (animation.speed == 0) {
@@ -88,8 +97,8 @@ import UIKit
     private static func lookNowAndThen() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             let late = left.values.filter { Date().timeIntervalSince($0.at) > $0.animation.duration + 5 }
-            let now = late.map { "\($0.at) \($0.key)" }.sorted().joined() + "\(extraStops.count) \(changed.count)"
-            if now != written, !late.isEmpty || !extraStops.isEmpty || !changed.isEmpty {
+            let now = late.map { "\($0.at) \($0.key)" }.sorted().joined() + "\(extraStops.count) \(changed.count) \(again.count) \(noneStarted - noneStopped)"
+            if now != written, !late.isEmpty || !extraStops.isEmpty || !changed.isEmpty || !again.isEmpty || noneStarted != noneStopped {
                 written = now
                 try? "\(Date())\n\(report())\n".write(to: file, atomically: true, encoding: .utf8)
             }
@@ -98,9 +107,10 @@ import UIKit
     }
 
     @objc static func report() -> String {
-        (["XCUITest waits for \(waitingFor). \(starts) started: \(left.count) never stopped, \(extraStops.count) stopped and never started"]
+        (["XCUITest waits for \(waitingFor). \(starts) started: \(left.count) never stopped, \(extraStops.count) stopped and never started, \(again.count) started twice; without an animation \(noneStarted) started and \(noneStopped) stopped"]
             + left.values.sorted { $0.at < $1.at }.map { "left \(String(format: "%.1f", Date().timeIntervalSince($0.at))) s ago: \($0.key): \(described($0.what))" }
             + changed.suffix(10).map { "changed \($0.0): \(described($0.1))" }
+            + again.suffix(10).map { "again \($0.0): \(described($0.1))" }
             + extraStops.suffix(10).map { "extra \($0.0): \(described($0.1))" }).joined(separator: "\n")
     }
 }

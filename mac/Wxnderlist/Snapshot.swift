@@ -2194,10 +2194,10 @@ extension Snapshot {
 
     static func headerHeightsOf(_ controller: MainWindowController) -> [String: Double] {
         let tasks = controller.tasks
-        let avatar: Double = tasks.people.isHidden ? 0 : Double(tasks.people.arrangedSubviews.first?.frame.height ?? 0)
+        let chat = tasks.floating
         return ["share": tasks.shareButton.isHidden ? 0 : Double(tasks.shareButton.frame.height),
                 "more": tasks.menuButton.isHidden ? 0 : Double(tasks.menuButton.frame.height),
-                "avatar": avatar]
+                "chat": chat.isHidden || chat.button.isHidden ? 0 : Double(chat.button.frame.height)]
     }
 
     /// Sidebar rows with their + showing: whether a shared mark shows, and whether it's clear of the +.

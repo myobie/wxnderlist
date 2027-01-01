@@ -2437,13 +2437,13 @@ def check_folder_invitation_in_the_window():
     r = run_app("folder-invited-accept", "show:Family; wait:600; acceptInvitation; wait:3000", home, email, dump=dump)
     expect("invited you to this shared folder" not in open(dump).read(), "the invitation stayed after accepting")
     expect(r["selection"] == "Groceries", f"accepting didn't open the folder's list: {r['selection']}")
-    # The folder's list shows the folder's people (as on the iPhone), not Share; they and ⋯ are one height.
+    # The folder's list shows the folder's people in the chat's button, not Share; it and ⋯ are one height.
     h = r["header_heights"]
-    expect(h["share"] == 0 and h["avatar"] == 28 and h["more"] == 32, f"the folder's list header: {h}")
+    expect(h["share"] == 0 and h["chat"] == 32 and h["more"] == 32, f"the folder's list header: {h}")
     # A list of your own: Share as tall as ⋯.
     r = run_app("folder-invited-own", f"{other(email, 'folder-invited-me')('list', 'add', 'Trip')}; wait:1500; show:Trip; wait:800", home, email)
     h = r["header_heights"]
-    expect(h["share"] == 32 and h["more"] == 32 and h["avatar"] == 0, f"Share and ⋯ aren't one height: {h}")
+    expect(h["share"] == 32 and h["more"] == 32 and h["chat"] == 0, f"Share and ⋯ aren't one height: {h}")
     # Its + (the folder is open) doesn't cover the shared mark: the mark sits before it.
     r = run_app("folder-invited-hover", "show:Groceries; wait:600", home, email)
     expect(r["sidebar_hover"].get("Family") == {"shared": True, "clear": True}, f"the folder's + covers its shared mark: {r['sidebar_hover']}")
