@@ -309,7 +309,7 @@ import Testing
         model.chatOpen = true
         await turn()
         let handle = floating.handle, top = card.minY
-        #expect(!handle.isHidden && handle.frame == NSRect(x: card.minX, y: card.maxY - 12, width: 376, height: 16) && handle.mark.alphaValue == 0)
+        #expect(!handle.isHidden && handle.frame == NSRect(x: card.minX, y: card.maxY - 12, width: 376, height: 16))
         func mouse(_ type: NSEvent.EventType, _ y: Double, clicks: Int = 1) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 400, y: y), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
         }
@@ -320,7 +320,6 @@ import Testing
         chat.showLatest()
         // It follows the pointer at once, and the newest message stays at the end.
         handle.mouseDown(with: try mouse(.leftMouseDown, 300))
-        #expect(handle.shows)
         for (moved, height) in [(-50.0, 650.0), (-90, 690), (200, 400), (580, 240)] {
             handle.mouseDragged(with: try mouse(.leftMouseDragged, 300 + moved))
             #expect(card.height == height && card.minY == top, "\(moved): \(card)")
@@ -329,7 +328,7 @@ import Testing
         }
         handle.mouseDragged(with: try mouse(.leftMouseDragged, 400))
         handle.mouseUp(with: try mouse(.leftMouseUp, 400))
-        #expect(card.height == 500 && model.chatHeight == 500 && !handle.shows)
+        #expect(card.height == 500 && model.chatHeight == 500)
         // A hand on the two buttons, not on the strip under the box.
         func center(_ view: NSView) -> NSPoint { floating.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), from: view) }
         #expect(floating.hasHand(at: center(floating.close)) && floating.hasHand(at: center(floating.more)) && !floating.hasHand(at: center(handle)))

@@ -109,7 +109,6 @@ final class FloatingChatView: NSView {
         handle.height = { [weak self] in Double(self?.shape.frame.height ?? 0) }
         handle.onDrag = { [weak self] in self?.setHeight($0) }
         handle.onReset = { [weak self] in self?.model.chatHeight = nil }
-        shape.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
         observer = NotificationCenter.default.addObserver(forName: AppModel.chatHeightDidChange, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.measure() }
         }
@@ -210,7 +209,6 @@ final class FloatingChatView: NSView {
         icon.contentTintColor = palette.fgSecondary
         count.draw(FloatingChat.count(now.unread), palette: palette)
         for b in [more, close] { b.draw(palette.floating) }
-        handle.ink = palette.floating.fgTertiary.withAlphaComponent(0.6)
     }
 
     /// How wide the button is.
@@ -448,7 +446,6 @@ final class FloatingChatView: NSView {
         // The gap under the box, and a little outside the card. (An empty chat is as tall as what it says.)
         handle.frame = NSRect(x: rect.minX, y: rect.maxY - s.inside, width: rect.width, height: s.inside + Handle.outside)
         handle.isHidden = !shown.open || shown.bare || parts.controls == 0
-        handle.alphaValue = parts.controls
 
         let writer = self.said?.userID, order = shown.faces.prefix(FloatingChat.mostFaces).map(\.userID)
         for (id, face) in faces {
@@ -502,9 +499,6 @@ final class FloatingChatView: NSView {
         model.chatHeight = FloatingChat.macSet(height, most: card(.greatestFiniteMagnitude).height)
     }
 
-    override func mouseEntered(with event: NSEvent) { handle.cardPointed = true }
-    override func mouseExited(with event: NSEvent) { handle.cardPointed = false }
-
     private var mentionsAt: NSLayoutConstraint?
     private var mentionsUnder: Bool?
     /// The names offered: over the box, or under it where the card is too low for them.
@@ -546,32 +540,18 @@ extension FloatingChatView {
         override func resetCursorRects() { if hasHand { addCursorRect(bounds, cursor: .pointingHand) } }
     }
 
-    /// The strip under the chat's box: dragged, the chat is as tall as you want it. Its small bar shows while the pointer is
-    /// over the card. A double-click: as tall as its messages again.
+    /// The card's bottom edge, under the chat's box: dragged, the chat is as tall as you want it. The cursor says so. A
+    /// double-click: as tall as its messages again.
     final class Handle: NSView {
         static let outside = 4.0
-        private static let bar = NSSize(width: 36, height: 4)
         /// How tall the card is now.
         var height: () -> Double = { 0 }
         var onDrag: ((Double) -> Void)?, onReset: (() -> Void)?
-        var ink: NSColor = .clear { didSet { if ink != oldValue { needsDisplay = true } } }
-        var cardPointed = false { didSet { show() } }
-        private var pointed = false { didSet { show() } }
-        private(set) var isHeld = false { didSet { show() } }
+        private(set) var isHeld = false
         private var from: (y: Double, height: Double)?
-        let mark = Mark()
-
-        final class Mark: NSView {
-            override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
-            mark.wantsLayer = true
-            mark.alphaValue = 0
-            mark.layer?.cornerRadius = Self.bar.height / 2
-            addSubview(mark)
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
             setAccessibilityElement(true)
             setAccessibilityRole(.slider)
             setAccessibilityOrientation(.vertical)
@@ -583,28 +563,6 @@ extension FloatingChatView {
 
         nonisolated override var isFlipped: Bool { true }
 
-        override func layout() {
-            super.layout()
-            mark.frame = NSRect(x: ((bounds.width - Self.bar.width) / 2).rounded(), y: (bounds.height - Self.outside - Self.bar.height) / 2, width: Self.bar.width, height: Self.bar.height)
-        }
-
-        override var wantsUpdateLayer: Bool { true }
-        override func updateLayer() { mark.layer?.backgroundColor = ink.cgColor }
-
-        /// Whether the bar shows.
-        var shows: Bool { cardPointed || pointed || isHeld }
-        private func show() {
-            let alpha = shows ? 1.0 : 0
-            guard mark.alphaValue != alpha else { return }
-            guard window != nil else { return mark.alphaValue = alpha }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = Motion.quick
-                mark.animator().alphaValue = alpha
-            }
-        }
-
-        override func mouseEntered(with event: NSEvent) { pointed = true }
-        override func mouseExited(with event: NSEvent) { pointed = false }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .rowResize) }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -621,7 +579,7 @@ extension FloatingChatView {
         }
 
         override func mouseUp(with event: NSEvent) { from = nil; isHeld = false }
-        override func viewDidHide() { super.viewDidHide(); (from, isHeld, pointed) = (nil, false, false) }
+        override func viewDidHide() { super.viewDidHide(); (from, isHeld) = (nil, false) }
 
         override func accessibilityValue() -> Any? { Int(height()) }
         override func accessibilityPerformIncrement() -> Bool { onDrag?(height() + 40); return true }
