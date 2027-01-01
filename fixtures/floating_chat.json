@@ -1,0 +1,301 @@
+{
+  "comment": "A list's chat floating over its list: WxCore's FloatingChat, and every client that draws it. Lengths are points (the web's pixels), from the top left; a box is [x, y, width, height, top corners, bottom corners]. mac: the card beside the list's name. phone: the card under it. open, preview: how far the button has grown into the chat, and into a new message (0 to 1; a spring goes a little past). Numbers are rounded to 6 decimals, and a client may be 0.00001 off. Each group's why says what it's for.",
+  "constants": {
+    "why": "Lengths, and seconds for preview_for. widest_preview, least_preview: the mac layout's new message. side: from the phone card to the screen's sides and the keyboard. compact_height: the phone card while a to-do is added. least_set: the least height the mac card is dragged to. pull: pulling the phone's button down by this much would open it. pull_starts, pulls_out: dragging the Mac's header away.",
+    "preview_for": 5,
+    "most_faces": 3,
+    "widest_preview": 328,
+    "least_preview": 150,
+    "mac_width": 376,
+    "side": 8,
+    "compact_height": 104,
+    "least_set": 240,
+    "pull": 230,
+    "pull_starts": 4,
+    "pulls_out": 36
+  },
+  "look": {
+    "why": "What lies over the messages is see-through over a blur of them. surface_alpha: how much of its own colour it has. surface_veil: how much of the card's colour lies over the blur behind it. veil: the card's colour over the messages at the card's top and bottom, from the inner end outwards in even steps to veil_soft from there. shadow: under the card, [y, blur, spread], and how strong each is on light and on dark.",
+    "surface_alpha": 0.88,
+    "surface_veil": 0.4,
+    "veil": [0, 0.05, 0.18, 0.36, 0.56, 0.7],
+    "veil_soft": 60,
+    "shadow": {"color": "#34261A", "wide": [16, 44, -10], "close": [3, 12, 0], "light": [0.17, 0.06], "dark": [0.2, 0.08]}
+  },
+  "sizes": {
+    "why": "The button (faces, then the chat's icon or the unread count), the new message it grows into, and the open chat's header, edges and height.",
+    "mac": {"button": 32, "face": 20, "overlap": 4, "inset": 6, "before_icon": 6, "after_icon": 8, "icon": 20, "count": 24, "count_pad": 6, "count_text": 11, "preview": 32, "preview_face": 20, "preview_inset": 6, "preview_count": 24, "header": 48, "header_face": 24, "header_overlap": 3, "inside": 12, "top": 22, "bottom": 22, "least": 440, "most": 600},
+    "phone": {"button": 36, "face": 24, "overlap": 4, "inset": 6, "before_icon": 8, "after_icon": 8, "icon": 20, "count": 28, "count_pad": 8, "count_text": 13, "preview": 52, "preview_face": 32, "preview_inset": 9, "preview_count": 36, "header": 44, "header_face": 28, "header_overlap": 3, "inside": 12, "top": 26, "bottom": 33, "least": 300, "most": 455}
+  },
+  "count": {
+    "why": "The unread number: in the button, and beside a new message, where one is what you're reading.",
+    "cases": [
+      {"unread": 0, "button": null, "preview": null},
+      {"unread": 1, "button": "1", "preview": null},
+      {"unread": 2, "button": "2", "preview": "2"},
+      {"unread": 99, "button": "99", "preview": "99"},
+      {"unread": 100, "button": "99+", "preview": "99+"},
+      {"unread": 250, "button": "99+", "preview": "99+"}
+    ]
+  },
+  "button_width": {
+    "why": "The button is as wide as its faces and its icon. count: how wide the number's digits are (null: the icon). A short number takes the icon's place, a long one needs more room. more: how wide \"+2\" is, with its room.",
+    "cases": [
+      {"layout": "mac", "faces": 0, "more": 0, "count": null, "width": 40},
+      {"layout": "mac", "faces": 1, "more": 0, "count": null, "width": 60},
+      {"layout": "mac", "faces": 2, "more": 0, "count": null, "width": 76},
+      {"layout": "mac", "faces": 3, "more": 0, "count": null, "width": 92},
+      {"layout": "phone", "faces": 0, "more": 0, "count": null, "width": 42},
+      {"layout": "phone", "faces": 1, "more": 0, "count": null, "width": 66},
+      {"layout": "phone", "faces": 2, "more": 0, "count": null, "width": 86},
+      {"layout": "phone", "faces": 3, "more": 0, "count": null, "width": 106},
+      {"layout": "mac", "faces": 3, "more": 18, "count": null, "width": 110},
+      {"layout": "mac", "faces": 2, "more": 0, "count": 7, "width": 76},
+      {"layout": "mac", "faces": 2, "more": 0, "count": 12.2, "width": 77},
+      {"layout": "mac", "faces": 2, "more": 0, "count": 22, "width": 86},
+      {"layout": "phone", "faces": 2, "more": 0, "count": 8, "width": 86},
+      {"layout": "phone", "faces": 2, "more": 0, "count": 24.5, "width": 99}
+    ]
+  },
+  "mac_preview_width": {
+    "why": "The mac layout's new message is as wide as its words, and never goes over the list's name. words, count: how wide they are (count 0: none). room: from the name to the button's right edge. null: no room for words, only the number shows.",
+    "cases": [
+      {"name": "a few words", "words": 100, "count": 0, "room": 500, "width": 147},
+      {"name": "half a point is rounded up", "words": 100.5, "count": 0, "room": 500, "width": 148},
+      {"name": "with a number", "words": 100, "count": 24, "room": 500, "width": 170},
+      {"name": "more than fits", "words": 900, "count": 24, "room": 500, "width": 328},
+      {"name": "little room", "words": 900, "count": 24, "room": 200, "width": 200},
+      {"name": "just enough room", "words": 900, "count": 0, "room": 150, "width": 150},
+      {"name": "too little room", "words": 20, "count": 0, "room": 149, "width": null}
+    ]
+  },
+  "mac_card": {
+    "why": "The mac layout's open chat in its list (width, height), whose rows end side from its edges. button: its right edge and its top. title: where the list's name ends. tall: how tall it wants to be. It takes the button's place where it fits beside the name, else goes under it, and it stays in the list.",
+    "cases": [
+      {"name": "beside the name", "width": 700, "height": 800, "side": 16, "button": [642, 24], "title": 200, "tall": 600, "box": [266, 24, 376, 600, 22, 22]},
+      {"name": "as far as it fits beside the name", "width": 700, "height": 800, "side": 16, "button": [642, 24], "title": 250, "tall": 600, "box": [266, 24, 376, 600, 22, 22]},
+      {"name": "a longer name: under it", "width": 700, "height": 800, "side": 16, "button": [642, 24], "title": 251, "tall": 600, "box": [308, 68, 376, 600, 22, 22]},
+      {"name": "a narrow list: as wide as its rows", "width": 360, "height": 800, "side": 16, "button": [302, 24], "title": 200, "tall": 600, "box": [16, 68, 328, 600, 22, 22]},
+      {"name": "a wide list with a long name", "width": 900, "height": 800, "side": 16, "button": [842, 24], "title": 600, "tall": 600, "box": [508, 68, 376, 600, 22, 22]},
+      {"name": "a short window", "width": 700, "height": 400, "side": 16, "button": [642, 24], "title": 200, "tall": 600, "box": [266, 24, 376, 360, 22, 22]},
+      {"name": "a small one", "width": 700, "height": 800, "side": 16, "button": [642, 24], "title": 200, "tall": 225, "box": [266, 24, 376, 225, 22, 22]},
+      {"name": "no height left", "width": 700, "height": 30, "side": 16, "button": [642, 24], "title": 200, "tall": 600, "box": [266, 24, 376, 0, 22, 22]}
+    ]
+  },
+  "mac_tall": {
+    "why": "How tall it wants to be. content: its messages with the header and the box. bare: nobody has written yet. set: the height someone dragged it to.",
+    "cases": [
+      {"name": "a few messages", "content": 120, "bare": false, "set": null, "tall": 440},
+      {"name": "as its messages", "content": 500, "bare": false, "set": null, "tall": 500},
+      {"name": "many messages", "content": 2000, "bare": false, "set": null, "tall": 600},
+      {"name": "nobody has written", "content": 225, "bare": true, "set": null, "tall": 225},
+      {"name": "nobody has written, and it was dragged once", "content": 150, "bare": true, "set": 700, "tall": 150},
+      {"name": "dragged smaller", "content": 2000, "bare": false, "set": 300, "tall": 300},
+      {"name": "dragged taller than its messages", "content": 300, "bare": false, "set": 700, "tall": 700},
+      {"name": "dragged as small as it gets", "content": 300, "bare": false, "set": 100, "tall": 240}
+    ]
+  },
+  "mac_set": {
+    "why": "The height that's kept after a drag to height, where there's room for most.",
+    "cases": [
+      {"name": "whole points", "height": 320.4, "most": 760, "set": 320},
+      {"name": "rounded up", "height": 320.5, "most": 760, "set": 321},
+      {"name": "too small", "height": 100, "most": 760, "set": 240},
+      {"name": "taller than there's room for", "height": 900, "most": 760, "set": 760},
+      {"name": "hardly any room", "height": 100, "most": 200, "set": 240}
+    ]
+  },
+  "phone_card": {
+    "why": "The phone layout's open chat, under the list's name (top) in a screen width by height. keyboard: how much of the screen it covers. content, box_height: the messages and the message box. bare: nobody has written yet. writing: the keyboard is up for this box. tall: how far it's pulled from its usual height (0) down to the bar at the bottom (1).",
+    "cases": [
+      {"name": "many messages", "width": 402, "height": 874, "top": 110, "keyboard": 0, "content": 2000, "box_height": 60, "bare": false, "writing": false, "tall": 0, "box": [8, 110, 386, 455, 26, 33]},
+      {"name": "as its messages", "width": 402, "height": 874, "top": 110, "keyboard": 0, "content": 250, "box_height": 60, "bare": false, "writing": false, "tall": 0, "box": [8, 110, 386, 354, 26, 33]},
+      {"name": "a few messages", "width": 402, "height": 874, "top": 110, "keyboard": 0, "content": 10, "box_height": 60, "bare": false, "writing": false, "tall": 0, "box": [8, 110, 386, 300, 26, 33]},
+      {"name": "a short screen", "width": 402, "height": 667, "top": 110, "keyboard": 0, "content": 2000, "box_height": 60, "bare": false, "writing": false, "tall": 0, "box": [8, 110, 386, 374, 26, 33]},
+      {"name": "a narrow screen", "width": 320, "height": 874, "top": 110, "keyboard": 0, "content": 250, "box_height": 60, "bare": false, "writing": false, "tall": 0, "box": [8, 110, 304, 354, 26, 33]},
+      {"name": "nobody has written", "width": 402, "height": 874, "top": 110, "keyboard": 0, "content": 150, "box_height": 60, "bare": true, "writing": false, "tall": 0, "box": [8, 110, 386, 254, 26, 33]},
+      {"name": "writing: down to the keyboard", "width": 402, "height": 874, "top": 110, "keyboard": 336, "content": 250, "box_height": 60, "bare": false, "writing": true, "tall": 0, "box": [8, 110, 386, 420, 26, 33]},
+      {"name": "writing, nobody has written: as tall as it needs", "width": 402, "height": 874, "top": 110, "keyboard": 336, "content": 150, "box_height": 60, "bare": true, "writing": true, "tall": 0, "box": [8, 110, 386, 254, 26, 33]},
+      {"name": "writing, nobody has written, little room", "width": 402, "height": 874, "top": 110, "keyboard": 336, "content": 700, "box_height": 60, "bare": true, "writing": true, "tall": 0, "box": [8, 110, 386, 420, 26, 33]},
+      {"name": "the keyboard is up for something else", "width": 402, "height": 874, "top": 110, "keyboard": 336, "content": 250, "box_height": 60, "bare": false, "writing": false, "tall": 0, "box": [8, 110, 386, 354, 26, 33]},
+      {"name": "writing without a keyboard on the screen", "width": 402, "height": 874, "top": 110, "keyboard": 0, "content": 250, "box_height": 60, "bare": false, "writing": true, "tall": 0, "box": [8, 110, 386, 354, 26, 33]},
+      {"name": "pulled down", "width": 402, "height": 874, "top": 110, "keyboard": 0, "content": 2000, "box_height": 60, "bare": false, "writing": false, "tall": 1, "box": [8, 110, 386, 674, 26, 33]},
+      {"name": "pulled half way", "width": 402, "height": 874, "top": 110, "keyboard": 0, "content": 2000, "box_height": 60, "bare": false, "writing": false, "tall": 0.5, "box": [8, 110, 386, 564.5, 26, 33]},
+      {"name": "pulled a little too far", "width": 402, "height": 874, "top": 110, "keyboard": 0, "content": 2000, "box_height": 60, "bare": false, "writing": false, "tall": 1.03, "box": [8, 110, 386, 680.57, 26, 33]},
+      {"name": "pulled down, and writing", "width": 402, "height": 874, "top": 110, "keyboard": 336, "content": 2000, "box_height": 60, "bare": false, "writing": true, "tall": 1, "box": [8, 110, 386, 420, 26, 33]},
+      {"name": "pulled down, nobody has written", "width": 402, "height": 874, "top": 110, "keyboard": 0, "content": 150, "box_height": 60, "bare": true, "writing": false, "tall": 1, "box": [8, 110, 386, 254, 26, 33]}
+    ]
+  },
+  "phone_handle": {
+    "why": "Whether the phone layout has a handle to pull it taller: with more messages than fit, or to get back. content: the messages and the box. most, tallest: its usual most, and pulled down. compact: it's small while a to-do is added.",
+    "cases": [
+      {"name": "one point more than fits", "height": 874, "top": 110, "content": 412, "tall": false, "bare": false, "keyboard": false, "compact": false, "most": 455, "tallest": 674, "shows": true},
+      {"name": "it all fits", "height": 874, "top": 110, "content": 411, "tall": false, "bare": false, "keyboard": false, "compact": false, "most": 455, "tallest": 674, "shows": false},
+      {"name": "tall: to get back", "height": 874, "top": 110, "content": 200, "tall": true, "bare": false, "keyboard": false, "compact": false, "most": 455, "tallest": 674, "shows": true},
+      {"name": "nobody has written", "height": 874, "top": 110, "content": 2000, "tall": false, "bare": true, "keyboard": false, "compact": false, "most": 455, "tallest": 674, "shows": false},
+      {"name": "the keyboard is up", "height": 874, "top": 110, "content": 2000, "tall": false, "bare": false, "keyboard": true, "compact": false, "most": 455, "tallest": 674, "shows": false},
+      {"name": "small", "height": 874, "top": 110, "content": 2000, "tall": false, "bare": false, "keyboard": false, "compact": true, "most": 455, "tallest": 674, "shows": false},
+      {"name": "a screen with hardly more room", "height": 480, "top": 110, "content": 2000, "tall": false, "bare": false, "keyboard": false, "compact": false, "most": 269, "tallest": 280, "shows": false},
+      {"name": "a short screen", "height": 667, "top": 110, "content": 2000, "tall": false, "bare": false, "keyboard": false, "compact": false, "most": 374, "tallest": 467, "shows": true}
+    ]
+  },
+  "phone_preview": {
+    "why": "The phone layout's new message, across the screen where the card would be.",
+    "cases": [
+      {"width": 402, "top": 110, "box": [8, 110, 386, 52, 26, 26]},
+      {"width": 320, "top": 96, "box": [8, 96, 304, 52, 26, 26]}
+    ]
+  },
+  "shape": {
+    "why": "The one shape that is the button, the new message and the open chat, and everything between them. Past either end (a spring) it's still a shape: its corners are never more than half its sides. mixes: [open, preview, box].",
+    "cases": [
+      {"name": "mac", "button": [550, 24, 92, 32, 16, 16], "preview": [314, 24, 328, 32, 16, 16], "card": [266, 24, 376, 600, 22, 22], "mixes": [[0, 0, [550, 24, 92, 32, 16, 16]], [0, 1, [314, 24, 328, 32, 16, 16]], [1, 0, [266, 24, 376, 600, 22, 22]], [0.5, 0, [408, 24, 234, 316, 19, 19]], [0.25, 0, [479, 24, 163, 174, 17.5, 17.5]], [0, 0.5, [432, 24, 210, 32, 16, 16]], [0.3, 0.7, [299.6, 24, 342.4, 202.4, 17.8, 17.8]], [0.6, 0.2, [332.4, 24, 309.6, 372.8, 19.6, 19.6]], [1.02, 0, [260.32, 24, 381.68, 611.36, 22.12, 22.12]], [0, 1.01, [311.64, 24, 330.36, 32, 16, 16]], [-0.05, 0, [564.2, 24, 77.8, 3.6, 1.8, 1.8]]]},
+      {"name": "phone", "button": [300, 65, 86, 36, 18, 18], "preview": [8, 110, 386, 52, 26, 26], "card": [8, 110, 386, 455, 26, 33], "mixes": [[0, 0, [300, 65, 86, 36, 18, 18]], [0, 1, [8, 110, 386, 52, 26, 26]], [1, 0, [8, 110, 386, 455, 26, 33]], [0.5, 0, [154, 87.5, 236, 245.5, 22, 25.5]], [0.25, 0, [227, 76.25, 161, 140.75, 20, 21.75]], [0, 0.5, [154, 87.5, 236, 44, 22, 22]], [0.3, 0.7, [8, 110, 386, 172.9, 26, 28.1]], [0.6, 0.2, [66.4, 101, 326, 290.6, 24.4, 28.6]], [1.02, 0, [2.16, 110.9, 392, 463.38, 26.16, 33.3]], [0, 1.01, [5.08, 110.45, 389, 52.16, 26.08, 26.08]], [-0.05, 0, [314.6, 62.75, 71, 15.05, 7.525, 7.525]]]},
+      {"name": "a button that shrinks to nothing", "button": [0, 0, 10, 10, 5, 5], "preview": [8, 110, 386, 52, 26, 26], "card": [0, 0, 400, 400, 22, 22], "mixes": [[-0.1, 0, [0, 0, 1, 1, 0.5, 0.5]]]}
+    ]
+  },
+  "face": {
+    "why": "Where a face is in the shape: the same one travels from the button into the header. writes: this person wrote the new message, where only their face stays. extra: they're not one of the button's faces, so theirs comes and goes with the message. mixes: [open, preview, [x, y, size, opacity]].",
+    "cases": [
+      {"layout": "mac", "index": 0, "writes": false, "extra": false, "mixes": [[0, 0, [6, 6, 20, 1]], [0.5, 0, [9, 9, 22, 1]], [1, 0, [12, 12, 24, 1]], [0, 0.5, [6, 6, 20, 0.329995]], [0, 1, [6, 6, 20, 0]], [0.5, 0.5, [9, 9, 22, 0.329995]]]},
+      {"layout": "mac", "index": 1, "writes": false, "extra": false, "mixes": [[0, 0, [22, 6, 20, 1]], [0.5, 0, [27.5, 9, 22, 1]], [1, 0, [33, 12, 24, 1]], [0, 0.5, [14, 6, 20, 0.329995]], [0, 1, [6, 6, 20, 0]], [0.5, 0.5, [19.5, 9, 22, 0.329995]]]},
+      {"layout": "mac", "index": 2, "writes": true, "extra": false, "mixes": [[0, 0, [38, 6, 20, 1]], [0.5, 0, [46, 9, 22, 1]], [1, 0, [54, 12, 24, 1]], [0, 0.5, [22, 6, 20, 1]], [0, 1, [6, 6, 20, 1]], [0.5, 0.5, [30, 9, 22, 1]]]},
+      {"layout": "mac", "index": 0, "writes": true, "extra": true, "mixes": [[0, 0, [6, 6, 20, 0]], [0.5, 0, [9, 9, 22, 0]], [1, 0, [12, 12, 24, 0]], [0, 0.5, [6, 6, 20, 0.259259]], [0, 1, [6, 6, 20, 1]], [0.5, 0.5, [9, 9, 22, 0.259259]]]},
+      {"layout": "phone", "index": 0, "writes": false, "extra": false, "mixes": [[0, 0, [6, 6, 24, 1]], [0.5, 0, [9, 9, 26, 1]], [1, 0, [12, 12, 28, 1]], [0, 0.5, [9.5, 10, 24, 0.329995]], [0, 1, [13, 14, 24, 0]], [0.5, 0.5, [12.5, 13, 26, 0.329995]]]},
+      {"layout": "phone", "index": 1, "writes": false, "extra": false, "mixes": [[0, 0, [26, 6, 24, 1]], [0.5, 0, [31.5, 9, 26, 1]], [1, 0, [37, 12, 28, 1]], [0, 0.5, [19.5, 10, 24, 0.329995]], [0, 1, [13, 14, 24, 0]], [0.5, 0.5, [25, 13, 26, 0.329995]]]},
+      {"layout": "phone", "index": 2, "writes": true, "extra": false, "mixes": [[0, 0, [46, 6, 24, 1]], [0.5, 0, [54, 9, 26, 1]], [1, 0, [62, 12, 28, 1]], [0, 0.5, [27.5, 8, 28, 1]], [0, 1, [9, 10, 32, 1]], [0.5, 0.5, [35.5, 11, 30, 1]]]},
+      {"layout": "phone", "index": 0, "writes": true, "extra": true, "mixes": [[0, 0, [6, 6, 24, 0]], [0.5, 0, [9, 9, 26, 0]], [1, 0, [12, 12, 28, 0]], [0, 0.5, [7.5, 8, 28, 0.259259]], [0, 1, [9, 10, 32, 1]], [0.5, 0.5, [10.5, 11, 30, 0.259259]]]}
+    ]
+  },
+  "parts": {
+    "why": "What shows on the way: [icon, words, chat, controls, shadow, chat_y]. icon: the button's icon or number. words: the new message's. controls: the chat's buttons. chat_y: how far above its place the chat still is. preview_floats: the new message has a shadow (phone); on the Mac it's flat in the header.",
+    "cases": [
+      {"open": 0, "preview": 0, "preview_floats": true, "parts": [1, 0, 0, 0, 0, -8]},
+      {"open": 0, "preview": 1, "preview_floats": true, "parts": [0, 1, 0, 0, 1, -8]},
+      {"open": 0, "preview": 1, "preview_floats": false, "parts": [0, 1, 0, 0, 0, -8]},
+      {"open": 1, "preview": 0, "preview_floats": true, "parts": [0, 0, 1, 1, 1, 0]},
+      {"open": 1, "preview": 0, "preview_floats": false, "parts": [0, 0, 1, 1, 1, 0]},
+      {"open": 0.1, "preview": 0, "preview_floats": false, "parts": [0.721213, 0, 0.055394, 0, 0.259259, -8]},
+      {"open": 0.25, "preview": 0, "preview_floats": false, "parts": [0, 0, 0.606414, 0, 0.925926, -8]},
+      {"open": 0.5, "preview": 0, "preview_floats": false, "parts": [0, 0, 1, 0.034294, 1, -6.413994]},
+      {"open": 0.75, "preview": 0, "preview_floats": false, "parts": [0, 0, 1, 0.740741, 1, -2.332362]},
+      {"open": 0, "preview": 0.2, "preview_floats": true, "parts": [0.12123, 0, 0, 0, 0.740741, -8]},
+      {"open": 0, "preview": 0.6, "preview_floats": true, "parts": [0, 0.1262, 0, 0, 1, -8]},
+      {"open": 0.15, "preview": 0.85, "preview_floats": true, "parts": [0, 0.4369, 0.198251, 0, 1, -8]}
+    ]
+  },
+  "step": {
+    "why": "How far something has come at a point: 0 until from, 1 after to, and eased between.",
+    "cases": [
+      {"from": 0, "to": 1, "at": -0.5, "is": 0},
+      {"from": 0, "to": 1, "at": 0.25, "is": 0.15625},
+      {"from": 0, "to": 1, "at": 0.5, "is": 0.5},
+      {"from": 0, "to": 1, "at": 2, "is": 1},
+      {"from": 0.45, "to": 0.9, "at": 0.6, "is": 0.259259}
+    ]
+  },
+  "paces": {
+    "why": "How long a spring takes, in seconds, and how little it swings past its end (1: not at all). opens, closes: the chat. preview: a new message. compact: getting small, and the phone's two heights.",
+    "mac": {"opens": [0.26, 0.9], "closes": [0.22, 1], "preview": [0.28, 0.9], "compact": [0.28, 0.95]},
+    "phone": {"opens": [0.3, 0.88], "closes": [0.26, 1], "preview": [0.3, 0.9], "compact": [0.28, 0.95]}
+  },
+  "spring": {
+    "why": "The chat moves with a spring that can be stopped and turned round anywhere, and keeps its speed then. Each picture of the screen is 4 equal steps of it: first speed += (-w * w * (value - target) - 2 * damping * w * speed) * h, then value += speed * h, where w is 2 * pi / response and h a quarter of the time since the last picture (0.034 seconds at most). It rests once it's within 0.0006 of its target and slower than 0.01. turns: from that frame on, this target and pace. frames: [frame, value, speed] there. rests: the first frame where it has stopped at its target (one frame off is fine).",
+    "cases": [
+      {"name": "the Mac's opens", "from": 0, "fps": 120, "turns": [{"frame": 0, "target": 1, "pace": "mac opens"}], "frames": [[1, 0.023063, 4.216108], [6, 0.375403, 9.420949], [12, 0.748082, 5.342686], [18, 0.921029, 2.066154], [24, 0.980985, 0.625197]], "rests": 37},
+      {"name": "the Mac's closes", "from": 1, "fps": 120, "turns": [{"frame": 0, "target": 0, "pace": "mac closes"}], "frames": [[1, 0.968736, -5.624198], [6, 0.564371, -9.72211], [12, 0.216425, -4.551653], [18, 0.074348, -1.666259]], "rests": 46},
+      {"name": "the phone's opens", "from": 0, "fps": 120, "turns": [{"frame": 0, "target": 1, "pace": "phone opens"}], "frames": [[1, 0.017581, 3.239406], [6, 0.312946, 8.430814], [12, 0.677553, 5.759919], [18, 0.880665, 2.696283], [24, 0.965853, 0.995692]], "rests": 52},
+      {"name": "the phone's closes", "from": 1, "fps": 120, "turns": [{"frame": 0, "target": 0, "pace": "phone closes"}], "frames": [[1, 0.977168, -4.151934], [12, 0.297065, -5.092759], [24, 0.048308, -0.933302]], "rests": 53},
+      {"name": "closed while it opens", "from": 0, "fps": 120, "turns": [{"frame": 0, "target": 1, "pace": "mac opens"}, {"frame": 8, "target": 0, "pace": "mac closes"}], "frames": [[7, 0.451657, 8.961288], [8, 0.523136, 8.331042], [9, 0.557389, 1.944779], [12, 0.480123, -5.444707], [20, 0.154177, -3.154555]], "rests": 52},
+      {"name": "opened again while it closes", "from": 1, "fps": 120, "turns": [{"frame": 0, "target": 0, "pace": "phone closes"}, {"frame": 10, "target": 1, "pace": "phone opens"}], "frames": [[10, 0.391184, -6.381898], [11, 0.358377, -2.603291], [16, 0.468471, 5.157417], [28, 0.891132, 2.290113]], "rests": 60},
+      {"name": "a screen with 60 pictures a second", "from": 0, "fps": 60, "turns": [{"frame": 0, "target": 1, "pace": "mac opens"}], "frames": [[1, 0.083296, 7.189335], [3, 0.3923, 9.445764], [6, 0.755788, 5.206453], [9, 0.92054, 2.012572]], "rests": 20},
+      {"name": "pictures that come late count as 0.034 seconds", "from": 0, "fps": 10, "turns": [{"frame": 0, "target": 1, "pace": "mac opens"}], "frames": [[1, 0.273543, 9.944066], [2, 0.578978, 7.923022], [4, 0.890487, 2.529404]], "rests": 12},
+      {"name": "let go with some speed", "from": 0.6, "fps": 120, "turns": [{"frame": 0, "target": 1, "pace": "phone opens"}], "frames": [[1, 0.634304, 4.163556], [6, 0.796154, 3.356904], [12, 0.919512, 1.705643]], "rests": 42, "speed": 4}
+    ]
+  },
+  "hold": {
+    "why": "Let go with a flick, it goes no faster than most, and towards its target no faster than it can stop there.",
+    "cases": [
+      {"name": "slow enough", "value": 0.2, "target": 1, "pace": "phone opens", "speed": 3, "most": 8, "held": 3},
+      {"name": "far from its end", "value": 0.1, "target": 1, "pace": "phone opens", "speed": 30, "most": 8, "held": 8},
+      {"name": "near its end", "value": 0.95, "target": 1, "pace": "phone opens", "speed": 30, "most": 8, "held": 1.047198},
+      {"name": "the other way", "value": 0.4, "target": 0, "pace": "phone closes", "speed": -30, "most": 8, "held": -8},
+      {"name": "near its end, the other way", "value": 0.1, "target": 0, "pace": "phone closes", "speed": -30, "most": 8, "held": -2.41661},
+      {"name": "away from its end", "value": 0.8, "target": 0, "pace": "phone closes", "speed": 30, "most": 8, "held": 8}
+    ]
+  },
+  "drag": {
+    "why": "The chat under a finger: how open it is, moved down from where it was open by from (up: less than 0). reach: how far a push of the header closes a card this tall. Pulled past open, it gives a little.",
+    "reach": [
+      {"card": 455, "reach": 364},
+      {"card": 300, "reach": 240},
+      {"card": 150, "reach": 150}
+    ],
+    "cases": [
+      {"from": 1, "moved": -182, "reach": 364, "open": 0.5},
+      {"from": 1, "moved": -1000, "reach": 364, "open": 0},
+      {"from": 1, "moved": 300, "reach": 364, "open": 1.015385},
+      {"from": 0, "moved": 115, "reach": 230, "open": 0.5},
+      {"from": 0, "moved": 260, "reach": 230, "open": 1.005},
+      {"from": 0, "moved": -20, "reach": 230, "open": 0}
+    ]
+  },
+  "opens": {
+    "why": "Let go there, at speed (a second, down): whether the chat is open then.",
+    "cases": [
+      {"open": 0.8, "speed": 0, "was_open": true, "opens": true},
+      {"open": 0.7, "speed": 0, "was_open": true, "opens": true},
+      {"open": 0.69, "speed": 0, "was_open": true, "opens": false},
+      {"open": 0.95, "speed": -500, "was_open": true, "opens": false},
+      {"open": 0.95, "speed": -450, "was_open": true, "opens": true},
+      {"open": 0.4, "speed": 0, "was_open": false, "opens": true},
+      {"open": 0.35, "speed": 0, "was_open": false, "opens": false},
+      {"open": 0.1, "speed": 500, "was_open": false, "opens": true},
+      {"open": 0.1, "speed": 450, "was_open": false, "opens": false}
+    ]
+  },
+  "handle": {
+    "why": "The phone layout's handle, moved down (up: less than 0) and let go at speed: how tall and how open the card is under the finger, and what it becomes. span: how much taller tall is. Up past its usual height it closes as with the header. A tall one goes back first: only a long or a very fast push closes it.",
+    "span": 200,
+    "reach": 360,
+    "cases": [
+      {"name": "not moved", "moved": 0, "speed": 0, "was_tall": false, "tall": 0, "open": 1, "size": "normal"},
+      {"name": "less than half way", "moved": 90, "speed": 0, "was_tall": false, "tall": 0.45, "open": 1, "size": "normal"},
+      {"name": "more than half way", "moved": 110, "speed": 0, "was_tall": false, "tall": 0.55, "open": 1, "size": "tall"},
+      {"name": "all the way", "moved": 200, "speed": 0, "was_tall": false, "tall": 1, "open": 1, "size": "tall"},
+      {"name": "past its end it gives a little", "moved": 300, "speed": 0, "was_tall": false, "tall": 1.031579, "open": 1, "size": "tall"},
+      {"name": "a short flick down", "moved": 30, "speed": 600, "was_tall": false, "tall": 0.15, "open": 1, "size": "tall"},
+      {"name": "flicked back", "moved": 150, "speed": -600, "was_tall": false, "tall": 0.75, "open": 1, "size": "normal"},
+      {"name": "pushed up a little", "moved": -60, "speed": 0, "was_tall": false, "tall": 0, "open": 0.833333, "size": "normal"},
+      {"name": "pushed up far", "moved": -120, "speed": 0, "was_tall": false, "tall": 0, "open": 0.666667, "size": "closed"},
+      {"name": "flicked up", "moved": -20, "speed": -600, "was_tall": false, "tall": 0, "open": 0.944444, "size": "closed"},
+      {"name": "tall, up a little", "moved": -90, "speed": 0, "was_tall": true, "tall": 0.55, "open": 1, "size": "tall"},
+      {"name": "tall, up half way", "moved": -110, "speed": 0, "was_tall": true, "tall": 0.45, "open": 1, "size": "normal"},
+      {"name": "tall, flicked up", "moved": -30, "speed": -900, "was_tall": true, "tall": 0.85, "open": 1, "size": "normal"},
+      {"name": "tall, up past its usual height", "moved": -250, "speed": 0, "was_tall": true, "tall": 0, "open": 0.861111, "size": "normal"},
+      {"name": "tall, pushed up far", "moved": -320, "speed": 0, "was_tall": true, "tall": 0, "open": 0.666667, "size": "closed"},
+      {"name": "tall, flicked up very fast", "moved": -60, "speed": -3000, "was_tall": true, "tall": 0.7, "open": 1, "size": "closed"}
+    ]
+  },
+  "folds": {
+    "why": "Whether the phone layout's new message, pushed up by this much, folds away.",
+    "cases": [
+      {"moved": -30, "speed": 0, "folds": true},
+      {"moved": -18, "speed": 0, "folds": false},
+      {"moved": -5, "speed": -300, "folds": true},
+      {"moved": -5, "speed": 0, "folds": false},
+      {"moved": 40, "speed": 0, "folds": false},
+      {"moved": 40, "speed": -300, "folds": false}
+    ]
+  },
+  "pull": {
+    "why": "The Mac's open chat, dragged away by its header. still: a click, or a hand that isn't quite still. held: with the pointer, and it springs back. out: it's a window. caught: it was still springing back.",
+    "cases": [
+      {"x": 2, "y": -2, "caught": false, "is": "still"},
+      {"x": 0, "y": 4, "caught": false, "is": "held"},
+      {"x": -25, "y": 25, "caught": false, "is": "held"},
+      {"x": 36, "y": 0, "caught": false, "is": "out"},
+      {"x": 1, "y": 0, "caught": true, "is": "held"}
+    ]
+  }
+}

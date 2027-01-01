@@ -254,6 +254,8 @@ Turning `LIST_CHAT` on changes no revision. So an app keeps what the server last
 
 The rules every client shares (what's unread, when "@Name …" in the add field is a message, what shows of the latest message beside the list) are in `WxCore/ListChat.swift`, with their cases in `fixtures/list_chat.json`. What an open chat shows is one value made from the store, `ChatPane` (`WxCore/ChatPane.swift`): the messages, a line per agent that's asked something, and what an empty chat offers to ask. Its rules have their cases there too (`status`, `questions`, `mentions`). How its messages sit together as bubbles (which share a face, which corners are joined, how wide they get) is `ChatBubbles` (`bubbles` there), and the colour of your own is `myBubble` in `fixtures/color-system.json`. The web has the same rules in `Wx.ListChat`, `Wx.ChatPane` and `assets/js/chat_bubbles.js`, checked against the same cases.
 
+How the chat floats over its list (the button, a new message, the open card, where each is and how they move into each other) is `WxCore/FloatingChat.swift`, with its cases in `fixtures/floating_chat.json`.
+
 A to-do in a message or a comment is a Markdown link with its title, `[Buy firewood](wx://task/<id>)`. While it's being written, the box shows only the title (`LinkedText`): typing "@" and a word offers the list's to-dos after its people, and a pasted to-do link becomes its title. A bare `wx://task/<id>` that was sent anyway is shown as the title (`Store.titled`). Cases: `fixtures/linked_text.json`.
 
 ### file

@@ -3,6 +3,7 @@ import Foundation
 /// A list's chat over its list, on the Mac and the iPhone: a button with the other people's faces, which grows into
 /// a new message for a few seconds, or into the chat. Everything is placed here from the state and how far each has
 /// grown (`open`, `preview`, `compact`: 0 to 1), so it can be stopped and turned round anywhere. Both apps only draw it.
+/// The cases every client passes: fixtures/floating_chat.json.
 public enum FloatingChat {
     /// How long a new message shows in words.
     public static let previewFor: TimeInterval = 5
