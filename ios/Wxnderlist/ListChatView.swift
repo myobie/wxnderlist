@@ -452,7 +452,7 @@ struct ListChatView: View {
             WritingField(text: Binding(get: { pane.canWrite ? session.chat.draft(listID) : LinkedText() }, set: { session.chat.setDraft($0, listID) }),
                          caret: $caret, focused: $writing,
                          placeholder: pane.canWrite ? String(localized: "Message \(title)…") : String(localized: "You can only view this list"), swatch: swatch,
-                         message: .init(names: pane.names, linkTitle: session.store.linkTitle), maxLines: 6, themed: false, enabled: pane.canWrite,
+                         message: .init(names: pane.names, linkTitle: session.store.linkTitle), maxLines: 6, enabled: pane.canWrite,
                          about: session.chat.writing(listID).edit?.messageID, name: "chat-text", saysStop: !inCard)
                 .padding(.top, editing ? 10 : (navControl - 22) / 2)
                 .padding(.bottom, (navControl - 22) / 2)
@@ -462,7 +462,7 @@ struct ListChatView: View {
                 .onTapGesture { if pane.canWrite { writing = true } }
             if writing || editing {
                 ChatSend(empty: empty, saves: editing, swatch: swatch) { session.sendDraft(listID) }
-                    .modifier(BesideFieldLine(side: D.navSend, control: navControl))
+                    .modifier(BesideFieldLine(side: D.navSend, control: navControl, design: swatch.appearance.font.design))
                     // In the card the box has one ground: nothing to send, nothing there.
                     .opacity(floats && empty ? 0 : 1)
             }

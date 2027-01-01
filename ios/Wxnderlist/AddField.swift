@@ -446,10 +446,12 @@ struct BesideFieldLine: ViewModifier {
     @Environment(\.dynamicTypeSize) private var textSize
     let side: CGFloat
     let control: CGFloat
+    /// The field's font.
+    var design = Font.Design.default
 
     func body(content: Content) -> some View {
         let _ = textSize
-        content.padding(.bottom, Self.below(side: side, control: control, line: ceil(WritingField.font(.default).lineHeight)))
+        content.padding(.bottom, Self.below(side: side, control: control, line: ceil(WritingField.font(design).lineHeight)))
     }
 
     /// The field is `control` tall with one line, and taller once the line is over the 22 it has room for.
