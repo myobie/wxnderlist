@@ -186,6 +186,8 @@ struct WritingField: UIViewRepresentable {
     var enabled = true
     /// What it's written for (the message being changed): with another, the caret goes to the end of its words.
     var about: String?
+    /// The placeholder's colour, if it isn't the usual one.
+    var hint: Color?
     var name = "addField"
     /// No button beside it puts the keyboard away (a tap above it does): VoiceOver has an action for it.
     var saysStop = false
@@ -227,7 +229,7 @@ struct WritingField: UIViewRepresentable {
         if view.font != font { view.font = font; view.placeholderLabel.font = font }
         view.tintColor = UIColor(swatch.link)
         view.placeholderLabel.text = placeholder
-        view.placeholderLabel.textColor = UIColor(enabled ? swatch.fgSecondary : swatch.fgTertiary)
+        view.placeholderLabel.textColor = UIColor(enabled ? hint ?? swatch.fgSecondary : swatch.fgTertiary)
         view.accessibilityIdentifier = name
         let returnKey: UIReturnKeyType = onReturn == nil ? .default : .done
         if view.returnKeyType != returnKey {

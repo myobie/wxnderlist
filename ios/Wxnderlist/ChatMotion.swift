@@ -8,6 +8,8 @@ import WxCore
 @MainActor @Observable final class ChatMotion {
     struct Now: Equatable {
         var open = 0.0, preview = 0.0, compact = 0.0
+        /// How far it's pulled from as tall as its messages to down to the bar at the bottom.
+        var tall = 0.0
         /// How tall the messages and the box are together.
         var content = 0.0
         /// How much of the screen the keyboard of the chat's box covers, and covers once it's up.
@@ -15,7 +17,7 @@ import WxCore
         func with(compact: Double) -> Now { var now = self; now.compact = compact; return now }
     }
 
-    struct Target: Equatable { var open = false, preview = false, compact = false }
+    struct Target: Equatable { var open = false, preview = false, compact = false, tall = false }
 
     private(set) var now = Now()
     /// It's not just the button: the layer draws it, and the button's place in the title is empty.
@@ -31,6 +33,7 @@ import WxCore
     @ObservationIgnored private var open = FloatingChat.Spring(0, FloatingChat.phonePaces.opens)
     @ObservationIgnored private var preview = FloatingChat.Spring(0, FloatingChat.phonePaces.preview)
     @ObservationIgnored private var compact = FloatingChat.Spring(0, FloatingChat.phonePaces.compact)
+    @ObservationIgnored private var tall = FloatingChat.Spring(0, FloatingChat.phonePaces.compact)
     @ObservationIgnored private var content = FloatingChat.Spring(0, FloatingChat.phonePaces.opens)
     @ObservationIgnored private var heights: (messages: Double?, box: Double?) = (nil, nil)
     @ObservationIgnored private var held: (open: Double, preview: Double)?
@@ -54,6 +57,9 @@ import WxCore
         open.pace = target.open ? FloatingChat.phonePaces.opens : FloatingChat.phonePaces.closes
         preview.target = target.preview && !target.open ? 1 : 0
         compact.target = target.compact && target.open ? 1 : 0
+        tall.target = target.tall ? 1 : 0
+        // (Closed, there's nothing to see of it.)
+        if open.value == 0 { tall.settle() }
         open.hold(within: 8)
         if once || Self.still { settle() }
         move()
@@ -92,7 +98,7 @@ import WxCore
     func hold() {
         guard held == nil else { return }
         held = (open.value, preview.value)
-        (open.speed, preview.speed) = (0, 0)
+        (open.speed, preview.speed, tall.speed) = (0, 0, 0)
         move()
     }
 
@@ -117,12 +123,31 @@ import WxCore
         return opens
     }
 
+    /// The handle under the box, `moved` down. `span`: how much taller tall is.
+    func pull(_ moved: Double, span: Double, reach: Double) {
+        guard held != nil, !UIAccessibility.isReduceMotionEnabled else { return }
+        (tall.value, open.value) = FloatingChat.pulled(moved: moved, wasTall: target.tall, span: span, reach: reach)
+        draw()
+    }
+
+    /// Let go of the handle: what the card is then. The state says so next (`go`).
+    func letGoOfHandle(_ moved: Double, speed: Double, span: Double, reach: Double) -> FloatingChat.PhoneSize {
+        let size = FloatingChat.size(moved: moved, speed: speed, wasTall: target.tall, span: span, reach: reach)
+        held = nil
+        if !UIAccessibility.isReduceMotionEnabled {
+            if size == .closed { open.speed = speed / reach } else { tall.speed = max(-8, min(8, speed / span)) }
+        }
+        go(target)
+        return size
+    }
+
     // MARK: Moving
 
     private func settle() {
         open.settle()
         preview.settle()
         compact.settle()
+        tall.settle()
     }
 
     private func move() {
@@ -141,6 +166,7 @@ import WxCore
         if held == nil {
             open.move(time)
             preview.move(time)
+            tall.move(time)
         }
         compact.move(time)
         content.move(time)
@@ -148,7 +174,7 @@ import WxCore
         // (The keyboard moves on its own: it's watched until it has been still for a while.)
         let keys = follower?.covers.now ?? 0
         if keys != watched.at { watched = (keys, 0.5) } else { watched.left = max(0, watched.left - time) }
-        let rests = held == nil && open.rests && preview.rests && compact.rests && content.rests && (!hasKeyboard || watched.left == 0)
+        let rests = held == nil && open.rests && preview.rests && compact.rests && tall.rests && content.rests && (!hasKeyboard || watched.left == 0)
         if rests {
             link.invalidate()
             self.link = nil
@@ -159,7 +185,7 @@ import WxCore
     private func draw() {
         let keys = follower?.covers ?? (now: 0, full: 0)
         if hasKeyboard, now.compact == 1 { hasKeyboard = false }
-        let next = Now(open: open.value, preview: preview.value, compact: compact.value, content: content.value,
+        let next = Now(open: open.value, preview: preview.value, compact: compact.value, tall: tall.value, content: content.value,
                        keyboard: hasKeyboard ? keys.now : 0, keyboardFull: hasKeyboard ? keys.full : 0)
         if next != now { now = next }
         let on = open.value != 0 || open.target != 0 || preview.value != 0 || preview.target != 0 || held != nil

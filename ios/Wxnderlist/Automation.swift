@@ -221,6 +221,9 @@ enum Automation {
                 #if DEBUG
                 session.chat.typing = ChatSession.Typing(inChat: target == "chat", words: value)
                 #endif
+            case "chat-tall":
+                // The chat of the list with this name pulled down by its handle ("chat-tall:Trip"), or back ("chat-tall:Trip=off").
+                if let l = list(named: target, session) { session.chat.setTall(value != "off", l.id) }
             case "tap-message":
                 // A tap on the chat's message with this text: who wrote it, and when.
                 if let l = list(named: target, session), let m = ((try? session.store.messages(inList: l.id)) ?? []).first(where: { $0.text == value }) { session.chat.pointed = m.id }

@@ -131,6 +131,43 @@ extension TouchTests {
         closed("a push on its header")
     }
 
+    /// The handle under the box: pulled down, the card reaches the bar at the bottom, with its newest message still in view,
+    /// and after the keyboard it's as tall again. Pushed up it's as before, and pushed up once more it closes.
+    @MainActor func testTheHandleMakesTheChatTall() async throws {
+        let trip = try await trip()
+        for i in 0..<14 { try await say("Message \(i), with a few words more", as: i % 3 == 0 ? trip.ann : trip.ben, in: trip) }
+        try await say("The last one", as: trip.ann, in: trip)
+        let app = open(trip), handle = element(app, "chat-height"), box = element(app, "chat-box")
+        let last = message("The last one", in: app)
+        XCTAssert(handle.waitForExistence(timeout: 10), "no handle:\n\(app.debugDescription)")
+        if element(app, "chat-latest").isHittable { element(app, "chat-latest").tap() }
+        wait("the newest message isn't in view", in: app) { inView(last, app) }
+        let normal = box.frame.maxY
+        func drag(_ dy: Double, _ speed: XCUIGestureVelocity = .slow) {
+            let on = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            on.press(forDuration: 0.05, thenDragTo: on.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: speed, thenHoldForDuration: 0.2)
+        }
+        drag(40)
+        wait("a small pull didn't go back", in: app) { abs(box.frame.maxY - normal) < 1 }
+        drag(170)
+        wait("it isn't tall", in: app) { box.frame.maxY > normal + 120 && handle.value as? String == "Tall" }
+        let tall = box.frame.maxY
+        XCTAssert(tall < element(app, "addField").frame.minY, "it's over the bar at the bottom")
+        XCTAssert(inView(last, app), "the newest message left")
+        keep(app, "chat-tall")
+        self.box(app).tap()
+        wait("the handle stays with the keyboard", in: app) { app.keyboards.firstMatch.exists && !handle.exists }
+        XCTAssert(inView(last, app), "the newest message left with the keyboard")
+        last.tap()
+        wait("it isn't as tall as before the keyboard", in: app) { handle.exists && abs(box.frame.maxY - tall) < 1 }
+        drag(-170)
+        wait("it isn't as before", in: app) { isOpen(app) && abs(box.frame.maxY - normal) < 1 && handle.value as? String == "Normal" }
+        XCTAssert(inView(last, app), "the newest message left on the way back")
+        try await Task.sleep(for: .seconds(0.4))
+        drag(-200, .default)
+        wait("pushing it up didn't close the chat", in: app) { !isOpen(app) }
+    }
+
     /// Beside the open card the list scrolls, and the chat stays. A tap there still only closes it, and then the rows work.
     @MainActor func testTheListScrollsBesideTheOpenChat() async throws {
         let trip = try await trip()

@@ -279,7 +279,7 @@ struct FloatingChatLayer: View {
         ChatGlanceReader(listID: listID, moves: false) { glance in
             let open = session.path.contains(.chat(listID))
             // (Nothing new shows over a to-do's page, or a sheet.)
-            let target = ChatMotion.Target(open: open, preview: !open && glance?.words != nil && session.path == [.list(listID)], compact: open && adding)
+            let target = ChatMotion.Target(open: open, preview: !open && glance?.words != nil && session.path == [.list(listID)], compact: open && adding, tall: session.chat.tall.contains(listID))
             GeometryReader { room in
                 GeometryReader { screen in
                     ZStack(alignment: .topLeading) {
@@ -419,20 +419,23 @@ private struct FloatingChatCard: View {
         let _ = session.version
         let now = motion.now, faces = ChatFaces.of(listID, session), pane = (try? session.store.chatPane(list: listID)) ?? nil
         let unread = (try? session.store.unreadMessages(inList: listID).count) ?? 0
-        let top = top, button = button(faces, unread: unread)
-        let rest = card(now, keyboard: 0, bare: pane?.isEmpty == true, top: top), up = card(now, keyboard: now.keyboardFull, bare: pane?.isEmpty == true, top: top)
+        let top = top, button = button(faces, unread: unread), bare = pane?.isEmpty == true
+        let tall = reduceMotion ? now.tall.rounded() : now.tall
+        let rest = card(now, keyboard: 0, bare: bare, top: top, tall: tall), normal = card(now, keyboard: 0, bare: bare, top: top).height, up = card(now, keyboard: now.keyboardFull, bare: pane?.isEmpty == true, top: top)
         let k = now.keyboardFull > 0 ? min(1, now.keyboard / now.keyboardFull) : 0
         let full = CGSize(width: rest.width, height: rest.height + (up.height - rest.height) * k)
         let small = FloatingChat.Box(x: rest.x, y: rest.y, width: rest.width, height: full.height + (FloatingChat.compactHeight - full.height) * now.compact, top: rest.top, bottom: rest.bottom)
         let preview = FloatingChat.phonePreview(width: size.width, top: top)
         ZStack(alignment: .topLeading) {
             if target.open { outside }
+            let handled = FloatingChat.phoneHandle(height: size.height, top: top, content: now.content, tall: target.tall, bare: bare, keyboard: motion.hasKeyboard, compact: target.compact || now.compact > 0)
+            let pull = handled ? Pull(span: FloatingChat.phoneTall(height: size.height, top: top) - normal, reach: FloatingChat.reach(card: normal)) : nil
             if reduceMotion {
                 // Only fades: each where it ends.
                 if now.preview > 0 { shape(faces, unread, preview, open: 0, preview: 1, now, full, pane).opacity(now.preview) }
                 if now.open > 0 || target.open {
                     let large = FloatingChat.Box(x: rest.x, y: rest.y, width: rest.width, height: full.height, top: rest.top, bottom: rest.bottom)
-                    shape(faces, unread, large, open: 1, preview: 0, now.with(compact: 0), full, pane).opacity(now.open * (1 - now.compact))
+                    shape(faces, unread, large, open: 1, preview: 0, now.with(compact: 0), full, pane, pull: pull).opacity(now.open * (1 - now.compact) * min(1, abs(2 * now.tall - 1)))
                         .allowsHitTesting(!target.compact).accessibilityHidden(target.compact)
                     if now.compact > 0 {
                         let tiny = FloatingChat.Box(x: rest.x, y: rest.y, width: rest.width, height: FloatingChat.compactHeight, top: rest.top, bottom: rest.bottom)
@@ -442,15 +445,15 @@ private struct FloatingChatCard: View {
                 }
                 if now.open + now.preview < 1, !faces.people.isEmpty { shape(faces, unread, button, open: 0, preview: 0, now, full, nil).opacity(1 - now.open - now.preview) }
             } else {
-                shape(faces, unread, FloatingChat.shape(button: button, preview: preview, card: small, open: now.open, preview: now.preview), open: now.open, preview: now.preview, now, full, pane)
+                shape(faces, unread, FloatingChat.shape(button: button, preview: preview, card: small, open: now.open, preview: now.preview), open: now.open, preview: now.preview, now, full, pane, pull: pull)
             }
             done(button, shown: FloatingChat.step(0.45, 0.9, now.open))
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 
-    private func card(_ now: ChatMotion.Now, keyboard: Double, bare: Bool, top: Double) -> FloatingChat.Box {
-        FloatingChat.phoneCard(width: size.width, height: size.height, keyboard: keyboard, top: top, content: now.content > 0 ? now.content : 1000, box: 0, bare: bare, writing: keyboard > 0)
+    private func card(_ now: ChatMotion.Now, keyboard: Double, bare: Bool, top: Double, tall: Double = 0) -> FloatingChat.Box {
+        FloatingChat.phoneCard(width: size.width, height: size.height, keyboard: keyboard, top: top, content: now.content > 0 ? now.content : 1000, box: 0, bare: bare, writing: keyboard > 0, tall: tall)
     }
 
     /// Under the title; with that scrolled away, under the bar that has the name then.
@@ -498,7 +501,7 @@ private struct FloatingChatCard: View {
         .accessibilityHidden(!target.open)
     }
 
-    private func shape(_ faces: ChatFaces, _ unread: Int, _ box: FloatingChat.Box, open: Double, preview: Double, _ now: ChatMotion.Now, _ full: CGSize, _ pane: ChatPane?, chat: Bool = true) -> some View {
+    private func shape(_ faces: ChatFaces, _ unread: Int, _ box: FloatingChat.Box, open: Double, preview: Double, _ now: ChatMotion.Now, _ full: CGSize, _ pane: ChatPane?, pull: Pull? = nil, chat: Bool = true) -> some View {
         ChatShape(listID: listID, faces: faces, unread: unread, glance: glance, box: box, open: open, preview: preview, compact: now.compact,
                   alone: faces.people.isEmpty && preview == 0, screen: size.width, chatSize: full) {
             if chat, open > 0 || target.open || motion.prepared, pane != nil { NoSafeArea { ListChatView(listID: listID, motion: motion).id(listID) }.allowsHitTesting(target.open && !target.compact) }
@@ -508,8 +511,37 @@ private struct FloatingChatCard: View {
             if now.compact > 0, let message = pane?.messages.last { newest(message, width: box.width).opacity(FloatingChat.step(0.4, 1, now.compact) * open) }
         }
         .overlay { if !target.open || target.compact { whole(box) } }
+        .overlay(alignment: .bottom) { if target.open, let pull { handle(pull).opacity(FloatingChat.step(0.45, 0.9, open)) } }
         .offset(x: box.x, y: box.y)
         .accessibilityAction(.escape) { close() }
+    }
+
+    /// How far the handle goes: to tall, and up to closed.
+    private struct Pull { let span: Double, reach: Double }
+
+    /// Under the box: pulled down the card is tall, pushed up it's as before, and then it closes. It can be held a little below
+    /// the card too.
+    private func handle(_ pull: Pull) -> some View {
+        let gap = FloatingChat.phone.inside, below = 16.0
+        return Capsule().fill(session.swatch.floating.fgTertiary.opacity(0.6))
+            .frame(width: 36, height: 4)
+            .frame(height: gap)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, below)
+            .contentShape(Rectangle())
+            .gesture(ChatPan(way: .both) { motion.hold() } moved: { motion.pull($0, span: pull.span, reach: pull.reach) } ended: { y, speed in
+                switch motion.letGoOfHandle(y, speed: speed, span: pull.span, reach: pull.reach) {
+                case .closed: close()
+                case .tall: session.chat.setTall(true, listID)
+                case .normal: session.chat.setTall(false, listID)
+                }
+            })
+            .offset(y: below)
+            .accessibilityElement()
+            .accessibilityLabel("Chat height")
+            .accessibilityValue(target.tall ? "Tall" : "Normal")
+            .accessibilityAdjustableAction { session.chat.setTall($0 == .increment, listID) }
+            .accessibilityIdentifier("chat-height")
     }
 
     /// The header: it's pushed up to close the chat. ⋯ is the list's sharing.
@@ -522,14 +554,16 @@ private struct FloatingChatCard: View {
             })
             .overlay(alignment: .topTrailing) {
                 Button { session.sharing = .list(listID) } label: {
-                    WxImage("ellipsis", size: .icon).foregroundStyle(swatch.fgSecondary)
+                    WxImage("ellipsis", size: .icon).foregroundStyle(swatch.ink(\.pills, on: \.fillOver))
                         .frame(width: 32, height: 32)
+                        .modifier(ChatSurface(fill: \.fillOver, shape: Circle(), swatch: swatch))
                         .touchArea(width: 32, height: 32)
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel("Share")
                 .accessibilityIdentifier("chat-share")
-                .padding(10)
+                .padding(.top, 10)
+                .padding(.trailing, FloatingChat.phone.inside)
                 .opacity(FloatingChat.step(0.45, 0.9, open))
             }
             .frame(width: full.width)

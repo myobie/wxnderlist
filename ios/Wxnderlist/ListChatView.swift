@@ -351,9 +351,9 @@ struct ListChatView: View {
             scrolled.follows = true
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
         } label: {
-            WxImage("arrow.down").foregroundStyle(latest.missed ? swatch.onSolid : swatch.fgPrimary)
+            WxImage("arrow.down").foregroundStyle(latest.missed ? swatch.onSolid : swatch.ink(\.fgPrimary, on: \.fillBase))
                 .frame(width: 32, height: 32)
-                .background(Circle().fill(latest.missed ? swatch.solidBase : swatch.fillBase))
+                .modifier(ChatSurface(fill: latest.missed ? \.solidBase : \.fillBase, alpha: latest.missed ? 1 : 0.94, shape: Circle(), swatch: swatch))
                 .touchArea(width: 32, height: 32)
         }
         .buttonStyle(PressScale())
@@ -453,7 +453,7 @@ struct ListChatView: View {
                          caret: $caret, focused: $writing,
                          placeholder: pane.canWrite ? String(localized: "Message \(title)…") : String(localized: "You can only view this list"), swatch: swatch,
                          message: .init(names: pane.names, linkTitle: session.store.linkTitle), maxLines: 6, enabled: pane.canWrite,
-                         about: session.chat.writing(listID).edit?.messageID, name: "chat-text", saysStop: !inCard)
+                         about: session.chat.writing(listID).edit?.messageID, hint: floats ? swatch.ink(\.detailActions, on: \.fillOver) : nil, name: "chat-text", saysStop: !inCard)
                 .padding(.top, editing ? 10 : (navControl - 22) / 2)
                 .padding(.bottom, (navControl - 22) / 2)
                 .frame(maxWidth: .infinity, minHeight: editing ? nil : navControl, alignment: .leading)
@@ -484,8 +484,8 @@ private struct ChatScreen: ViewModifier {
 }
 
 /// What's over the messages: the box. Floating, the card's header too, and they scroll under both with the system's own
-/// soft edge, which blurs them more the further under they are. A light fade to the card's ground is under it, for a
-/// version of iOS that draws no soft edge.
+/// soft edge, which blurs them more the further under they are. The card's colour fades in over that, as on the Mac, so the header
+/// and the box are on a calm ground.
 private struct ChatEdges: ViewModifier {
     let floats: Bool
     let ground: Color
@@ -495,8 +495,8 @@ private struct ChatEdges: ViewModifier {
     func body(content: Content) -> some View {
         if floats {
             content
-                .safeAreaBar(edge: .top, spacing: 0) { fade(.top).frame(height: FloatingChat.phone.header) }
-                .safeAreaBar(edge: .bottom, spacing: 0) { fade(.bottom).frame(height: box) }
+                .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: FloatingChat.phone.header).overlay(alignment: .top) { veil(.top, height: FloatingChat.phone.header + 9) } }
+                .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: box).overlay(alignment: .bottom) { veil(.bottom, height: box + 16) } }
                 .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
                 // (In the bar itself the box is in the scroll view: UIKit scrolled that to it as the keyboard came.)
                 .overlay(alignment: .bottom) { bar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { box = $0 } }
@@ -505,19 +505,45 @@ private struct ChatEdges: ViewModifier {
         }
     }
 
-    private func fade(_ edge: UnitPoint) -> some View {
-        LinearGradient(stops: [.init(color: ground.opacity(0.3), location: 0), .init(color: ground.opacity(0.2), location: 0.55), .init(color: ground.opacity(0), location: 1)],
-                       startPoint: edge, endPoint: edge == .top ? .bottom : .top)
+    private func veil(_ edge: UnitPoint, height: Double) -> some View {
+        let steps = ColorSet.Colors.veil, soft = (edge == .top ? 20 : ColorSet.Colors.veilSoft) / height
+        let stops = steps.indices.map { Gradient.Stop(color: ground.opacity(steps[$0]), location: $0 == steps.count - 1 ? 1 : min(1, soft * Double($0) / Double(steps.count - 2))) }
+        let inner: UnitPoint = edge == .top ? .bottom : .top
+        // (The system's edge leaves larger letters readable: a second blur comes in over it.)
+        return Rectangle().fill(.ultraThinMaterial)
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: min(1, soft))], startPoint: inner, endPoint: edge))
+            .overlay(LinearGradient(stops: stops, startPoint: inner, endPoint: edge))
+            .frame(height: height)
+            .allowsHitTesting(false)
     }
 }
 
-/// The box on glass, or flat in the floating card.
+/// Something over the floating chat's messages: they're blurred behind it, and come through its colour a little. Solid with
+/// Reduce Transparency.
+struct ChatSurface<S: Shape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    let fill: KeyPath<ColorSet.Colors, String>
+    var alpha = ColorSet.Colors.surfaceAlpha
+    let shape: S
+    let swatch: Swatch
+    func body(content: Content) -> some View {
+        content.background {
+            if solid || alpha == 1 {
+                shape.fill(Color(css: swatch.colors[keyPath: fill]))
+            } else {
+                shape.fill(.thinMaterial).overlay(shape.fill(Color(css: swatch.colors.surface(swatch.colors[keyPath: fill], alpha: alpha))))
+            }
+        }
+    }
+}
+
+/// The box see-through in the floating card, on glass elsewhere.
 private struct ChatBoxGround: ViewModifier {
     let floats: Bool
     let shape: RoundedRectangle
     let swatch: Swatch
     func body(content: Content) -> some View {
-        if floats { content.background(shape.fill(swatch.fillArea)) } else { content.navGlass(shape, swatch: swatch) }
+        if floats { content.modifier(ChatSurface(fill: \.fillOver, shape: shape, swatch: swatch)) } else { content.navGlass(shape, swatch: swatch) }
     }
 }
 

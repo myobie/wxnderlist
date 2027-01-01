@@ -146,6 +146,11 @@ struct Swatch {
     /// For a card floating over the rows (the chat): in dark a step lighter.
     var floating: Swatch { dark ? Swatch(appearance: appearance, colors: appearance.set(systemDark: true).floating.colors) : self }
 
+    /// For what lies over the chat's messages (`ColorSet.Colors.ink`).
+    func ink(_ ink: KeyPath<ColorSet.Colors, String>, on color: KeyPath<ColorSet.Colors, String>) -> Color {
+        Color(css: colors.ink(colors[keyPath: ink], on: colors[keyPath: color], least: 4.5))
+    }
+
     var dark: Bool { colors.dark }
     /// What to ask iOS for: nothing when following the device (so `colorScheme` stays the device's).
     var colorScheme: ColorScheme? { appearance.mode == .system ? nil : (dark ? .dark : .light) }

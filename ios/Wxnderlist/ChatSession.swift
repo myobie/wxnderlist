@@ -8,6 +8,9 @@ import WxCore
     private(set) var writings: [String: ChatWriting] = [:]
     /// The message whose author and time show (tapped).
     var pointed: String?
+    /// The lists whose chat is pulled down to the bar at the bottom.
+    private(set) var tall: Set<String> = []
+    func setTall(_ on: Bool, _ listID: String) { if on { tall.insert(listID) } else if tall.contains(listID) { tall.remove(listID) } }
     /// What was just sent from a list's add field: it shows there for a moment (ChatGlance).
     var sent: ChatGlance.Line?
     #if DEBUG
