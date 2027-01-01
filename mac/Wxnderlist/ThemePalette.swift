@@ -24,8 +24,8 @@ struct Palette {
     /// For a card floating over the rows (the chat): in dark a step lighter.
     var floating: Palette { dark ? Palette(appearance, colors: appearance.set(systemDark: true).floating.colors) : self }
 
-    /// For what lies over the chat's messages (`ColorSet.Colors.surface` and `ink`).
-    func surface(_ color: KeyPath<ColorSet.Colors, String>, alpha: Double = ColorSet.Colors.surfaceAlpha) -> NSColor { Self.color(colors.surface(colors[keyPath: color], alpha: alpha)) }
+    /// For what lies over the chat's messages (`ColorSet.Colors.surface` and `ink`). Solid with Reduce Transparency.
+    func surface(_ color: KeyPath<ColorSet.Colors, String>, alpha: Double = ColorSet.Colors.surfaceAlpha) -> NSColor { Self.color(colors.surface(colors[keyPath: color], alpha: Motion.solid ? 1 : alpha)) }
     func ink(_ ink: KeyPath<ColorSet.Colors, String>, on color: KeyPath<ColorSet.Colors, String>, least: Double) -> NSColor {
         Self.color(colors.ink(colors[keyPath: ink], on: colors[keyPath: color], least: least))
     }

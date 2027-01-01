@@ -226,6 +226,70 @@ public enum FloatingChat {
         }
     }
 
+    // MARK: A window of its own (Mac)
+
+    /// The open chat's header, dragged this far from its place: what becomes of the card.
+    public enum Pull: Equatable, Sendable {
+        /// A click, or a hand that isn't quite still.
+        case still
+        /// It's with the pointer, and springs back when it's let go.
+        case held
+        /// It's a window.
+        case out
+    }
+
+    public static let pullStarts = 4.0, pullsOut = 36.0
+
+    /// `caught`: it was already on its way (springing back), so it's with the pointer from the first point.
+    public static func pull(x: Double, y: Double, caught: Bool = false) -> Pull {
+        let far = (x * x + y * y).squareRoot()
+        return far >= pullsOut ? .out : caught || far >= pullStarts ? .held : .still
+    }
+
+    /// The window the first time it's opened, and how small it can be.
+    public static let windowSize = CGSize(width: macWidth, height: 620), leastWindow = 320.0
+    /// In it, the faces and the name make room for the window's buttons: from the last of those to the first face.
+    public static let afterLights = 12.0
+
+    // (From here on as the Mac counts: from the bottom left of the screens, up.)
+
+    /// The window a pulled card becomes: the card, where it is. A smaller one grows to the right and down.
+    public static func window(pulled card: CGRect) -> CGRect {
+        let width = max(card.width, leastWindow), height = max(card.height, leastWindow)
+        return CGRect(x: card.minX, y: card.maxY - height, width: width, height: height)
+    }
+
+    /// Where the pointer has moved it: its header never goes under the menu bar. `screen`: what's free of the pointer's screen.
+    public static func window(_ frame: CGRect, movedBy x: Double, _ y: Double, screen: CGRect?) -> CGRect {
+        let moved = frame.offsetBy(dx: x, dy: y)
+        guard let screen, moved.maxY > screen.maxY else { return moved }
+        return moved.offsetBy(dx: 0, dy: screen.maxY - moved.maxY)
+    }
+
+    /// Where the window opens without being pulled. `kept`: where you left it, if its header can still be reached there. Else
+    /// beside the lists' window, or over its right side where the screen has no room. `taken`: other chats' windows.
+    public static func window(kept: CGRect?, lists: CGRect?, screens: [CGRect], taken: [CGRect] = []) -> CGRect {
+        var frame = kept.flatMap { reachable($0, screens) } ?? first(lists, screens)
+        while taken.contains(where: { abs($0.minX - frame.minX) < 1 && abs($0.maxY - frame.maxY) < 1 }) { frame = frame.offsetBy(dx: 28, dy: -28) }
+        return frame
+    }
+
+    private static func reachable(_ kept: CGRect, _ screens: [CGRect]) -> CGRect? {
+        let frame = window(pulled: kept), header = CGRect(x: frame.minX, y: frame.maxY - mac.header, width: frame.width, height: mac.header)
+        return screens.contains { let seen = $0.intersection(header); return seen.width >= 120 && seen.height >= mac.header / 2 } ? frame : nil
+    }
+
+    private static func first(_ lists: CGRect?, _ screens: [CGRect]) -> CGRect {
+        func shared(_ screen: CGRect) -> Double { lists.map { let both = screen.intersection($0); return both.width * both.height } ?? 0 }
+        guard let screen = screens.max(by: { shared($0) < shared($1) }) else { return CGRect(origin: .zero, size: windowSize) }
+        let width = windowSize.width, height = max(leastWindow, min(windowSize.height, screen.height - 16))
+        guard let lists else { return CGRect(x: screen.midX - width / 2, y: screen.midY - height / 2, width: width, height: height) }
+        let right = lists.maxX + 12, left = lists.minX - 12 - width
+        let x = right + width <= screen.maxX ? right : left >= screen.minX ? left : screen.maxX - 8 - width
+        let top = min(screen.maxY - 8, max(screen.minY + 8 + height, lists.maxY - 72))
+        return CGRect(x: max(screen.minX, x), y: top - height, width: width, height: height)
+    }
+
     // MARK: The finger (iPhone)
 
     /// Pushing the header up by this much would close a card this tall.

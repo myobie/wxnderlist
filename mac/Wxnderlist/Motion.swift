@@ -8,6 +8,10 @@ import WxCore
 enum Motion {
     static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
+    /// Reduce Transparency: nothing shows through. (The checks say so themselves.)
+    static var solid: Bool { solidInChecks ?? NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
+    nonisolated(unsafe) static var solidInChecks: Bool?
+
     /// Whether changes animate in this window: only where someone's looking (the key window).
     /// The app checks run in the background, never key: `watched` (their "watched" step) has a
     /// window animate as if it were key, so they see what a person sees.

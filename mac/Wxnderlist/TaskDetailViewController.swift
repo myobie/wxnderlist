@@ -305,7 +305,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         let root = DropView()
         // Dropped anywhere on the detail: onto the page, at the cursor or the end.
         root.onDrop = { [weak self] pasteboard in
-            guard let self, !showsChat, let page = pageEditor else { return false }
+            guard let self, let page = pageEditor else { return false }
             return PageDrop.perform(pasteboard, on: page, at: nil)
         }
         // The title's height comes from the pane's width, so it's set before the pane lays out at it.
@@ -326,15 +326,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         card.addSubview(star)
         mentionList.onPick = { [weak self] name in self?.pickMention(name) }
         card.addSubview(mentionList)
-        // Over all of it in a chat's own window.
-        chat.translatesAutoresizingMaskIntoConstraints = false
-        chat.isHidden = true
-        // (The window stays: Esc only leaves the box.)
-        chat.onClose = { [weak self] in self?.leaveToList() }
-        card.addSubview(chat)
         NSLayoutConstraint.activate([
-            chat.topAnchor.constraint(equalTo: card.topAnchor), chat.bottomAnchor.constraint(equalTo: card.bottomAnchor),
-            chat.leadingAnchor.constraint(equalTo: card.leadingAnchor), chat.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             mentionList.leadingAnchor.constraint(equalTo: commentWell.leadingAnchor),
             mentionList.trailingAnchor.constraint(lessThanOrEqualTo: commentRow.trailingAnchor),
             mentionList.bottomAnchor.constraint(equalTo: commentRow.topAnchor, constant: -6),
@@ -412,30 +404,6 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         pageHost.widthAnchor.constraint(equalTo: content.widthAnchor, constant: inner + 2 * PageEmbedDrawing.rowOut).isActive = true
         relatedLeft.isActive = true
         pageLeft.isActive = true
-    }
-
-    /// A list's chat in a window of its own (ListChatView.swift). In the lists' window it floats over its list (FloatingChatView).
-    lazy var chat = ListChatView(model: model)
-    var showsChat: Bool { !chat.isHidden }
-
-    func drawChat() {
-        if fillsWindow, let id = model.openChat, let pane = (try? model.store.chatPane(list: id)) ?? nil {
-            placeChat(true)
-            drawTheme(model.palette)
-            chat.layer?.cornerRadius = card.radius
-            chat.draw(pane)
-        } else if !model.selectedTaskIDs.isEmpty {
-            placeChat(false)
-        }
-    }
-
-    /// What it covers is hidden, so that Tab and VoiceOver don't go there.
-    private func placeChat(_ shown: Bool) {
-        guard showsChat != shown else { return }
-        chat.isHidden = !shown
-        for v in [scroll, header, commentRow, star] as [NSView] { v.isHidden = shown }
-        if shown { mentionList.hide() }
-        drawLatestComment()
     }
 
     /// The scroll's room for the header (the title and pills sit over it).
@@ -808,7 +776,6 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     }
 
     @objc func reload() {
-        drawChat()
         guard model.selectedTaskIDs.count == 1, let task = model.task(model.selectedTaskIDs[0]) else { return }
         self.task = task
         let palette = model.palette
@@ -925,7 +892,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// A click on the card below where the page starts, on nothing that takes
     /// it (past the writing, beside it): writing starts at the page's end.
     override func mouseDown(with event: NSEvent) {
-        guard !showsChat, let page = pageEditor, page.window != nil else { return super.mouseDown(with: event) }
+        guard let page = pageEditor, page.window != nil else { return super.mouseDown(with: event) }
         let top = page.convert(page.bounds, to: nil).maxY
         let inScroll = scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil))
         guard inScroll, event.locationInWindow.y <= top + 4 else { return super.mouseDown(with: event) }
@@ -1017,7 +984,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     /// The newest comment's bubble over the controls, while the comments are out of view.
     func drawLatestComment() {
-        guard !showsChat, let latest = shownComments.last, commentsOutOfView else {
+        guard let latest = shownComments.last, commentsOutOfView else {
             latestBubble.isHidden = true
             latestBubble.fade.isHidden = true
             return

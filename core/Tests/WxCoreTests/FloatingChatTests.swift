@@ -54,6 +54,35 @@ struct FloatingChatTests {
         #expect(F.macSet(100, most: 200) == 240 && height(window: 240, set: 240) == 200)
     }
 
+    @Test func whenItsPulledOut() {
+        #expect(F.pull(x: 2, y: -2) == .still && F.pull(x: 0, y: 4) == .held && F.pull(x: -25, y: 25) == .held && F.pull(x: 36, y: 0) == .out)
+        #expect(F.pull(x: 1, y: 0, caught: true) == .held)
+        // The card, where it is; a small one grows to the right and down.
+        #expect(F.window(pulled: CGRect(x: 10, y: 100, width: 376, height: 440)) == CGRect(x: 10, y: 100, width: 376, height: 440))
+        #expect(F.window(pulled: CGRect(x: 10, y: 400, width: 300, height: 150)) == CGRect(x: 10, y: 230, width: 320, height: 320))
+        // Not under the menu bar.
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 870), frame = CGRect(x: 500, y: 300, width: 376, height: 500)
+        #expect(F.window(frame, movedBy: -900, -400, screen: screen).origin == CGPoint(x: -400, y: -100))
+        #expect(F.window(frame, movedBy: 5, 200, screen: screen).origin == CGPoint(x: 505, y: 370))
+    }
+
+    @Test func whereItsWindowOpens() {
+        let screen = CGRect(x: 0, y: 0, width: 1800, height: 1000), second = CGRect(x: 1800, y: 0, width: 1200, height: 900)
+        func at(_ lists: CGRect?, kept: CGRect? = nil, screens: [CGRect]? = nil, taken: [CGRect] = []) -> CGRect { F.window(kept: kept, lists: lists, screens: screens ?? [screen], taken: taken) }
+        // Beside the lists, a little lower; on their left where only that has room; else over their right side.
+        #expect(at(CGRect(x: 100, y: 100, width: 1100, height: 800)) == CGRect(x: 1212, y: 208, width: 376, height: 620))
+        #expect(at(CGRect(x: 600, y: 100, width: 1100, height: 800)).minX == 212)
+        #expect(at(CGRect(x: 0, y: 0, width: 1800, height: 1000)) == CGRect(x: 1416, y: 308, width: 376, height: 620))
+        // On the lists' screen, and never past it.
+        #expect(at(CGRect(x: 1900, y: 100, width: 700, height: 700), screens: [screen, second]).minX == 2612)
+        let small = at(CGRect(x: 0, y: 0, width: 900, height: 500), screens: [CGRect(x: 0, y: 0, width: 1400, height: 500)])
+        #expect(small.minY >= 0 && small.maxY <= 500 && small.height == 484)
+        // Where you left it, unless that screen is gone. Two don't cover each other.
+        let left = CGRect(x: 2500, y: 200, width: 400, height: 500), lists = CGRect(x: 100, y: 100, width: 1100, height: 800)
+        #expect(at(lists, kept: left, screens: [screen, second]) == left && at(lists, kept: left).minX == 1212)
+        #expect(at(lists, kept: left, screens: [screen, second], taken: [left]) == left.offsetBy(dx: 28, dy: -28))
+    }
+
     @Test func whereTheIPhonesCardIs() {
         func card(content: Double = 2000, keyboard: Double = 0, bare: Bool = false, writing: Bool = false, height: Double = 874) -> F.Box {
             F.phoneCard(width: 402, height: height, keyboard: keyboard, top: 110, content: content, box: 60, bare: bare, writing: writing)

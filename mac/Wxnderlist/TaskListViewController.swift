@@ -393,6 +393,14 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         menuButton.setAccessibilityIdentifier("list-menu")
         people.onClick = { [weak self] in self?.shareCurrentList() }
         floating.onDoubleClick = { [weak self] in self?.openChatInNewWindow() }
+        floating.onPullOut = { [weak self] card, pointer in
+            guard let self, let id = model.openChat else { return }
+            (NSApp.delegate as? AppDelegate)?.pullOutChat(listID: id, from: floating, card: card, pointer: pointer)
+        }
+        floating.onRest = { [weak self] open in
+            guard let self, let app = NSApp.delegate as? AppDelegate else { return }
+            if open, let id = model.openChat { app.readyChatWindow(listID: id, from: floating) } else { app.dropReadyChatWindow(of: floating) }
+        }
         floating.onPoint = { [weak self] in self?.pointAtGlance($0) }
         addField.linkTitle = { [model] in model.store.linkTitle($0) }
         nameList.onPick = { [weak self] in self?.pickName($0) }
@@ -536,6 +544,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .storeDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(pendingCompletionsChanged), name: .pendingCompletionsDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .selectionDidChange, object: model)
+        NotificationCenter.default.addObserver(self, selector: #selector(chatWindowsChanged), name: AppModel.chatWindowsDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(typeSearch), name: .typeSearch, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(applyModelTaskSelection), name: .taskSelectionDidChange, object: model)
         selectionChanged()
@@ -629,7 +638,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let shown = Array(others.sorted { (rank($0), $0) < (rank($1), $1) }.prefix(3))
         people.show(shown, here: here, model: model)
         people.label = String(localized: "Members")
-        chatFaces = others.sorted { (rank($0), $0) < (rank($1), $1) }.map { .init(userID: $0, idle: here[$0], name: model.member($0).plain) }
+        chatFaces = list.map { model.chatFaces($0.id) } ?? []
         drawChat()
     }
 
@@ -662,6 +671,8 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     @objc func closeOpenPage() {
         if let selection = model.selection { model.closePage(selection) }
     }
+
+    @objc private func chatWindowsChanged() { if isViewLoaded { drawChat() } }
 
     /// Also a double-click on the chat's button.
     @objc func openChatInNewWindow() {

@@ -27,7 +27,8 @@ extension TaskListViewController {
         if !shown.faces.isEmpty {
             shown.glance = (try? model.store.chatGlance(list: list, arrivals: &chatArrivals, sent: sentLine, now: now, pointing: glancePointed, notified: Notifications.shows)) ?? nil
         }
-        if shown.open { shown.glance = nil; glancePointed = false }
+        // (What its own window shows isn't said here too.)
+        if shown.open || model.chatWindow(list)?.isSeen == true { shown.glance = nil; glancePointed = false }
         floating.place = chatPlace
         floating.draw(shown, animated: animated)
         if chatRoomWidth.constant != floating.room { chatRoomWidth.constant = floating.room }
@@ -78,7 +79,7 @@ extension TaskListViewController {
     @objc func writeToChat(_ sender: Any?) {
         guard let list = messageList else { return }
         if (try? model.store.people(inList: list))?.contains(where: { $0 != model.me }) != true {
-            model.chatOpen = true
+            model.openItsChat()
             return
         }
         addMode = .message

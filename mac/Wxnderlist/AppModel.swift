@@ -240,7 +240,8 @@ final class AppModel {
             page.selectedTaskIDs = place.taskIDs.filter { task($0) != nil }
             if let chat = place.chat {
                 let wanted = ([place.selection] + place.beside).dropFirst(chat).first
-                (pages.first { $0.selection == wanted } ?? self).chatOpen = true
+                let page = pages.first { $0.selection == wanted } ?? self
+                if page.chatList.flatMap(chatWindow) == nil { page.chatOpen = true }
             }
             navigating = false
             NotificationCenter.default.post(name: .selectionDidChange, object: self)
@@ -555,7 +556,52 @@ final class AppModel {
     /// Opens a list with its chat, from a notification.
     func open(chat listID: String) {
         if selection != .list(listID) { selection = .list(listID) }
-        chatOpen = true
+        openItsChat()
+    }
+
+    /// Opens the list's chat: over the list, or the window it has of its own comes forward.
+    func openItsChat() {
+        if let window = chatList.flatMap(chatWindow) { window.comeForward() } else { chatOpen = true }
+    }
+
+    // MARK: Chats in windows of their own
+
+    private final class ChatWindow { weak var controller: ChatWindowController?; init(_ controller: ChatWindowController) { self.controller = controller } }
+    /// By list. The first window's model has them, for every window.
+    private var chatWindows: [String: ChatWindow] = [:]
+
+    func chatWindow(_ listID: String) -> ChatWindowController? { (primary ?? self).chatWindows[listID]?.controller }
+    var openChatWindows: [ChatWindowController] { (primary ?? self).chatWindows.values.compactMap(\.controller) }
+    /// One per list; nil: it's closed.
+    func setChatWindow(_ controller: ChatWindowController?, for listID: String) {
+        (primary ?? self).chatWindows[listID] = controller.map(ChatWindow.init)
+        NotificationCenter.default.post(name: Self.chatWindowsDidChange, object: nil)
+    }
+    /// One opened or closed, or can be seen now, or not any more: what's new shows beside its list's name, or doesn't.
+    static let chatWindowsDidChange = Notification.Name("WxChatWindowsDidChange")
+
+    /// Where you left the last one, kept on this Mac as the height is.
+    var chatWindowFrame: NSRect? {
+        get {
+            if keeps, Self.keptChatWindowFrame == nil { Self.keptChatWindowFrame = UserDefaults.standard.string(forKey: Self.chatWindowKey).map(NSRectFromString) }
+            return Self.keptChatWindowFrame
+        }
+        set {
+            Self.keptChatWindowFrame = newValue
+            if keeps { UserDefaults.standard.set(newValue.map(NSStringFromRect), forKey: Self.chatWindowKey) }
+        }
+    }
+    static let chatWindowKey = "chatWindowFrame"
+    private static var keptChatWindowFrame: NSRect?
+
+    /// The other people on a list, here and active first (a green ring), then here but idle (yellow), then the rest.
+    func chatFaces(_ listID: String) -> [FloatingChatView.Shown.Face] {
+        // (Who's here is known of the list that's open.)
+        let open = selection == .list(listID) && (primary == nil || host != nil || primary?.selection == .list(listID))
+        let here = open ? Dictionary(present.map { ($0.userID, $0.idle) }, uniquingKeysWith: { a, b in a && b }) : [:]
+        func rank(_ id: String) -> Int { here[id].map { $0 ? 1 : 0 } ?? 2 }
+        return ((try? store.people(inList: listID)) ?? []).filter { $0 != me }.sorted { (rank($0), $0) < (rank($1), $1) }
+            .map { .init(userID: $0, idle: here[$0], name: member($0).plain) }
     }
 
     /// The list whose chat could open here; nil for one without (the Inbox, a server without chats).
@@ -628,7 +674,7 @@ final class AppModel {
         changeChatWriting(listID) { $0.draft = LinkedText(markdown: ListChat.putBack(text, in: $0.draft.markdown)) }
         chatWritingChanged()
         // Sent from the list: its words are in the chat's box now, so that opens.
-        if chatList == listID { chatOpen = true }
+        if chatList == listID { openItsChat() }
     }
 
     /// A changed message the server refused: its words go back in the box too.
