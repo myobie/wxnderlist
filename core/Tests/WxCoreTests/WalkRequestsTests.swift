@@ -114,6 +114,27 @@ struct WalkRequestsTests {
         for path in Self.userLevel { #expect(await server.count(path) == 1, "\(path)") }
     }
 
+    /// A list deleted here and put back from another device before the next walk: the server's fingerprint of my own
+    /// rows is the one from before, and the Trash here still holds the list.
+    @Test func aListDeletedHereAndPutBackElsewhereLeavesTheTrash() async throws {
+        let server = CountingServer(newer: true)
+        let (engine, store) = try engine(server)
+        try await engine.sync()
+
+        try await engine.deleteList("l1")
+        #expect(try store.trash().map(\.title) == ["Trip"])
+        await server.change(task: "Train tickets")
+        try await engine.sync()
+        #expect(try store.fetch(ListRecord.self, id: "l1")?.title == "Trip")
+        #expect(try store.trash().isEmpty)
+
+        // Answered once, it isn't asked again.
+        await server.clear()
+        await server.change(task: "Boat tickets")
+        try await engine.sync()
+        #expect(await server.count("/trash") == 0)
+    }
+
     @Test func anOlderServerIsAskedEachKindAndEveryWalkFetchesPersonalRows() async throws {
         let server = CountingServer(newer: false)
         let (engine, store) = try engine(server)

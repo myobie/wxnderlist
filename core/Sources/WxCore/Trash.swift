@@ -72,6 +72,11 @@ extension Store {
 
     static let trashDaysKey = "trash_days"
 
+    /// A list or folder was deleted here, and GET /trash hasn't said so since (revision -1).
+    func holdsUnconfirmedTrash() throws -> Bool {
+        try read { db in try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM trash WHERE type != 'task' AND revision = -1)")! }
+    }
+
     /// How many days things stay in the Trash; nil when the server never deletes them for good, or hasn't said.
     public func trashDays() throws -> Int? { try meta(Self.trashDaysKey).flatMap(Int.init) }
 

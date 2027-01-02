@@ -186,7 +186,7 @@ public actor SyncEngine {
                 try Store.clearPending(db, .list, id)
             } else {
                 // (Only an owner can: it's in my Trash.)
-                try Store.putInTrash(db, id: id, type: .list, listID: nil, title: list.title, count: open, inside: inside, revision: 0, at: Self.completedTime(), by: userID, object: nil, prior: nil)
+                try Store.putInTrash(db, id: id, type: .list, listID: nil, title: list.title, count: open, inside: inside, revision: -1, at: Self.completedTime(), by: userID, object: nil, prior: nil)
                 try Store.markPending(db, .list, id, .delete)
             }
         }
@@ -439,7 +439,7 @@ public actor SyncEngine {
             if neverSent {
                 try Store.clearPending(db, .sharedFolder, id)
             } else {
-                try Store.putInTrash(db, id: id, type: .folder, listID: nil, title: folder.title, count: held, inside: inside, revision: 0, at: Self.completedTime(), by: userID, object: nil, prior: nil)
+                try Store.putInTrash(db, id: id, type: .folder, listID: nil, title: folder.title, count: held, inside: inside, revision: -1, at: Self.completedTime(), by: userID, object: nil, prior: nil)
                 try Store.markPending(db, .sharedFolder, id, .delete)
             }
         }
@@ -969,7 +969,8 @@ public actor SyncEngine {
         async let userReply = transport.request("GET", "/user", [:])
         async let membershipsReply = transport.request("GET", "/list_memberships", [:])
         async let folderMembershipsReply = transport.request("GET", "/folder_memberships", [:])
-        let personalUnchanged = try personal != nil && store.meta(Self.personalKey) == personal
+        // (What I deleted here and the server hasn't confirmed: put back before this walk, the fingerprint is the one from before.)
+        let personalUnchanged = try personal != nil && store.meta(Self.personalKey) == personal && !store.holdsUnconfirmedTrash()
         async let userLevelObjects = fetchUserLevel(unless: personalUnchanged)
         let user = try UserRecord.decode(try await userReply["object"] ?? .null)
         let memberships = try MembershipRecord.decodeMany(try await membershipsReply["objects"])
