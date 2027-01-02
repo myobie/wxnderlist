@@ -991,9 +991,12 @@ public actor SyncEngine {
                 if try Store.pending(db, .folderMembership, local.id) != nil { continue }
                 try Self.removeFolderLocally(db, local.sharedFolderID)
             }
-            if let userLevel { try Self.replaceUserLevel(db, userLevel) }
+            if let userLevel {
+                try Self.replaceUserLevel(db, userLevel)
+                try db.execute(sql: "DELETE FROM meta WHERE key = ?", arguments: [Self.personalKey])
+                if let personal { try db.execute(sql: "INSERT INTO meta (key, value) VALUES (?, ?)", arguments: [Self.personalKey, personal]) }
+            }
         }
-        if !personalUnchanged { try store.setMeta(Self.personalKey, personal) }
 
         // Shared folders first, so a list that moved out of a folder (to us)
         // is settled before the directly shared lists are walked.
@@ -1330,6 +1333,12 @@ public actor SyncEngine {
         guard let typeName = object["type"]?.stringValue, let type = EntityType(rawValue: typeName),
             let id = object["id"]?.stringValue
         else { return }
+        // One of my own rows, outside a walk: the fingerprint says what the last walk fetched, and this isn't in it. (Were the
+        // row gone again by the next walk, the server's would be that one again, and the row would stay here.)
+        switch type {
+        case .privateFolder, .listPreference, .setting, .reminder, .readMarker: try db.execute(sql: "DELETE FROM meta WHERE key = ?", arguments: [personalKey])
+        default: break
+        }
 
         let gone = object["gone"]?.boolValue == true
         let deleted = object["deleted_at"].map { $0 != .null } ?? false

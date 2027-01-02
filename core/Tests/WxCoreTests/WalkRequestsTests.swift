@@ -135,6 +135,20 @@ struct WalkRequestsTests {
         #expect(await server.count("/trash") == 0)
     }
 
+    /// One of my own rows arrives live and is gone for good before the next walk (a read marker, with its to-do): the
+    /// fingerprint is the one from before it.
+    @Test func aRowThatCameLiveAndWentAgainDoesNotStay() async throws {
+        let server = CountingServer(newer: true)
+        let (engine, store) = try engine(server)
+        try await engine.sync()
+
+        try await engine.applyWetPaint([["type": "read_marker", "id": "m", "revision": 1, "user_id": "me", "task_id": "t1", "read_through_id": "c1", "deleted_at": .null]])
+        #expect(try store.fetchAll(ReadMarkerRecord.self).count == 1)
+        await server.change(task: "Train tickets")
+        try await engine.sync()
+        #expect(try store.fetchAll(ReadMarkerRecord.self).isEmpty)
+    }
+
     @Test func anOlderServerIsAskedEachKindAndEveryWalkFetchesPersonalRows() async throws {
         let server = CountingServer(newer: false)
         let (engine, store) = try engine(server)
