@@ -1117,6 +1117,7 @@ struct Row: View {
         HStack {
             Label {
                 Text(title).foregroundStyle(open ? swatch.navText : dimmed ? swatch.fgSecondary : swatch.fgPrimary).fontWeight(.medium)
+                    .lineLimit(1)
                     .lineStartsHere()
             } icon: {
                 if let emoji { Text(emoji).opacity(dimmed ? 0.5 : 1) } else { HomeIcon(symbol: symbol).foregroundStyle(open ? swatch.navText : dimmed ? swatch.fgSecondary : swatch.navIcon) }
@@ -1198,6 +1199,7 @@ struct FolderRow: View {
             HStack {
                 Label {
                     Text(title).foregroundStyle(swatch.fgPrimary).fontWeight(.medium)
+                        .lineLimit(1)
                         .lineStartsHere()
                 } icon: {
                     HomeIcon(symbol: "chevron.right")

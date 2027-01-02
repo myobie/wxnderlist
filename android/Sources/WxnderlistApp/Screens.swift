@@ -578,7 +578,7 @@ struct FolderRow: View {
         } label: {
             HStack {
                 Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 28)
-                Text(title).fontWeight(.semibold)
+                Text(title).fontWeight(.semibold).lineLimit(1)
                 Spacer()
                 // With other people in a shared folder (WxCore ShareMark).
                 if case .sharedFolder(let f, _, _) = item, let mark = session.shareMarks()[f.id] { ShareMarkView(mark: mark) }
@@ -746,7 +746,7 @@ struct HomeRow: View {
     var body: some View {
         HStack {
             if let emoji { Text(emoji).frame(width: 28) } else { WxImage(symbol, size: 24, smartList: true).foregroundStyle(tint).frame(width: 28) }
-            Text(title).fontWeight(.medium).padding(.leading, 8)
+            Text(title).fontWeight(.medium).lineLimit(1).padding(.leading, 8)
             Spacer()
             if let shared { ShareMarkView(mark: shared) }
             if count > 0 { Text("\(count)").foregroundStyle(.secondary) }
