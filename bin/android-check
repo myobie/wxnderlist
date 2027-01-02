@@ -52,7 +52,7 @@ PORT = SERVER.rsplit(":", 1)[-1]
 OUT = os.path.join(run(os.path.join(ROOT, "bin/test-server"), "out").strip(), "android-check")
 CLI_HOME = os.path.join(OUT, "cli")
 # The app's id, as bin/android installs it: the iPhone's, else Skip.env's placeholder.
-APP = setting("Signing.local.xcconfig", "WX_BUNDLE_ID") or setting("android/Skip.env", "PRODUCT_BUNDLE_IDENTIFIER")
+APP = os.environ.get("WX_BUNDLE_ID") or setting("Signing.local.xcconfig", "WX_BUNDLE_ID") or setting("android/Skip.env", "PRODUCT_BUNDLE_IDENTIFIER")
 ACTIVITY = f"{APP}/{setting('android/Skip.env', 'ANDROID_PACKAGE_NAME')}.MainActivity"
 failures = []
 

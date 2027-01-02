@@ -71,6 +71,9 @@ import WxCore
         written = [:]
         if sent != nil { sent = nil }
         if pointed != nil { pointed = nil }
+        // (A field that's gone doesn't say it lost the keyboard.)
+        if isAdding { isAdding = false }
+        if isWriting { isWriting = false }
         if open != nil, open != list { open = nil }
     }
 
