@@ -70,7 +70,11 @@ open class MainActivity: AppCompatActivity {
         setContent {
             val saveableStateHolder = rememberSaveableStateHolder()
             saveableStateHolder.SaveableStateProvider(true) {
-                PresentationRootView(ComposeContext())
+                Box(Modifier.fillMaxSize()) {
+                    PresentationRootView(ComposeContext())
+                    // A list's chat floats over it (WxFloatingChat.kt).
+                    WxChatLayers()
+                }
                 SideEffect { saveableStateHolder.removeState(true) }
             }
         }

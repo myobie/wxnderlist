@@ -78,3 +78,38 @@ fun WxAddField(placeholder: String, palette: String, put: String, puts: Int, cha
         }
     )
 }
+
+/// A comment being written, in up to six lines; Enter starts a new one. What's typed stays here, and `changed` hears each change and where the
+/// caret is (as Kotlin counts). Each new `puts` shows `put` instead, the caret at `at`: a name picked for an "@…", or nothing once it's sent.
+/// (SwiftUI's TextField on Android writes the text and the caret back to the keyboard from Swift, a moment late: typing just then wrote the words
+/// twice, and a sent comment could stay.)
+@Composable
+fun WxCommentField(placeholder: String, palette: String, put: String, at: Int, puts: Int, changed: (String, Int) -> Unit, modifier: Modifier) {
+    val colors = remember(palette) { palette.split("|").map(::cssColor) }
+    fun color(i: Int) = colors.getOrElse(i) { Color.Gray }
+    var value by remember { mutableStateOf(TextFieldValue(put, TextRange(at))) }
+    var shownPuts by remember { mutableStateOf(puts) }
+    if (puts != shownPuts) {
+        shownPuts = puts
+        value = TextFieldValue(put, TextRange(at))
+    }
+    BasicTextField(
+        value = value,
+        onValueChange = {
+            val differs = it.text != value.text || it.selection != value.selection
+            value = it
+            if (differs) changed(it.text, it.selection.end)
+        },
+        maxLines = 6,
+        textStyle = TextStyle(color = color(0), fontSize = 16.sp, lineHeight = 24.sp),
+        cursorBrush = SolidColor(color(2)),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        decorationBox = { inner ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.text.isEmpty()) BasicText(placeholder, maxLines = 1, style = TextStyle(color = color(1), fontSize = 16.sp, lineHeight = 24.sp))
+                inner()
+            }
+        },
+        modifier = modifier
+    )
+}

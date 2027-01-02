@@ -1,8 +1,8 @@
 import Foundation
 
-/// A list's chat over its list, on the Mac, the iPhone and the iPad: a button with the other people's faces, which grows into
+/// A list's chat over its list, on the Mac, the iPhone, the iPad and Android: a button with the other people's faces, which grows into
 /// a new message for a few seconds, or into the chat. Everything is placed here from the state and how far each has
-/// grown (`open`, `preview`, `compact`: 0 to 1), so it can be stopped and turned round anywhere. Both apps only draw it.
+/// grown (`open`, `preview`, `compact`: 0 to 1), so it can be stopped and turned round anywhere. The apps only draw it.
 /// The cases every client passes: fixtures/floating_chat.json.
 public enum FloatingChat {
     /// How long a new message shows in words.
@@ -225,7 +225,7 @@ public enum FloatingChat {
     public static let macPaces = Paces(opens: Pace(0.26, 0.9), closes: Pace(0.22, 1), preview: Pace(0.28, 0.9), compact: Pace(0.28, 0.95))
     public static let phonePaces = Paces(opens: Pace(0.30, 0.88), closes: Pace(0.26, 1), preview: Pace(0.30, 0.9), compact: Pace(0.28, 0.95))
 
-    /// A spring. Both apps step it themselves. It can change its pace and its target on its way, and keeps its speed.
+    /// A spring. The apps step it themselves. It can change its pace and its target on its way, and keeps its speed.
     public struct Spring: Equatable, Sendable {
         public var value: Double, speed = 0.0, target: Double
         public var pace: Pace

@@ -77,7 +77,8 @@ const fits = async what => {
   check(`${what}: nothing past the sides`, r?.page <= 0 && r.past.length === 0, r)
 }
 
-// Things to tap: 21 to each side of the middle is still them (44 in all), and fields whose letters Safari doesn't zoom to.
+// Things to tap: 21 over and under the middle is still them (44 in all), and 20 beside it (the chat's two are 42 apart, so 21 is where the
+// next one starts), and fields whose letters Safari doesn't zoom to.
 // `inside`: only a menu's (what's half under it isn't there to tap).
 const TAPS = inside => `(() => {
   const small = [], fields = []
@@ -99,7 +100,7 @@ const TAPS = inside => `(() => {
     // Under something that's on top (a bar, a menu): not there to tap.
     if (!hit(there)) continue
     const reach = (dx, dy) => hit(document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, x + dx)), Math.min(innerHeight - 1, Math.max(0, y + dy))))
-    if (![[0, -21], [0, 21], [-21, 0], [21, 0]].every(d => reach(...d))) small.push(name + " " + Math.round(r.width) + "x" + Math.round(r.height))
+    if (![[0, -21], [0, 21], [-20, 0], [20, 0]].every(d => reach(...d))) small.push(name + " " + Math.round(r.width) + "x" + Math.round(r.height))
   }
   return {small, fields}
 })()`

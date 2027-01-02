@@ -244,7 +244,11 @@ enum Place: Hashable {
     /// wx:// link) goes on top of whatever is showing.
     var path = NavigationPath() {
         // A search's changes are gone when you leave it.
-        didSet { if path.isEmpty, queryEdit != nil { stopQuery() } }
+        didSet {
+            if path.isEmpty, queryEdit != nil { stopQuery() }
+            // Back at the lists, no chat is open.
+            if path.isEmpty { chat.follow(nil) }
+        }
     }
     /// The open search as it's being changed (QueryField.swift); nil: as it's kept.
     var queryEdit: QueryEdit?
@@ -261,6 +265,8 @@ enum Place: Hashable {
     @ObservationIgnored private var toastHide: Task<Void, Never>?
     /// What a row's menu asks for in a sheet (home presents it).
     var asking: RowAsk?
+    /// The lists' chats.
+    let chat = ChatSession()
     /// The list a list's ⋯ asked to share, or rename (home presents these too).
     var sharingList: String?
     var renamingList: String?
@@ -277,7 +283,7 @@ enum Place: Hashable {
     @ObservationIgnored private var openList: String?
     @ObservationIgnored private var openTask: String?
     /// The app is in the background.
-    @ObservationIgnored private var idle = false
+    private(set) var idle = false
     @ObservationIgnored private var observer: StoreObserver?
     @ObservationIgnored private var accountObserver: NSObjectProtocol?
 
@@ -294,6 +300,7 @@ enum Place: Hashable {
                 self?.version += 1
                 self?.followKeptQuery()
                 self?.markOpenTaskRead()
+                self?.followChat()
                 TodayWidget.publishSoon(widgetStore)
                 if let self { Reminders.reconcileSoon(self) }
             }
@@ -313,6 +320,8 @@ enum Place: Hashable {
         Task {
             // The engine's notes (a file that didn't upload, a refused change) go to logcat.
             await engine.setLogger { line in logger.info("\(line)") }
+            // A change the server refused is put back as the server has it: say why, instead of it just jumping back.
+            await engine.setRefusalHandler { [weak self] refusal in Task { @MainActor in self?.follow(refusal) } }
             await coordinator.onStatus { [weak self] status in
                 Task { @MainActor in self?.status = status }
             }
@@ -323,7 +332,7 @@ enum Place: Hashable {
     /// What `read` answered since the store last changed. A screen slid over another draws both again,
     /// and each asks for most things several times: only the first reads the database. Every write goes
     /// to the store, which raises `version`, so nothing older than the screen is shown.
-    private func once<T>(_ key: String, _ read: () -> T) -> T {
+    func once<T>(_ key: String, _ read: () -> T) -> T {
         if answers.version != version { answers = (version, [:]) }
         if let known = answers.known[key] as? Answer<T> { return known.value }
         let value = read()
@@ -1360,6 +1369,8 @@ enum Place: Hashable {
     }
 
     func showToast(_ new: Toast) {
+        // What's wrong shows at the bottom, where the keyboard is while you write in a chat.
+        if new.kind == .problem, chat.isWriting { chat.rest() }
         let shown = toast?.followed(by: new) ?? new
         toast = shown
         toastHide?.cancel()
@@ -1427,7 +1438,7 @@ enum Place: Hashable {
     }
 
     /// The list on screen (`ListScreen` says).
-    @ObservationIgnored var onScreen: Place?
+    var onScreen: Place?
 
     /// The list whose add field takes the keyboard when it shows (Add a To-Do).
     var wantsAdd: String?
