@@ -131,13 +131,13 @@ struct TaskDetailView: View {
                     .stripBar(hasStrip, back: closeDetail?.goesBack == false ? nil : (backLabel(task), { saveTitle(); goBack() })) { options(task) }
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                         keyboardUp = true
-                        // (Beside its list, the keyboard may be the list's.)
-                        if showing, !writingComment, !inCard || PageTextView.writing != nil { writingPage = true }
+                        // (It may be the list's beside it, or one that's going away as a folding phone is folded.)
+                        if showing, !writingComment, writingTitle || PageTextView.writing != nil { writingPage = true }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
                         if inCard { writingPage = false }
                     }
-                    .onChange(of: writingTitle) { _, now in if inCard, now { writingPage = true } }
+                    .onChange(of: writingTitle) { _, now in if inCard || keyboardUp, now { writingPage = true } }
                     .onChange(of: writingComment || writingTitle) { _, now in if inCard, now { KeyboardDone.addToField() } }
                     .onChange(of: writingComment || writingTitle || writingPage) { _, now in
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { cardWriting?.wrappedValue = now }

@@ -44,12 +44,12 @@ struct SideBySideTests {
 
 struct PadPanesTests {
     /// A folding iPhone's window is 867 wide inside its strip, and the to-do 391.5.
-    @Test func aFoldingPhonesListsMakeWayForAToDo() {
+    /// To-do open or not, so opening one never moves them.
+    @Test func aFoldingPhonesListsGoOverTheRest() {
         let half = SideBySide.halves(width: 867, leading: 0, trailing: 84).right
         #expect(half == 391.5)
-        #expect(867 - PadPanes.lists.usual >= PadPanes.rest(half: half, todoOpen: false))
-        #expect(867 - PadPanes.lists.usual < PadPanes.rest(half: half, todoOpen: true))
-        #expect(867 >= PadPanes.rest(half: half, todoOpen: true))
+        #expect(867 >= PadPanes.rest(half: half))
+        #expect(PadPanes.listsGoOver(window: 867, rest: PadPanes.rest(half: half)))
     }
 
     @Test func titlesAreLevel() {

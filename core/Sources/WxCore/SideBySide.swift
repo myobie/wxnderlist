@@ -1,7 +1,7 @@
 import Foundation
 
 /// A screen that folds, open and wider than it's tall: a list in the left half and an open to-do in the right one, so they meet at
-/// the fold. (An iPhone's lists are beside the list while no to-do is open, as an iPad's: PadPanes.) Both are drawn from the one
+/// the fold. (An iPhone's lists go over them, as a small iPad's: PadPanes.) Both are drawn from the one
 /// path, so folding the phone with a to-do open shows that to-do, with Back to its list.
 public enum SideBySide {
     /// Halves narrower than this would be less than an iPhone's width.
@@ -59,12 +59,12 @@ public enum PadPanes {
     /// no to-do open, so opening one never moves the lists.
     public static func rest(window: Double) -> Double { list + todo(window: window) }
 
-    /// The same on a folding iPhone, whose to-do is `half` the screen: the list alone fits beside the lists, and with a to-do open
-    /// they make way for it.
-    public static func rest(half: Double, todoOpen: Bool) -> Double { list + (todoOpen ? half : 0) }
+    /// The same on a folding iPhone, whose to-do is `half` the screen.
+    public static func rest(half: Double) -> Double { list + half }
 
-    /// Whether the lists go over the rest instead of beside it.
-    public static func listsGoOver(window: Double) -> Bool { window - lists.usual < rest(window: window) }
+    /// Whether the lists go over the rest instead of beside it. (`rest`: the least room that needs.)
+    public static func listsGoOver(window: Double, rest: Double) -> Bool { window - lists.usual < rest }
+    public static func listsGoOver(window: Double) -> Bool { listsGoOver(window: window, rest: rest(window: window)) }
 
     /// The open to-do is a card, as on the Mac: this much ground to its right and below it (none to its
     /// left: it follows the list), and a little under the status bar.

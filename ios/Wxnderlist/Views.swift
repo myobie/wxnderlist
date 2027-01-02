@@ -476,8 +476,8 @@ struct HomeView: View {
     /// (Another large iPhone turned sideways is regular too, but not in height.)
     private var folding: Bool { UIDevice.current.userInterfaceIdiom == .phone && heightClass == .regular && hasStrip }
     @Environment(\.hasStrip) private var hasStrip
-    /// You hid the lists with their button: they stay hidden when the to-do beside the list closes.
-    @State private var listsHidden = false
+    /// The screens before the panes were one at a time: folded, or open and taller than wide. (Not at launch.)
+    @State private var oneAtATime = false
 
     var body: some View {
         let _ = session.version
@@ -490,9 +490,10 @@ struct HomeView: View {
             // same path as the phone (so Spotlight, widgets and links work alike).
             GeometryReader { window in
                 let beside = SideBySide.split(session.screens, isBeside: \.isBeside).right
-                // On a folding iPhone three don't fit: the lists make way for an open to-do, which meets its list at the fold.
+                // On a folding iPhone an open to-do meets its list at the fold, and the lists go over them.
                 let half = folding ? SideBySide.halves(width: window.size.width, leading: window.safeAreaInsets.leading,
                                                        trailing: window.safeAreaInsets.trailing).right : nil
+                let rest = half.map { PadPanes.rest(half: $0) } ?? PadPanes.rest(window: window.size.width)
                     NavigationSplitView(columnVisibility: $listsShown) {
                         sidebar(selection: Binding(
                             get: { session.path.first },
@@ -509,6 +510,7 @@ struct HomeView: View {
                             .overlay { if cardWriting, !folding { WritingScrim() } }
                             // (A list's name has its own button for the lists.)
                             .toolbar(removing: .sidebarToggle)
+                            .environment(\.putListsAway, folding ? { withAnimation { listsShown = .detailOnly } } : nil)
                             .navigationSplitViewColumnWidth(min: PadPanes.lists.least, ideal: PadPanes.lists.usual, max: PadPanes.lists.most)
                     } detail: {
                         // The lists are beside this one when they take room at its left; else its header has a button for them.
@@ -527,7 +529,7 @@ struct HomeView: View {
                                 .modifier(BelowScreenEdge(on: folding, room: cardTop(window.safeAreaInsets) - PadPanes.cardMargin.top))
                                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { ToastPlace.shared.listMiddle = $0 }
                                 .onDisappear { ToastPlace.shared.listMiddle = nil }
-                                .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { listsHidden = false; withAnimation { listsShown = .all } })
+                                .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { withAnimation { listsShown = .all } })
                                 // The open to-do; none, and the list has its room (as on the Mac). In the split view's
                                 // own pane, so where the lists only fit over the rest, all of the rest is dimmed.
                                 if let open = beside.last, let half {
@@ -539,7 +541,8 @@ struct HomeView: View {
                                         .background(session.swatch.bgBase.ignoresSafeArea())
                                         .environment(\.closeDetail, CloseDetail(goesBack: beside.count > 1) { session.path.removeLast() })
                                         .modifier(SwipeToClose(on: !cardWriting) { session.screens = Array(session.path.prefix(1)) })
-                                        .transition(.move(edge: .trailing))
+                                        // From the screen's edge, past the strip.
+                                        .transition(.offset(x: half + window.safeAreaInsets.trailing))
                                         .zIndex(1)
                                 } else if let open = beside.last {
                                     let writing = cardWriting, usual = PadPanes.todo(window: window.size.width)
@@ -565,20 +568,20 @@ struct HomeView: View {
                             }
                         }
                         // Less than this beside the lists, and they go over it instead.
-                        .navigationSplitViewColumnWidth(min: half.map { PadPanes.rest(half: $0, todoOpen: !beside.isEmpty) } ?? PadPanes.rest(window: window.size.width),
-                                                        ideal: window.size.width)
+                        .navigationSplitViewColumnWidth(min: rest, ideal: window.size.width)
                     }
                     // Opening or closing a to-do moves the list and the card together.
                     .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: beside.isEmpty)
                     // Picked from the lists over it: they make way for the list.
                     .onChange(of: session.path.first) {
-                        if half == nil, PadPanes.listsGoOver(window: window.size.width) { withAnimation { listsShown = .detailOnly } }
-                    }
-                    .onChange(of: beside.isEmpty, initial: true) { was, none in
-                        if half != nil { withAnimation(reduceMotion || was == none ? nil : .snappy(duration: 0.3)) { listsShown = none && !listsHidden ? .all : .detailOnly } }
+                        if PadPanes.listsGoOver(window: window.size.width, rest: rest) { withAnimation { listsShown = .detailOnly } }
                     }
             }
-            .onAppear { session.besideList = true }
+            .onAppear {
+                session.besideList = true
+                // Unfolded with the lists on screen, they're still there, over the list last open.
+                if folding { listsShown = oneAtATime && session.path.isEmpty ? .all : .detailOnly }
+            }
             // Never nothing: the list last open, or the Inbox.
             .onAppear { session.openSomething(last: true) }
             // Its lists are here (a first sign-in).
@@ -599,14 +602,14 @@ struct HomeView: View {
                 }
                 .environment(\.horizontalSizeClass, .compact)
             }
-            .onAppear { session.besideList = false }
+            .onAppear { session.besideList = false; oneAtATime = true }
         } else {
             NavigationStack(path: Session.hasDeck && sizeClass != .regular ? deckPath : floatingPath) {
                 sidebar(selection: nil)
                     .navigationDestination(for: Destination.self) { screen($0).modifier(BelowWindowButtons(todo: $0.isBeside)) }
             }
             .modifier(WindowButtons())
-            .onAppear { session.besideList = false }
+            .onAppear { session.besideList = false; oneAtATime = true }
             // Turned sideways or folded open, there's no overview: it's closed when that's over.
             .onChange(of: sizeClass) { session.deck.reset() }
         }
@@ -671,8 +674,6 @@ struct HomeView: View {
             .environment(\.defaultMinListRowHeight, pane ? 40 : 52)
             .background(session.swatch.bgBase)
             .modifier(HomeTop(pane: pane, title: homeTitle) {
-                // (Over an open to-do they only make way again.)
-                if !session.screens.contains(where: \.isBeside) { listsHidden = true }
                 withAnimation { listsShown = .detailOnly }
             })
             .toolbar {
@@ -3039,6 +3040,11 @@ extension EnvironmentValues {
     @Entry var homePane = false
 }
 
+private extension EnvironmentValues {
+    /// A folding iPhone's lists, over the open one: its row puts them away too.
+    @Entry var putListsAway: (() -> Void)?
+}
+
 /// What's behind a Home screen row: its group's card, or in an iPad's pane nothing, and a rounded tint
 /// behind the open one (the Mac's: radius 8, 10 in from the pane's edges, 2 between rows).
 struct HomeRowBack: ViewModifier {
@@ -3048,9 +3054,13 @@ struct HomeRowBack: ViewModifier {
     var lifts = true
     let first: Bool
     let last: Bool
+    @Environment(\.putListsAway) private var putListsAway
     func body(content: Content) -> some View {
         if pane {
             content
+                // (Picking the one that's open changes no selection, and that's what puts them away.)
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { putListsAway?() }, including: open && putListsAway != nil ? .all : .subviews)
                 .listRowBackground(RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(open ? session.swatch.navFill : .clear).padding(.horizontal, PadPanes.rowTint).padding(.vertical, 1))
                 .listRowInsets(EdgeInsets(top: 0, leading: PadPanes.rowInset, bottom: 0, trailing: PadPanes.rowInset))
