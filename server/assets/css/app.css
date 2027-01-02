@@ -498,9 +498,12 @@ dialog.wx-settings :is(.wx-quiet, .wx-hint, small) { color: var(--quiet); font-s
 .wx-app .wx-row-menu :is(button, a) { display: flex; align-items: center; text-align: left; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--fg-primary); font-size: 14px; font-weight: 500; background: none; }
 .wx-app .wx-row-menu :is(button, a):is(:hover, :focus-visible) { background: var(--fill-base); outline: none; }
 .wx-app .wx-row-menu hr { margin: 4px 6px; border: 0; border-top: .5px solid var(--border-subtle); }
-.wx-app .wx-header-actions button.wx-share { color: var(--fg-primary); }
 /* Flat, in the rows' colour. */
 .wx-app .wx-header-actions :is(button.wx-share, .wx-more > summary) { border: 0; background: var(--bg-raised); box-shadow: none; }
+/* Share, in the place of the list's people while it has none: as high as their button, and as the Mac's. */
+.wx-app .wx-header-actions button.wx-share { height: 32px; min-width: 0; gap: 6px; padding: 0 14px 0 8px; color: var(--fg-secondary); font-size: 14px; font-weight: 400; }
+.wx-app .wx-header-actions button.wx-share [class^=icon-] { width: 20px; height: 20px; }
+.wx-app .wx-header-actions button.wx-share:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .wx-app .wx-add input { height: 44px; margin: 14px 0 8px; padding: 0 14px; border-radius: 10px; background: var(--bg-sunken); color: var(--fg-primary); font-size: 15px; }
 .wx-app .wx-add input::placeholder { color: var(--fg-secondary); }
 .wx-app .wx-tasks { gap: 2px; }
@@ -1291,7 +1294,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
 .wx-app { --row-ground: var(--bg-raised); }
 .wx-app .wx-chat-slot { position: relative; flex: none; display: flex; height: 32px; }
 .wx-app .wx-chat-slot.wx-covered { visibility: hidden; }
-.wx-app .wx-chat-slot ~ .wx-more > summary { width: 32px; height: 32px; min-width: 0; padding: 0; }
+.wx-app .wx-header-actions :is(.wx-chat-slot, .wx-share) ~ .wx-more > summary { width: 32px; height: 32px; min-width: 0; padding: 0; }
 .wx-app .wx-header-actions button.wx-chat-button { position: relative; flex: none; display: flex; align-items: center; height: 32px; padding: 0 8px 0 6px; border: 0; border-radius: 16px; background: var(--row-ground); color: var(--fg-primary); font-size: 13px; font-weight: 400; cursor: pointer; }
 .wx-app .wx-chat-button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .wx-app .wx-header-actions button.wx-chat-button.wx-grows { position: absolute; }
@@ -1899,8 +1902,12 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-chat-scroll { padding-bottom: calc(var(--box) + 40px); }
   .wx-app { --step: 20px; --face: 24px; }
   .wx-app .wx-chat-slot, .wx-app .wx-header-actions button.wx-chat-button { height: 36px; }
-  .wx-app .wx-header-actions .wx-chat-slot ~ .wx-more > summary { width: 36px; height: 36px; min-width: 0; }
-  .wx-app .wx-header-actions .wx-chat-slot ~ .wx-more > summary::after { inset: -4px; }
+  .wx-app .wx-header-actions :is(.wx-chat-slot, .wx-share) ~ .wx-more > summary { width: 36px; height: 36px; min-width: 0; }
+  .wx-app .wx-header-actions :is(.wx-chat-slot, .wx-share) ~ .wx-more > summary::after { inset: -4px; }
+  /* (Only its icon: there's little room beside the name.) */
+  .wx-app .wx-header-actions button.wx-share { width: 36px; height: 36px; padding: 0; }
+  .wx-app .wx-header-actions button.wx-share span:not([class]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .wx-app .wx-header-actions button.wx-share::after { inset: -4px; }
   .wx-app .wx-header-actions button.wx-chat-button { border-radius: 18px; font-size: 15px; }
   .wx-app .wx-chat-button::after { content: ""; position: absolute; inset: -4px 0; }
   .wx-app .wx-chat-more { font-size: 13px; padding-left: 2px; }
