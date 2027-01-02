@@ -7,6 +7,10 @@ import Foundation
 public enum FloatingChat {
     /// How long a new message shows in words.
     public static let previewFor: TimeInterval = 5
+    /// Beside a list's name there's Share while nobody else is on it, and the people's button once someone is. Not for the
+    /// Inbox, which can't be shared, nor a list you're only invited to.
+    public static func offersShare(inbox: Bool, others: Int, invited: Bool) -> Bool { !inbox && others == 0 && !invited }
+
     /// How many faces the button has; more are "+N".
     public static let mostFaces = 3
 

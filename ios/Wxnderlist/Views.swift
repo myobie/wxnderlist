@@ -1648,7 +1648,8 @@ struct TasksView: View {
             // The title, and beside it on the right (as on the Mac) the list's people and its …;
             // a title too long for one line beside them goes under them instead.
             let swatch = session.swatch
-            let people = mixedList.flatMap { ListPeople.of($0, session) }.flatMap { $0.count > 1 ? $0 : nil }
+            let everyone = mixedList.flatMap { ListPeople.of($0, session) }
+            let people = everyone.flatMap { $0.count > 1 ? $0 : nil }
             let ink = swatch.title
             TitleRowLayout(titleWidth: TitleRowLayout.width(of: titleDraft ?? title), rowHeight: splitNavigation ? PadPanes.titleRow : 0,
                            windowButtons: windowButtons, corner: inDeck ? DeckCard.closeRoom : 0) {
@@ -1687,6 +1688,11 @@ struct TasksView: View {
                         PeopleButton(list: mixedList?.id, people: people, swatch: swatch)
                             .modifier(HiddenInOverview())
                     }
+                }
+                if people == nil, let everyone, let list = mixedList,
+                   FloatingChat.offersShare(inbox: list.isInbox, others: everyone.filter { $0.userID != session.me }.count, invited: invitation != nil) {
+                    ShareListButton(listID: list.id, motion: chatMotion, words: splitNavigation)
+                        .modifier(HiddenInOverview())
                 }
                 if splitNavigation, hasListMenu {
                     ListOptionsMenu(selection: selection, swatch: swatch)
@@ -3326,6 +3332,35 @@ struct SharedMark: View {
         } else {
             icon.accessibilityLabel(mark.label)
         }
+    }
+}
+
+/// Beside the name of a list nobody else is on: opens Share. On an iPad it says so, as on the Mac; on a phone it's the icon,
+/// in the colours of the people's button that takes its place. The list's chat, opened, goes over it.
+struct ShareListButton: View {
+    @CurrentSession var session
+    let listID: String
+    let motion: ChatMotion
+    let words: Bool
+
+    var body: some View {
+        let swatch = session.swatch
+        Button { session.sharing = .list(listID) } label: {
+            HStack(spacing: 6) {
+                WxImage("person.badge.plus", size: .icon)
+                if words { Text("Share").font(.system(size: 15)) }
+            }
+            .foregroundStyle(swatch.fgSecondary)
+            .padding(.leading, words ? 10 : 0).padding(.trailing, words ? 15 : 0)
+            .frame(width: words ? nil : FloatingChat.phone.button, height: FloatingChat.phone.button)
+            .background(swatch.bgRaised, in: Capsule())
+            .fixedSize()
+            .contentShape(Capsule().inset(by: -4))
+        }
+        .buttonStyle(PressScale())
+        .opacity(motion.active ? 0 : 1)
+        .accessibilityLabel("Share")
+        .accessibilityIdentifier("share-list")
     }
 }
 
