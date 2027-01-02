@@ -348,7 +348,11 @@ private fun Bubbles(host: ChatHost, messages: Messages, writing: Writing, look: 
         sizes.tell()
     }
     LaunchedEffect(messages) { tell() }
+    // A message came in, or was sent. (Not for what was there as it opened.)
+    val before = remember { arrayOf(messages.newest) }
     LaunchedEffect(messages.newest) {
+        if (messages.newest == before[0]) return@LaunchedEffect
+        before[0] = messages.newest
         if (scroll.isAtEnd()) return@LaunchedEffect
         if (scroll.follows || messages.newestIsMine) {
             scroll.follows = true
