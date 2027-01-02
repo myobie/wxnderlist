@@ -812,13 +812,13 @@ import Testing
         #expect(try await until { try self.model.store.chatPane(list: self.list)?.firstUnread == nil })
     }
 
-    /// The first click opens the chat at once, and it grows under the pointer: the second counts wherever it lands.
     /// A tooltip doesn't keep its owner, so it has to be something that stays: the button, which has the words.
     @Test func theFacesTooltipsOutliveARedraw() throws {
         let button = FloatingChatView.Area(frame: NSRect(x: 0, y: 0, width: 80, height: 32))
         let face = NSRect(x: 4, y: 4, width: 24, height: 24)
-        func said() -> [String] {
-            button.toolTips.keys.sorted().map { (button as NSViewToolTipOwner).view(button, stringForToolTip: $0, point: .zero, userData: nil) }
+        // (AppKit's numbers for them are in no order.)
+        func said() -> Set<String> {
+            Set(button.toolTips.keys.map { (button as NSViewToolTipOwner).view(button, stringForToolTip: $0, point: .zero, userData: nil) })
         }
         // (Made anew each time, as a redraw does.)
         func draw(_ name: String) {
@@ -833,6 +833,7 @@ import Testing
         #expect(said() == ["Zoë Lindqvist is here", "Chat with Zoë Lindqvist"])
     }
 
+    /// The first click opens the chat at once, and it grows under the pointer: the second counts wherever it lands.
     @Test func aDoubleClickOnTheFacesIsOneWhereverTheSecondLands() async throws {
         let window = try #require(controller.window)
         func click(_ count: Int, in window: NSWindow) throws -> NSEvent {
