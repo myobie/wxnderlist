@@ -31,6 +31,14 @@ struct HomeTop: ViewModifier {
                         .background(session.swatch.bgBase)
                 }
                 .toolbar(.hidden, for: .navigationBar)
+                // Searching when the phone was opened (or the window made wider): the command bar takes over what's typed.
+                .onAppear {
+                    guard !session.searchQuery.isEmpty else { return }
+                    session.commandQuery.text = session.searchQuery
+                    session.searchQuery = ""
+                    session.searchingLists = false
+                    Task { session.showCommandBar = true }
+                }
         } else {
             content
                 .searchable(text: $session.searchQuery, isPresented: $session.searchingLists, prompt: "Search or type a command")

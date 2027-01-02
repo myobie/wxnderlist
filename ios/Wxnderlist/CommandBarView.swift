@@ -10,17 +10,18 @@ import WxCore
 struct CommandBarView: View {
     @CurrentSession var session
     @Environment(\.dismiss) var dismiss
-    @State private var command = CommandQuery()
     @FocusState private var focused: Bool
 
     var body: some View {
+        @Bindable var session = session
         let _ = session.version
+        let command = session.commandQuery
         let sections = command.sections(session)
         NavigationStack {
             CommandResults(sections: sections, run: run)
             // A field of its own, not .searchable: with that one focused, Done's first tap was often lost.
             .safeAreaInset(edge: .top, spacing: 0) {
-                CommandField(command: $command, focused: $focused, run: run)
+                CommandField(command: $session.commandQuery, focused: $focused, run: run)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .background(session.swatch.fillArea, in: Capsule())
@@ -31,12 +32,12 @@ struct CommandBarView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if command.drill != nil { Button("Back") { command.open(drill: nil) } } else { Button("Done") { dismiss() } }
+                    if command.drill != nil { Button("Back") { session.commandQuery.open(drill: nil) } } else { Button("Done") { dismiss() } }
                 }
             }
             .onKeyPress(.escape) {
                 guard command.drill != nil else { return .ignored }
-                command.open(drill: nil)
+                session.commandQuery.open(drill: nil)
                 return .handled
             }
             .onAppear { focused = true }
@@ -44,7 +45,7 @@ struct CommandBarView: View {
     }
 
     func run(_ result: CommandSearch.Result) {
-        if command.drills(result) { return }
+        if session.commandQuery.drills(result) { return }
         dismiss()
         session.open(result)
     }
