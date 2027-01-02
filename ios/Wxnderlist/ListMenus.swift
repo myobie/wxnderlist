@@ -167,15 +167,23 @@ struct ListOptionsMenu: View {
     @CurrentSession var session
     let selection: TaskSelection
     let swatch: Swatch
+    /// Only what's in it: a folding iPhone's strip has the button.
+    var bare = false
 
     var body: some View {
         let _ = session.version
-        Menu {
-            let sections = Self.sections(selection, session)
-            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                Section { ForEach(Array(section.enumerated()), id: \.offset) { _, item in self.item(item) } }
-            }
-        } label: {
+        if bare { choices } else { menu }
+    }
+
+    @ViewBuilder private var choices: some View {
+        let sections = Self.sections(selection, session)
+        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+            Section { ForEach(Array(section.enumerated()), id: \.offset) { _, item in self.item(item) } }
+        }
+    }
+
+    private var menu: some View {
+        Menu { choices } label: {
             // On an iPad beside the list's name, plain as the lists' buttons.
             if splitNavigation {
                 Image(icon: "ellipsis").foregroundStyle(swatch.buttons).modifier(PaneButton())

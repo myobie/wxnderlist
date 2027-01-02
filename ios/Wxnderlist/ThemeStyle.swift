@@ -542,20 +542,27 @@ extension View {
 /// Whether the title shows in the bar is kept here, not in the screen: a screen that kept
 /// it would be made again (every row of the home screen with it) each time it scrolls past.
 struct BarTitleWhenScrolled: ViewModifier {
+    @Environment(\.inDeck) private var inDeck
+    @Environment(\.hasStrip) private var hasStrip
+    /// A folding iPhone's list: its bar is only the buttons in the strip, with no room kept for a name (DeckBarTitle has it).
+    /// The same in its panes, where the list and the to-do have theirs on the page.
+    private var nameless: Bool { hasStrip && (inDeck || splitNavigation || inCard) }
+    @Environment(\.splitNavigation) private var splitNavigation
+    @Environment(\.inCard) private var inCard
     let title: String
     @State private var shown = false
 
     func body(content: Content) -> some View {
         content
-            .navigationTitle(title)
+            .navigationTitle(nameless ? "" : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
+                if !nameless { ToolbarItem(placement: .principal) {
                     Text(title).font(.headline).lineLimit(1)
                         .opacity(shown ? 1 : 0)
                         .animation(.easeInOut(duration: 0.15), value: shown)
                         .accessibilityHidden(!shown)
-                }
+                } }
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top > 44

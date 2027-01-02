@@ -628,7 +628,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         // ⋯: every list (the Inbox too) and every smart list with something to group by; none while invited.
         menuButton.isHidden = pendingInvitation != nil || listMenuSections().isEmpty
         // Beside other lists there's no room for Share: it's in the ⋯.
-        shareButton.isHidden = list == nil || !others.isEmpty || pendingInvitation != nil || model.pages.count > 1
+        shareButton.isHidden = !FloatingChat.offersShare(inbox: list == nil, others: others.count, invited: pendingInvitation != nil) || model.pages.count > 1
         titleBeforeShare.isActive = !shareButton.isHidden
         people.isHidden = list == nil || others.isEmpty || model.chatList != nil
         titleBeforePeople.isActive = !people.isHidden

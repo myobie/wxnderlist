@@ -803,7 +803,7 @@ extension FloatingChatView {
     }
 
     /// The button: what a click, the pointer and VoiceOver find.
-    final class Area: NSView {
+    final class Area: NSView, NSViewToolTipOwner {
         var onClick: (() -> Void)?, onDoubleClick: (() -> Void)?, onPoint: ((Bool) -> Void)?
         var label = "" { didSet { if label != oldValue { setAccessibilityLabel(label); tip() } } }
         var said = "" { didSet { setAccessibilityValue(said.isEmpty ? nil : said) } }
@@ -827,10 +827,15 @@ extension FloatingChatView {
 
         private func tip() {
             removeAllToolTips()
-            for (rect, words) in tips { addToolTip(rect, owner: words as NSString, userData: nil) }
+            // (A tooltip doesn't keep its owner: the button is the owner, and keeps the words.)
+            toolTips = [:]
+            for (rect, words) in tips { toolTips[addToolTip(rect, owner: self, userData: nil)] = words }
             let end = tips.map(\.0.maxX).max() ?? 0
-            addToolTip(NSRect(x: end, y: 0, width: 400, height: 32), owner: label as NSString, userData: nil)
+            toolTips[addToolTip(NSRect(x: end, y: 0, width: 400, height: 32), owner: self, userData: nil)] = label
         }
+        private(set) var toolTips: [NSView.ToolTipTag: String] = [:]
+
+        func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String { toolTips[tag] ?? "" }
 
         /// A click counts at once. The chat grows from under the pointer, so the second click of a double-click lands on
         /// something else: it's caught wherever it lands.
