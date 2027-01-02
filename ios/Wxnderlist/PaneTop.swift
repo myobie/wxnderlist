@@ -212,6 +212,8 @@ struct BelowWindowButtons: ViewModifier {
 
 extension PadPanes.WindowButtons {
     init(corner: CGSize) {
+        // Only an iPad's window has them: an iPhone's corner is rounder than they are wide.
+        guard UIDevice.current.userInterfaceIdiom == .pad else { self.init(); return }
         self.init(width: corner.width, height: corner.height)
     }
 }
