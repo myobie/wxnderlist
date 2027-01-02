@@ -840,7 +840,7 @@ struct FolderActions: View {
                         .frame(minHeight: 44).contentShape(Rectangle())
                 } primaryAction: { naming = "list" }
             } else {
-                Menu { choices } label: { Image(icon: "plus") }
+                Menu { choices } label: { Image(icon: "plus").accessibilityLabel("Add a list or folder") }
             }
         }
             .alert("Join with Invite Link", isPresented: $joining) {
