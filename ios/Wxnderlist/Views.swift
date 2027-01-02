@@ -2669,7 +2669,11 @@ struct TaskRow: View {
     func toggleStar() { session.toggleStar(task) }
 
     /// Open beside the list (an iPad).
-    private var selected: Bool { beside && session.path.contains(.task(task.id)) }
+    /// The one that's open: not the one it was opened from, which Back goes to.
+    private var selected: Bool {
+        guard beside, case .task(let open)? = session.path.last(where: { if case .task = $0 { true } else { false } }) else { return false }
+        return open == task.id
+    }
 
     var body: some View {
         // The design's card: 44 points as on the Mac, radius 12, drawn here (the system clips a
