@@ -22,6 +22,8 @@ struct TaskDetailView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.closeDetail) var closeDetail
     @Environment(\.inCard) var inCard
+    /// Back and ⋯ are in a folding iPhone's strip, not beside the comment field.
+    @Environment(\.hasStrip) var hasStrip
     @Environment(\.cardWriting) private var cardWriting
     func goBack() { if let closeDetail { closeDetail.run() } else { dismiss() } }
     let taskID: String
@@ -124,7 +126,9 @@ struct TaskDetailView: View {
                 }
                     // Edge to edge: the page's colour behind the status bar too (no card on the list's colour).
                     .background(swatch.bgRaised.ignoresSafeArea())
-                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationBarBackButtonHidden(true)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .stripBar(hasStrip, back: closeDetail?.goesBack == false ? nil : (backLabel(task), { saveTitle(); goBack() })) { options(task) }
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                         keyboardUp = true
                         // (Beside its list, the keyboard may be the list's.)
@@ -560,7 +564,6 @@ struct TaskDetailView: View {
     /// an iPad's keyboard row. Sending empties the field, puts the keyboard away and shows
     /// the comment in the thread.
     func navigation(_ task: TaskRecord, swatch: Swatch, proxy: ScrollViewProxy) -> some View {
-        let backName = session.nameBehind(task)
         let empty = comment.text.allSatisfy(\.isWhitespace)
         // "@" and some letters before the caret: the people and to-dos it could be, to tap.
         let offers = writingComment ? MentionChips.offers(comment.text, caret: commentCaret, listID: task.listID, except: task.id, session) : nil
@@ -587,11 +590,11 @@ struct TaskDetailView: View {
                         .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
                 }
             } else {
-            if !writingComment, closeDetail?.goesBack != false {
+            if !writingComment, closeDetail?.goesBack != false, !hasStrip {
                 Button { saveTitle(); goBack() } label: { DetailControl(symbol: "chevron.backward", swatch: swatch) }
                     .buttonStyle(PressScale())
                     .measured("control-back", global: true)
-                    .accessibilityLabel(backName.isEmpty ? "Back" : "Back to \(backName)")
+                    .accessibilityLabel(backLabel(task))
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
             if inCard, !writingComment {
@@ -645,7 +648,7 @@ struct TaskDetailView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("comment-field")
             )
-            if !writingComment {
+            if !writingComment, !hasStrip {
                 optionsMenu(task, swatch: swatch)
                     .accessibilityIdentifier("detail-more")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
@@ -687,7 +690,12 @@ struct TaskDetailView: View {
 
     /// ⋯: Star, Move to…, Share, History…, Delete (and who made it, who ticked it).
     func optionsMenu(_ task: TaskRecord, swatch: Swatch) -> some View {
-        Menu {
+        Menu { options(task) } label: { DetailControl(symbol: "ellipsis", swatch: swatch) }
+        .measured("control-more", global: true)
+        .accessibilityLabel("To-do options")
+    }
+
+    @ViewBuilder func options(_ task: TaskRecord) -> some View {
             // Who made it, and who ticked it (as the web's ⋯ says): lines, not actions.
             if task.createdByID != nil || (task.completed && task.completedByID != nil) {
                 Section {
@@ -721,9 +729,6 @@ struct TaskDetailView: View {
                 session.deleteWithUndo(task)
                 goBack()
             } label: { Label(task.kind == .todo ? "Delete To-Do" : "Delete", icon: "trash") }
-        } label: { DetailControl(symbol: "ellipsis", swatch: swatch) }
-        .measured("control-more", global: true)
-        .accessibilityLabel("To-do options")
     }
 
     /// Writes the title only if it was changed from what it started as.
@@ -739,6 +744,11 @@ struct TaskDetailView: View {
                 titleBase = stored
             }
         })
+    }
+
+    private func backLabel(_ task: TaskRecord) -> String {
+        let name = session.nameBehind(task)
+        return name.isEmpty ? "Back" : "Back to \(name)"
     }
 
     /// The comment field's height, and the buttons' beside it.

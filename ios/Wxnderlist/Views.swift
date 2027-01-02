@@ -607,20 +607,26 @@ struct HomeView: View {
                 get: { Array(SideBySide.split(session.screens, isBeside: \.isBeside).right.dropFirst()) },
                 set: { session.screens = SideBySide.rightWent(to: $0, from: session.screens, isBeside: \.isBeside) })) {
                 // Back only from a to-do opened from this one; its row in the list, tapped again, closes it.
-                screen(open).environment(\.closeDetail, CloseDetail(goesBack: false) { closeBeside() })
-                    .navigationDestination(for: Destination.self) { screen($0).environment(\.closeDetail, nil) }
+                inHalf(screen(open), insets).environment(\.closeDetail, CloseDetail(goesBack: false) { closeBeside() })
+                    .navigationDestination(for: Destination.self) { inHalf(screen($0), insets).environment(\.closeDetail, nil) }
+                    // (Swiped right, a to-do opened from another goes back to that one.)
+                    .modifier(SwipeToClose(on: !cardWriting && right.count == 1) { closeBeside() })
+                    .background(session.swatch.bgBase.ignoresSafeArea())
             }
-            .modifier(TodoCard(writing: $cardWriting, top: max(PadPanes.cardMargin.top, PadPanes.cardMargin.side - insets.top),
-                               trailing: max(0, PadPanes.cardMargin.side - insets.trailing)))
-            // (Swiped right, a to-do opened from another goes back to that one.)
-            .modifier(SwipeToClose(on: !cardWriting && right.count == 1) { closeBeside() })
-            .background(session.swatch.bgBase.ignoresSafeArea())
             .id(open)
         } else {
             ContentUnavailableView("No to-do selected", icon: "checkmark.square")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(session.swatch.bgBase.ignoresSafeArea())
         }
+    }
+
+    /// The card is inside its stack: the stack goes to the screen's edge, where its buttons are in the strip.
+    private func inHalf(_ todo: some View, _ insets: EdgeInsets) -> some View {
+        todo.modifier(TodoCard(writing: $cardWriting, top: max(PadPanes.cardMargin.top, PadPanes.cardMargin.side - insets.top),
+                               trailing: max(0, PadPanes.cardMargin.side - insets.trailing)))
+            .ignoresSafeArea(.container, edges: .top)
+            .background(session.swatch.bgBase.ignoresSafeArea())
     }
 
     private func closeBeside() { session.screens = SideBySide.split(session.screens, isBeside: \.isBeside).left }
@@ -690,7 +696,7 @@ struct HomeView: View {
                 .sharedBackgroundVisibility(.hidden)
                 // Syncing (the first sign-in too), Offline, or the server limiting: beside Settings, as the Mac's is beside your name.
                 SyncToolbarItem(session: session)
-                ToolbarItem { ActivityButton() }
+                ToolbarItem { ActivityButton() }.inStrip()
                 ToolbarItem { FolderActions().foregroundStyle(session.swatch.buttons).buttonStyle(.plain) }
             }
             .refreshable { await session.syncNow() }
@@ -1294,6 +1300,9 @@ struct TasksView: View {
     @Environment(\.showLists) private var showLists
     @Environment(\.opensBeside) private var opensBeside
     private var pushed: Bool { !splitNavigation }
+    @Environment(\.hasStrip) private var hasStrip
+    /// Back and ⋯ are in a folding iPhone's strip. (Its left half, open, isn't beside it.)
+    private var inStrip: Bool { hasStrip && !opensBeside && !splitNavigation }
     @Environment(\.cardWriting) private var cardWriting
     /// The keyboard is the to-do's, in the other half.
     private var writingBeside: Bool { opensBeside && cardWriting?.wrappedValue == true }
@@ -1621,7 +1630,8 @@ struct TasksView: View {
             .accessibilityHidden(true)
         }
         // No bar at the top: the title row has the list's controls, Back is at the bottom (on an iPhone).
-        .toolbar(.hidden, for: .navigationBar)
+        // (A folding iPhone's strip has both.)
+        .stripBar(inStrip && !inDeck, back: ("Back", { dismiss() })) { if hasListMenu { ListOptionsMenu(selection: selection, swatch: session.swatch, bare: true) } }
         // ⋯ ▸ Show History: the list's history, in a sheet of its own.
         .sheet(isPresented: Binding(get: { if case .list(let id) = selection { session.showListHistory == id } else { false } },
                                     set: { if !$0 { session.showListHistory = nil } })) {
@@ -1779,13 +1789,13 @@ struct TasksView: View {
             // "/" typed first: the choices, narrowing as you type (AddSlash); a tap or Return picks one.
             if let choices = slashChoices {
                 slashList(choices)
-                    .padding(.leading, pushed && !writing ? D.navControl + D.navGap : 0)
+                    .padding(.leading, pushed && !inStrip && !writing ? D.navControl + D.navGap : 0)
                     .transition(.opacity)
             }
             // A link typed or pasted: its page as a card, before it's added.
             if !writesMessage, let address = MixedAdd.previewAddress(newTask) {
                 AddLinkCard(address: address, swatch: session.swatch)
-                    .padding(.leading, pushed && !writing ? D.navControl + D.navGap : 0)
+                    .padding(.leading, pushed && !inStrip && !writing ? D.navControl + D.navGap : 0)
                     .transition(.opacity)
             }
             if naming == nil, !chips.isEmpty || !more.isEmpty {
@@ -1797,7 +1807,7 @@ struct TasksView: View {
                     .padding(.vertical, 2)
                 }
                 .scrollClipDisabled()
-                .padding(.leading, pushed && !writing ? D.navControl + D.navGap : 0)
+                .padding(.leading, pushed && !inStrip && !writing ? D.navControl + D.navGap : 0)
                 .transition(.opacity)
             }
     }
@@ -1807,7 +1817,7 @@ struct TasksView: View {
             let empty = newTask.allSatisfy(\.isWhitespace)
             // One glass group, as on a to-do: glass on its own draws a softer, thicker rim.
             return GlassEffectContainer(spacing: D.navGap) { HStack(alignment: .bottom, spacing: D.navGap) {
-            if pushed, !writing {
+            if pushed, !writing, !inStrip {
                 Button { dismiss() } label: { DetailControl(symbol: "chevron.backward", swatch: swatch) }
                     .buttonStyle(PressScale())
                     .accessibilityLabel("Back")
@@ -1905,7 +1915,7 @@ struct TasksView: View {
                     .accessibilityIdentifier("add-x")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
-            if hasListMenu, !splitNavigation, !writing, !dictation.listening {
+            if hasListMenu, !splitNavigation, !inStrip, !writing, !dictation.listening {
                 // The list's options, as a to-do's ⋯ is: a 48 glass circle at the bar's right, its menu
                 // the Mac's (WxCore ListMenu). Every list, and every smart list with something to group by.
                 ListOptionsMenu(selection: selection, swatch: swatch)

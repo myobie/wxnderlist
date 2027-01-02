@@ -6,6 +6,8 @@ import WxCore
 /// made when a pull starts, and gone when the list is back.
 struct DeckView: View {
     @CurrentSession var session
+    @Environment(\.hasStrip) private var hasStrip
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let _ = session.version
@@ -39,8 +41,12 @@ struct DeckView: View {
             .gesture(DeckPan(session: session))
             // A list that goes while the overview is open.
             .onChange(of: session.atHand?.open) { session.deckChanged() }
-            .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
+            .navigationBarTitleDisplayMode(.inline)
+            // The open list's, in a folding iPhone's strip. (Here, not in the list: the cards beside it are lists too.)
+            .stripBar(hasStrip && deck.stage == .list, back: ("Back", { dismiss() })) {
+                ListOptionsMenu(selection: place.selection, swatch: session.swatch, bare: true)
+            }
         }
     }
 
