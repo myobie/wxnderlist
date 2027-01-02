@@ -1,26 +1,31 @@
 #if DEBUG
 import UIKit
 
-/// The animations that started and never said they stopped, for bin/touch-stall. XCUITest waits
-/// before each step until as many UIKit animations have stopped as have started; when one's "stopped"
-/// goes missing, every step after it waits a minute though nothing moves. It leaves out paused ones
-/// (speed 0), looking at the start and again at the stop: one that was paused or let go in between
-/// puts its count off for good. This counts the same calls (UIViewAnimationState's
-/// animationDidStart and animationDidStop) the same way, with what was animated.
-/// Only in a touch test's launch (WX_ACTIONS, with animations).
+/// Keeps XCUITest's count of animations right, and notes what puts it off for bin/touch-stall.
+/// XCUITest waits before each step until as many UIKit animations have stopped as have started (a
+/// "stopped" too many is dropped: its count never goes below 0). UIKit can say that one started twice,
+/// and now and then says only once that it stopped: the count stays above 0, and every step waits a
+/// minute though nothing moves. This counts the same calls (UIViewAnimationState's animationDidStart
+/// and animationDidStop) the same way, and when nothing has moved for two seconds and the count isn't
+/// 0, it says the missing "stopped" itself. Only in a touch test's launch (WX_ACTIONS, with animations).
 @objc(WxAnimationsLeft) @MainActor final class AnimationsLeft: NSObject {
     private struct Added { var place = "not seen added"; var calls: [NSNumber] = [] }
-    private struct Entry { let key: String; let what: Added; let at: Date; let animation: CAAnimation; let speed: Float }
+    private struct Entry { let key: String; let what: Added; let at: Date; let animation: CAAnimation; let speed: Float; var times = 1; var stopped: Date? }
     private static var starts = 0
     /// XCUITest's count: it waits until this is 0.
     private static var waitingFor = 0
     /// Paused at one end only: where its count went wrong.
     private static var changed: [(String, Added)] = []
     private static var left: [ObjectIdentifier: Entry] = [:]
-    /// Said to have started a second time before it stopped (it stops once): each leaves the count one too high.
+    /// Said to have started a second time before it stopped.
     private static var again: [(String, Added)] = []
-    /// UIKit also says so without an animation, when there was nothing to animate. XCUITest counts those too.
+    /// UIKit also says so without an animation. XCUITest counts those too, and more stop than start.
     private static var noneStarted = 0, noneStopped = 0
+    /// How many stops were said here, and when UIKit last said anything.
+    private static var settledCount = 0
+    private static var heard = Date()
+    /// This file's own calls, for XCUITest's count only.
+    private static var settling = false
     /// Stopped without having started: the count is off the other way.
     private static var extraStops: [(String, Added)] = []
     /// What was given to a layer, by its key and the animation state it reports to.
@@ -42,21 +47,28 @@ import UIKit
         let adding = unsafeBitCast(method_getImplementation(c), to: Add.self)
         let onStart: @convention(block) (AnyObject, CAAnimation?) -> Void = { me, animation in
             MainActor.assumeIsolated {
+                heard = Date()
                 starts += 1
                 guard let animation else { noneStarted += 1; waitingFor += 1; return }
                 if let began = left[ObjectIdentifier(animation)] {
+                    left[ObjectIdentifier(animation)]?.times += 1
                     again.append(("\(Date()) \(key(animation)) speed \(animation.speed), \(String(format: "%.2f", Date().timeIntervalSince(began.at))) s after the first", began.what))
                 }
                 if animation.speed != 0 { waitingFor += 1 }
-                left[ObjectIdentifier(animation)] = Entry(key: key(animation), what: added[key(animation)] ?? Added(), at: Date(), animation: animation, speed: animation.speed)
+                if left[ObjectIdentifier(animation)] == nil { left[ObjectIdentifier(animation)] = Entry(key: key(animation), what: added[key(animation)] ?? Added(), at: Date(), animation: animation, speed: animation.speed) }
             }
             started(me, start, animation)
         }
         let onStop: @convention(block) (AnyObject, CAAnimation?, Bool) -> Void = { me, animation, finished in
             MainActor.assumeIsolated {
-                guard let animation else { noneStopped += 1; waitingFor -= 1; return }
-                if animation.speed != 0 { waitingFor -= 1 }
-                if let began = left.removeValue(forKey: ObjectIdentifier(animation)) {
+                guard !settling else { waitingFor = max(0, waitingFor - 1); return }
+                heard = Date()
+                guard let animation else { noneStopped += 1; waitingFor = max(0, waitingFor - 1); return }
+                if animation.speed != 0 { waitingFor = max(0, waitingFor - 1) }
+                if let began = left[ObjectIdentifier(animation)] {
+                    left[ObjectIdentifier(animation)]?.times -= 1
+                    left[ObjectIdentifier(animation)]?.stopped = Date()
+                    if began.times == 1 { left[ObjectIdentifier(animation)] = nil }
                     if (began.speed == 0) != (animation.speed == 0) {
                         changed.append(("\(Date()) \(key(animation)) speed \(began.speed) at its start, \(animation.speed) at its stop \(String(format: "%.2f", Date().timeIntervalSince(began.at))) s later, finished \(finished)", began.what))
                     }
@@ -75,9 +87,43 @@ import UIKit
             adding(layer, add, animation, name)
         }
         lookNowAndThen()
+        if Automation.env["WX_LOSE_STOPS"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { loseStops() } }
         method_setImplementation(a, imp_implementationWithBlock(onStart))
         method_setImplementation(b, imp_implementationWithBlock(onStop))
         method_setImplementation(c, imp_implementationWithBlock(onAdd))
+    }
+
+    /// Says to UIKit's class, as it's hooked now (by XCUITest too, whichever came first), that an animation started or stopped.
+    private static func say(started: Bool, _ animation: CAAnimation) {
+        guard let state = NSClassFromString("UIViewAnimationState") as? NSObject.Type else { return }
+        let name = NSSelectorFromString(started ? "animationDidStart:" : "animationDidStop:finished:")
+        guard let method = class_getInstanceMethod(state, name) else { return }
+        let now = method_getImplementation(method)
+        if started {
+            unsafeBitCast(now, to: (@convention(c) (AnyObject, Selector, CAAnimation?) -> Void).self)(state.init(), name, animation)
+        } else {
+            unsafeBitCast(now, to: (@convention(c) (AnyObject, Selector, CAAnimation?, Bool) -> Void).self)(state.init(), name, animation, true)
+        }
+    }
+
+    private static func settle() {
+        guard waitingFor > 0, Date().timeIntervalSince(heard) > 2, left.values.allSatisfy({ $0.stopped != nil }) else { return }
+        settling = true
+        defer { settling = false }
+        settledCount += waitingFor
+        for _ in 0..<waitingFor { say(started: false, CABasicAnimation(keyPath: "opacity")) }
+        left = [:]
+    }
+
+    /// What UIKit does now and then, for a test (TouchTests.testLostStopsHoldNothingUp). Several: the
+    /// stops UIKit says too many of would make up for one.
+    private static func loseStops() {
+        for _ in 0..<40 {
+            let animation = CABasicAnimation(keyPath: "opacity")
+            say(started: true, animation)
+            say(started: true, animation)
+            say(started: false, animation)
+        }
     }
 
     /// (Named only here: looking names up while the app runs would slow what's being tested.)
@@ -95,10 +141,11 @@ import UIKit
     private static var written = ""
 
     private static func lookNowAndThen() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            settle()
             let late = left.values.filter { Date().timeIntervalSince($0.at) > $0.animation.duration + 5 }
-            let now = late.map { "\($0.at) \($0.key)" }.sorted().joined() + "\(extraStops.count) \(changed.count) \(again.count) \(noneStarted - noneStopped)"
-            if now != written, !late.isEmpty || !extraStops.isEmpty || !changed.isEmpty || !again.isEmpty || noneStarted != noneStopped {
+            let now = late.map { "\($0.at) \($0.key)" }.sorted().joined() + "\(extraStops.count) \(changed.count) \(settledCount)"
+            if now != written, !late.isEmpty || !extraStops.isEmpty || !changed.isEmpty || settledCount > 0 {
                 written = now
                 try? "\(Date())\n\(report())\n".write(to: file, atomically: true, encoding: .utf8)
             }
@@ -107,7 +154,7 @@ import UIKit
     }
 
     @objc static func report() -> String {
-        (["XCUITest waits for \(waitingFor). \(starts) started: \(left.count) never stopped, \(extraStops.count) stopped and never started, \(again.count) started twice; without an animation \(noneStarted) started and \(noneStopped) stopped"]
+        (["XCUITest waits for \(waitingFor). \(starts) started: \(left.count) never stopped, \(extraStops.count) stopped and never started, \(again.count) started twice, \(settledCount) stops said here; without an animation \(noneStarted) started and \(noneStopped) stopped"]
             + left.values.sorted { $0.at < $1.at }.map { "left \(String(format: "%.1f", Date().timeIntervalSince($0.at))) s ago: \($0.key): \(described($0.what))" }
             + changed.suffix(10).map { "changed \($0.0): \(described($0.1))" }
             + again.suffix(10).map { "again \($0.0): \(described($0.1))" }

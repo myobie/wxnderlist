@@ -244,10 +244,11 @@ def menu_bar_has_the_row_menu():
     expect(r["menus"]["bar:To-Do>Search Tag"] == ["Search #dairy"], f"Search Tag: {r['menus']['bar:To-Do>Search Tag']}")
     expect("Groceries" in r["menus"]["bar:To-Do>Move to List"], f"Move to List: {r['menus']['bar:To-Do>Move to List']}")
     # Chosen there, it moves the selected to-do; with none, it says so.
-    r, _ = launch("menu-bar-move", lambda cli: f"{cli('list', 'add', 'Groceries')}; wait:1500; add:Milk; wait:1200; select:Milk; endEditing; wait:300; "
+    # (A title no other check uses: they share the server's database.)
+    r, _ = launch("menu-bar-move", lambda cli: f"{cli('list', 'add', 'Groceries')}; wait:1500; add:Oat flour; wait:1200; select:Oat flour; endEditing; wait:300; "
                                                f"menuBar:To-Do>Move to List>Groceries; wait:1500; select:; menuBar:To-Do>Move to List")
-    row = sql("select l.title from tasks t join lists l on l.id = t.list_id where t.title = 'Milk' order by t.created_at desc limit 1")
-    expect(row == "Groceries" and "Milk" not in r["row_lines"], f"Milk is in {row!r}; the Inbox shows {r['row_lines']}")
+    row = sql("select l.title from tasks t join lists l on l.id = t.list_id where t.title = 'Oat flour' order by t.created_at desc limit 1")
+    expect(row == "Groceries" and "Oat flour" not in r["row_lines"], f"Oat flour is in {row!r}; the Inbox shows {r['row_lines']}")
     expect(r["menus"]["bar:To-Do>Move to List"] == ["(No To-Do Selected)"], f"with nothing selected: {r['menus']['bar:To-Do>Move to List']}")
 
 

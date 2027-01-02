@@ -52,10 +52,21 @@ final class TouchTests: XCTestCase {
     /// Signed out, and the app's own server is one where nothing answers (not whatever runs on this Mac's port 4000).
     static let signedOut = ["WX_SIGNED_OUT": "1", "WX_THIS_MAC_URL": "http://localhost:1"]
 
+    /// UIKit can say that an animation started twice and stopped once. The app settles XCUITest's count
+    /// then (AnimationsLeft); without that, each step here waits a minute.
+    @MainActor func testLostStopsHoldNothingUp() {
+        let app = launch(with: ["WX_LOSE_STOPS": "1"])
+        Thread.sleep(forTimeInterval: 4)
+        let began = Date()
+        app.buttons["stamps"].firstMatch.tap()
+        XCTAssert(app.buttons["Add to this to-do"].firstMatch.waitForExistence(timeout: 10), "the to-do didn't open")
+        XCTAssertLessThan(Date().timeIntervalSince(began), 30, "steps wait for an animation that's over")
+    }
+
     /// Opens a new account's "Errands" list with two to-dos in it. `animations: false` for
     /// rows held with their menu open: UIKit's lift keeps animating, and XCUITest waits out
     /// its idle timeout (a minute) at each step.
-    @MainActor func launch(animations: Bool = true, then more: String = "", timeout: TimeInterval = 60) -> XCUIApplication {
+    @MainActor func launch(animations: Bool = true, then more: String = "", timeout: TimeInterval = 60, with extra: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = [
             "WX_SERVER_URL": Self.server,
@@ -64,6 +75,7 @@ final class TouchTests: XCTestCase {
             "WX_ACTIONS": "new-list:Errands; add-to:Errands=stamps; add-to:Errands=batteries" + (more.isEmpty ? "" : "; " + more),
         ]
         if !animations { app.launchEnvironment["WX_NO_ANIMATIONS"] = "1" }
+        app.launchEnvironment.merge(extra) { $1 }
         app.launch()
         waitForAutomation(app, timeout: timeout)
         // The route may have opened already; if not, open the list from the sidebar (or, when the

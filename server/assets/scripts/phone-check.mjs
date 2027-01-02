@@ -119,6 +119,8 @@ const opens = async (what, button, menu) => {
   await tap(button)
   await until(`document.querySelector(${JSON.stringify(menu)})?.checkVisibility({contentVisibilityAuto: true})`)
   await sleep(150)
+  // (The chat grows out of its button: whole, and to be tapped, once it rests.)
+  await until(`!document.querySelector(".wx-float.wx-shows") || document.querySelector(".wx-float .wx-rests")`)
   const ok = await inWindow(menu)
   check(`${what}: opens, all of it on the screen`, ok === true, ok)
   await fits(what)
