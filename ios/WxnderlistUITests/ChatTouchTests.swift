@@ -159,7 +159,7 @@ extension TouchTests {
         keep(app, "chat-tall")
         self.box(app).tap()
         wait("the handle stays with the keyboard", in: app) { app.keyboards.firstMatch.exists && !handle.exists }
-        XCTAssert(inView(last, app), "the newest message left with the keyboard")
+        wait("the newest message left with the keyboard", in: app) { inView(last, app) }
         last.tap()
         wait("it isn't as tall as before the keyboard", in: app) { handle.exists && abs(box.frame.maxY - tall) < 1 }
         drag(-170)
@@ -499,7 +499,10 @@ extension TouchTests {
         closed("⌘.")
         people.tap()
         XCTAssert(element(app, "chat-box").waitForExistence(timeout: 5))
-        row("Buy firewood").tap()
+        // (Near the start of its title: the card covers the middle where the list is narrow, and the checkbox takes the very start.)
+        let title = row("Buy firewood").frame, firewood = row("Buy firewood").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        XCTAssert(title.minX + title.width * 0.3 < element(app, "chat-box").frame.minX - 12, "the card covers \(title), the to-do's title")
+        firewood.tap()
         closed("a tap on a to-do")
         XCTAssert(row("Buy firewood").exists && element(app, "comment-field").waitForExistence(timeout: 5), "no to-do open")
         // Writing in the chat, a tap in the to-do closes it and writes there.
