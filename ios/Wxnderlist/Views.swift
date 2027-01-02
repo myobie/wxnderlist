@@ -527,16 +527,7 @@ struct HomeView: View {
                                     NavigationStack { screen(open) }.id(open)
                                         // What shows up in it while it slides in (the newest comment) moves with it.
                                         .geometryGroup()
-                                        // At the bottom its corners follow the screen's (or its window's), less the
-                                        // ground between them, both alike. While you write it goes down to the keyboard, square there.
-                                        .clipShape(ConcentricRectangle(uniformTopCorners: .fixed(PadPanes.cardTopRadius),
-                                                                       uniformBottomCorners: writing ? .fixed(0) : .concentric(minimum: .fixed(PadPanes.cardBottomRadius))))
-                                        .padding(.top, PadPanes.cardMargin.top)
-                                        .padding(.trailing, writing ? 0 : PadPanes.cardMargin.side)
-                                        .padding(.bottom, writing ? 0 : PadPanes.cardMargin.side)
-                                        .ignoresSafeArea(.container, edges: .bottom)
-                                        // Written in the chat, the to-do stays where it is.
-                                        .modifier(IgnoresKeyboardOver(on: !writing, over: session.path.contains(where: \.isChat), takes: writing))
+                                        .modifier(TodoCard(writing: $cardWriting, top: PadPanes.cardMargin.top, trailing: writing ? 0 : PadPanes.cardMargin.side))
                                         .frame(width: writing ? wide : usual)
                                         .offset(x: writing ? -(window.size.width - wide) / 2 : 0)
                                         // The list keeps its width; the card goes over it.
@@ -545,8 +536,6 @@ struct HomeView: View {
                                         .background(session.swatch.bgBase.ignoresSafeArea())
                                         // Back only to the to-do it was opened from; its row in the list, tapped again, closes it.
                                         .environment(\.closeDetail, CloseDetail(goesBack: beside.count > 1) { session.path.removeLast() })
-                                        .environment(\.inCard, true)
-                                        .environment(\.cardWriting, $cardWriting)
                                         .modifier(SwipeToClose(on: !writing) { session.screens = Array(session.path.prefix(1)) })
                                         .transition(.move(edge: .trailing))
                                         .zIndex(1)
@@ -589,9 +578,9 @@ struct HomeView: View {
                     }
                     .frame(width: beside ? halves.left : nil)
                     .environment(\.opensBeside, beside)
+                    .environment(\.cardWriting, beside ? $cardWriting : nil)
                     if beside {
-                        rightHalf(room).frame(width: halves.right)
-                            .overlay(alignment: .leading) { Rectangle().fill(session.swatch.borderBase).frame(width: 1).ignoresSafeArea() }
+                        rightHalf(insets).frame(width: halves.right)
                     }
                 }
                 // Each half is a phone's width, and looks like one.
@@ -610,23 +599,31 @@ struct HomeView: View {
         }
     }
 
-    /// A folding iPhone's right half (SideBySide): the open to-do, and the to-dos opened from it over it.
-    @ViewBuilder func rightHalf(_ room: CGFloat) -> some View {
-        if let open = SideBySide.split(session.screens, isBeside: \.isBeside).right.first {
+    /// A folding iPhone's right half (SideBySide): the open to-do, an iPad's card, and the to-dos opened from it over it.
+    @ViewBuilder func rightHalf(_ insets: EdgeInsets) -> some View {
+        let right = SideBySide.split(session.screens, isBeside: \.isBeside).right
+        if let open = right.first {
             NavigationStack(path: Binding(
                 get: { Array(SideBySide.split(session.screens, isBeside: \.isBeside).right.dropFirst()) },
                 set: { session.screens = SideBySide.rightWent(to: $0, from: session.screens, isBeside: \.isBeside) })) {
-                screen(open).safeAreaPadding(.top, room)
-                    .environment(\.closeDetail, CloseDetail { session.screens = SideBySide.split(session.screens, isBeside: \.isBeside).left })
-                    .navigationDestination(for: Destination.self) { screen($0).safeAreaPadding(.top, room).environment(\.closeDetail, nil) }
+                // Back only from a to-do opened from this one; its row in the list, tapped again, closes it.
+                screen(open).environment(\.closeDetail, CloseDetail(goesBack: false) { closeBeside() })
+                    .navigationDestination(for: Destination.self) { screen($0).environment(\.closeDetail, nil) }
             }
+            .modifier(TodoCard(writing: $cardWriting, top: max(PadPanes.cardMargin.top, PadPanes.cardMargin.side - insets.top),
+                               trailing: max(0, PadPanes.cardMargin.side - insets.trailing)))
+            // (Swiped right, a to-do opened from another goes back to that one.)
+            .modifier(SwipeToClose(on: !cardWriting && right.count == 1) { closeBeside() })
+            .background(session.swatch.bgBase.ignoresSafeArea())
             .id(open)
         } else {
             ContentUnavailableView("No to-do selected", icon: "checkmark.square")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(session.swatch.bgBase)
+                .background(session.swatch.bgBase.ignoresSafeArea())
         }
     }
+
+    private func closeBeside() { session.screens = SideBySide.split(session.screens, isBeside: \.isBeside).left }
 
     /// The path without the list's chat, which floats over the list.
     private var floatingPath: Binding<[Destination]> {
@@ -1297,6 +1294,9 @@ struct TasksView: View {
     @Environment(\.showLists) private var showLists
     @Environment(\.opensBeside) private var opensBeside
     private var pushed: Bool { !splitNavigation }
+    @Environment(\.cardWriting) private var cardWriting
+    /// The keyboard is the to-do's, in the other half.
+    private var writingBeside: Bool { opensBeside && cardWriting?.wrappedValue == true }
     private var chatLayout: ChatLayout { splitNavigation ? .pad : opensBeside ? .half : .phone }
     @State private var chatMotion = ChatMotion()
     @State private var chatPlace = ChatPlace()
@@ -1554,7 +1554,7 @@ struct TasksView: View {
         }
         // A to-do's page over this list has its own keyboard: it doesn't lift the bar here, which a
         // swipe back would show sliding down into place. (Side by side, the list keeps room for it.)
-        .modifier(IgnoresKeyboardOver(on: !splitNavigation && !opensBeside || floatingChat != nil, over: floatingChat != nil && !adding, takes: adding))
+        .modifier(IgnoresKeyboardOver(on: !splitNavigation && !opensBeside || floatingChat != nil || writingBeside, over: floatingChat != nil && !adding || writingBeside, takes: adding))
         .safeAreaInset(edge: .top, spacing: 0) {
             if splitNavigation { header }
         }
@@ -2578,8 +2578,33 @@ extension EnvironmentValues {
     @Entry var opensBeside = false
     /// What Back does on a to-do with nothing under it (a folding iPhone's right half); nil: it goes back.
     @Entry var closeDetail: CloseDetail?
-    /// The to-do is a card beside its list (an iPad).
+    /// The to-do is a card beside its list (an iPad, a folding iPhone's right half).
     @Entry var inCard = false
+}
+
+/// The open to-do beside its list, as on the Mac: a card on the list's ground, with no border and no shadow. `top` and `trailing`
+/// are the ground above it and to its right.
+struct TodoCard: ViewModifier {
+    @CurrentSession var session
+    @Binding var writing: Bool
+    let top: CGFloat
+    let trailing: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            // At the bottom its corners follow the screen's (or its window's), less the
+            // ground between them, both alike. While you write it goes down to the keyboard, square there.
+            .clipShape(ConcentricRectangle(uniformTopCorners: .fixed(PadPanes.cardTopRadius),
+                                           uniformBottomCorners: writing ? .fixed(0) : .concentric(minimum: .fixed(PadPanes.cardBottomRadius))))
+            .padding(.top, top)
+            .padding(.trailing, trailing)
+            .padding(.bottom, writing ? 0 : PadPanes.cardMargin.side)
+            .ignoresSafeArea(.container, edges: .bottom)
+            // Written in the chat, the to-do stays where it is.
+            .modifier(IgnoresKeyboardOver(on: !writing, over: session.path.contains(where: \.isChat), takes: writing))
+            .environment(\.inCard, true)
+            .environment(\.cardWriting, $writing)
+    }
 }
 
 struct ShowLists {
@@ -2625,8 +2650,8 @@ struct TaskRow: View {
     }
 
     func open() {
-        if splitNavigation, session.path.last == .task(task.id) {
-            // The iPad's open to-do, tapped again: its pane closes.
+        if beside, session.path.last == .task(task.id) {
+            // The open to-do, tapped again: its card closes.
             session.screens = SideBySide.split(session.screens, isBeside: \.isBeside).left
         } else if beside {
             session.show(session.path.first ?? .list(task.listID), task: task.id)
