@@ -53,6 +53,7 @@ defmodule Wx.Api.Json do
       recurrence_type: t.recurrence_type,
       recurrence_interval: t.recurrence_interval,
       recurrence_days: t.recurrence_days,
+      recurrence_from: t.recurrence_from,
       completed: t.completed,
       completed_at: datetime(t.completed_at),
       completed_by_id: t.completed_by_id,
@@ -180,7 +181,8 @@ defmodule Wx.Api.Json do
       mode: r.mode,
       day_offset: r.day_offset,
       local_time: r.local_time && r.local_time |> Time.truncate(:second) |> Time.to_iso8601() |> String.slice(0, 5),
-      time_zone: r.time_zone
+      time_zone: r.time_zone,
+      snoozed_until: r.snoozed_until && datetime(r.snoozed_until)
     })
   end
 

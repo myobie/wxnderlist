@@ -284,7 +284,7 @@ extension TaskDetailViewController {
     /// The item open in the Trash in place of the card. Closed, it stays while the pane slides away.
     func drawTrashed() {
         guard let row = model.openInTrash.flatMap({ id in (try? TrashContent.make(model.store))?.rows.first { $0.id == id } }) else {
-            if model.selectedTaskIDs.count == 1 || model.openChat != nil, let trashed {
+            if model.selectedTaskIDs.count == 1, let trashed {
                 trashed.removeFromSuperview()
                 self.trashed = nil
                 card.isHidden = false

@@ -43,7 +43,7 @@ public struct Trashed: Identifiable, Equatable, Sendable {
 /// the rest of what belongs to the user alone. docs/architecture.md, "Trash"; the server's `Wx.Trash`.
 extension Store {
     static func registerTrashMigration(_ migrator: inout DatabaseMigrator) {
-        migrator.registerMigration("v31 trash") { db in
+        migrator.registerMigration("v35 trash") { db in
             try db.create(table: "trash") { t in
                 t.primaryKey("id", .text)
                 t.column("type", .text).notNull()

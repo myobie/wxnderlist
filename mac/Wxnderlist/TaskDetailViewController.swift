@@ -18,6 +18,12 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// When and Who as pills on one line under the title (and the title's #tags after them).
     let whenChip = ChipButton(symbol: "calendar")
     let whoChip = ChipButton(symbol: "person")
+    /// The list it's in, after When and Who, when it's open from a smart list or a search (WxCore ListPill).
+    let listChip = ChipButton(symbol: "list.bullet")
+    private lazy var listChipLeft = listChip.leadingAnchor.constraint(equalTo: titleField.leadingAnchor)
+    private lazy var listChipTop = listChip.topAnchor.constraint(equalTo: chipsRow.topAnchor)
+    private lazy var listChipWidth = listChip.widthAnchor.constraint(equalToConstant: ChipButton.height)
+    private lazy var headerBottom = header.bottomAnchor.constraint(equalTo: chipsRow.bottomAnchor, constant: DetailLayout.pillsBottom)
     let chipsRow = NSStackView()
     /// The item's writing with its subtasks, files and links in place.
     let pageHost = NSStackView()
@@ -37,6 +43,8 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             view.needsLayout = true
         }
     }
+    /// It's about to be emptied: its to-do closed, and nothing opened instead.
+    var willEmpty: (() -> Void)?
     private lazy var cardBottom = card.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     private lazy var cardTrailing = card.trailingAnchor.constraint(equalTo: view.trailingAnchor)
     /// The card's top: up in the window's top row, or under the toolbar's own strip in full screen.
@@ -137,6 +145,9 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         whenChip.action = #selector(showDuePlan(_:))
         whoChip.target = self
         whoChip.action = #selector(showAssignMenu(_:))
+        listChip.target = self
+        listChip.action = #selector(openItsList(_:))
+        listChip.isHidden = true
         chipsRow.setViews([whenChip, whoChip], in: .leading)
         chipsRow.spacing = L.pillsGap
         chipsRow.setClippingResistancePriority(.init(200), for: .horizontal)
@@ -276,7 +287,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         header.layer?.cornerRadius = L.cardRadius - 1
         // The top corners (the header is flipped: its top is its least y).
         header.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        for v in [check, titleField, chipsRow] as [NSView] {
+        for v in [check, titleField, chipsRow, listChip] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             header.addSubview(v)
         }
@@ -295,11 +306,14 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         let root = DropView()
         // Dropped anywhere on the detail: onto the page, at the cursor or the end.
         root.onDrop = { [weak self] pasteboard in
-            guard let self, !showsChat, let page = pageEditor else { return false }
+            guard let self, let page = pageEditor else { return false }
             return PageDrop.perform(pasteboard, on: page, at: nil)
         }
         // The title's height comes from the pane's width, so it's set before the pane lays out at it.
-        root.beforeLayout = { [weak self] in self?.fitTitle() }
+        root.beforeLayout = { [weak self] in
+            self?.fitTitle()
+            self?.fitListChip()
+        }
         latestBubble.onClick = { [weak self] in self?.scrollToComments() }
         latestBubble.isHidden = true
         latestBubble.fade.isHidden = true
@@ -313,17 +327,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         card.addSubview(star)
         mentionList.onPick = { [weak self] name in self?.pickMention(name) }
         card.addSubview(mentionList)
-        // Over all of it while the list's chat is open instead.
-        chat.translatesAutoresizingMaskIntoConstraints = false
-        chat.isHidden = true
-        chat.onClose = { [weak self] in
-            self?.model.chatOpen = false
-            self?.leaveToList()
-        }
-        card.addSubview(chat)
         NSLayoutConstraint.activate([
-            chat.topAnchor.constraint(equalTo: card.topAnchor), chat.bottomAnchor.constraint(equalTo: card.bottomAnchor),
-            chat.leadingAnchor.constraint(equalTo: card.leadingAnchor), chat.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             mentionList.leadingAnchor.constraint(equalTo: commentWell.leadingAnchor),
             mentionList.trailingAnchor.constraint(lessThanOrEqualTo: commentRow.trailingAnchor),
             mentionList.bottomAnchor.constraint(equalTo: commentRow.topAnchor, constant: -6),
@@ -361,7 +365,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
             chipsRow.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: L.titlePad + L.pillsTop),
             chipsRow.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
             chipsRow.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -pad),
-            header.bottomAnchor.constraint(equalTo: chipsRow.bottomAnchor, constant: L.pillsBottom),
+            headerBottom, listChipLeft, listChipTop, listChipWidth,
             // The scroll's content starts under the header (it scrolls under it).
             headerRoom.heightAnchor.constraint(equalTo: header.heightAnchor),
             // The controls: 12 from the card's sides and bottom.
@@ -401,31 +405,6 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         pageHost.widthAnchor.constraint(equalTo: content.widthAnchor, constant: inner + 2 * PageEmbedDrawing.rowOut).isActive = true
         relatedLeft.isActive = true
         pageLeft.isActive = true
-    }
-
-    /// The list's chat (ListChatView.swift).
-    lazy var chat = ListChatView(model: model)
-    var showsChat: Bool { !chat.isHidden }
-
-    /// The chat while it's open. Closed with nothing opened instead, it stays as the pane slides away.
-    func drawChat() {
-        if let id = model.openChat, let pane = (try? model.store.chatPane(list: id)) ?? nil {
-            placeChat(true)
-            drawTheme(model.palette)
-            chat.layer?.cornerRadius = card.radius
-            chat.draw(pane)
-        } else if !model.selectedTaskIDs.isEmpty || model.openInTrash != nil {
-            placeChat(false)
-        }
-    }
-
-    /// What it covers is hidden, so that Tab and VoiceOver don't go there.
-    private func placeChat(_ shown: Bool) {
-        guard showsChat != shown else { return }
-        chat.isHidden = !shown
-        for v in [scroll, header, commentRow, star] as [NSView] { v.isHidden = shown }
-        if shown { mentionList.hide() }
-        drawLatestComment()
     }
 
     /// The scroll's room for the header (the title and pills sit over it).
@@ -782,6 +761,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         if model.selectedTaskIDs.first != task?.id {
             // Finish a title edit first: it's written to the to-do it was made on.
             if titleField.currentEditor() != nil { view.window?.makeFirstResponder(nil) }
+            if !model.showsDetail { willEmpty?() }
             closePage()
             itemPreview.stop()
             shownComments = []
@@ -801,7 +781,6 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     @objc func reload() {
         drawTrashed()
-        drawChat()
         guard model.selectedTaskIDs.count == 1, let task = model.task(model.selectedTaskIDs[0]) else { return }
         self.task = task
         let palette = model.palette
@@ -841,8 +820,43 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
         whoChip.set(task.assigneeID.map { $0 == model.me ? String(localized: "Me") : model.userName($0) } ?? String(localized: "Who"),
                     isSet: task.assigneeID != nil, warning: false, palette: palette, avatar: task.assigneeID.map { (model, $0) },
                     member: task.assigneeID.flatMap { $0 == model.me ? nil : model.member($0) })
+        drawListChip(task, palette: palette)
         reloadPage(task)
         reloadComments(task)
+    }
+
+    private func drawListChip(_ task: TaskRecord, palette: Palette) {
+        let under: String? = if case .list(let id)? = model.selection { id } else { nil }
+        let list = ListPill.shows(itemList: task.listID, under: under, open: model.selection != nil) ? model.list(task.listID) : nil
+        listChip.isHidden = list == nil
+        if let list {
+            listChip.set(list.displayName, isSet: false, warning: false, palette: palette)
+            let what = String(localized: "Open the list \(list.displayName)")
+            listChip.setAccessibilityTitle(what)
+            listChip.toolTip = what
+        }
+        fitListChip()
+    }
+
+    /// Beside When and Who, cut short if it has to be, or under them when there's hardly room. They never move for it.
+    private func fitListChip() {
+        let L = DetailLayout.self
+        let room = cardWidth - titleLeft.constant - L.cardPadding
+        guard room > 0 else { return }
+        let pills = min(room, whenChip.intrinsicContentSize.width + L.pillsGap + whoChip.intrinsicContentSize.width)
+        let at = ListPill.place(pills: pills, natural: listChip.intrinsicContentSize.width, width: room, gap: L.pillsGap, least: ListPill.leastOnMac)
+        let down = ChipButton.height + L.pillsGap
+        func set(_ c: NSLayoutConstraint, _ to: CGFloat) { if c.constant != to { c.constant = to } }
+        set(listChipWidth, at.width)
+        set(listChipLeft, at.below ? 0 : pills + L.pillsGap)
+        set(listChipTop, at.below ? down : 0)
+        set(headerBottom, L.pillsBottom + (at.below && !listChip.isHidden ? down : 0))
+    }
+
+    /// Goes to the item's list, the item still open.
+    @objc func openItsList(_ sender: Any?) {
+        guard let task else { return }
+        model.go(to: .list(task.listID)).open(task.id, in: task.listID)
     }
 
     /// Only pages' writing changed: nothing else here shows it.
@@ -883,7 +897,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
     /// A click on the card below where the page starts, on nothing that takes
     /// it (past the writing, beside it): writing starts at the page's end.
     override func mouseDown(with event: NSEvent) {
-        guard !showsChat, let page = pageEditor, page.window != nil else { return super.mouseDown(with: event) }
+        guard let page = pageEditor, page.window != nil else { return super.mouseDown(with: event) }
         let top = page.convert(page.bounds, to: nil).maxY
         let inScroll = scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil))
         guard inScroll, event.locationInWindow.y <= top + 4 else { return super.mouseDown(with: event) }
@@ -975,7 +989,7 @@ final class TaskDetailViewController: NSViewController, NSTextFieldDelegate {
 
     /// The newest comment's bubble over the controls, while the comments are out of view.
     func drawLatestComment() {
-        guard !showsChat, let latest = shownComments.last, commentsOutOfView else {
+        guard let latest = shownComments.last, commentsOutOfView else {
             latestBubble.isHidden = true
             latestBubble.fade.isHidden = true
             return
@@ -1353,7 +1367,7 @@ extension TaskDetailViewController {
             "title_tags_in_theme": Hashtags.ranges(in: titleField.stringValue).allSatisfy { r in
                 (titleField.attributedStringValue.attribute(.foregroundColor, at: r.location, effectiveRange: nil) as? NSColor) == palette.link
             },
-            "pill_when": frame(whenChip), "pill_who": frame(whoChip),
+            "pill_when": frame(whenChip), "pill_who": frame(whoChip), "pill_list": shown(listChip) ? frame(listChip) : [], "pill_list_text": shown(listChip) ? listChip.text : "",
             "header": frame(header),
             "scroll": frame(scroll),
             "controls": frame(commentRow), "plus": frame(plusButton), "field": frame(commentWell), "options": frame(optionsButton),
@@ -1573,12 +1587,14 @@ extension TaskDetailViewController {
         drawLatestComment()
     }
 
+    /// The card's width in a pane this wide.
+    private var cardWidth: CGFloat { view.bounds.width - (fillsWindow || inPages ? 0 : DetailLayout.paneInset) }
+
     /// The title field's width in a pane this wide: from the title's left edge (`titleLeft`) to
     /// `titleRight` before the card's padding. Known before the pane lays out.
     var titleWidth: CGFloat {
         let L = DetailLayout.self
-        let card = view.bounds.width - (fillsWindow || inPages ? 0 : L.paneInset)
-        let width = card - titleLeft.constant - (L.cardPadding + L.titleRight)
+        let width = cardWidth - titleLeft.constant - (L.cardPadding + L.titleRight)
         // The constraints place the field's alignment rect; the field itself is a little wider.
         return width > 0 ? titleField.frame(forAlignmentRect: NSRect(x: 0, y: 0, width: width, height: L.titleLine)).width : 0
     }

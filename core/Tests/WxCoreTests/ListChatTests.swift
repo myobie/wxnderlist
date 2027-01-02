@@ -300,12 +300,36 @@ struct ChatPaneTests {
             }
         }
         for c in try #require(bubbles["corners"]?.arrayValue) {
-            let corners = ChatBubbles.corners(width: number(c["width"]) ?? 0, above: number(c["above"]), below: number(c["below"]))
-            #expect([corners.nearTop, corners.nearBottom, corners.farTop, corners.farBottom] == (c["corners"]?.arrayValue ?? []).compactMap(number), "\(c["name"]?.stringValue ?? "")")
+            let wanted = (c["corners"]?.arrayValue ?? []).compactMap(number)
+            // The same corners are tight on every device, each in its own size (the cases are the Mac's).
+            for sizes in [ChatBubbles.mac, ChatBubbles.phone] {
+                let corners = ChatBubbles.corners(width: number(c["width"]) ?? 0, above: number(c["above"]), below: number(c["below"]), sizes)
+                #expect([corners.nearTop, corners.nearBottom, corners.farTop, corners.farBottom]
+                    == wanted.map { $0 == ChatBubbles.mac.corner ? sizes.corner : sizes.joinedCorner }, "\(c["name"]?.stringValue ?? "")")
+            }
         }
         for c in try #require(bubbles["max_width"]?.arrayValue).compactMap(\.arrayValue) {
             #expect(ChatBubbles.maxWidth(chat: number(c[0]) ?? 0) == number(c[1]))
         }
+    }
+
+    @Test func whereAChatScrollsByItself() throws {
+        for c in try #require(file["scroll"]?.arrayValue) {
+            let n = try #require(c["now"]?.arrayValue).compactMap { $0.intValue.map(Double.init) }
+            let now = ChatScroll(end: n[0], bottom: n[1], height: n[2])
+            #expect(now.move(follows: c["follows"]?.boolValue == true)?.rawValue == c["goes"]?.stringValue, "\(c["name"]?.stringValue ?? "")")
+        }
+        #expect(ChatScroll(end: 1000, bottom: 980, height: 600).isAtEnd && !ChatScroll(end: 1000, bottom: 940, height: 600).isAtEnd)
+    }
+
+    /// The keyboard or a new message takes a chat from its end; scrolling from there is somebody's own doing.
+    @Test func whatTakesAChatFromItsEnd() {
+        let end = ChatScroll(end: 1000, bottom: 1000, height: 600)
+        #expect(ChatScroll(end: 1000, bottom: 700, height: 300).leftItsEnd(since: end), "the keyboard")
+        #expect(ChatScroll(end: 1080, bottom: 1000, height: 600).leftItsEnd(since: end), "a new message")
+        #expect(!ChatScroll(end: 1000, bottom: 800, height: 600).leftItsEnd(since: end), "scrolled up")
+        #expect(!ChatScroll(end: 1040, bottom: 700, height: 600).leftItsEnd(since: end), "scrolled to what's new, as more was laid out")
+        #expect(!ChatScroll(end: 1000, bottom: 500, height: 300).leftItsEnd(since: ChatScroll(end: 1000, bottom: 800, height: 600)), "it wasn't at its end")
     }
 
     @Test func whoAndWhenAMessageWasWritten() {
@@ -356,13 +380,6 @@ struct ChatPaneTests {
         }
     }
 
-    @Test func whatToAskInAnEmptyChat() throws {
-        for c in try #require(file["questions"]?.arrayValue) {
-            let strings = { (v: JSONValue?) in (v?.arrayValue ?? []).compactMap(\.stringValue) }
-            #expect(ChatQuestions.of(due: c["due"]?.stringValue, today: c["today"]?.stringValue ?? "", others: strings(c["others"])) == strings(c["questions"]))
-        }
-    }
-
     @Test func whereATextNamesSomeone() throws {
         let names = try #require(file["mentions"]?["names"]?.arrayValue).compactMap(\.stringValue)
         for c in try #require(file["mentions"]?["cases"]?.arrayValue).compactMap(\.arrayValue) {
@@ -378,9 +395,14 @@ struct ChatPaneTests {
         #expect(status.detail(mine: nil, isMine: false, now: now) == "It may not be running. Ann can start it.")
         #expect(status.detail(mine: nil, isMine: true, now: now) == "It may not be running.")
         func mine(online: Bool) throws -> WxCore.Agent {
-            try WxCore.Agent(["id": "claude", "revision": 1, "name": "Claude", "email": "claude@example.com", "kind": "agent", "online": .bool(online), "last_seen_at": "2026-12-28T08:12:00.000Z"])
+            try WxCore.Agent(["id": "claude", "revision": 1, "name": "Claude", "email": "claude@example.com", "kind": "agent", "online": .bool(online), "last_seen_at": "2026-12-28T08:12:00.000Z",
+                               "prompts": ["watch": "wx login -p claude --agent claude --server https://lists.example.org"]])
         }
-        #expect(status.detail(mine: try mine(online: true), isMine: true, now: now) == "It’s connected, so it may be busy.")
+        #expect(status.detail(mine: try mine(online: true), isMine: true, now: now) == "It’s connected, so it may be busy or need a new setup.")
+        // Connected: its setup prompt, to copy. Not running, someone else's, or not late: none.
+        #expect(status.setupPrompt(mine: try mine(online: true))?.contains("--agent claude") == true)
+        #expect(status.setupPrompt(mine: try mine(online: false)) == nil && status.setupPrompt(mine: nil) == nil)
+        #expect(ChatStatus(agent: agent, doing: .waiting).setupPrompt(mine: try mine(online: true)) == nil)
         #expect(status.detail(mine: try mine(online: false), isMine: true, now: now, timeZone: utc).hasPrefix("It may not be running. Last seen "))
     }
 
@@ -403,16 +425,71 @@ struct ChatPaneTests {
         return store
     }
 
-    @Test func anEmptyChatOffersWhatToAskMyAgent() throws {
+    @Test func whatAnEmptyChatSays() throws {
         let pane = try #require(try store().chatPane(list: "l1"))
         #expect(pane.title == "Weekend trip" && pane.isEmpty && pane.canWrite && !pane.alone)
         #expect(Set(pane.others) == ["ben", "claude"])
-        #expect(pane.agent == ChatStatus.Agent(id: "claude", name: "Claude", ownerID: "ann", ownerName: "Ann"))
-        #expect(pane.questions == ["What’s left to do?", "Split this between Ben and me", "What did we forget?"])
-        // Someone who can only look reads along, and isn't asked anything.
+        // There's someone to talk to: no word of the agent.
+        #expect(pane.onlyAgent == nil)
+        #expect(pane.emptyWords == ("Talk about this list", "Everyone on it can read along."))
+        // Someone who can only look reads along.
         let looking = try #require(try store(role: "viewer").chatPane(list: "l1"))
-        #expect(!looking.canWrite && looking.agent == nil && looking.questions.isEmpty)
+        #expect(!looking.canWrite && looking.emptyWords.title == "Nothing here yet")
         #expect(try store(chat: false).chatPane(list: "l1") == nil)
+        // Only my agent and me.
+        let two = try store()
+        try two.write { try $0.execute(sql: "DELETE FROM list_memberships WHERE user_id = 'ben'") }
+        #expect(try #require(try two.chatPane(list: "l1")).emptyWords == ("Talk about this list", "Type @ to ask Claude."))
+        try two.write { try $0.execute(sql: "DELETE FROM list_memberships WHERE user_id = 'claude'") }
+        #expect(try #require(try two.chatPane(list: "l1")).emptyWords.title == "It’s just you here")
+    }
+
+    /// The system's banner wins: what it shows isn't shown in the list too, only counted.
+    @Test func aMessageWithANotificationIsOnlyCounted() throws {
+        let store = try store(), start = Date(timeIntervalSince1970: 1_798_538_000)
+        func say(_ id: String, _ author: String, _ text: String, answers: String? = nil) throws {
+            try store.write { db in
+                var m = MessageRecord(id: id, revision: 1, createdAt: "2026-12-29T10:00:00.000Z", listID: "l1", authorID: author, text: text)
+                m.answersID = answers
+                try m.insert(db)
+            }
+        }
+        func shown(_ arrivals: ChatArrivals, notified: Bool, at: Date) throws -> ChatGlance? {
+            var arrivals = arrivals
+            return try store.chatGlance(list: "l1", arrivals: &arrivals, now: at, notified: notified)
+        }
+        var arrivals = ChatArrivals()
+        _ = try store.chatGlance(list: "l1", arrivals: &arrivals, now: start)
+        try say("n01", "ben", "I can bring the stove.")
+        #expect(try shown(arrivals, notified: true, at: start)?.words == "I can bring the stove.")
+        #expect(try shown(arrivals, notified: true, at: start)?.changesAt == start.addingTimeInterval(FloatingChat.previewFor))
+        try say("n02", "ben", "@Ann can you drive?")
+        #expect(try shown(arrivals, notified: true, at: start)?.words == nil && shown(arrivals, notified: true, at: start)?.unread == 2)
+        #expect(try shown(arrivals, notified: false, at: start)?.words == "@Ann can you drive?")
+        // An agent's answer to me is one too.
+        try say("n03", "ann", "@Claude what’s left?")
+        try say("n04", "claude", "Three things.", answers: "n03")
+        #expect(try shown(arrivals, notified: true, at: start)?.words == nil)
+        #expect(try shown(arrivals, notified: false, at: start)?.words == "Three things.")
+    }
+
+    @Test func aFoldedMessageStaysFoldedUntilTheNext() {
+        let at = { Date(timeIntervalSince1970: $0) }
+        let first = ListChatTests.message("02", by: "ben"), second = ListChatTests.message("03", by: "ben")
+        var arrivals = ChatArrivals()
+        arrivals.look(at: "l1", unread: [], now: at(0))
+        arrivals.look(at: "l1", unread: [first], now: at(10))
+        arrivals.fold("l1", now: at(11))
+        func words(_ m: MessageRecord, now: Double) -> String? {
+            ChatGlance.of(latest: .init(userID: "ben", words: m.id, at: at(0)), unread: 1, arrived: arrivals.arrived(m), asked: nil, sent: nil,
+                          now: at(now), pointing: false, folded: arrivals.folded("l1"), openFor: 5)?.words
+        }
+        #expect(words(first, now: 12) == nil)
+        arrivals.look(at: "l1", unread: [first, second], now: at(13))
+        #expect(words(second, now: 14) == "03" && words(second, now: 18) == nil)
+        // The pointer was on it and left: as long again.
+        arrivals.again("l1", now: at(30))
+        #expect(words(second, now: 34) == "03")
     }
 
     @Test func messagesAndWhatClaudeIsDoing() throws {
@@ -428,7 +505,6 @@ struct ChatPaneTests {
         #expect(pane.messages[0].who(now: now).hasPrefix("Ben Okafor · "))
         #expect(pane.firstUnread == "n01")
         #expect(pane.statuses.map(\.text) == ["Claude hasn’t picked this up yet."])
-        #expect(pane.questions.isEmpty)
     }
 }
 
@@ -481,9 +557,12 @@ struct ListChatIntegrationTests {
         let edited = try #require(try bob.store.fetch(MessageRecord.self, id: message.id))
         #expect(edited.text == "Who drives on Friday?" && edited.editedAt != nil)
 
-        // Not Bob's to change: refused, and put back.
+        // Not Bob's to change: refused, and put back. The box can have the words again.
+        let refused = Box<Refusal>()
+        await bob.engine.setRefusalHandler { refused.set($0) }
         try await bob.engine.editMessage(message.id, text: "I do")
         try await bob.engine.sync()
+        #expect(refused.get()?.unsaved?.text == "I do" && refused.get()?.unsent == nil)
         #expect(try bob.store.fetch(MessageRecord.self, id: message.id)?.text == "Who drives on Friday?")
         #expect(try bob.store.hasPending() == false)
 

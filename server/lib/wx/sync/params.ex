@@ -9,6 +9,9 @@ defmodule Wx.Sync.Params do
     end
   end
 
+  @doc "`:ok` if no row of `schema` has this id yet: for the second row a create makes (its maker's membership)."
+  def free(schema, id), do: if(Wx.Repo.get(schema, id), do: {:error, :id_taken}, else: :ok)
+
   @doc "The base revision the client edited from."
   def revision(params) do
     case Map.get(params, "revision") do

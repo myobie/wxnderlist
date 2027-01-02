@@ -131,22 +131,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watchClose(controller)
     }
 
-    /// Shows a list, or a to-do in it, in the window `model` belongs to, in front (opened again if it
+    /// A list's chat as a window of its own (its menu, or a double-click on its people). One per list: an open one comes forward.
+    func openChatWindow(listID: String) {
+        closeFloatingChats(listID)
+        guard !showChatWindow(listID: listID), let controller = makeChatWindow(listID) else { return }
+        let lists = NSApp.keyWindow?.windowController as? MainWindowController ?? mainWindow
+        controller.place(beside: lists?.window)
+        controller.showWindow(nil)
+    }
+
+    /// The open chat, pulled out by its header: its window takes the place of the card, and goes on with the pointer.
+    func pullOutChat(listID: String, from floating: FloatingChatView, card: NSRect, pointer: NSPoint) {
+        readyChatWindow(listID: listID, from: floating)
+        guard let controller = readyChat else { return }
+        readyChat = nil
+        otherWindows.append(controller)
+        controller.take(floating, card: card)
+        controller.showWindow(nil)
+        controller.follow(from: pointer)
+        // (The window is over the card by now: nothing is missing in between.)
+        closeFloatingChats(listID)
+        // (After that: a card that's open would be drawn again first.)
+        controller.isListsWindow(true)
+        controller.floating.settleIn()
+    }
+
+    /// The window an open card would become, made ahead: nobody sees it until the card is pulled out.
+    var readyChat: ChatWindowController?
+
+    func readyChatWindow(listID: String, from floating: FloatingChatView) {
+        if let readyChat, readyChat.listID == listID, readyChat.card === floating { return readyChat.cardRests() }
+        dropReadyChatWindow()
+        guard model?.chatWindow(listID) == nil else { return }
+        readyChat = makeChatWindow(listID, from: floating)
+    }
+
+    /// The card closed.
+    func dropReadyChatWindow(of floating: FloatingChatView) { if readyChat?.card === floating { dropReadyChatWindow() } }
+
+    private func dropReadyChatWindow() {
+        let ready = readyChat
+        readyChat = nil
+        ready?.close()
+    }
+
+    private func makeChatWindow(_ listID: String, from card: FloatingChatView? = nil) -> ChatWindowController? {
+        guard let model, (try? model.store.hasChat(list: listID)) == true else { return nil }
+        let controller = ChatWindowController(model: AppModel(windowOf: model), listID: listID, from: card)
+        controller.openTask = { [weak self] task in self?.show(list: task.listID, task: task.id, near: model) }
+        if card == nil { otherWindows.append(controller) }
+        watchClose(controller)
+        return controller
+    }
+
+    /// The chat is in its window: it isn't open over its list too.
+    private func closeFloatingChats(_ listID: String) {
+        for controller in [mainWindow].compactMap({ $0 }) + otherWindows.compactMap({ $0 as? MainWindowController }) {
+            for page in controller.model.pages where page.openChat == listID { page.chatOpen = false }
+        }
+    }
+
+    /// The chat's own window, in front, if it's open.
+    func showChatWindow(listID: String) -> Bool {
+        guard let open = model?.chatWindow(listID) else { return false }
+        open.comeForward()
+        return true
+    }
+
+    /// Shows a list, or a to-do in it, or its chat, in the window `model` belongs to, in front (opened again if it
     /// was closed or in the Dock); when that window is gone, in the main one.
-    func show(list: String, task: String?, near model: AppModel) {
+    func show(list: String, task: String?, chat: Bool = false, near model: AppModel) {
         let windows = [mainWindow].compactMap { $0 } + otherWindows.compactMap { $0 as? MainWindowController }
         guard let controller = windows.first(where: { $0.model === model }) ?? mainWindow else { return }
-        if let task { controller.model.open(task, in: list) } else { controller.model.selection = .list(list) }
+        if chat { controller.model.open(chat: list) } else if let task { controller.model.open(task, in: list) } else { controller.model.selection = .list(list) }
         if controller.window?.isMiniaturized == true { controller.window?.deminiaturize(nil) }
         controller.showWindow(nil)
     }
 
-    private func watchClose(_ controller: NSWindowController) {
+    func watchClose(_ controller: NSWindowController) {
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: controller.window, queue: .main) { [weak self, weak controller] _ in
             MainActor.assumeIsolated {
                 guard let self, let controller else { return }
                 self.otherWindows.removeAll { $0 === controller }
-                let model = (controller as? MainWindowController)?.model ?? (controller as? DetailWindowController)?.model
+                if self.readyChat === controller { self.readyChat = nil }
+                let model = (controller as? MainWindowController)?.model ?? (controller as? DetailWindowController)?.model ?? (controller as? ChatWindowController)?.model
                 Task { await model?.stop() }
             }
         }
@@ -236,6 +304,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.importShared()
             }
+            for name in [Notification.Name.pushDidChange, NSApplication.didBecomeActiveNotification] {
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in Task { await Notifications.follow(model.transport) } }
+            }
             // Safari's button (and the share sheet) say when they've added something.
             SharedInbox.observeAdded { [weak self] in MainActor.assumeIsolated { self?.importShared() } }
             Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
@@ -268,6 +339,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// All but the first lists' window, and the one made ahead for a chat.
+    func closeOtherWindows() {
+        dropReadyChatWindow()
+        for w in otherWindows { w.close() }
+        otherWindows = []
+    }
+
     /// Signs out: stops syncing, closes the account's windows and forgets this Mac's data.
     func forgetAccount() async {
         SpotlightIndex.shared.clear()
@@ -282,8 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         await model?.stop()
         mainWindow?.close()
         mainWindow = nil
-        for w in otherWindows { w.close() }
-        otherWindows = []
+        closeOtherWindows()
         // Nothing of the old account stays on screen: its other windows, the badge, its reminders.
         for window in NSApp.windows where window.isVisible && window.title != "" { window.close() }
         SettingsWindowController.shared = nil

@@ -149,11 +149,21 @@ import Testing
         #expect(woken.map(\.messageID) == ["n02"])
         #expect(woken[0].title == "Weekend trip" && woken[0].text == "@Claude plan the snacks" && woken[0].taskID == "" && woken[0].byID == "ann")
 
-        // A mark saved by a wx from before chats: what's there isn't news.
+        // An agent set up before chats watches comments only: it hears a message to it, and no other.
+        let older = events.filter(WatchFilter(kinds: [.assigned, .comment], notByID: "claude", assigneeIDs: ["claude"]).matches)
+        #expect(older.map(\.messageID) == ["n02"] && older[0].kind == .mentioned)
+        #expect(events.filter(WatchFilter(kinds: [.assigned], notByID: "claude").matches).isEmpty)
+
+        // A mark saved by a wx from before chats: what's there isn't news, but for what still waits for me.
+        try say("n05", "ann", "@Claude and the tent?")
+        try store.write { db in
+            try MessageRecord(id: "n06", revision: 1, listID: "l1", authorID: "claude", text: "Snacks are planned", answersID: "n02").insert(db)
+            try db.execute(sql: "UPDATE messages SET picked_up = '{\"claude\":\"2026-12-29T10:00:00.000Z\"}' WHERE id = 'n01'")
+        }
         var old = try #require(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(mark)).objectValue)
         old["messages"] = nil
         let before = try JSONDecoder().decode(WatchMark.self, from: JSONEncoder().encode(JSONValue.object(old)))
-        #expect(WatchEvent.between(before, try store.watchSnapshot()).isEmpty)
+        #expect(WatchEvent.between(before, try store.watchSnapshot()).map(\.messageID) == ["n05", "n05"])
     }
 
     /// Each set of filters has its own mark, the same one in every run (a fixed value: it names a file).
@@ -192,14 +202,19 @@ import Testing
         try store.setMeta("user_id", "claude")
         try store.write { db in
             try UserRecord(id: "claude", revision: 1, rootID: nil, name: "Claude for Wx", email: "claude@x", avatarKey: nil, kind: "agent", ownerID: "nathan").insert(db)
+            try UserRecord(id: "other", revision: 1, rootID: nil, name: "Claude (Ben)", email: "other@x", avatarKey: nil, kind: "agent", ownerID: "ben").insert(db)
             try ListRecord(id: "l1", revision: 1, title: "App Store").insert(db)
+            for user in ["claude", "other"] {
+                try MembershipRecord(id: "m-\(user)", revision: 1, userID: user, listID: "l1", role: "editor", canInvite: false, status: "accepted", invitedByID: nil, sidebarPosition: "a0", privateFolderID: nil).insert(db)
+            }
             try TaskRecord(id: "t1", revision: 1, listID: "l1", title: "A lawyer reads the terms", position: "a0").insert(db)
             for (id, by, text) in [("c1", "nathan", "@Claude for Wx did you have a look?"), ("c2", "nathan", "Claude is busy"),
-                                   ("c3", "claude", "@Claude for Wx note to self"), ("c4", "ann", "(@claude for wx) when you can")] {
+                                   ("c3", "claude", "@Claude for Wx note to self"), ("c4", "ann", "(@claude for wx) when you can"),
+                                   ("c5", "ann", "@Claude (Ben) and you?"), ("c6", "ann", "@claude whoever's free")] {
                 try db.execute(sql: "INSERT INTO comments (id, revision, task_id, list_id, author_id, text) VALUES (?, 1, 't1', 'l1', ?, ?)", arguments: [id, by, text])
             }
         }
-        #expect(try store.watchSnapshot().mentioningMe == ["c1", "c4"])
+        #expect(try store.watchSnapshot().mentioningMe == ["c1", "c4", "c6"])
     }
 }
 

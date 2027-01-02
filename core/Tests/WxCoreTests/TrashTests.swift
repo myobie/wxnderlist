@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import WxCore
 
@@ -54,6 +55,47 @@ private actor TrashServer: ApiTransport {
         return (e, server, task)
     }
     private func titles(_ e: SyncEngine) throws -> [String] { try e.store.trash().map(\.title) }
+
+    @Test("An app from before the Trash, updated with changes it hasn't sent: nothing is lost, they arrive, and everything is read again")
+    func anOlderStore() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wx-trash-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("store.sqlite").path
+        let server = TrashServer()
+        var ids: [String] = []
+        do {
+            let e = try SyncEngine(store: Store(path: path), transport: server, userID: "me")
+            let list = try await e.createList(title: "Trip")
+            for title in ["Pack", "Book", "Call"] { ids.append(try await e.createTask(listID: list.id, title: title).id) }
+            try await e.pushPending()
+            // Offline: one changed, one deleted, one new.
+            try await e.updateTask(ids[0]) { $0.title = "Pack light" }
+            try await e.deleteTask(ids[1])
+            ids.append(try await e.createTask(listID: list.id, title: "Tickets").id)
+        }
+        // As the older app left it.
+        let db = try DatabaseQueue(path: path)
+        func undo(_ db: DatabaseQueue) throws { try db.write { db in try db.execute(sql: "DROP TRIGGER trash_back; DROP TABLE trash; DELETE FROM grdb_migrations WHERE identifier = 'v35 trash'") } }
+        try undo(db)
+        func rows(_ db: some DatabaseReader, _ sql: String) throws -> [String] { try db.read { try Row.fetchAll($0, sql: sql).map(\.description) } }
+        let kept = ["SELECT id, title, position, list_id FROM tasks ORDER BY id", "SELECT * FROM pending ORDER BY seq", "SELECT * FROM bases ORDER BY entity_id", "SELECT id, title FROM lists"]
+        let before = try kept.map { try rows(db, $0) }
+        #expect(before[0].count == 3 && before[1].count == 3)
+        try db.close()
+
+        let store = try Store(path: path)
+        let updated = try DatabaseQueue(path: path)
+        #expect(try kept.map { try rows(updated, $0) } == before)
+        #expect(try store.read { try Int.fetchAll($0, sql: "SELECT revision FROM lists") } == [-1])
+        #expect(try store.read { try Int.fetchOne($0, sql: "SELECT revision FROM tasks WHERE id = ?", arguments: [ids[3]]) } == 0)
+        try updated.close()
+
+        try await SyncEngine(store: store, transport: server, userID: "me").pushPending()
+        #expect(try !store.hasPending())
+        let sent = await server.rows
+        #expect(sent[ids[0]]?["title"] == "Pack light" && sent[ids[1]]?["deleted_at"] != nil && sent[ids[2]]?["title"] == "Call" && sent[ids[3]]?["title"] == "Tickets")
+    }
 
     @Test("Deleted, it's in the Trash and nowhere else; put back, it's where it was")
     func thereAndBack() async throws {

@@ -1,5 +1,5 @@
 {
-  "about": "Group by (WxCore Grouping, Wx.Grouping): the sections a list or smart list shows. Items, in the order they're shown: id, title (tags are its hashtags), list, list_title, list_rank (sidebar order), due (YYYY-MM-DD), added (the day it was made, YYYY-MM-DD on the person's day), completed (the day it was completed, the same), assignee, assignee_name, agent (the assignee is an agent), status (an agent's to-do: working, queued, quiet). sections: [id, heading, [ids]] in order (by tag a to-do is in each of its tags' sections: an id is unique within a section, not across them), or null for none (no headings). choices: what the pill offers in a view (smart: null for a list) and what it groups by until picked (standard), and while an open to-do in it is overdue (standard_overdue: Today by date, so Overdue is first). quiet: an agent's working to-do with nothing from it for a day is Quiet (AgentsList.section).",
+  "about": "Group by (WxCore Grouping, Wx.Grouping): the sections a list or smart list shows. Items, in the order they're shown: id, title (tags are its hashtags), list, list_title, list_rank (sidebar order), due (YYYY-MM-DD), added (the day it was made, YYYY-MM-DD on the person's day), completed (the day it was completed, the same), starred, assignee, assignee_name, agent (the assignee is an agent), status (an agent's to-do: working, queued, quiet). sections: [id, heading, [ids]] in order (by tag a to-do is in each of its tags' sections: an id is unique within a section, not across them), or null for none (no headings). choices: what the pill offers in a view (smart: null for a list) and what it groups by until picked (standard), and while an open to-do in it is overdue (standard_overdue: Today by date, so Overdue is first). quiet: an agent's working to-do with nothing from it for a day is Quiet (AgentsList.section).",
   "today": "2026-12-13",
   "cases": [
     {
@@ -151,6 +151,18 @@
       "sections": [["agent:g1", "Juno's Claude", ["c"]], ["agent:g2", "Noel's Claude", ["b"]], ["agent", "No agent", ["a", "d"]]]
     },
     {
+      "name": "starred: Starred on top, then Not starred, rows in their order",
+      "by": "starred",
+      "items": [{"id": "a", "title": "Milk"}, {"id": "b", "title": "Rent", "starred": true}, {"id": "c", "title": "Fence"}, {"id": "d", "title": "Tickets", "starred": true}],
+      "sections": [["starred:yes", "Starred", ["b", "d"]], ["starred:no", "Not starred", ["a", "c"]]]
+    },
+    {
+      "name": "starred: nothing starred is one section, with its heading",
+      "by": "starred",
+      "items": [{"id": "a", "title": "Milk"}],
+      "sections": [["starred:no", "Not starred", ["a"]]]
+    },
+    {
       "name": "status (Agent status, in any list): Working, Queued, Quiet, then No agent for the rest",
       "by": "status",
       "items": [
@@ -163,14 +175,14 @@
     }
   ],
   "choices": [
-    {"smart": null, "choices": ["none", "tag", "date", "added", "person", "agent", "status"], "standard": "none", "standard_overdue": "none"},
-    {"smart": "today", "choices": ["none", "list", "tag", "date", "added", "person", "agent", "status"], "standard": "none", "standard_overdue": "date"},
-    {"smart": "tomorrow", "choices": ["none", "list", "tag", "date", "added", "person", "agent", "status"], "standard": "none", "standard_overdue": "none"},
+    {"smart": null, "choices": ["none", "tag", "date", "added", "starred", "person", "agent", "status"], "standard": "none", "standard_overdue": "none"},
+    {"smart": "today", "choices": ["none", "list", "tag", "date", "added", "starred", "person", "agent", "status"], "standard": "none", "standard_overdue": "date"},
+    {"smart": "tomorrow", "choices": ["none", "list", "tag", "date", "added", "starred", "person", "agent", "status"], "standard": "none", "standard_overdue": "none"},
     {"smart": "starred", "choices": ["none", "list", "tag", "date", "added", "person", "agent", "status"], "standard": "list", "standard_overdue": "list"},
-    {"smart": "all", "choices": ["none", "list", "tag", "date", "added", "person", "agent", "status"], "standard": "list", "standard_overdue": "list"},
-    {"smart": "assigned", "choices": ["none", "list", "tag", "date", "added", "person", "agent", "status"], "standard": "list", "standard_overdue": "list"},
-    {"smart": "agents", "choices": ["status", "agent", "list", "date", "added", "person", "tag", "none"], "standard": "status", "standard_overdue": "status"},
-    {"smart": "completed", "choices": ["none", "completed", "list", "tag", "person", "agent"], "standard": "none", "standard_overdue": "none"}
+    {"smart": "all", "choices": ["none", "list", "tag", "date", "added", "starred", "person", "agent", "status"], "standard": "list", "standard_overdue": "list"},
+    {"smart": "assigned", "choices": ["none", "list", "tag", "date", "added", "starred", "person", "agent", "status"], "standard": "list", "standard_overdue": "list"},
+    {"smart": "agents", "choices": ["status", "agent", "list", "date", "added", "starred", "person", "tag", "none"], "standard": "status", "standard_overdue": "status"},
+    {"smart": "completed", "choices": ["none", "completed", "list", "tag", "starred", "person", "agent"], "standard": "none", "standard_overdue": "none"}
   ],
   "quiet": [
     {"name": "queued stays queued, however long", "status": "queued", "hours_since": 200, "section": "queued"},

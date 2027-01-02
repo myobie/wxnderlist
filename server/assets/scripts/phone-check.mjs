@@ -77,7 +77,8 @@ const fits = async what => {
   check(`${what}: nothing past the sides`, r?.page <= 0 && r.past.length === 0, r)
 }
 
-// Things to tap: 21 to each side of the middle is still them (44 in all), and fields whose letters Safari doesn't zoom to.
+// Things to tap: 21 over and under the middle is still them (44 in all), and 20 beside it (the chat's two are 42 apart, so 21 is where the
+// next one starts), and fields whose letters Safari doesn't zoom to.
 // `inside`: only a menu's (what's half under it isn't there to tap).
 const TAPS = inside => `(() => {
   const small = [], fields = []
@@ -99,7 +100,7 @@ const TAPS = inside => `(() => {
     // Under something that's on top (a bar, a menu): not there to tap.
     if (!hit(there)) continue
     const reach = (dx, dy) => hit(document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, x + dx)), Math.min(innerHeight - 1, Math.max(0, y + dy))))
-    if (![[0, -21], [0, 21], [-21, 0], [21, 0]].every(d => reach(...d))) small.push(name + " " + Math.round(r.width) + "x" + Math.round(r.height))
+    if (![[0, -21], [0, 21], [-20, 0], [20, 0]].every(d => reach(...d))) small.push(name + " " + Math.round(r.width) + "x" + Math.round(r.height))
   }
   return {small, fields}
 })()`
@@ -119,6 +120,8 @@ const opens = async (what, button, menu) => {
   await tap(button)
   await until(`document.querySelector(${JSON.stringify(menu)})?.checkVisibility({contentVisibilityAuto: true})`)
   await sleep(150)
+  // (The chat grows out of its button: whole, and to be tapped, once it rests.)
+  await until(`!document.querySelector(".wx-float.wx-shows") || document.querySelector(".wx-float .wx-rests")`)
   const ok = await inWindow(menu)
   check(`${what}: opens, all of it on the screen`, ok === true, ok)
   await fits(what)
@@ -196,7 +199,16 @@ try {
   await go(list)
   await opens("the add menu", ".wx-add-menu-button", "#add-menu")
   await go(list)
-  await opens("sharing", ".wx-share", "dialog.wx-share-sheet")
+  // (Where the list has a chat, the people are its button, and sharing is in the ⋯.)
+  const chat = await page.run(`!!document.querySelector(".wx-chat-button")`)
+  if (chat) {
+    await opens("the chat", ".wx-chat-button", "#chat-card")
+    await shows("it's over the list, and in the address", LIST, `${list}?chat=1`)
+    await page.run("history.back()")
+    check("the browser's back closes it", await until(`!document.querySelector(".wx-float.wx-shows") && !location.search`))
+    await tap(".wx-header-actions .wx-more summary")
+  }
+  await opens("sharing", chat ? "#menu-share" : ".wx-share", "dialog.wx-share-sheet")
   // Over the sheet and over the dimmed page beside it.
   for (const y of [650, 150]) await page.send("Input.synthesizeScrollGesture", {x: 190, y, yDistance: -140, gestureSourceType: "touch"})
   const moved = await page.run(`document.querySelector(".wx-main").scrollTop + scrollY`)

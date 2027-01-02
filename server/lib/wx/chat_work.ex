@@ -33,7 +33,7 @@ defmodule Wx.ChatWork do
   """
   def state(message, agent, names, said, now) do
     cond do
-      message.author_id == agent.id or not asks?(message.text, agent.name, names) -> :none
+      message.author_id == agent.id or not Mention.asks?(message.text, agent.name, names) -> :none
       Enum.any?(said, &answers?(&1, message)) -> :answered
       Map.has_key?(message.picked_up, agent.id) -> :working
       DateTime.diff(now, message.created_at) > @mention_days * 86_400 -> :none
@@ -41,9 +41,6 @@ defmodule Wx.ChatWork do
       true -> :waiting
     end
   end
-
-  # The agent's own name first: a first name two members share asks each of them.
-  defp asks?(text, name, names), do: 0 in Mention.in_comment(text, [name | List.delete(names, name)])
 
   defp answers?(%{answers_id: nil, created_at: at}, message), do: DateTime.compare(at, message.created_at) == :gt
   defp answers?(%{answers_id: id}, message), do: id == message.id
@@ -71,7 +68,7 @@ defmodule Wx.ChatWork do
 
     list_ids = asked |> Enum.map(& &1.list_id) |> Enum.uniq()
     said = said(agent.id, list_ids)
-    people = Map.new(list_ids, &{&1, names(&1)})
+    people = Map.new(list_ids, &{&1, Mention.names(&1)})
     views = Map.new(list_ids, &{&1, view(agent, &1)})
 
     for m <- asked, state(m, views[m.list_id], people[m.list_id], Map.get(said, m.list_id, []), now) == :waiting do
@@ -84,12 +81,138 @@ defmodule Wx.ChatWork do
     agent |> Map.take([:id, :name, :owner_id, :pickup_from]) |> Map.put(:may_write, may_write)
   end
 
-  defp names(list_id), do: list_id |> Mention.members() |> Enum.map(&(&1.name || ""))
-
   defp said(agent_id, list_ids) do
     from(m in Message, where: m.author_id == ^agent_id and m.list_id in ^list_ids and is_nil(m.deleted_at), select: map(m, [:list_id, :answers_id, :created_at]))
     |> Repo.all()
     |> Enum.group_by(& &1.list_id)
+  end
+
+  @doc """
+  What each agent on a list is doing with each of these messages of its chat, for drawing it: per message id,
+  `{agent id, state}`, where `:working` is `{:working, until}`: when its eyes stop moving, in milliseconds.
+  `people`: everyone on the list.
+  """
+  def work(list_id, people, messages, now) do
+    agents = Enum.filter(people, &(&1.kind == "agent"))
+    asking = Enum.filter(messages, &String.contains?(&1.text, "@"))
+
+    if agents == [] or asking == [] do
+      %{}
+    else
+      names = Enum.map(people, &(&1.name || ""))
+      views = for a <- agents, do: {view(a, list_id), a.id |> said([list_id]) |> Map.get(list_id, [])}
+
+      for m <- asking, into: %{} do
+        {m.id, for({agent, said} <- views, state = state(m, agent, names, said, now), state != :none, do: {agent.id, until(state, m, agent.id)})}
+      end
+    end
+  end
+
+  defp until(:working, message, agent_id) do
+    at =
+      case DateTime.from_iso8601(message.picked_up[agent_id] || "") do
+        {:ok, at, _} -> DateTime.to_unix(at, :millisecond)
+        _ -> 0
+      end
+
+    {:working, at + AgentWork.window_seconds() * 1000}
+  end
+
+  defp until(state, _message, _agent_id), do: state
+
+  @doc """
+  The people an agent's new message answers: whoever wrote the message it names (`answers_id`), or, when it
+  names none, whoever wrote what it was asked and hadn't answered yet.
+  """
+  def askers(%Message{answers_id: "" <> id, list_id: list_id}, %User{kind: "agent"}) do
+    Repo.all(from u in User, join: m in Message, on: m.author_id == u.id, where: m.id == ^id and m.list_id == ^list_id and is_nil(m.deleted_at) and u.kind == "person", select: u.id)
+  end
+
+  def askers(%Message{} = answer, %User{kind: "agent", id: id}) do
+    # (As it's set now: a connection's own copy may be older.)
+    agent = Repo.get!(User, id)
+    since = asked_since(answer)
+    before = from m in Message, where: m.list_id == ^answer.list_id and is_nil(m.deleted_at) and m.id < ^answer.id
+    said = Repo.all(from m in before, where: m.author_id == ^id, select: map(m, [:answers_id, :created_at]))
+
+    asked =
+      Repo.all(
+        from m in before,
+          join: u in User,
+          on: u.id == m.author_id and u.kind == "person",
+          where: m.created_at > ^since and ilike(m.text, ^AgentWork.mentions_like(agent.name)),
+          order_by: m.id
+      )
+
+    for(m <- still_open(answer, asked, view(agent, answer.list_id), Mention.names(answer.list_id), said), do: m.author_id) |> Enum.uniq()
+  end
+
+  def askers(_message, _author), do: []
+
+  defp asked_since(answer), do: DateTime.add(answer.created_at, -@mention_days * 86_400)
+
+  # What was asked before an answer that names no message, and wasn't answered yet.
+  defp still_open(answer, asked, view, names, said) do
+    since = asked_since(answer)
+
+    for m <- asked, m.id < answer.id, DateTime.compare(m.created_at, since) == :gt, state(m, view, names, said, answer.created_at) in [:waiting, :working], do: m
+  end
+
+  @doc """
+  The messages in these lists' chats that are for `user`, newest first: `{:mentioned | :answered, message}`.
+  The same ones `Wx.Notify` tells them of (WxCore's `ChatActivity.swift`; fixtures/list_chat.json, `activity`).
+  """
+  def for_person(%User{} = user, list_ids, limit) do
+    if Messages.on?() and list_ids != [], do: read_for_person(user, list_ids, limit), else: []
+  end
+
+  defp read_for_person(user, list_ids, limit) do
+    mine = from m in Message, where: m.author_id == ^user.id and m.list_id in ^list_ids and is_nil(m.deleted_at)
+
+    # A first pass: texts that may mention me, and agents' messages that answer me or name no message.
+    maybe =
+      Repo.all(
+        from m in Message,
+          join: u in User,
+          on: u.id == m.author_id,
+          left_join: a in subquery(mine),
+          on: a.id == m.answers_id,
+          where: m.list_id in ^list_ids and is_nil(m.deleted_at) and m.author_id != ^user.id,
+          where: ilike(m.text, ^AgentWork.mentions_like(user.name)) or (u.kind == "agent" and (is_nil(m.answers_id) or not is_nil(a.id))),
+          order_by: [desc: m.id],
+          limit: ^(limit * 4),
+          select: {m, u, not is_nil(a.id)}
+      )
+
+    names = maybe |> Enum.map(fn {m, _, _} -> m.list_id end) |> Enum.uniq() |> Map.new(&{&1, Mention.names(&1)})
+    # What only an answer that names no message needs.
+    open = for {%{answers_id: nil} = m, %{kind: "agent"} = u, _} <- maybe, uniq: true, do: {u, m.list_id}
+    views = Map.new(open, fn {agent, list_id} -> {{agent.id, list_id}, view(agent, list_id)} end)
+    said = Map.new(Enum.uniq_by(open, fn {agent, _} -> agent.id end), fn {agent, _} -> {agent.id, said(agent.id, list_ids)} end)
+    asked = asked_in(open |> Enum.map(&elem(&1, 1)) |> Enum.uniq(), mine)
+
+    for {m, author, answers_me?} <- maybe, kind = kind(m, author, answers_me?, user, names[m.list_id], {views, said, asked}), kind != nil do
+      {kind, m}
+    end
+    |> Enum.take(limit)
+  end
+
+  # What I last asked in each of these chats: enough to tell what an answer there was for.
+  @asked_per_chat 200
+  defp asked_in(list_ids, mine) do
+    Map.new(list_ids, fn id -> {id, Repo.all(from m in mine, where: m.list_id == ^id and like(m.text, "%@%"), order_by: [desc: m.id], limit: @asked_per_chat)} end)
+  end
+
+  defp kind(m, author, answers_me?, user, names, {views, said, asked}) do
+    cond do
+      Mention.asks?(m.text, user.name, names) -> :mentioned
+      author.kind != "agent" -> nil
+      m.answers_id != nil -> if(answers_me?, do: :answered)
+      true ->
+        # (`said` has this message and later ones too.)
+        before = for s <- get_in(said, [author.id, m.list_id]) || [], DateTime.compare(s.created_at, m.created_at) == :lt, do: s
+        if still_open(m, asked[m.list_id] || [], views[{author.id, m.list_id}], names, before) != [], do: :answered
+    end
   end
 
   @doc "`waiting/1` as `user` may see it: the agent itself, or its owner (only lists the owner is in)."
@@ -131,7 +254,7 @@ defmodule Wx.ChatWork do
          me when me != nil <- Access.member(access, list.id, agent.id),
          :ok <- if(Map.has_key?(message.picked_up, agent.id), do: {:error, :claimed}, else: :ok),
          view = agent |> Map.take([:id, :name, :owner_id, :pickup_from]) |> Map.put(:may_write, Permissions.can?(me, :comment)),
-         :waiting <- state(message, view, names(list.id), Map.get(said(agent.id, [list.id]), list.id, []), DateTime.utc_now()) do
+         :waiting <- state(message, view, Mention.names(list.id), Map.get(said(agent.id, [list.id]), list.id, []), DateTime.utc_now()) do
       picked_up = Map.put(message.picked_up, agent.id, DateTime.to_iso8601(DateTime.utc_now()))
       message |> Ecto.Changeset.change(picked_up: picked_up) |> Repo.update!()
       users = Tree.bump_lists([list.id], access, %{rows: [{Message, message.id}]})

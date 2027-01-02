@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import WxCore
 
@@ -156,6 +157,83 @@ import Testing
         let json = try JSONEncoder().encode(record)
         #expect(try JSONDecoder().decode(TaskRecord.self, from: json).recurrenceDays == [1, 4])
         #expect(String(decoding: json, as: UTF8.self).contains("\"recurrence_days\":[1,4]"))
+    }
+
+    /// What a repeat counts from is a repeat's: another repeat keeps it, Never and no date take it away,
+    /// and a to-do that doesn't repeat never gets it.
+    @Test func whatARepeatCountsFrom() async throws {
+        let store = try Store()
+        try store.setMeta("user_id", "me")
+        let engine = try SyncEngine(store: store, transport: NoServer(), userID: "me")
+        let list = try await engine.createList(title: "Chores")
+        let task = try await engine.createTask(listID: list.id, title: "Change the filter")
+        func now() throws -> TaskRecord { try #require(try store.fetch(TaskRecord.self, id: task.id)) }
+        try await engine.setRepeatFrom(task: task.id, completed: true)
+        #expect(try now().recurrenceFrom == nil)
+
+        try await engine.setRepeat(task: task.id, "week", 1, today: "2026-12-24")
+        #expect(try !now().repeatsFromCompletion)
+        #expect(try When.summary(.relative(dayOffset: -1, time: "18:00"), task: now(), today: "2026-12-20") == "Every Wednesday at 18:00")
+        try await engine.setRepeatFrom(task: task.id, completed: true)
+        #expect(try now().recurrenceFrom == "completed")
+        // The next one can be on any weekday: the reminder names none.
+        #expect(try When.summary(.relative(dayOffset: -1, time: "18:00"), task: now(), today: "2026-12-20") == "1 day before at 18:00")
+        #expect(try When.summary(.fixed(day: "2026-12-23", time: "18:00"), task: now(), today: "2026-12-20") == "Wed, Dec 23 at 18:00")
+
+        try await engine.setRepeat(task: task.id, "month", 3)
+        #expect(try now().repeatsFromCompletion, "another repeat dropped it")
+        try await engine.setDueDate(task: task.id, "2027-01-04")
+        #expect(try now().repeatsFromCompletion, "another due date dropped it")
+        try await engine.setRepeatFrom(task: task.id, completed: false)
+        #expect(try now().recurrenceFrom == nil)
+
+        let clears: [(SyncEngine) async throws -> Void] = [
+            { try await $0.setRepeat(task: task.id, nil, nil) }, { try await $0.setDueDate(task: task.id, nil) }, { try await $0.clearSchedule(task: task.id) },
+        ]
+        for clear in clears {
+            try await engine.setRepeat(task: task.id, "day", 2, today: "2026-12-24")
+            try await engine.setRepeatFrom(task: task.id, completed: true)
+            #expect(try now().repeatsFromCompletion)
+            try await clear(engine)
+            #expect(try now().recurrenceFrom == nil)
+        }
+
+        var record = try now()
+        record.recurrenceType = "day"
+        record.recurrenceFrom = "completed"
+        let json = try JSONEncoder().encode(record)
+        #expect(String(decoding: json, as: UTF8.self).contains("\"recurrence_from\":\"completed\""))
+        #expect(try JSONDecoder().decode(TaskRecord.self, from: json).repeatsFromCompletion)
+    }
+
+    /// An app from before this has the to-do without it, at the revision another device set it at: opening
+    /// the newer app asks for repeating to-dos and their lists again, and only those.
+    @Test func anOlderStoreFetchesWhatRepeatsCountFrom() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wx-repeat-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let db = try DatabaseQueue(path: url.path)
+        try Store.migrator.migrate(db, upTo: "v32 agents in chats")
+        try db.write { db in
+            try db.execute(sql: """
+                INSERT INTO roots (id, revision) VALUES ('r1', 5);
+                INSERT INTO lists (id, revision, title, position, is_inbox) VALUES ('chores', 5, 'Chores', 'a0', 0), ('trip', 5, 'Trip', 'a1', 0);
+                INSERT INTO list_memberships (id, revision, user_id, list_id, role, can_invite, status, sidebar_position) VALUES
+                  ('m1', 5, 'me', 'chores', 'owner', 1, 'accepted', 'a0'), ('m2', 5, 'me', 'trip', 'owner', 1, 'accepted', 'a1');
+                INSERT INTO tasks (id, revision, list_id, title, position, starred, completed, due_date, recurrence_type, recurrence_interval) VALUES
+                  ('filter', 5, 'chores', 'Filter', 'a0', 0, 0, '2026-12-24', 'month', 3), ('new', 0, 'chores', 'New', 'a1', 0, 0, '2026-12-24', 'day', 1),
+                  ('once', 5, 'chores', 'Once', 'a2', 0, 0, NULL, NULL, NULL), ('pack', 5, 'trip', 'Pack', 'a0', 0, 0, NULL, NULL, NULL);
+                """)
+        }
+        // (A later step asks for everything again.)
+        try Store.migrator.migrate(db, upTo: "v33 repeat from")
+        func revisions(_ table: String, _ ids: [String]) throws -> [Int?] {
+            try db.read { db in try ids.map { try Int.fetchOne(db, sql: "SELECT revision FROM \(table) WHERE id = ?", arguments: [$0]) } }
+        }
+        // (One made here that the server hasn't seen stays new.)
+        #expect(try revisions("tasks", ["filter", "new", "once", "pack"]) == [-1, 0, 5, 5])
+        #expect(try revisions("lists", ["chores", "trip"]) == [-1, 5])
+        #expect(try revisions("list_memberships", ["m1", "m2"]) == [-1, 5])
+        #expect(try revisions("roots", ["r1"]) == [-1])
     }
 
     @Test func changingTheDayKeepsTheReminderZone() async throws {

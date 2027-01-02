@@ -173,6 +173,7 @@ final class Session {
             tellPresence()
             savePlace()
             followPath()
+            chat.follow(path)
             // Asking to leave a list is about that list on screen: going elsewhere drops the question.
             if let id = askingToLeave, !path.contains(.list(id)) { askingToLeave = nil }
             // A search's changes are gone when you leave it, but with a to-do it found open over it.
@@ -181,6 +182,24 @@ final class Session {
         }
     }
     static let lastPlaceKey = "lastSelection"
+
+    /// The list an open item is in, when it was opened from somewhere else (ListPill).
+    func listElsewhere(_ task: TaskRecord) -> ListRecord? {
+        let under: String? = if case .list(let id)? = path.first { id } else { nil }
+        return ListPill.shows(itemList: task.listID, under: under, open: !path.isEmpty) ? list(task.listID) : nil
+    }
+
+    /// The name of what's behind an open item, where Back goes ("" when it has none, as another item).
+    func nameBehind(_ task: TaskRecord) -> String {
+        guard let at = path.lastIndex(of: .task(task.id)), at > 0 else { return list(task.listID)?.displayName ?? "" }
+        return switch path[at - 1] {
+        case .list(let id): list(id)?.displayName ?? ""
+        case .smart(let kind): kind.title
+        case .saved(let id): name(of: .saved(id))
+        case .search: String(localized: "Search")
+        case .task, .chat, .folderInvitation, .deck: ""
+        }
+    }
 
     /// The lists at hand on an iPhone, in the overview behind the open one (DeckModel.swift).
     var kept: KeptLists<LastPlace>? = Session.readKept()
@@ -228,9 +247,15 @@ final class Session {
         }
     }
     /// Who has each to-do open, and since when (PresenceTimeline): the rows' capsules are drawn
-    /// from it and the time. What has finished leaving is let go of when it has.
-    private(set) var here = PresenceTimeline() {
-        didSet { if here != oldValue { schedulePrune() } }
+    /// from it and the time, each row from its own. What has finished leaving is let go of when it has.
+    let rowPresence = PresenceRows()
+    private var here: PresenceTimeline {
+        get { rowPresence.timeline }
+        set {
+            guard newValue != here else { return }
+            rowPresence.set(newValue)
+            schedulePrune()
+        }
     }
     @ObservationIgnored private var pruning: Task<Void, Never>?
     /// The list presence was last told this copy has open.
@@ -264,6 +289,9 @@ final class Session {
         }
     }
 
+    /// To-dos open beside the list here (an iPad's panes, a folding iPhone's halves), not over it.
+    var besideList = false
+
     /// Tells the list's other copies what this one has open (from the path).
     func tellPresence() {
         var listID: String?
@@ -271,7 +299,9 @@ final class Session {
         for d in path {
             switch d {
             case .list(let id): listID = id
-            case .task(let id): taskID = id; if listID == nil { listID = task(id)?.listID }
+            case .chat(let id): listID = id
+            // (One of another list, opened from a message: there, only its list would know it.)
+            case .task(let id): if let list = task(id)?.listID, list == listID ?? list { (listID, taskID) = (list, id) }
             case .smart, .saved, .search, .folderInvitation, .trash, .trashed, .deck: break
             }
         }
@@ -421,6 +451,8 @@ final class Session {
     var showCommandBar = false
     /// The filter pill chosen above each list, and Today (session state; by list id, or "smart:today").
     var itemFilters: [String: ItemFilter] = [:]
+    /// The lists' chats: what's being written, what's pointed at, what came in (ListChatView).
+    var chat = ChatSession()
     /// The Agents smart list's switcher: my agents' to-dos or everyone's (session state).
     var agentsScope: AgentsList.Scope = .mine
     /// A section of the to-do detail to scroll to ("files", "comments").
@@ -462,7 +494,11 @@ final class Session {
         let engineForRefusals = engine
         Task { [weak self] in
             await engineForRefusals.setRefusalHandler { refusal in
-                DispatchQueue.main.async { self?.showToast(refusal.toast) }
+                DispatchQueue.main.async {
+                    self?.showToast(refusal.toast)
+                    if let unsent = refusal.unsent { self?.putBack(unsent.text, in: unsent.listID) }
+                    if let unsaved = refusal.unsaved { self?.putBack(unsaved) }
+                }
             }
         }
         Task {
@@ -560,6 +596,7 @@ final class Session {
             if change == .everything || change == .pages && !searchQuery.isEmpty {
                 version += 1
                 followKeptQuery()
+                followChat()
                 Notifications.shared.reconcile()
                 publishSoon()
             } else if change == .pages {
@@ -651,12 +688,18 @@ final class Session {
     }
 
     /// A to-do dragged from one section to another changes so it belongs there (nothing happens
-    /// where that section doesn't take it: false).
+    /// where that section doesn't take it: false). `placed`: where in that section, in views ordered
+    /// by position; elsewhere (nil) the order decides.
     @discardableResult
-    func move(_ id: String, from: String, to section: String, by grouping: Grouping) -> Bool {
+    func move(_ id: String, from: String, to section: String, by grouping: Grouping,
+              placed: (placement: SyncEngine.Placement, order: SyncEngine.PlaceOrder)? = nil) -> Bool {
         guard let task = (try? store.fetch(TaskRecord.self, id: id)) ?? nil,
               let changes = try? store.groupDrop([(task: task, from: from)], on: section, by: grouping), !changes.isEmpty else { return false }
-        perform { try await $0.apply(changes) }
+        if let placed, let change = changes.first {
+            perform { try await $0.apply(change.change, to: change.id, at: placed.placement, in: placed.order) }
+        } else {
+            perform { try await $0.apply(changes) }
+        }
         return true
     }
 
@@ -668,9 +711,10 @@ final class Session {
         UserDefaults.standard.set(sectionFolds.keys.sorted(), forKey: "foldedSections")
     }
 
-    /// Drops of a to-do that nothing took, by id: its grouped row is drawn anew each time (Views' GroupedLine).
-    private(set) var refusedDrops: [String: Int] = [:]
-    func refuseDrop(_ id: String) { refusedDrops[id, default: 0] += 1 }
+    /// Drops of a to-do that didn't leave it where it was dropped (nothing took it, or the sorting
+    /// places it), by id: its grouped row is drawn anew each time (Views' GroupedLine).
+    private(set) var movedDrops: [String: Int] = [:]
+    func drawAnew(_ id: String) { movedDrops[id, default: 0] += 1 }
 
     /// A to-do dragged within its section (GroupReorder), dropped above index `above` there: next to
     /// its neighbours. Today and Tomorrow order by position across lists; another smart list
@@ -787,6 +831,7 @@ final class Session {
     @ObservationIgnored var willLeave: (() -> Void)?
 
     func wentToBackground() {
+        finishMove()
         willLeave?()
         BackgroundSync.schedule()
         let run = backgroundRun(), coordinator = coordinator, presence = presence
@@ -832,7 +877,7 @@ final class Session {
     /// Shows a to-do (from Spotlight, the widget or a link).
     func open(taskID: String) {
         guard let t = task(taskID) else { return }
-        path = [.list(t.listID), .task(t.id)]
+        show(.list(t.listID), task: t.id)
     }
 
     /// Adds what was shared from other apps (the share sheet) to the Inbox.

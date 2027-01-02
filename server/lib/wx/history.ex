@@ -37,7 +37,7 @@ defmodule Wx.History do
   end
 
   @fields %{
-    "task" => ~w(title kind url starred due_date recurrence_type recurrence_interval recurrence_days completed assignee_id list_id deleted_at),
+    "task" => ~w(title kind url starred due_date recurrence_type recurrence_interval recurrence_days recurrence_from completed assignee_id list_id deleted_at),
     "list" => ~w(title mixed deleted_at),
     "note" => ~w(plain_text deleted_at),
     "comment" => ~w(text author_id deleted_at),
@@ -163,10 +163,19 @@ defmodule Wx.History do
 
   # ── Reading ──────────────────────────────────────────────────────────────
 
-  @doc "A to-do's history (the to-do, its notes, comments and files), newest first: the newest `limit`."
+  @doc """
+  A to-do's history (the to-do, its notes, comments and files), newest first: the newest `limit`.
+  What was done while it was in a list `user` can't see is left out, unless they did it.
+  """
   def for_task(%User{} = user, task_id, limit \\ 1000) do
     with {:ok, task} <- readable_task(user, task_id) do
-      entries = Repo.all(from e in Entry, where: e.task_id == ^task.id, order_by: [desc: e.id], limit: ^limit) |> Enum.reverse()
+      lists = Repo.all(from e in Entry, where: e.task_id == ^task.id and not is_nil(e.list_id), distinct: true, select: e.list_id)
+      seen = for {_, list_id} <- Wx.Sync.Reads.readable_pairs([user.id], lists), do: list_id
+
+      entries =
+        Repo.all(from e in Entry, where: e.task_id == ^task.id and (e.list_id in ^seen or e.actor_id == ^user.id), order_by: [desc: e.id], limit: ^limit)
+        |> Enum.reverse()
+
       {:ok, describe(entries, user)}
     end
   end
@@ -297,7 +306,7 @@ defmodule Wx.History do
 
   defp diff(_entity, before, data) do
     for({field, value} <- data, field != "deleted_at", Map.get(before, field) != value, do: %{field: field, from: Map.get(before, field), to: value})
-    |> Enum.sort_by(&Enum.find_index(~w(title plain_text text completed starred due_date recurrence_type recurrence_interval recurrence_days assignee_id list_id), fn f -> f == &1.field end))
+    |> Enum.sort_by(&Enum.find_index(~w(title plain_text text completed starred due_date recurrence_type recurrence_interval recurrence_days recurrence_from assignee_id list_id), fn f -> f == &1.field end))
   end
 
   defp text(entity, "created", _changes, data), do: "created#{thing(entity, data)}"
@@ -318,6 +327,9 @@ defmodule Wx.History do
       %{field: "recurrence_type", to: t} -> "made it repeat every #{t}"
       %{field: "recurrence_interval"} -> nil
       %{field: "recurrence_days"} -> nil
+      # (With the repeat itself gone, that's what's said.)
+      %{field: "recurrence_from", to: "completed"} -> "made it repeat from the day it's completed"
+      %{field: "recurrence_from"} -> if(data["recurrence_type"], do: "made it repeat from its due date")
       %{field: "assignee_id", to: nil} -> "unassigned it"
       %{field: "assignee_id"} -> "assigned it"
       %{field: "list_id"} -> "moved it to another list"
@@ -429,7 +441,7 @@ defmodule Wx.History do
             result(Router.call("DELETE", "tasks/#{id}", %{"revision" => task.revision}, user))
 
           true ->
-            fields = Map.take(data, ~w(title starred due_date recurrence_type recurrence_interval recurrence_days completed assignee_id list_id))
+            fields = Map.take(data, ~w(title starred due_date recurrence_type recurrence_interval recurrence_days recurrence_from completed assignee_id list_id))
             current = Wx.Api.Json.encode(task) |> Map.new(fn {k, v} -> {to_string(k), v} end)
             changed = for {k, v} <- fields, current[k] != v, into: %{}, do: {k, v}
             if changed == %{}, do: :ok, else: result(Router.call("PUT", "tasks/#{id}", Map.put(changed, "revision", task.revision), user))

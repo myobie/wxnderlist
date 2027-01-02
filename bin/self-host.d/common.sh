@@ -122,10 +122,10 @@ has_data() {
     *) return 1 ;;
   esac
 }
-# Compose's name for it all, from the environment or the settings ($settings_file).
+# Compose's name for it all, from the environment or .env.
 project() {
   local name
-  name=${COMPOSE_PROJECT_NAME:-$(setting COMPOSE_PROJECT_NAME "$settings_file")}
+  name=${COMPOSE_PROJECT_NAME:-$(setting COMPOSE_PROJECT_NAME)}
   say "${name:-wxnderlist}"
 }
 

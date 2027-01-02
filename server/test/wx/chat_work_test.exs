@@ -46,6 +46,72 @@ defmodule Wx.ChatWorkTest do
     end
   end
 
+  @activity Path.expand("../../../fixtures/list_chat.json", __DIR__) |> File.read!() |> Jason.decode!() |> Map.fetch!("activity")
+
+  test "fixtures/list_chat.json: which messages are in someone's activity (WxCore passes the same cases)" do
+    [ann, ben] = for name <- ["Ann Avery", "Ben Okafor"], do: user!(name)
+    agents = for {name, owner} <- [{"Claude", ann}, {"Garden", ben}], do: elem(Agents.create(owner, name), 1).agent
+    who = Map.new(Enum.zip(~w(ann ben claude garden), [ann, ben | agents]))
+
+    for c <- @activity do
+      list = list!(ann, "Weekend trip")
+      share!(ann, list, ben)
+      add!(ann, list, who["claude"])
+      {:ok, _} = Router.call("PUT", "list_memberships/#{Wx.Sync.Reads.membership_in_list(ben, list.id).id}", %{"revision" => Wx.Sync.Reads.membership_in_list(ben, list.id).revision, "can_invite" => true}, ann)
+      add!(ben, list, who["garden"])
+
+      ids =
+        for m <- c["messages"], reduce: [] do
+          ids ->
+            [author, text | more] = m
+            more = List.first(more) || %{}
+            Process.sleep(2)
+            said = say!(who[author], list, text, if(more["answers"], do: %{"answers_id" => Enum.at(ids, more["answers"])}, else: %{}))
+            if by = more["picked_up"], do: {:ok, _} = claim(who[by], who[by], said)
+            ids ++ [said.id]
+        end
+
+      shown = for i <- Wx.Web.activity(ann), i.list_id == list.id, i[:message_id], do: [Enum.find_index(ids, &(&1 == i.message_id)), to_string(i.kind)]
+      assert Enum.reverse(shown) == c["shows"], c["name"]
+    end
+  end
+
+  test "activity: a message says its to-dos by title, and reading the chat, not writing in it, marks it seen", c do
+    task = task!(c.ann, c.list, "Book the hut")
+    message = say!(c.bob, c.list, "@ann can you do wx://task/#{task.id}?")
+    chat = fn -> for i <- Wx.Web.activity(c.ann), i[:message_id], do: {i.kind, i.text, i.list_title, i.unread} end
+    assert chat.() == [{:mentioned, "@ann can you do Book the hut?", "Weekend trip", true}]
+
+    preference = Wx.Web.list_preference(c.ann, c.list.id)
+    path = if preference, do: {"PUT", "list_preferences/#{preference.id}"}, else: {"POST", "list_preferences"}
+    {:ok, _} = Router.call(elem(path, 0), elem(path, 1), %{"id" => UUIDv7.generate(), "list_id" => c.list.id, "revision" => preference && preference.revision, "chat_read_through_id" => message.id}, c.ann)
+    assert chat.() == [{:mentioned, "@ann can you do Book the hut?", "Weekend trip", false}]
+
+    setting(:list_chat, false)
+    assert chat.() == []
+  end
+
+  test "activity reads what I asked only in the chats where an agent answered no message by name", c do
+    other = list!(c.ann, "Groceries")
+    for i <- 1..5, do: say!(c.ann, other, "@nobody #{i}")
+    say!(c.ann, c.list, "@claude where to?")
+    say!(c.claude, c.list, "To the lake.")
+    test = self()
+    :telemetry.attach("messages-read", [:wx, :repo, :query], fn _, _, meta, _ -> if self() == test, do: send(test, {:read, meta.source, meta.result}) end, nil)
+    on_exit(fn -> :telemetry.detach("messages-read") end)
+    assert [%{kind: :answered, text: "To the lake."} | _] = Wx.Web.activity(c.ann)
+    refute Enum.any?(read(), &(inspect(&1) =~ "@nobody"))
+  end
+
+  defp read do
+    receive do
+      {:read, "messages", {:ok, %{rows: rows}}} -> [rows | read()]
+      {:read, _, _} -> read()
+    after
+      0 -> []
+    end
+  end
+
   test "each message that asks it waits until it's picked up; the answer to one leaves the other", c do
     snacks = say!(c.ann, c.list, "@Claude plan the snacks")
     tent = say!(c.ann, c.list, "@Claude who brings the tent?")

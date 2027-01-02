@@ -66,23 +66,36 @@ defmodule Wx.Theme do
   # Each set's colour declarations, worked out once at compile time (`css/3` adds the font):
   # every resolved variable and derived colour as a custom property (`bg.raised` as
   # `--bg-raised`, `onBtn` as `--on-btn`), then the tick and `color-scheme`.
+  colours = fn set ->
+    resolved = Wx.ColorSystem.resolve(set)
+    derived = set |> Wx.ColorSystem.derived(resolved) |> Map.drop(~w(buttonStyle filterStyle danger))
+    resolved |> Map.take(Wx.ColorSystem.variables()) |> Map.merge(derived)
+  end
+
+  declared = fn vars ->
+    vars
+    |> Enum.sort()
+    |> Enum.map_join("; ", fn {k, v} -> "--#{k |> String.replace(".", "-") |> String.replace(~r/([A-Z])/, "-\\1") |> String.downcase()}: #{v}" end)
+  end
+
   @colours (for t <- @themes, {mode, set} <- [{"light", t.light}, {"dark", t.dark}], into: %{} do
               resolved = Wx.ColorSystem.resolve(set)
-              derived = set |> Wx.ColorSystem.derived(resolved) |> Map.drop(~w(buttonStyle filterStyle danger))
-
-              vars =
-                resolved
-                |> Map.take(Wx.ColorSystem.variables())
-                |> Map.merge(derived)
-                |> Enum.sort()
-                |> Enum.map_join("; ", fn {k, v} ->
-                  "--#{k |> String.replace(".", "-") |> String.replace(~r/([A-Z])/, "-\\1") |> String.downcase()}: #{v}"
-                end)
+              vars = declared.(colours.(set))
 
               svg = ~s(<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='#{@x_path}' fill='#{resolved["on.solid"]}'/></svg>)
               svg = svg |> String.replace("#", "%23") |> String.replace("<", "%3C") |> String.replace(">", "%3E")
               {{t.id, mode}, {vars, ~s[--tick: url("data:image/svg+xml,#{svg}"); color-scheme: #{mode}]}}
             end)
+
+  # And what's different on a card that floats over the rows (a list's chat), with its shadow: a colour, and how strong the
+  # wide and the close one are (WxCore's FloatingShadow).
+  @shadows %{"light" => %{"shade" => "52 38 26", "far" => 0.17, "near" => 0.06}, "dark" => %{"shade" => "0 0 0", "far" => 0.2, "near" => 0.08}}
+  @floating (for t <- @themes, {mode, set} <- [{"light", t.light}, {"dark", t.dark}], into: %{} do
+               floating = Wx.ColorSystem.floating(set)
+               own = colours.(set)
+               changed = Map.reject(colours.(floating), fn {k, v} -> own[k] == v end)
+               {{t.id, mode}, declared.(changed |> Map.merge(Wx.ColorSystem.over(floating)) |> Map.merge(@shadows[mode]))}
+             end)
 
   @fonts %{
     "rounded" => "ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif",
@@ -160,14 +173,14 @@ defmodule Wx.Theme do
   Built only from the built-in themes and fonts, so it's safe to put in a
   `<style>` unescaped.
   """
-  def stylesheet(selector, name, font_choice \\ "theme", mode \\ "system") do
-    case mode do
-      m when m in ["light", "dark"] ->
-        "#{selector} { #{css(name, font_choice, m)} }"
+  def stylesheet(selector, name, font_choice \\ "theme", mode \\ "system"), do: rules(selector, mode, &css(name, font_choice, &1))
 
-      _ ->
-        "#{selector} { #{css(name, font_choice, "light")} }\n" <>
-          "@media (prefers-color-scheme: dark) { #{selector} { #{css(name, font_choice, "dark")} } }"
-    end
+  @doc "`stylesheet/4` for a card that floats over the rows, inside what that's for: only what's different there."
+  def floating_stylesheet(selector, name, mode \\ "system") do
+    id = get(name).id
+    rules(selector, mode, &Map.fetch!(@floating, {id, &1}))
   end
+
+  defp rules(selector, mode, css) when mode in ["light", "dark"], do: "#{selector} { #{css.(mode)} }"
+  defp rules(selector, _system, css), do: "#{selector} { #{css.("light")} }\n@media (prefers-color-scheme: dark) { #{selector} { #{css.("dark")} } }"
 end

@@ -94,25 +94,24 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     let defaultSearchButton = PillButton()
     /// The add field's +: in a mixed list, a menu (To-do, Page, Files…).
     let addIcon = NSButton()
-    let shareButton = GlassButton()
+    let shareButton = ShareButton()
     /// The list's ⋯: its menu (Group By, Sort By, History, Share, the list as text, Delete or Leave).
     let menuButton = GlassButton()
     /// The Trash's: Empty Trash, where a shared list has its people.
     let emptyButton = GlassButton()
-    /// The list's people: a click opens its chat (Share on a server without chats).
+    /// The list's people on a server without chats: a click opens Share.
     let people = PeopleStack(TaskListViewController.headerStack)
-    /// Round them while the chat is open.
-    let peopleRim = NSView()
-    /// What's new in the list's chat, beside them (ChatGlancePill.swift). Session state: when its words
-    /// came, whether the pointer is on it, and what was just sent from the add field.
-    lazy var glancePill = ChatGlancePill(model: model)
+    /// The other people and the list's chat, over the list (FloatingChatView.swift, ChatInTheList.swift). Session state of
+    /// a new message in it: when it came, whether the pointer is on it, and what was just sent from the add field.
+    lazy var floating = FloatingChatView(model: model)
     var chatArrivals = ChatArrivals()
     var glanceList: String?
     var glancePointed = false
     var sentLine: ChatGlance.Line?
     var glanceTimer: Timer?
-    var glanceRoom: CGFloat = 0
-    lazy var titleBeforeGlance = titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: glancePill.leadingAnchor, constant: -12)
+    /// The chat's button, in the header's layout: how wide it is, beside the title.
+    let chatRoom = NSLayoutGuide()
+    lazy var chatRoomWidth = chatRoom.widthAnchor.constraint(equalToConstant: 0)
     /// The add field writes to the list's chat ("@Claude …", or + ▸ Chat): who could be meant, and Send in the mic's place.
     var addMode = ListChat.AddMode.auto
     let nameList = MentionList()
@@ -257,6 +256,9 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let styled = NSAttributedString(string: words, attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(15)])
         if addField.placeholderAttributedString != styled { addField.placeholderAttributedString = styled }
     }
+    private lazy var titleBeforePeople = titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: people.leadingAnchor, constant: -12)
+    /// The other people on the list, in the chat's button.
+    var chatFaces: [FloatingChatView.Shown.Face] = []
     private lazy var titleBeforeShare = titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareButton.leadingAnchor, constant: -12)
 
     /// The first list closed and `page`, open beside it, goes on in this view: scrolled as it was, with what was being typed.
@@ -378,8 +380,6 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
 
         shareButton.title = String(localized: "Share")
         shareButton.image = NSImage.icon("person.badge.plus", pointSize: 14)
-        shareButton.imagePosition = .imageLeading
-        shareButton.imageHugsTitle = true
         // Share and ⋯ are one height, like a Mac toolbar's buttons; the icon and words balance (14 points, regular).
         shareButton.symbolConfiguration = .init(pointSize: 14, weight: .regular)
         menuButton.symbolConfiguration = .init(pointSize: 14, weight: .regular)
@@ -402,17 +402,23 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         menuButton.toolTip = String(localized: "List options")
         menuButton.setAccessibilityLabel(String(localized: "List options"))
         menuButton.setAccessibilityIdentifier("list-menu")
-        people.onClick = { [weak self] in self?.peopleClicked() }
-        glancePill.onClick = { [weak self] in self?.model.chatOpen = true }
-        glancePill.onPoint = { [weak self] in self?.pointAtGlance($0) }
+        people.onClick = { [weak self] in self?.shareCurrentList() }
+        floating.onDoubleClick = { [weak self] in self?.openChatInNewWindow() }
+        floating.onPullOut = { [weak self] card, pointer in
+            guard let self, let id = model.openChat else { return }
+            (NSApp.delegate as? AppDelegate)?.pullOutChat(listID: id, from: floating, card: card, pointer: pointer)
+        }
+        floating.onRest = { [weak self] open in
+            guard let self, let app = NSApp.delegate as? AppDelegate else { return }
+            if open, let id = model.openChat { app.readyChatWindow(listID: id, from: floating) } else { app.dropReadyChatWindow(of: floating) }
+        }
+        floating.onPoint = { [weak self] in self?.pointAtGlance($0) }
         addField.linkTitle = { [model] in model.store.linkTitle($0) }
         nameList.onPick = { [weak self] in self?.pickName($0) }
         sendButton.isBordered = false
         sendButton.isHidden = true
         sendButton.target = self
         sendButton.action = #selector(addTask)
-        peopleRim.wantsLayer = true
-        peopleRim.layer?.cornerRadius = Self.headerAvatar / 2 + 2
 
         filterBar.spacing = PillButton.gap
         filterBar.isHidden = true
@@ -434,15 +440,14 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         groupPill.target = self
         groupPill.action = #selector(showGroupMenu(_:))
         groupPill.setAccessibilityIdentifier("group-by")
-        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, emptyButton, peopleRim, people, glancePill, sendButton, filterBar, filterScroll, groupPill, queryField] {
+        for v in [background, titleLabel, addWell, addIcon, addField, micButton, chipBar, scroll, shareButton, menuButton, emptyButton, people, floating, sendButton, filterBar, filterScroll, groupPill, queryField] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
         let root = NSView()
         root.addSubview(background)
         root.addSubview(titleLabel)
-        root.addSubview(peopleRim)
         root.addSubview(people)
-        root.addSubview(glancePill)
+        root.addLayoutGuide(chatRoom)
         root.addSubview(shareButton)
         root.addSubview(menuButton)
         root.addSubview(emptyButton)
@@ -462,6 +467,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         linkCard.isHidden = true
         root.addSubview(linkCard)
         root.addSubview(nameList)
+        root.addSubview(floating)
         // A click on the pane's own empty space (beside or below the to-dos) leaves nothing selected.
         let marginClick = NSClickGestureRecognizer(target: self, action: #selector(clickedMargin(_:)))
         marginClick.delaysPrimaryMouseButtonEvents = false
@@ -488,16 +494,17 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
             emptyButton.heightAnchor.constraint(equalToConstant: 32),
             people.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -10),
             people.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            glancePill.trailingAnchor.constraint(equalTo: people.leadingAnchor, constant: -10),
-            glancePill.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            floating.topAnchor.constraint(equalTo: root.topAnchor), floating.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            floating.leadingAnchor.constraint(equalTo: root.leadingAnchor), floating.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            chatRoom.trailingAnchor.constraint(equalTo: menuButton.leadingAnchor, constant: -10), chatRoomWidth,
+            chatRoom.centerYAnchor.constraint(equalTo: menuButton.centerYAnchor), chatRoom.heightAnchor.constraint(equalToConstant: FloatingChat.mac.button),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: chatRoom.leadingAnchor, constant: -12),
             sendButton.trailingAnchor.constraint(equalTo: addWell.trailingAnchor, constant: -14),
             sendButton.centerYAnchor.constraint(equalTo: addWell.centerYAnchor),
             nameList.leadingAnchor.constraint(equalTo: addField.leadingAnchor, constant: -4),
             nameList.trailingAnchor.constraint(lessThanOrEqualTo: addWell.trailingAnchor),
             nameList.topAnchor.constraint(equalTo: addWell.bottomAnchor, constant: 4),
-            peopleRim.topAnchor.constraint(equalTo: people.topAnchor, constant: -2), peopleRim.bottomAnchor.constraint(equalTo: people.bottomAnchor, constant: 2),
-            peopleRim.leadingAnchor.constraint(equalTo: people.leadingAnchor, constant: -2), peopleRim.trailingAnchor.constraint(equalTo: people.trailingAnchor, constant: 2),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: people.leadingAnchor, constant: -12),
+            titleBeforePeople,
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: menuButton.leadingAnchor, constant: -12),
             addWell.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: Self.addBelowTitle),
             wellLeading,
@@ -552,6 +559,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .storeDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(pendingCompletionsChanged), name: .pendingCompletionsDidChange, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .selectionDidChange, object: model)
+        NotificationCenter.default.addObserver(self, selector: #selector(chatWindowsChanged), name: AppModel.chatWindowsDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(typeSearch), name: .typeSearch, object: model)
         NotificationCenter.default.addObserver(self, selector: #selector(applyModelTaskSelection), name: .taskSelectionDidChange, object: model)
         selectionChanged()
@@ -623,12 +631,13 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         addIcon.isHidden = addField.isHidden
         drawMessageMode()
         for b in [shareButton, menuButton, emptyButton] {
-            b.glass = palette.glass
-            b.border = palette.borderBase
-            b.ink = palette.fgPrimary
+            // Flat, in the to-dos' own colour.
+            b.glass = palette.bgRaised
+            b.border = .clear
+            b.ink = palette.fgSecondary
         }
-        shareButton.attributedTitle = NSAttributedString(string: " " + String(localized: "Share"), attributes: [.foregroundColor: palette.fgPrimary, .font: palette.font(14)])
-        emptyButton.attributedTitle = NSAttributedString(string: String(localized: "Empty Trash"), attributes: [.foregroundColor: palette.fgPrimary, .font: palette.font(14)])
+        shareButton.attributedTitle = NSAttributedString(string: String(localized: "Share"), attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(14)])
+        emptyButton.attributedTitle = NSAttributedString(string: String(localized: "Empty Trash"), attributes: [.foregroundColor: palette.fgSecondary, .font: palette.font(14)])
         // A list of your own (not the Inbox): Share, or who it's shared with; ⋯ for its history.
         let list: ListRecord? = { if case .list(let id) = model.selection, let l = model.list(id), !l.isInbox { l } else { nil } }()
         // Its people: a shared folder's members for a list in one (as on the iPhone), else its own.
@@ -639,32 +648,16 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         // Beside other lists there's no room for Share: it's in the ⋯.
         shareButton.isHidden = list == nil || !others.isEmpty || pendingInvitation != nil || model.pages.count > 1
         titleBeforeShare.isActive = !shareButton.isHidden
-        people.isHidden = list == nil || others.isEmpty
+        people.isHidden = list == nil || others.isEmpty || model.chatList != nil
+        titleBeforePeople.isActive = !people.isHidden
         // The list's people: here and active first (a green ring), then here but idle (yellow), then the rest.
         let here = Dictionary(model.present.map { ($0.userID, $0.idle) }, uniquingKeysWith: { a, b in a && b })
         func rank(_ id: String) -> Int { here[id].map { $0 ? 1 : 0 } ?? 2 }
         let shown = Array(others.sorted { (rank($0), $0) < (rank($1), $1) }.prefix(3))
         people.show(shown, here: here, model: model)
-        people.label = model.chatList == nil ? String(localized: "Members")
-            : String(localized: "Chat with \(others.map { model.member($0).plain }.formatted(.list(type: .and)))")
-        drawPeopleRim()
-        drawGlance()
-    }
-
-    /// The people are drawn pressed while the list's chat is open.
-    func drawPeopleRim() {
-        let palette = model.palette
-        peopleRim.isHidden = people.isHidden || model.openChat == nil
-        peopleRim.layer?.backgroundColor = (palette.dark ? palette.fillHoverOnSelected : palette.fillPressed).cgColor
-        people.setAccessibilityValue(peopleRim.isHidden ? nil : String(localized: "Open"))
-        if peopleRim.isHidden == glancePill.isHidden { drawGlance() }
-    }
-
-    /// Opens the list's chat, or closes it; Share where there's none.
-    func peopleClicked() {
-        guard model.chatList != nil else { return shareCurrentList() }
-        model.chatOpen.toggle()
-        if !model.chatOpen { view.window?.makeFirstResponder(table) }
+        people.label = String(localized: "Members")
+        chatFaces = list.map { model.chatFaces($0.id) } ?? []
+        drawChat()
     }
 
     /// A mask for a stacked picture's box: everything (its presence ring too, a few points
@@ -695,6 +688,13 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     /// Close, in the ⋯ menu of a list open beside others.
     @objc func closeOpenPage() {
         if let selection = model.selection { model.closePage(selection) }
+    }
+
+    @objc private func chatWindowsChanged() { if isViewLoaded { drawChat() } }
+
+    /// Also a double-click on the chat's button.
+    @objc func openChatInNewWindow() {
+        if let id = model.chatList { (NSApp.delegate as? AppDelegate)?.openChatWindow(listID: id) }
     }
 
     @objc func openCurrentListInNewWindow() {
@@ -829,7 +829,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     func listMenuSections() -> [[NSMenuItem]] {
         guard let subject = listMenuSubject else { return [] }
         let list = openList
-        return ListMenu.macSections(subject, toFolder: list.map { sidebar?.canMoveToFolder($0) == true } ?? false,
+        return ListMenu.macSections(subject, chat: model.chatList != nil, toFolder: list.map { sidebar?.canMoveToFolder($0) == true } ?? false,
                                     toSharedFolder: list.map { sidebar?.canMoveToSharedFolder($0) == true } ?? false).map { section in section.map(menuItem) }
     }
 
@@ -837,6 +837,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
         let action: Selector? = switch item {
         case .groupBy, .sortBy, .moveToFolder, .moveToSharedFolder: nil
         case .openInNewWindow: #selector(openCurrentListInNewWindow)
+        case .openChatInNewWindow: #selector(openChatInNewWindow)
         case .rename: #selector(renameCurrentList)
         case .duplicate: #selector(duplicateCurrentList)
         case .showHistory: #selector(showCurrentListHistory)
@@ -1274,7 +1275,7 @@ final class TaskListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     @objc func applyModelTaskSelection() {
-        drawPeopleRim()
+        drawChat()
         guard visibleSelectionIDs != model.selectedTaskIDs else { return }
         // Gone to under a folded heading: drawn first.
         if let id = model.revealed, model.selectedTaskIDs == [id], !rows.contains(where: { if case .task(let t) = $0 { t.id == id } else { false } }) { return reload() }
@@ -1764,7 +1765,16 @@ final class TaskTableView: NSTableView {
         }
         list?.draggingMoved(session, to: screenPoint)
     }
-    private var pendingDeselect: DispatchWorkItem?
+    /// The to-do a click just closed. A second click right after makes it a double-click, which opens its window;
+    /// the rows under the pointer may have moved by then (`ListPagesViewController.Canvas`).
+    private(set) static var closed: (id: String, at: TimeInterval)?
+
+    /// The to-do a mouse-down is the second click on, if the first one closed it.
+    static func closedByFirstClick(_ event: NSEvent?) -> String? {
+        guard let closed, let event, event.type == .leftMouseDown, event.clickCount == 2,
+              event.timestamp - closed.at < NSEvent.doubleClickInterval else { return nil }
+        return closed.id
+    }
 
     /// To have nothing selected: click the selected to-do
     /// again, or the empty space below the rows. (Esc does it too.)
@@ -1776,7 +1786,6 @@ final class TaskTableView: NSTableView {
         let plain = event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty
         let wasOnlySelection = plain && event.clickCount == 1 && clicked >= 0 && selectedRowIndexes == IndexSet(integer: clicked)
         if clicked < 0, plain { return click(row: -1) }
-        pendingDeselect?.cancel()
         // A #tag in the title is a link. The table gets the clicks on its rows' text, not the row. Held and moved, it's a drag.
         if plain, event.clickCount == 1, clicked >= 0, let cell = view(atColumn: 0, row: clicked, makeIfNecessary: false) as? TaskCell,
            let tag = cell.tag(at: cell.convert(event.locationInWindow, from: nil)) {
@@ -1794,29 +1803,26 @@ final class TaskTableView: NSTableView {
         click(row: clicked, afterSelecting: true)
     }
 
-    /// What a plain click does (the mouse, and mac-check): empty space deselects;
-    /// the only selected row deselects once no second click follows (a
-    /// double-click opens it); another row is selected.
+    /// What a plain click does (the mouse, and mac-check): empty space deselects, or only closes the chat while that's open;
+    /// the only selected row deselects at once (`closed`: a second click opens its window), unless the click closed the chat;
+    /// another row is selected.
     func click(row clicked: Int, afterSelecting: Bool = false) {
-        pendingDeselect?.cancel()
-        pendingDeselect = nil
         if clicked < 0 {
             window?.makeFirstResponder(self)
+            if let model, FloatingChatView.closes(model, NSApp.currentEvent) { return }
             deselectAll(nil)
             // Nor in a list beside this one.
             for page in model?.pages ?? [] where page !== model { page.selectedTaskIDs = [] }
             return
         }
+        let chatClosed = model.map { FloatingChatView.closes($0, NSApp.currentEvent) } ?? false
         guard afterSelecting || selectedRowIndexes == IndexSet(integer: clicked) else {
             selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
             return
         }
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, self.selectedRowIndexes == IndexSet(integer: clicked) else { return }
-            self.deselectAll(nil)
-        }
-        pendingDeselect = item
-        Deferred.after(NSEvent.doubleClickInterval, item)
+        guard selectedRowIndexes == IndexSet(integer: clicked), !chatClosed else { return }
+        Self.closed = model?.selectedTaskIDs.first.map { ($0, ProcessInfo.processInfo.systemUptime) }
+        deselectAll(nil)
     }
     /// The ruled lines below the last row (the design's empty state); nil hides them.
     var ruleColor: NSColor? { didSet { if ruleColor != oldValue { ruledLines.color = ruleColor } } }
@@ -2717,7 +2723,7 @@ extension TaskListViewController {
     func clicked(at point: NSPoint) {
         guard let hit = view.hitTest(view.superview.map { view.convert(point, to: $0) } ?? point) else { return }
         let empty = hit === view || hit === background || hit is NSClipView || hit is NSScrollView
-        if empty, !model.selectedTaskIDs.isEmpty {
+        if empty, !model.selectedTaskIDs.isEmpty || model.pages.contains(where: \.chatOpen) {
             table.click(row: -1)
         }
     }

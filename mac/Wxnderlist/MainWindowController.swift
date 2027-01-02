@@ -185,7 +185,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         activityButton.contentTintColor = activityButton.identifier?.rawValue == "bell.badge.fill" ? .systemRed : palette.fgSecondary
     }
 
-    /// The detail pane is open while one to-do is selected, an item of the Trash is open, or the list's chat is.
+    /// The detail pane is open while one to-do is selected, or an item of the Trash is open.
     @objc func taskSelectionChanged() {
         // It slides in (and out); in snapshots and with Reduce Motion it just appears.
         detailPane.follow(animated: slides?() ?? (window?.isKeyWindow == true && !Motion.reduced && !Checks.running))

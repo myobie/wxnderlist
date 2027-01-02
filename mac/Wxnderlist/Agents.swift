@@ -11,8 +11,8 @@ final class Agents {
     static let didChange = Notification.Name("WxAgentsDidChange")
 
     let model: AppModel
-    /// Every agent you own, from the server (nil until it answers).
-    private(set) var agents: [Agent]?
+    /// Every agent you own, from the server (nil until it answers; the unit tests put theirs here).
+    var agents: [Agent]?
     private(set) var connections: MCPConnections?
 
     static func start(_ model: AppModel) {

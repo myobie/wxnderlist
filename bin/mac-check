@@ -244,10 +244,11 @@ def menu_bar_has_the_row_menu():
     expect(r["menus"]["bar:To-Do>Search Tag"] == ["Search #dairy"], f"Search Tag: {r['menus']['bar:To-Do>Search Tag']}")
     expect("Groceries" in r["menus"]["bar:To-Do>Move to List"], f"Move to List: {r['menus']['bar:To-Do>Move to List']}")
     # Chosen there, it moves the selected to-do; with none, it says so.
-    r, _ = launch("menu-bar-move", lambda cli: f"{cli('list', 'add', 'Groceries')}; wait:1500; add:Milk; wait:1200; select:Milk; endEditing; wait:300; "
+    # (A title no other check uses: they share the server's database.)
+    r, _ = launch("menu-bar-move", lambda cli: f"{cli('list', 'add', 'Groceries')}; wait:1500; add:Oat flour; wait:1200; select:Oat flour; endEditing; wait:300; "
                                                f"menuBar:To-Do>Move to List>Groceries; wait:1500; select:; menuBar:To-Do>Move to List")
-    row = sql("select l.title from tasks t join lists l on l.id = t.list_id where t.title = 'Milk' order by t.created_at desc limit 1")
-    expect(row == "Groceries" and "Milk" not in r["row_lines"], f"Milk is in {row!r}; the Inbox shows {r['row_lines']}")
+    row = sql("select l.title from tasks t join lists l on l.id = t.list_id where t.title = 'Oat flour' order by t.created_at desc limit 1")
+    expect(row == "Groceries" and "Oat flour" not in r["row_lines"], f"Oat flour is in {row!r}; the Inbox shows {r['row_lines']}")
     expect(r["menus"]["bar:To-Do>Move to List"] == ["(No To-Do Selected)"], f"with nothing selected: {r['menus']['bar:To-Do>Move to List']}")
 
 
@@ -496,7 +497,7 @@ def day(offset):
     return (datetime.date.today() + datetime.timedelta(days=offset)).isoformat()
 
 
-LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"]
+LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Starred", "Person", "Agent", "Agent status"]
 
 
 def group_items(choices, on):
@@ -526,7 +527,7 @@ def check_group_pill():
     # No tags, one kind: no row, no pill; the ⋯ still has Group By.
     r, _ = launch("group-pill-none", theme_actions("Classic/light") + "add:Pay rent; add:Call mom; wait:1500")
     expect(r["group_pill"]["pill"] == "" and r["filter_bar"]["row_height"] == 0, f"a pill with nothing to filter: {r['group_pill']} {r['filter_bar']}")
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "None"), f"the ⋯'s Group By: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "None"), f"the ⋯'s Group By: {r['list_menu']}")
 
 
 def check_smart_list_pills():
@@ -577,15 +578,15 @@ def completed_seed(name):
 
 
 def check_completed_pills_and_groups():
-    # Completed has the pills and Group by: its completed to-dos' tags, not grouped at first; six ways to
+    # Completed has the pills and Group by: its completed to-dos' tags, not grouped at first; seven ways to
     # group it; nothing in it is dragged to another group or within one; the grouping is kept, a pick isn't.
     email, titles = completed_seed("completed")
     home = tempfile.mkdtemp(prefix="wx-mac-check-completed-")
     show = "wait:1500; show:completed; wait:600; "
-    choices = ["None", "Date completed", "List", "Tag", "Person", "Agent"]
+    choices = ["None", "Date completed", "List", "Tag", "Starred", "Person", "Agent"]
     r = run_app("completed-plain", show, home, email)
     expect(r["filter_bar"]["pills"] == ["#garden", "#home"] and r["group_pill"]["pill"] == "Group by" and not r["group_pill"]["on"], f"Completed's pills: {r['filter_bar']} {r['group_pill']}")
-    expect(r["group_pill"]["choices"] == ["None ✓"] + choices[1:] and r["list_menu"][:7] == group_items(choices, "None"), f"its Group By: {r['group_pill']} {r['list_menu']}")
+    expect(r["group_pill"]["choices"] == ["None ✓"] + choices[1:] and r["list_menu"][:len(choices) + 1] == group_items(choices, "None"), f"its Group By: {r['group_pill']} {r['list_menu']}")
     expect(r["row_lines"] == titles, f"not grouped: {r['row_lines']}")
     r = run_app("completed-tag", show + "pressPill:tag:home; wait:300; add:Mop the floor; wait:800", home, email)
     expect(r["filter_bar"]["on"] == "#home" and r["row_lines"] == [t for t in titles if "#home" in t], f"#home picked: {r['filter_bar']} {r['row_lines']}")
@@ -641,11 +642,11 @@ def check_list_menu():
     # Grouping from the menu sections the rows, and its pick is ticked in Group By.
     r, _ = launch("list-menu-group-tag", tags + "; group:tag; wait:300")
     expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"], f"by tag: {r['row_lines']}")
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
     # By date added: all made today, under Today, in their order (the sections are WxCore's, fixtures/grouping.json).
     r, _ = launch("list-menu-group-added", tags + "; group:added; wait:300")
     expect(r["row_lines"] == ["# Today", "Call Sam", "Fence #home", "Milk #shop"], f"by date added: {r['row_lines']}")
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
     # Sort By, from the menu: written, and ticked.
     r, _ = launch("list-menu-sort", tags + "; listMenu:Sort By>Alphabetically; wait:1500")
     expect(r["row_lines"] == ["Call Sam", "Fence #home", "Milk #shop"] and "Sort By>Alphabetically ✓" in r["list_menu"], f"sorted A–Z: {r['list_menu']} {r['row_lines']}")
@@ -663,7 +664,7 @@ def check_list_menu():
     trip = lambda cli: "; ".join([cli("list", "add", "Trip"), cli("add", "Trip", "Tent"), "wait:2500", "show:Trip", "wait:600"])
     r, _ = launch("list-menu-trip", trip)
     expect(r["list_menu"] == group_items(LIST_CHOICES, "None") + ["Sort By", "Sort By>Shared Order ✓", "Sort By>Alphabetically", "Sort By>Newest First", "Sort By>Due Date", "Sort By>My Own Order",
-                                                                  "-", "Open in New Window", "-", "Rename…", "Duplicate", "Show History", "Share…", "-", "Copy Link", "Copy as Text", "Share as Text…",
+                                                                  "-", "Open in New Window", "Open Chat in New Window", "-", "Rename…", "Duplicate", "Show History", "Share…", "-", "Copy Link", "Copy as Text", "Share as Text…",
                                                                   "-", "Delete List…"], f"Trip's ⋯ menu: {r['list_menu']}")
     # A right-click on it in the sidebar is the same menu, without Group By and Sort By; with a folder, both can move it there.
     r, email = launch("list-menu-sidebar", lambda cli: "; ".join([cli("folder", "add", "Someday"), trip(cli), "sidebarMenu:Trip"]))
@@ -782,7 +783,7 @@ def check_agents_smart_list():
         r = run_app("agents-mine" + suffix, theme_actions(theme) + "show:agents; wait:1500", home, email)
         expect("Agents" in r["sidebar"] and r["sidebar"].index("Agents") == r["sidebar"].index("Tomorrow") + 1, f"the sidebar: {r['sidebar']}")
         expect(r["filter_bar"]["pills"] == ["My agents", "Everyone's"] and r["filter_bar"]["on"] == "My agents", f"the switcher: {r['filter_bar']}")
-        expect(r["list_menu"] == group_items(["Agent status", "Agent", "List", "Date", "Date added", "Person", "Tag", "None"], "Agent status"), f"the ⋯ menu: {r['list_menu']}")
+        expect(r["list_menu"] == group_items(["Agent status", "Agent", "List", "Date", "Date added", "Starred", "Person", "Tag", "None"], "Agent status"), f"the ⋯ menu: {r['list_menu']}")
         expect(r["row_lines"] == ["# Working", "Find a campsite #travel", "# Queued", "Plan the route"], f"mine: {r['row_lines']}")
         r = run_app("agents-everyone" + suffix, theme_actions(theme) + "show:agents; wait:1000; pressPill:scope:everyone; wait:600", home, email)
         expect(r["filter_bar"]["on"] == "Everyone's", f"the switcher: {r['filter_bar']}")
@@ -817,6 +818,10 @@ def check_drag_between_groups():
     sections = {h: sorted(lines[lines.index(h) + 1:next((i for i in range(lines.index(h) + 1, len(lines)) if lines[i].startswith("# ")), len(lines))]) for h in lines if h.startswith("# ")}
     expect(sections == {"# Today": ["Call Sam", "Milk #shop"], "# Later": ["Book flights"], "# No date": ["Fence #home", "Pay rent"]}, f"by date: {sections}")
     expect(r["group_drops"][1] == "refused", f"Later took a drop: {r['group_drops']}")
+    # By starred: dropped on Starred it gets a star; dropped on Not starred the star goes.
+    r, _ = launch("group-drop-starred", made + "tapStar:Milk #shop; tapStar:Call Sam; wait:800; group:starred; wait:300; dropInGroup:Call Sam|Not starred; wait:800; dropInGroup:Fence #home|Starred; wait:800")
+    lines = r["row_lines"]
+    expect(lines[0] == "# Starred" and sorted(lines[1:3]) == ["Fence #home", "Milk #shop"] and lines[3:] == ["# Not starred", "Call Sam"], f"by starred: {lines}")
 
 
 def check_drag_within_a_group():
@@ -1038,6 +1043,15 @@ def state_tomorrow_comes_and_goes():
         expect(shown == (f == "tomorrow-remote.live.txt"), f"Tomorrow {'missing from' if not shown else 'still in'} {f}")
 
 
+def check_reminder_snoozed():
+    # As its notification's button does: another time to ring, its own kept, and the editor says so.
+    r, _ = launch("snoozed", "add:Water the ferns; wait:600; select:Water the ferns; wait:400; openDue; wait:500; pickDueDay:+1; wait:900; whenEditor:remind; wait:900; snooze:Water the ferns=snooze-tomorrow; wait:900")
+    due = r["due_popover"]
+    expect(due["remind"] == "Same day at 09:00", f"its own time changed: {due}")
+    found = sql("select r.snoozed_until is not null, r.mode from reminders r join tasks t on t.id = r.task_id where t.title = 'Water the ferns' order by r.id desc limit 1")
+    expect(found == "t|relative", f"the server hasn't got it: {found!r}")
+
+
 def state_reminder_from_another_device():
     oracle("remind-remote", lambda cli: f"add:Milk; wait:1500; select:Milk; wait:600; {cli('remind', 'Milk', 'tomorrow', '9:00')}; wait:2500",
            "select:Milk; wait:800")
@@ -1196,7 +1210,9 @@ def state_command_bar_here():
     # ⌘K commands on the selection: due tomorrow, star, move to another list, a theme.
     oracle("command-bar", lambda cli: f"{cli('list', 'add', 'Errands')}; wait:1500; add:Milk; add:Bread; wait:1500; "
            "select:Milk; wait:300; command:due tomorrow; wait:900; command:star; wait:900; "
-           "select:Bread; wait:300; command:move errands; wait:1200; command:theme everforest; wait:1500", "wait:800")
+           "select:Bread; wait:300; command:move errands; wait:1200; command:theme everforest; "
+           # The message that says where it went is gone after 6 seconds.
+           "sleep:7000", "wait:800")
 
 
 def state_presence_of_a_friend():
@@ -1507,11 +1523,11 @@ def check_trash():
     expect([l.split()[-1] for l in r["trashed"][1:]] == ["Socks", "Pack"], f"open, Trip reads {r['trashed']}")
     r, _ = launch("trash-then-item", lambda cli: made(cli, "trashOpen:Milk; wait:500; show:Inbox; wait:300; select:Eggs; wait:500"))
     expect(r["detail_open"] and r["trashed"] == [], f"Eggs's pane still shows the Trash's Milk: {r['trashed']}")
-    # A list's chat and an item of the Trash take turns in the pane.
+    # A list's chat goes as you leave for the Trash, and an item of the Trash as you leave for a list.
     r, _ = launch("trash-after-chat", lambda cli: made(cli, "show:Home; wait:300; openChat; wait:500; trash:; wait:300; trashOpen:Milk; wait:500"))
     expect(r["trashed"] and not r["chat_shown"], f"after the chat, Milk isn't shown: {r['trashed']}, the chat {r['chat_shown']}")
     r, _ = launch("trash-then-chat", lambda cli: made(cli, "trashOpen:Milk; wait:500; show:Home; wait:300; openChat; wait:800"))
-    expect(r["detail_open"] and r["chat_shown"] and r["trashed"] == [], f"after the Trash, the chat isn't shown: {r['chat_shown']}, still {r['trashed']}")
+    expect(not r["detail_open"] and r["chat_shown"] and r["trashed"] == [], f"after the Trash, the chat isn't shown: {r['chat_shown']}, still {r['trashed']}")
     # Put back while it's open, its pane closes; it's in its list, and the Trash leaves the sidebar.
     r, _ = launch("trash-open-put-back", lambda cli: made(cli, "trashOpen:Milk; wait:500; trashPutBack:Milk; wait:1500"))
     expect(not r["detail_open"], f"put back, Milk's pane is still open: {r['trashed']}")
@@ -2355,6 +2371,11 @@ def check_due_month_grid():
     # Repeat to-do is a menu at the row's right: picking Every 2 weeks saves it.
     r, _ = launch("due-repeat", "add:Plan the trip; wait:600; select:Plan the trip; wait:400; openDue; wait:500; pickDueDay:+1; wait:900; whenRepeat:week:2; wait:900")
     expect(r["due_popover"]["repeat"] == "Every 2 weeks", f"the Repeat menu didn't save Every 2 weeks: {r['due_popover']}")
+    # Under it, what it counts from: the due date until the day it's completed is picked.
+    expect(r["due_popover"]["counts_from"] == "Due date" and due["counts_from"] == "", f"Counts from: {r['due_popover']}, before {due}")
+    r, _ = launch("due-counts-from", "add:Plan the trip; wait:600; select:Plan the trip; wait:400; openDue; wait:500; pickDueDay:+1; wait:900; whenRepeat:week:2; wait:900; whenFrom:completion; wait:900",
+                  env={"WX_SNAPSHOT_WINDOW": "due"})
+    expect(r["due_popover"]["counts_from"] == "Completion date" and r["due_popover"]["repeat"] == "Every 2 weeks", f"Counts from wasn't saved: {r['due_popover']}")
     # Custom…'s editor (design feedback, Dec 24): "Every" whole, the unit a borderless menu like Repeat's,
     # the weekday circles from the labels' column to inside the card's right, as far in as the unit menu.
     r, _ = launch("due-custom-repeat", "add:Plan the trip; wait:600; select:Plan the trip; wait:400; openDue; wait:500; pickDueDay:+1; wait:900; whenRepeat:custom; wait:900",
@@ -2468,13 +2489,13 @@ def check_folder_invitation_in_the_window():
     r = run_app("folder-invited-accept", "show:Family; wait:600; acceptInvitation; wait:3000", home, email, dump=dump)
     expect("invited you to this shared folder" not in open(dump).read(), "the invitation stayed after accepting")
     expect(r["selection"] == "Groceries", f"accepting didn't open the folder's list: {r['selection']}")
-    # The folder's list shows the folder's people (as on the iPhone), not Share; they and ⋯ are one height.
+    # The folder's list shows the folder's people in the chat's button, not Share; it and ⋯ are one height.
     h = r["header_heights"]
-    expect(h["share"] == 0 and h["avatar"] == 28 and h["more"] == 32, f"the folder's list header: {h}")
+    expect(h["share"] == 0 and h["chat"] == 32 and h["more"] == 32, f"the folder's list header: {h}")
     # A list of your own: Share as tall as ⋯.
     r = run_app("folder-invited-own", f"{other(email, 'folder-invited-me')('list', 'add', 'Trip')}; wait:1500; show:Trip; wait:800", home, email)
     h = r["header_heights"]
-    expect(h["share"] == 32 and h["more"] == 32 and h["avatar"] == 0, f"Share and ⋯ aren't one height: {h}")
+    expect(h["share"] == 32 and h["more"] == 32 and h["chat"] == 0, f"Share and ⋯ aren't one height: {h}")
     # Its + (the folder is open) doesn't cover the shared mark: the mark sits before it.
     r = run_app("folder-invited-hover", "show:Groceries; wait:600", home, email)
     expect(r["sidebar_hover"].get("Family") == {"shared": True, "clear": True}, f"the folder's + covers its shared mark: {r['sidebar_hover']}")
@@ -3297,6 +3318,52 @@ def check_comment_bubble_takes_its_click():
     expect(not page["page_writing"], "a click on the bubble started writing on the page")
 
 
+def check_list_pill():
+    # An item opened from a smart list says which list it's in, in a pill after When and Who, which stay where they
+    # are in the item's own list; it goes under them when there's hardly room. A click goes there, the item still open.
+    email, home = f"maccheck-list-pill-{TAG}@example.com", tempfile.mkdtemp(prefix="wx-mac-check-list-pill-")
+    cli = other(email, "list-pill")
+    long = "Everything for the summer house by the lake"
+    # Its owner's name comes after an agent's: the widest Who.
+    steps = [cli("agent", "create", "Research helper", "--agent-profile", "listpillagent")]
+    for l, mark in [("Trip", "short"), (long, "long")]:
+        steps += [cli("list", "add", l), cli("agent", "invite", "Research helper", l), cli("add", l, f"Neither, {mark}"),
+                  cli("add", l, f"Both, {mark}", "--due", "tomorrow"), cli("edit", f"Both, {mark}", "--assign", email),
+                  cli("add", l, f"Crowded, {mark}", "--due", "2031-10-28"), cli("edit", f"Crowded, {mark}", "--repeat", "week", "--assign", "Research helper")]
+    setup = "; ".join(steps) + "; wait:2500; "
+    for l, mark in [("Trip", "short"), (long, "long")]:
+        for shape in ["Neither", "Both", "Crowded"]:
+            name = f"{shape}, {mark}"
+            shot = "list-pill-" + name.lower().replace(", ", "-")
+            own = run_app(shot + "-own", f"{setup}show:{l}; wait:600; select:{name}; wait:900", home, email)["detail_latest"]
+            setup = ""
+            d = run_app(shot, f"show:all; wait:600; select:{name}; wait:900", home, email)["detail_latest"]
+            expect(own["pill_list"] == [], f"{name}: the pill shows in its own list")
+            expect(d["pill_list_text"] == l, f"{name}: the pill says {d['pill_list_text']!r}")
+            for part in ["title", "pill_when", "pill_who"]:
+                expect(own[part] == d[part], f"{name}: {part} moved: {own[part]}, {d[part]}")
+            (x, y, w, h), (lx, ly, lw, lh) = d["pill_who"], d["pill_list"]
+            if ly == y:
+                expect(abs(lx - (x + w + 8)) <= 0.6, f"{name}: the pill isn't after Who: {d['pill_list']}, {d['pill_who']}")
+            else:
+                # Under them when there's less than 72 beside them (a narrower window on a smaller screen).
+                room = d["card"][2] - 12 - (x + w + 8)
+                expect(room < 72 and lx == d["pill_when"][0] and ly == y + h + 8, f"{name}: the pill isn't under When, or had room ({room}): {d['pill_list']}, {d['pill_who']}")
+            expect(lx + lw <= d["card"][2] - 11.4 and lh == 28, f"{name}: the pill is {d['pill_list']}")
+            header = d["header"]
+            expect(abs(header[1] + header[3] - (ly + lh + 20)) <= 0.6, f"{name}: 20 under the pills: header {header}, {d['pill_list']}")
+    r = run_app("list-pill-click", "show:all; wait:600; select:Both, short; wait:900; openItsList:; wait:900", home, email)
+    expect(r["selection"] == "Trip" and r["selected"] == ["Both, short"] and r["detail_open"], f"after a click: {r['selection']}, {r['selected']}")
+    expect(r["detail_latest"]["pill_list"] == [] and r["can_go_back"], f"after a click: {r['detail_latest']['pill_list']}, back {r['can_go_back']}")
+
+
+def state_list_pill_follows_a_rename():
+    # The item's list is renamed on another device while the item is open from a smart list.
+    oracle("list-pill-rename", lambda cli: "; ".join([cli("list", "add", "Trip"), cli("add", "Trip", "Milk"), "wait:2500", "show:all", "wait:600", "select:Milk", "wait:600",
+                                                      cli("list", "rename", "Trip", "Summer trip"), "wait:2500"]),
+           "show:all; wait:600; select:Milk; wait:900")
+
+
 def check_detail_matches_latest():
     # The detail is where the design puts each piece (the card's coordinates, y down from its top;
     # the measures are DetailLayout's, the design's spec): the card 12 from the pane's top, right
@@ -3828,7 +3895,7 @@ def check_use_another_server():
 SCENARIOS = [check_a_move_says_where, check_today_groups_by_date_when_overdue, menu_bar_has_the_row_menu, check_drag_within_a_group, check_use_another_server, check_restored_server, check_add_a_device, check_sign_in_window, check_sign_in_window_follows_the_server, check_sign_in_link, check_invitation_is_a_list, check_a_closed_folder_stays_closed, check_scroller_at_the_window_edge, check_folder_invitation_in_the_window, check_leave_a_list_in_a_shared_folder, check_sort_lists_a_to_z, state_folder_closed_while_scrolled, state_todo_moved_away_from_a_short_list, state_todo_moved_away_while_scrolled, check_switch_to_an_empty_list, check_switching_lists_fades, check_new_list_starts_empty, complete_then_reopen, undo_a_checkbox_complete, undo_a_star_click, starring_moves_the_row_at_once, critical_flows, invite_an_address_with_no_account, quitting_keeps_the_last_words, complete_shows_done, cancelled_tick_writes_nothing, keyboard_complete_then_reopen,
              state_comment_here, state_comment_from_another_device, state_page_from_another_device, state_link_from_another_device,
              state_edits_from_another_device, state_complete_from_another_device, state_complete_from_another_device_while_typing, state_delete_open_todo_from_another_device,
-             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_completed_pills_and_groups, state_completed_from_another_device, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_lists_side_by_side, check_a_folders_lists_as_columns, check_a_column_from_the_command_bar, state_lists_side_by_side, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device,
+             state_lists_from_another_device, check_emoji_list_icon, check_filter_pills_tags, check_filter_pills_scroll_sideways, check_group_pill, check_smart_list_pills, check_completed_pills_and_groups, state_completed_from_another_device, check_list_menu, check_group_by_person_and_agent, state_grouped_from_another_device, state_grouped_in_two_windows, check_grouping_is_kept, state_groups_fold, check_agent_eyes_move, check_agents_smart_list, state_agents_from_another_device, check_drag_between_groups, check_group_by_agent_status_and_two_tags, state_two_tags_from_another_device, check_row_avatar_picture, check_row_avatar_picture_at_launch, check_narrow_sidebar_keeps_its_buttons, check_comment_mentions, check_add_field_link_card, state_smart_lists_from_another_device, state_tomorrow_comes_and_goes, check_list_pill, state_list_pill_follows_a_rename, check_lists_side_by_side, check_a_folders_lists_as_columns, check_a_column_from_the_command_bar, state_lists_side_by_side, check_add_in_today, check_tomorrow_smart_list, state_reminder_from_another_device, check_reminder_snoozed,
              state_sharing_from_another_device, state_history_window_open, check_history_draws_like_activity, state_selected_list_renamed_from_another_device,
              state_selected_list_deleted_from_another_device, state_show_completed_toggle, state_title_focus_keeps_a_remote_rename, state_title_rename_with_return,
              state_activity_open_while_others_comment, state_sharing_panel_follows_a_rename, state_theme_from_another_device, state_settings_from_another_device, state_account_and_agents_settings_from_another_device,

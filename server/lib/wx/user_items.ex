@@ -100,6 +100,10 @@ defmodule Wx.Reminder do
 
   Older clients write `remind_at` alone: that's an instant they chose, so it
   makes the reminder fixed. A write that names neither leaves the rule alone.
+
+  `snoozed_until` is when one put off from its notification rings again: its own
+  time stays, and the later of the two counts (`Wx.ReminderRule.rings_at/1`).
+  A write of its own time that doesn't name it ends the snooze.
   """
   use Wx.Schema
   import Wx.Schema, only: [synced_fields: 0]
@@ -114,6 +118,7 @@ defmodule Wx.Reminder do
     field :day_offset, :integer
     field :local_time, :time
     field :time_zone, :string
+    field :snoozed_until, :utc_datetime_usec
     synced_fields()
   end
 
@@ -121,15 +126,15 @@ defmodule Wx.Reminder do
 
   def create_changeset(reminder, attrs) do
     reminder
-    |> cast(attrs, [:task_id | @rule])
+    |> cast(attrs, [:task_id, :snoozed_until | @rule])
     |> validate_required([:task_id])
     |> validate_rule(attrs)
     |> unique_constraint([:user_id, :task_id], name: :reminders_live_user_task_index)
   end
 
   def changeset(reminder, attrs) do
-    attrs = legacy(attrs)
-    reminder |> cast(attrs, @rule) |> validate_rule(attrs)
+    attrs = attrs |> legacy() |> awake()
+    reminder |> cast(attrs, [:snoozed_until | @rule]) |> validate_rule(attrs)
   end
 
   # `remind_at` without `mode`: an older client's chosen instant.
@@ -137,6 +142,10 @@ defmodule Wx.Reminder do
     do: Map.merge(attrs, %{"mode" => "fixed", "day_offset" => nil, "local_time" => nil})
 
   defp legacy(attrs), do: attrs
+
+  # A new time from a client that doesn't know about snoozing.
+  defp awake(%{"snoozed_until" => _} = attrs), do: attrs
+  defp awake(attrs), do: if(Enum.any?(@rule, &is_map_key(attrs, Atom.to_string(&1))), do: Map.put(attrs, "snoozed_until", nil), else: attrs)
 
   defp validate_rule(changeset, _attrs) do
     changeset = validate_inclusion(changeset, :mode, @modes)
@@ -250,7 +259,7 @@ defmodule Wx.UserItems do
       Result.transact(fn ->
         with {:ok, row} <- locked_own(user, spec.schema, id),
              :ok <- Params.check_revision(row, base),
-             {:ok, updated} <- row |> spec.changeset.(params) |> resolve(Map.get(row, :task_id)) |> update_row(),
+             {:ok, updated} <- row |> spec.changeset.(params) |> resolve_again(user) |> update_row(),
              # The bump below moves the revision once: delivery is for that one.
              :ok <- after_write(updated, row.revision + 1) do
           users = Tree.bump(%{rows: [{spec.schema, id}], users: [user.id]})
@@ -417,6 +426,15 @@ defmodule Wx.UserItems do
   end
 
   defp resolve(cs, _task_id), do: cs
+
+  # Someone who can't see the to-do any more isn't told its due date: their reminder keeps the
+  # time it had (and isn't delivered, `Wx.Reminders.deliver/3`).
+  defp resolve_again(%Ecto.Changeset{data: %Wx.Reminder{task_id: task_id}} = cs, user) do
+    list_id = Repo.one(from t in Wx.Task, where: t.id == ^task_id, select: t.list_id)
+    if list_id && Reads.readable_list?(user, list_id), do: resolve(cs, task_id), else: cs
+  end
+
+  defp resolve_again(cs, _user), do: cs
 
   # Reminders get a delivery job, in the same transaction as the write, for
   # the revision the write leaves (`Wx.Reminders.deliver/3`).

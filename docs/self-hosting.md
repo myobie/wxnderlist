@@ -88,7 +88,7 @@ Adding someone makes a sign-in link. Send it to them. It can be used once and ex
 - There's no Sign in with Apple, and no trying it without an account.
 - On a server from before there were admins, everyone keeps their account. Make yourself an admin with `bin/self-host add you@example.com --admin`.
 
-An address can ask for five codes an hour.
+An address can ask for five emails in ten minutes; after that it still gets a new one whenever the last one has stopped working.
 
 ## Connecting the apps
 
@@ -296,6 +296,8 @@ bin/self-host restore ~/wx-backups/wx-2026-01-31-030000 --https off --address 19
 
 `--address` is the new machine's own address. `restore` never replaces anything: where there's already a Wxnderlist, it refuses and changes nothing. If it fails halfway, it removes what it made, and you can run it again.
 
+Settings for Docker itself (`COMPOSE_…`, `DOCKER_…`) in the backup's `env` aren't taken over, since they could make Docker run something else. The rest of a backup is trusted: restore only your own.
+
 It compares the number of rows in every table with the backup, and checks that every attached file is there. Then check it yourself:
 
 1. Sign in. `bin/self-host sign-in-link you@example.com` makes a link.
@@ -375,6 +377,7 @@ Put any of these in `.env`, then run `bin/self-host setup --yes`.
 | Signing in with OIDC (beta) | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` ([Signing in with OIDC](#signing-in-with-oidc)) | email codes and sign-in links |
 | Reports | `SUPPORT_EMAIL`: where reports of people and diagnostic reports go | they're only logged |
 | Importing from Microsoft To Do | `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`: an app you register with Microsoft (Entra ▸ App registrations), for any organization and personal accounts, with the delegated permission `Tasks.Read` and the web redirect address `https://wx.example.com/import/microsoft/callback` (your server's own) | the option isn't shown |
+| A chat for each list | `LIST_CHAT=on` ([features.md](features.md)) | lists have no chat; to-dos still have comments |
 | Other rate limits | `RATE_LIMITS` ([limits.md](limits.md#rate-limits)) | the defaults |
 | More names | `WX_OTHER_HOSTS`: other names clients use, comma-separated | sockets from other names are refused |
 
@@ -519,6 +522,8 @@ You need at least Postgres 17, and Elixir, Rust, Node and a C compiler to build 
 2. **Set the settings** as environment variables. They're in [`compose.yaml`](../compose.yaml), under `app`, with `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` beside them. Garage's configuration is in [`garage/garage.toml`](../garage/garage.toml). Also set `PHX_SERVER=true`, `PORT=4000`, and `WX_RELEASE` to the full path of the release's `bin/wxnderlist`. `SELF_HOSTED=on` keeps strangers from making accounts.
 3. **Start it** with [`bin/container-entrypoint`](../bin/container-entrypoint). It updates the database, then runs the server.
 4. **Add yourself** with the same settings: `bin/container-people add you@example.com --admin`. It prints a link that signs you in. `bin/container-sign-in-link you@example.com` makes another.
+
+The server listens on all of the machine's addresses, on port 4000 (and on `METRICS_PORT`, when that's set). `WX_LISTEN` is for Docker and does nothing here. Let only the proxy reach those ports, with your firewall.
 
 Files can be in a folder instead of Garage: set `FILES_DIR` to it, and leave out every setting that starts with `STORAGE_`. Then the server's address is the only one. It works for a server on one machine. Back up the folder with the database.
 

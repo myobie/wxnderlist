@@ -273,8 +273,10 @@ enum StarImage {
 }
 
 /// A round "glass" button (the header's Share and ⋯).
-final class GlassButton: NSButton {
+class GlassButton: NSButton {
     var glass: NSColor = .controlBackgroundColor { didSet { needsDisplay = true } }
+    /// What's drawn now.
+    var ground: NSColor { glass }
     var border: NSColor = .separatorColor { didSet { needsDisplay = true } }
     var ink: NSColor = .labelColor { didSet { needsDisplay = true; contentTintColor = ink } }
 
@@ -316,7 +318,7 @@ final class GlassButton: NSButton {
         // A square shrinking away keeps its corners in proportion (40 → 10).
         let corner = cornerRadius.map { $0 * r.height / max(bounds.height - 1, 1) } ?? r.height / 2
         let path = NSBezierPath(roundedRect: r, xRadius: corner, yRadius: corner)
-        glass.setFill(); path.fill()
+        ground.setFill(); path.fill()
         border.setStroke(); path.lineWidth = 0.5; path.stroke()
         guard isCircle, let image else { return super.draw(dirtyRect) }
         // A circle's icon scales with it, from its centre (it shrinks away with the circle).
@@ -331,6 +333,33 @@ final class GlassButton: NSButton {
             return true
         }
         tinted.draw(in: NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height))
+    }
+}
+
+/// The list's Share: an icon and a word, with less room before the icon than after the word (the icon's box has some of its own).
+final class ShareButton: GlassButton {
+    static let before: CGFloat = 8, between: CGFloat = 6, after: CGFloat = 14
+
+    private var words: NSSize { let s = attributedTitle.size(); return NSSize(width: ceil(s.width), height: ceil(s.height)) }
+    override var intrinsicContentSize: NSSize { NSSize(width: Self.before + (image?.size.width ?? 0) + Self.between + words.width + Self.after, height: 32) }
+    override var attributedTitle: NSAttributedString { didSet { invalidateIntrinsicContentSize() } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5), words = words
+        ground.setFill()
+        NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).fill()
+        var x = Self.before
+        if let image {
+            let ink = self.ink
+            NSImage(size: image.size, flipped: false) { rect in
+                image.draw(in: rect)
+                ink.set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }.draw(in: NSRect(x: x, y: bounds.midY - image.size.height / 2, width: image.size.width, height: image.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            x += image.size.width + Self.between
+        }
+        attributedTitle.draw(in: NSRect(x: x, y: bounds.midY - words.height / 2, width: words.width, height: words.height))
     }
 }
 

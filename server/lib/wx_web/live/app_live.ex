@@ -13,8 +13,9 @@ defmodule WxWeb.AppLive do
   Settings is a dialog over it (`WxWeb.SettingsPage`): `/app/settings/…` keeps what's behind as it is.
 
   Several lists can be open next to each other (`Wx.OpenLists`). The address says which:
-  `/app/lists/A?beside=B,today&task=x&in=1` is A, B and Today, with a to-do of B open. This page shows
-  the first list and the open to-do; each list beside it is a `WxWeb.PaneLive`, which runs the
+  `/app/lists/A?beside=B,today&task=x&in=1` is A, B and Today, with a to-do of B open. `chat=1` is the
+  chat of the first list (`2`: the second's), floating over it (`WxWeb.ChatView`), with or without a to-do open. This page shows
+  the first list and what's open beside it; each list beside it is a `WxWeb.PaneLive`, which runs the
   same code for its own list and sends this page what concerns all of them (`handle_info({:pane, …})`).
   """
 
@@ -56,6 +57,13 @@ defmodule WxWeb.AppLive do
      # selected and shown. In a pane itself: `pane`, and `dom`, what its elements' ids begin with.
      # `row_task`: the open to-do, when it was opened in this list.
      |> assign(beside: [], at: 0, active: nil, panes: %{}, pane: false, dom: "", row_task: nil, nav_menu: nil, elsewhere: [])
+     # The list's chat (WxWeb.ChatView). `chat_at`: which open list's floats over it (nil: none); `row_chat`: this list's does.
+     # `chat`: what it shows (Wx.ChatPane), `chat_shown` how many messages. While it's closed, `glance` shows beside the
+     # list's people: `chat_known` is its newest message at the last look, `chat_sent` what you just sent from here.
+     # `chat_people`: who's on the list with you, nil where there's no chat; `add_mode`, `add_message`: the add field
+     # writes to it (Wx.ListChat.message?/3); `chat_offers`: your agents that @ offers in it (Wx.AgentOffers).
+     |> assign(chat_at: nil, row_chat: false, chat_offers: nil, chat: nil, chat_shown: Wx.ChatPane.page(), glance: nil, chat_known: nil, chat_sent: nil, chat_timer: nil)
+     |> assign(chat_editing: nil, chat_people: nil, chat_writes: false, add_mode: :auto, add_message: false)
      # A search (WxWeb.QueryField): `query_text` is what's in its field; `query_offers` the pills offered (nil: none
      # now), `query_at` the chosen one. `query_edit`: what a saved search or smart list looks for instead, not saved.
      # `editing`: the smart list whose search is shown, to change it (a view).
@@ -71,7 +79,18 @@ defmodule WxWeb.AppLive do
     socket = assign(socket, origin: origin(uri))
 
     case Web.task_detail(socket.assigns.current_user, Wx.TaskLink.id(id)) do
-      %{task: task} -> {:noreply, push_patch(socket, to: "/app/lists/#{task.list_id}?task=#{task.id}", replace: true)}
+      %{task: task} ->
+        views = if socket.assigns.view, do: views(socket.assigns), else: []
+
+        to =
+          case Enum.find_index(views, &(&1 == {:list, task.list_id})) do
+            nil -> address([{:list, task.list_id}], task.id, 0)
+            # (From a message: its chat stays open.)
+            i -> address(views, task.id, i, socket.assigns.chat_at)
+          end
+
+        {:noreply, push_patch(socket, to: to, replace: true)}
+
       _ -> {:noreply, socket |> put_flash(:error, "That to-do isn't in your lists.") |> push_patch(to: "/app", replace: true)}
     end
   end
@@ -141,8 +160,9 @@ defmodule WxWeb.AppLive do
       end
 
     beside = if(socket.assigns.pane, do: [], else: beside(view, params["beside"]))
-    at = if(params["task"], do: at(params["in"], beside), else: 0)
     task = params["task"]
+    at = if(task, do: at(params["in"], beside), else: 0)
+    chat_at = chat_at(params["chat"], beside)
     # The first list closed: the one that was beside it goes on here as it was.
     socket = if view != socket.assigns.view && socket.assigns.panes[view], do: assign(socket, socket.assigns.panes[view].state), else: socket
     stays = view == socket.assigns.view or is_map_key(socket.assigns.panes, view)
@@ -151,6 +171,11 @@ defmodule WxWeb.AppLive do
     # The filter pill belongs to the list it was chosen in.
     filter = if stays, do: socket.assigns.item_filter, else: "all"
     socket = if params["task"] != socket.assigns[:task_id], do: assign(socket, when_month: nil, when_problem: nil, when_custom: false), else: socket
+    socket = if task != socket.assigns[:task_id], do: assign(socket, agent_ask: nil), else: socket
+    chat_list = chat_at && Enum.at([view | beside], chat_at)
+    socket = if chat_list != chat_list(socket.assigns), do: assign(socket, agent_ask: nil, chat_editing: nil, chat_shown: Wx.ChatPane.page()), else: socket
+    # What's known of a list's chat, and a message being written to it in the add field, belong to the list.
+    socket = if view != socket.assigns.view, do: assign(socket, chat_known: nil, chat_sent: nil, add_mode: :auto, add_message: false), else: socket
     # A search being changed is the open one's, and so is what's typed.
     socket =
       cond do
@@ -164,7 +189,7 @@ defmodule WxWeb.AppLive do
     # Only the open item changed (a to-do opened or closed in the list that's shown): only what hangs on it reloads.
     detail_only = connected?(socket) and view == socket.assigns.view and Map.has_key?(socket.assigns, :open)
     socket = socket |> assign(view: view, home: home, task_id: task, selected: selected, item_filter: filter)
-    socket = socket |> assign(beside: beside, at: at, row_task: at == 0 && task, panes: Map.take(socket.assigns.panes, beside)) |> track_presence()
+    socket = socket |> assign(beside: beside, at: at, row_task: at == 0 && task, chat_at: chat_at, row_chat: chat_at == 0, panes: Map.take(socket.assigns.panes, beside)) |> track_presence()
     # Opening a to-do marks everything about it seen.
     if params["task"] && connected?(socket) && !match?({:trash, _}, view), do: Web.mark_seen(user, params["task"])
     if(detail_only, do: load_detail(socket, true), else: load(socket))
@@ -186,6 +211,16 @@ defmodule WxWeb.AppLive do
     end
   end
 
+  # Which open list's chat an address says is open: `chat=1` is the first's.
+  defp chat_at(n, beside), do: with({n, ""} when n > 0 and n <= length(beside) + 1 <- Integer.parse(to_string(n)), do: n - 1, else: (_ -> nil))
+
+  # That list.
+  defp chat_list(%{chat_at: nil}), do: nil
+  defp chat_list(%{chat_at: at} = assigns), do: Enum.at(views(assigns), at)
+
+  # Where its chat is when `views` are open; nil once the list isn't.
+  defp chat_in(assigns, views), do: with(%{} = _ <- assigns, view when view != nil <- chat_list(assigns), do: Enum.find_index(views, &(&1 == view)))
+
   # A view as addresses and the page's elements name it.
   defp place({:search, _}), do: "search"
   defp place({_, name}), do: name
@@ -201,38 +236,51 @@ defmodule WxWeb.AppLive do
 
   defp views(assigns), do: [assigns.view | assigns.beside]
 
-  # The list in use: keys and ⌘K are for it. The one the open to-do is in, else the one used last.
+  # The list in use: keys and ⌘K are for it. The one the open to-do is in, else the open chat's, else the one used last.
   defp active(%{task_id: task, at: at} = assigns) when task != nil, do: Enum.at(views(assigns), at)
+  defp active(%{chat_at: at} = assigns) when at != nil, do: Enum.at(views(assigns), at)
   defp active(assigns), do: if(assigns.active in assigns.beside, do: assigns.active, else: assigns.view)
 
-  # Each pane's open to-do: only the list it was opened in has it.
+  # The open item's list, when it's open from somewhere else (as WxCore's ListPill).
+  defp list_elsewhere(%{detail: %{task: task}, lists: lists} = assigns), do: if(Enum.at(views(assigns), assigns.at) != {:list, task.list_id}, do: lists[task.list_id])
+
+  # The address of that list in place of the one the item is open from (or where it's open already), with `task` open.
+  defp its_list(assigns, id, task) do
+    open = views(assigns)
+    views = if {:list, id} in open, do: open, else: List.replace_at(open, assigns.at, {:list, id})
+    address(views, task, Enum.find_index(views, &(&1 == {:list, id})), chat_in(assigns, views))
+  end
+
+  # Each pane's open to-do, and whether its chat is: only the list it was opened in has it.
   defp tell_panes(socket) do
     for {view, i} <- Enum.with_index(socket.assigns.beside, 1), pane = socket.assigns.panes[view],
-        do: send(pane.pid, {:show, socket.assigns.at == i && socket.assigns.task_id})
+        do: send(pane.pid, shows(socket.assigns, i))
 
     socket
   end
 
-  # The address of `views` with a to-do open in the one at `at`.
-  defp address([view | beside], task, at) do
+  defp shows(%{at: at, task_id: task, chat_at: chat}, i), do: {:show, if(at == i, do: task), chat == i}
+
+  # The address of `views` with a to-do open in the one at `at`, and the chat of the one at `chat`.
+  defp address([view | beside], task, at, chat \\ nil) do
     [path | query] = view |> view_path() |> String.split("?")
     others = Enum.map_join(beside, ",", &place/1)
-    query = query ++ if(others == "", do: [], else: ["beside=" <> others]) ++ if(task, do: ["task=#{task}"], else: []) ++ if(task && at > 0, do: ["in=#{at}"], else: [])
+    query = query ++ if(others == "", do: [], else: ["beside=" <> others]) ++ if(task, do: ["task=#{task}"], else: []) ++ if(task && at > 0, do: ["in=#{at}"], else: []) ++ if(chat, do: ["chat=#{chat + 1}"], else: [])
     Enum.join([path | if(query == [], do: [], else: [Enum.join(query, "&")])], "?")
   end
 
-  # Other lists open: the to-do stays open when its list does.
+  # Other lists open: the to-do, and the chat, stay open when their list does.
   defp show_lists(socket, views, opts \\ []) do
-    %{task_id: task, at: at} = socket.assigns
+    %{at: at, task_id: task} = socket.assigns
     at = task && Enum.find_index(views, &(&1 == Enum.at(views(socket.assigns), at)))
-    push_patch(socket, [to: address(views, at && task, at || 0)] ++ opts)
+    push_patch(socket, [to: address(views, at && task, at || 0, chat_in(socket.assigns, views))] ++ opts)
   end
 
   # From the command bar with ⌥↩: a list beside the others (or the one that's open), with an item of it open.
   defp open_beside(socket, view, item) do
     views = Wx.OpenLists.beside(views(socket.assigns), view)
     socket = assign(socket, cmd_open: false, cmd_query: "", cmd_index: 0, active: view)
-    if item, do: {:noreply, push_patch(socket, to: address(views, item, Enum.find_index(views, &(&1 == view))))}, else: {:noreply, show_lists(socket, views)}
+    if item, do: {:noreply, push_patch(socket, to: address(views, item, Enum.find_index(views, &(&1 == view)), chat_in(socket.assigns, views)))}, else: {:noreply, show_lists(socket, views)}
   end
 
   # Where to go when the first list goes: the ones beside it, or the lists.
@@ -259,11 +307,12 @@ defmodule WxWeb.AppLive do
   end
 
   # To-dos of the lists beside this one that a message here is about (their titles; a delete being asked).
+  # Only ones this person can read: the open one's id comes from the address, which can say anything.
   defp elsewhere(%{assigns: %{beside: []}}, _shown), do: []
 
   defp elsewhere(socket, shown) do
     ids = Enum.reject((socket.assigns.confirm_delete || []) ++ socket.assigns.undo_completed, &MapSet.member?(shown, &1))
-    if ids == [], do: [], else: Wx.Repo.all(from t in Wx.Task, where: t.id in ^ids and is_nil(t.deleted_at))
+    if ids == [], do: [], else: Wx.Sync.Reads.tasks_by_ids(socket.assigns.current_user, ids)
   end
 
   # Everything on screen, from the database: no database reads at render time, so
@@ -352,6 +401,7 @@ defmodule WxWeb.AppLive do
       detail: detail,
       page: page_view(user, detail, lists_by_id, socket.assigns[:page_pending] || MapSet.new()),
       link_preview: link_preview(detail),
+      link_titles: link_titles(user, detail),
       agent_offers: agent_offers(user, detail, lists_by_id, users),
       # "Link an item": this list's items, then other lists' (all at once when the list is
       # private to you; after "Other lists" when it's shared). Wx.Web.link_candidates/3.
@@ -359,7 +409,7 @@ defmodule WxWeb.AppLive do
       lists: lists_by_id,
       users: users,
       title: if(invitation, do: elem(invitation, 1), else: title(socket.assigns.view, lists, saved_searches)),
-      theme_style: Wx.Theme.stylesheet("#wx-app", theme, Web.setting(user, "font", "theme"), Web.setting(user, "appearance", Wx.Theme.default_appearance(theme))),
+      theme_style: theme_style(theme, Web.setting(user, "font", "theme"), Web.setting(user, "appearance", Wx.Theme.default_appearance(theme))),
       theme_sound: Wx.Theme.get(theme).sound,
       # Smart lists in the sidebar follow the same settings as the apps: show, auto (when not empty), hide.
       smart: Web.visible_smart_lists(user, today),
@@ -411,12 +461,16 @@ defmodule WxWeb.AppLive do
       # Others with this list open (and what they have open): the header and row pills.
       present: present(socket.assigns.presence_topic, user)
     )
+    |> load_chat()
     |> track_here()
     |> then(&assign(&1, header_people: header_people(&1.assigns, user)))
     |> split_cmd()
     |> reload_settings()
     |> schedule_midnight()
   end
+
+  defp theme_style(theme, font, appearance),
+    do: Wx.Theme.stylesheet("#wx-app", theme, font, appearance) <> "\n" <> Wx.Theme.floating_stylesheet("#wx-app :is(.wx-float, .wx-chat-button.wx-lifts)", theme, appearance)
 
   # Settings, when it's open, reads its section again (WxWeb.SettingsPane.update/2 and the others).
   defp reload_settings(%{assigns: %{settings: nil}} = socket), do: socket
@@ -444,15 +498,68 @@ defmodule WxWeb.AppLive do
       trashed: trashed(user, socket.assigns.trash, socket.assigns.task_id),
       page: page_view(user, detail, lists_by_id, socket.assigns[:page_pending] || MapSet.new()),
       link_preview: link_preview(detail),
+      link_titles: link_titles(user, detail),
       agent_offers: agent_offers(user, detail, lists_by_id, socket.assigns.users),
       link_candidates: detail && Web.link_candidates(user, detail, socket.assigns.link_others == detail.task.id),
       row_meta: Web.row_meta(socket.assigns.open ++ socket.assigns.done, user, local_date(socket)),
       list_text: (list && Wx.ListText.for_tasks(list.title, socket.assigns.all_tasks)) || nil,
       cmd: command_matches(socket.assigns, detail, lists, socket.assigns.sidebar, user)
     )
+    |> load_chat()
     |> split_cmd()
     |> then(&if(opened, do: assign(&1, unread_activity: Web.unread_activity(user)), else: &1))
   end
+
+  # The titles of the to-dos its comments link to.
+  defp link_titles(user, detail), do: Web.link_titles(user, Wx.LinkedText.ids(for c <- (detail && detail.comments) || [], do: c.text))
+
+  # The list's chat: what shows of it beside its people, and, on the page itself, the one that's open.
+  # Both change with the time alone (a pill shrinks, an agent is late): then it's read again.
+  defp load_chat(socket), do: Web.reading(fn -> load_chat_now(socket) end)
+
+  defp load_chat_now(socket) do
+    %{current_user: user, lists: lists, users: users} = socket.assigns
+    list = if(is_nil(socket.assigns.invitation), do: open_list(socket.assigns))
+    people = Wx.ChatPane.people(user, list)
+    {glance, known} = if people, do: Wx.ChatPane.glance(user, list, socket.assigns.chat_known, socket.assigns.chat_sent), else: {nil, nil}
+    glance = if(socket.assigns.row_chat, do: nil, else: glance)
+
+    chat =
+      with false <- socket.assigns.pane, {:list, id} <- chat_list(socket.assigns) do
+        Wx.ChatPane.read(user, lists[id], users, socket.assigns.chat_shown, &last_seen_words(&1, socket.assigns.tz_offset))
+      else
+        _ -> nil
+      end
+
+    offers = if(chat && chat.can_write, do: Wx.AgentOffers.for_list(user, lists[chat.list_id], Enum.map(chat.others, &users[&1])))
+
+    socket
+    |> assign(chat: chat, chat_editing: still_mine(chat, socket.assigns.chat_editing), glance: glance, chat_known: known, chat_offers: offers)
+    |> assign(chat_people: people && for(p <- people, p.id != user.id, do: p.id), chat_writes: people != nil and Wx.ChatPane.can_write?(user, list.id))
+    |> chat_due(Enum.reject([glance && glance.changes_at, chat && chat.changes_at], &is_nil/1))
+  end
+
+  # The message being edited, while it's there to edit.
+  defp still_mine(%{can_write: true, runs: runs}, id) when id != nil,
+    do: if(Enum.any?(runs, fn run -> run.mine and Enum.any?(run.messages, &(&1.id == id)) end), do: id)
+
+  defp still_mine(_chat, _id), do: nil
+
+  defp chat_due(socket, times) do
+    if socket.assigns.chat_timer, do: Process.cancel_timer(socket.assigns.chat_timer)
+    now = System.os_time(:millisecond)
+    assign(socket, chat_timer: if(times != [] and connected?(socket), do: Process.send_after(self(), :chat_due, max(Enum.min(times) - now, 0) + 20)))
+  end
+
+  # "8:12" today, "Dec 28" before.
+  defp last_seen_words(at, offset) do
+    local = local_time(at, offset)
+    today = DateTime.utc_now() |> local_time(offset) |> DateTime.to_date()
+    Calendar.strftime(local, if(DateTime.to_date(local) == today, do: "%-H:%M", else: "%b %-d"))
+  end
+
+  # The names of the list's other people: who a message is to.
+  defp chat_names(assigns), do: for(id <- assigns.chat_people || [], user = assigns.users[id], do: user.name || "")
 
   # ⌘K's results (flat, for ↑↓ and ↩) and the same in titled sections (for drawing).
   defp split_cmd(%{assigns: %{cmd: {commands, sections}}} = socket), do: assign(socket, commands: commands, cmd_sections: sections)
@@ -658,11 +765,13 @@ defmodule WxWeb.AppLive do
     socket = assign(socket, here: Wx.PresenceTimeline.prune(socket.assigns.here, now), here_now: now)
     {:noreply, schedule_here_prune(socket)}
   end
+  # A list's chat looks different now (load_chat/1).
+  def handle_info(:chat_due, socket), do: {:noreply, load_chat(socket)}
   def handle_info(_, socket), do: {:noreply, socket}
 
   defp from_pane({:here, pid}, view, i, socket) do
     socket = assign(socket, panes: Map.put(socket.assigns.panes, view, %{pid: pid, state: %{}}))
-    send(pid, {:show, socket.assigns.at == i && socket.assigns.task_id})
+    send(pid, shows(socket.assigns, i))
     socket
   end
 
@@ -699,8 +808,16 @@ defmodule WxWeb.AppLive do
 
     cond do
       target -> case Enum.find_index(views, &(&1 == target)) do
-        nil -> push_patch(socket, to: address(List.replace_at(views, i, target), query["task"], i))
-        n -> push_patch(socket, to: address(views, query["task"], n))
+        nil ->
+          views = List.replace_at(views, i, target)
+          push_patch(socket, to: address(views, query["task"], i, if(query["chat"], do: i, else: chat_in(socket.assigns, views))))
+
+        n ->
+          # (It says what's open of that list. What's open of another stays.)
+          %{task_id: task, at: at, chat_at: chat} = socket.assigns
+          {task, at} = if query["task"] || at in [n, i], do: {query["task"], n}, else: {task, at}
+          chat = if query["chat"], do: n, else: if(chat not in [n, i], do: chat)
+          push_patch(socket, to: address(views, task, at, chat))
       end
       to == "/app" -> show_lists(socket, Wx.OpenLists.close(views, view))
       true -> push_patch(socket, to: to)
@@ -764,69 +881,72 @@ defmodule WxWeb.AppLive do
     end
   end
 
-  # ── Events ───────────────────────────────────────────────────────────────
+  # A name being picked at the start (it may become a message): no choices for a to-do yet, so the list stays where it is.
+  defp naming?(socket, text), do: socket.assigns.chat_writes and socket.assigns.add_mode == :auto and text =~ ~r/^\s*@\S*$/u
 
-  @impl true
-  # What's typed (Wx.MixedAdd): a to-do, a page item or a link ("/todo" keeps it a to-do). In a
-  # smart list, whatever its kind, it gets what that list shows (a due date, a star, you).
-  def handle_event("add", %{"title" => text}, socket) do
+  # Whether what's in the add field is a message for the list's chat.
+  defp message?(socket, text), do: socket.assigns.chat_writes and Wx.ListChat.message?(text, socket.assigns.add_mode, chat_names(socket.assigns))
+
+  # What was written with to-dos in it: the words with their links (assets/js/linked_text.js), else as it came.
+  defp linked(params, text), do: if(blank(String.trim(params["linked"] || "")), do: params["linked"], else: text)
+
+  # Saved, the box is for new messages again; not saved, it keeps your words.
+  defp edited(socket, {:ok, _} = done), do: socket |> assign(chat_editing: nil) |> write(done)
+  defp edited(socket, failed), do: write(socket, failed)
+
+  # From the add field. You stay in the list: what's beside its people says what happens with it.
+  defp send_message(socket, list_id, text) do
     user = socket.assigns.current_user
-    list_id = list_for_new(socket)
+    sent = Web.api(user, "POST", "messages", %{"id" => Web.new_id(), "list_id" => list_id, "text" => text})
+    line = if(match?({:ok, _}, sent), do: %{user_id: user.id, words: Wx.ChatPane.words(user, text), at: System.os_time(:millisecond)})
+    socket = if line, do: socket |> clear_add() |> assign(chat_sent: line, add_mode: :auto, add_message: false), else: socket
+    write(socket, with({:ok, _} <- sent, do: {:ok, nil}))
+  end
 
-    case String.trim(text) do
-      "" ->
-        {:noreply, socket}
+  defp add_item(socket, _text, _user, nil), do: {:noreply, socket}
 
-      _ when is_nil(list_id) ->
-        {:noreply, socket}
+  defp add_item(socket, text, user, list_id) do
+    {text, reading} = submitting(socket, text)
+    m = Wx.MixedAdd.parse(text, DateTime.utc_now(), socket.assigns.tz_offset, reading, Web.languages(user))
+    q = m.quick || %Wx.QuickAdd{}
+    chosen = {socket.assigns.add_starred, socket.assigns.add_assignee}
+    socket = clear_add(socket)
+    id = Web.new_id()
+    view = socket.assigns.view
+    todo = m.kind == "todo"
+    # "@Helper plan the snacks" assigns a to-do to the member (an agent works it).
+    {title, mentioned} = if todo, do: Wx.Mention.for_list(user, list_id, m.title), else: {m.title, nil}
+    # A tag pill on: the new item gets the tag, so it stays in view (not a link: its title is its page's, later; nor in Completed, where a new to-do doesn't show).
+    title = if m.kind == "link", do: title, else: Web.adding_with_filter(title, (view != {:smart, "completed"} && socket.assigns[:filter_on]) || "all")
+    # Too long: it ends at the last word that fits, the rest at the top of its page.
+    {title, rest} = Wx.Task.split_title(title)
 
-      text ->
-        {text, reading} = submitting(socket, text)
-        m = Wx.MixedAdd.parse(text, DateTime.utc_now(), socket.assigns.tz_offset, reading, Web.languages(user))
-        q = m.quick || %Wx.QuickAdd{}
-        chosen = {socket.assigns.add_starred, socket.assigns.add_assignee}
-        socket = clear_add(socket)
-        id = Web.new_id()
-        view = socket.assigns.view
-        todo = m.kind == "todo"
-        # "@Helper plan the snacks" assigns a to-do to the member (an agent works it).
-        {title, mentioned} = if todo, do: Wx.Mention.for_list(user, list_id, m.title), else: {m.title, nil}
-        # A tag pill on: the new item gets the tag, so it stays in view (not a link: its title is its page's, later; nor in Completed, where a new to-do doesn't show).
-        title = if m.kind == "link", do: title, else: Web.adding_with_filter(title, (view != {:smart, "completed"} && socket.assigns[:filter_on]) || "all")
-        # Too long: it ends at the last word that fits, the rest at the top of its page.
-        {title, rest} = Wx.Task.split_title(title)
+    starred = m.starred or elem(chosen, 0) or view == {:smart, "starred"}
 
-        starred = m.starred or elem(chosen, 0) or view == {:smart, "starred"}
+    params =
+      %{"id" => id, "list_id" => list_id, "title" => title, "kind" => m.kind, "url" => m.url,
+        "starred" => starred,
+        "due_date" => q.due_date || smart_due(socket, view),
+        "recurrence_type" => q.recurrence_type, "recurrence_interval" => q.recurrence_interval,
+        "recurrence_days" => q.recurrence_days,
+        "assignee_id" => elem(chosen, 1) || mentioned || if(view == {:smart, "assigned"}, do: user.id),
+        # The add field is at the top: new items go there (after the starred ones) unless the setting says bottom.
+        "position" => Wx.Tasks.new_position(user, list_id, starred)}
+      |> Enum.reject(fn {_, v} -> is_nil(v) end)
+      |> Map.new()
 
-        params =
-          %{"id" => id, "list_id" => list_id, "title" => title, "kind" => m.kind, "url" => m.url,
-            "starred" => starred,
-            "due_date" => q.due_date || smart_due(socket, view),
-            "recurrence_type" => q.recurrence_type, "recurrence_interval" => q.recurrence_interval,
-            "recurrence_days" => q.recurrence_days,
-            "assignee_id" => elem(chosen, 1) || mentioned || if(view == {:smart, "assigned"}, do: user.id),
-            # The add field is at the top: new items go there (after the starred ones) unless the setting says bottom.
-            "position" => Wx.Tasks.new_position(user, list_id, starred)}
-          |> Enum.reject(fn {_, v} -> is_nil(v) end)
-          |> Map.new()
-
-        with {:ok, _} <- Web.api(user, "POST", "tasks", params) do
-          # A page item's text is its page (every item's detail is its page).
-          if m.page, do: Wx.Pages.create(user, id, [%{"id" => Web.new_id(), "kind" => "text", "text" => m.page}])
-          Wx.Pages.write_at_start(user, id, rest)
-          if q.remind_at, do: Web.api(user, "POST", "reminders", %{"id" => Web.new_id(), "task_id" => id, "remind_at" => q.remind_at})
-          write(socket, {:ok, nil})
-        else
-          error -> write(socket, error)
-        end
+    with {:ok, _} <- Web.api(user, "POST", "tasks", params) do
+      # A page item's text is its page (every item's detail is its page).
+      if m.page, do: Wx.Pages.create(user, id, [%{"id" => Web.new_id(), "kind" => "text", "text" => m.page}])
+      Wx.Pages.write_at_start(user, id, rest)
+      if q.remind_at, do: Web.api(user, "POST", "reminders", %{"id" => Web.new_id(), "task_id" => id, "remind_at" => q.remind_at})
+      write(socket, {:ok, nil})
+    else
+      error -> write(socket, error)
     end
   end
 
-  # Typing in the add field: chips to tap, as Reminders' quick bar (WxCore AddChoices). Only what
-  # applies is a chip (a date in the words, smart dates on; the date, star and who once chosen);
-  # the … menu has every choice (Today and Tomorrow, Star, Assign in a list). None for a page or
-  # link, or with nothing typed (emptied, what was tapped goes).
-  def handle_event("add_typing", %{"title" => text}, socket) do
+  defp add_choices(socket, text) do
     user = socket.assigns.current_user
     now = DateTime.utc_now()
     typed = String.trim(text) != ""
@@ -844,6 +964,119 @@ defmodule WxWeb.AppLive do
         else: []
 
     {:noreply, assign(socket, add_suggestion: suggestion, add_accepted: accepted, add_dates: dates, add_typed: typed and todo)}
+  end
+
+  # ── Events ───────────────────────────────────────────────────────────────
+
+  @impl true
+  # What's typed (Wx.MixedAdd): a to-do, a page item or a link ("/todo" keeps it a to-do). In a
+  # smart list, whatever its kind, it gets what that list shows (a due date, a star, you).
+  def handle_event("add", %{"title" => text} = params, socket) do
+    user = socket.assigns.current_user
+    list_id = list_for_new(socket)
+
+    case String.trim(text) do
+      "" ->
+        {:noreply, socket}
+
+      text ->
+        # (⌘K's words are always for a to-do.)
+        if !socket.assigns[:cmd_reading] and message?(socket, text),
+          do: send_message(socket, list_id, linked(params, text)),
+          else: add_item(assign(socket, add_mode: :auto), text, user, list_id)
+    end
+  end
+
+  # Typing in the add field: chips to tap, as Reminders' quick bar (WxCore AddChoices). Only what
+  # applies is a chip (a date in the words, smart dates on; the date, star and who once chosen);
+  # the … menu has every choice (Today and Tomorrow, Star, Assign in a list). None for a page or
+  # link, or with nothing typed (emptied, what was tapped goes).
+  def handle_event("add_typing", %{"title" => text}, socket) do
+    socket = assign(socket, add_mode: Wx.ListChat.mode(socket.assigns.add_mode, text))
+    message = message?(socket, text)
+    socket = assign(socket, add_message: message)
+    if message or naming?(socket, text), do: {:noreply, clear_add(socket)}, else: add_choices(socket, text)
+  end
+
+  # + ▸ Chat: what's typed next is a message. With nobody else on the list, the chat itself: there you can add someone.
+  def handle_event("add_mode", %{"mode" => "message"}, %{assigns: %{chat_writes: true}} = socket) do
+    if socket.assigns.chat_people == [],
+      do: {:noreply, open_chat(socket, 0)},
+      else: {:noreply, socket |> clear_add() |> assign(add_mode: :message, add_message: true)}
+  end
+
+  # The bubble in place of the +: a to-do after all (also when its text still starts with someone's name).
+  def handle_event("add_mode", %{"mode" => "to_do", "text" => text}, socket) do
+    auto = assign(socket, add_mode: :auto)
+    socket = if socket.assigns.add_mode == :message and not message?(auto, text), do: auto, else: assign(socket, add_mode: :to_do)
+    socket |> assign(add_message: false) |> add_choices(text)
+  end
+
+  def handle_event("add_mode", _, socket), do: {:noreply, socket}
+
+  # ── The list's chat ──
+
+  # The list's people: its chat opens, or closes.
+  def handle_event("toggle_chat", _, socket), do: {:noreply, open_chat(socket, if(socket.assigns.row_chat, do: nil, else: 0))}
+
+  # Whichever open list's it is. `beside`: with a click beside it, which then does what it does there.
+  def handle_event("close_chat", params, socket), do: {:noreply, open_chat(socket, nil, replace: params["beside"] == true)}
+
+  def handle_event("message", %{"text" => text} = params, %{assigns: %{chat: %{list_id: list_id}}} = socket) do
+    %{current_user: user, chat_editing: editing} = socket.assigns
+    text = String.trim(linked(params, text))
+
+    cond do
+      text == "" -> {:noreply, socket}
+      editing -> edited(socket, Web.update(user, Wx.Message, "messages", editing, %{"text" => text}))
+      true -> write(socket, Web.api(user, "POST", "messages", %{"id" => Web.new_id(), "list_id" => list_id, "text" => text}))
+    end
+  end
+
+  # Editing one of your messages: the box has its words until they're saved, or you stop.
+  def handle_event("edit_message", %{"id" => id}, socket), do: {:noreply, assign(socket, chat_editing: still_mine(socket.assigns.chat, id))}
+  def handle_event("stop_editing", _, socket), do: {:noreply, assign(socket, chat_editing: nil)}
+  def handle_event("delete_message", %{"id" => id}, socket), do: write(socket, Web.delete(socket.assigns.current_user, Wx.Message, "messages", id))
+
+  # Its messages were in front of you, up to this one.
+  def handle_event("chat_seen", %{"through" => id}, %{assigns: %{chat: %{list_id: list_id}}} = socket) do
+    Web.mark_chat_read(socket.assigns.current_user, list_id, id)
+    {:noreply, load_chat(socket)}
+  end
+
+  def handle_event("older_messages", _, socket), do: {:noreply, socket |> assign(chat_shown: socket.assigns.chat_shown + Wx.ChatPane.page()) |> load_chat()}
+
+  # Its + and its people: the list's sharing, or the shared folder's it's in.
+  def handle_event("share_chat", _, %{assigns: %{chat: %{list_id: id}, lists: lists}} = socket) do
+    case lists[id] do
+      %{shared_folder_id: "" <> folder} -> handle_event("open_folder_sharing", %{"id" => folder}, socket)
+      _ -> in_list(socket, chat_list(socket.assigns), {:command, "share"}) || handle_event("open_sharing", %{}, socket)
+    end
+  end
+
+  # (The chat closed meanwhile.)
+  def handle_event(event, _, socket) when event in ~w(message chat_seen share_chat), do: {:noreply, socket}
+
+  # The to-dos "@…" could be, in a message (`chat`) or a comment: this list's, open ones first, not the one it's written on.
+  def handle_event("task_offers", %{"query" => query} = params, socket) do
+    %{current_user: user, detail: detail, chat: chat} = socket.assigns
+    chat = params["chat"] && chat
+    list_id = (chat && chat.list_id) || (detail && detail.task.list_id) || current_list_id(socket)
+    people = if(list_id, do: Wx.Mention.members(list_id), else: [])
+
+    tasks =
+      if Enum.any?(people, &(&1.id == user.id)),
+        do: Enum.sort_by(for(t <- Web.tasks(user, {:list, list_id}, local_date(socket)), chat || t.id != socket.assigns.task_id, do: t), & &1.completed),
+        else: []
+
+    offers = Wx.LinkedText.offers(query, Enum.map(tasks, & &1.title), for(p <- people, p.id != user.id, do: p.name || ""))
+    {:reply, %{tasks: for(i <- offers, t = Enum.at(tasks, i), do: %{id: t.id, title: t.title})}, socket}
+  end
+
+  # The titles of to-dos whose links were pasted there.
+  def handle_event("link_titles", %{"ids" => ids}, socket) when is_list(ids) do
+    ids = ids |> Enum.filter(&Wx.UUIDv7.valid?/1) |> Enum.take(50)
+    {:reply, %{titles: Web.link_titles(socket.assigns.current_user, ids)}, socket}
   end
 
   # The date in the words, tapped: turned off (adding won't take it; its words stay). The …
@@ -1120,7 +1353,7 @@ defmodule WxWeb.AppLive do
     active = active(socket.assigns)
     pane = panes[active]
     selected = for {_, %{state: %{selected: ids}}} <- panes, id <- ids, do: id
-    open? = Enum.any?([:confirm_delete, :cmd_open, :help_open, :activity_open, :device_open, :task_id], &socket.assigns[&1])
+    open? = Enum.any?([:confirm_delete, :cmd_open, :help_open, :activity_open, :device_open, :task_id, :chat_at], &socket.assigns[&1])
 
     cond do
       key in ["command_bar", "/", "?"] -> key(key, socket)
@@ -1238,6 +1471,10 @@ defmodule WxWeb.AppLive do
   # (A history draws the same events: they open what they're about too, and close it.)
   def handle_event("open_list_from_activity", %{"list" => list_id}, socket) do
     {:noreply, socket |> assign(activity_open: false, history: nil) |> push_patch(to: "/app/lists/#{list_id}")}
+  end
+
+  def handle_event("open_chat_from_activity", %{"list" => list_id}, socket) do
+    {:noreply, socket |> assign(activity_open: false, history: nil) |> push_patch(to: "/app/lists/#{list_id}?chat=1")}
   end
 
   def handle_event("open_from_activity", %{"task" => task_id, "list" => list_id}, socket) do
@@ -1867,7 +2104,7 @@ defmodule WxWeb.AppLive do
     user = socket.assigns.current_user
 
     with %Wx.Subtask{deleted_at: nil} = s <- Wx.Repo.get(Wx.Subtask, id),
-         %Wx.Task{} = parent <- Wx.Repo.get(Wx.Task, s.task_id) do
+         %Wx.Task{deleted_at: nil} = parent <- Wx.Repo.get(Wx.Task, s.task_id) do
       params =
         %{"id" => Web.new_id(), "list_id" => parent.list_id, "title" => Wx.Task.fit_title(s.title), "position" => Wx.Tasks.position_after(parent.list_id, parent.id)}
         |> then(&if(s.completed, do: Map.put(&1, "completed", true), else: &1))
@@ -1914,8 +2151,8 @@ defmodule WxWeb.AppLive do
 
   # Settings closes onto what's behind it. People is in a live session of its own (router.ex): leaving it loads the page.
   def handle_event("close_settings", _, socket) do
-    %{home: home, task_id: task, settings: settings, at: at} = socket.assigns
-    to = if home and is_nil(task) and socket.assigns.beside == [], do: "/app", else: address(views(socket.assigns), task, at)
+    %{home: home, task_id: task, settings: settings, at: at, chat_at: chat} = socket.assigns
+    to = if home and is_nil(task) and is_nil(chat) and socket.assigns.beside == [], do: "/app", else: address(views(socket.assigns), task, at, chat)
     {:noreply, if(match?(%{pane: WxWeb.PeoplePane}, settings), do: push_navigate(socket, to: to), else: push_patch(socket, to: to))}
   end
 
@@ -2074,6 +2311,12 @@ defmodule WxWeb.AppLive do
     if r == current, do: {:noreply, socket}, else: write_repeat(socket, r)
   end
 
+  # What it counts from: its due date, or the day it's completed.
+  def handle_event("repeat_from", %{"from" => from}, socket) when from in ~w(due completed) do
+    params = %{"recurrence_from" => if(from == "completed", do: from)}
+    write(socket, Web.update(socket.assigns.current_user, Wx.Task, "tasks", socket.assigns.task_id, params))
+  end
+
   def handle_event("repeat_day", %{"day" => day}, socket) do
     write_repeat(socket, Wx.When.custom_toggle(repeat_of(socket.assigns.detail.task), String.to_integer(day)))
   end
@@ -2083,15 +2326,17 @@ defmodule WxWeb.AppLive do
   end
 
   # In a list with no agents, one of yours picked in Assign or after an @: asks first, as it can then see
-  # the list. With none of your own: making one, for this list.
-  def handle_event("ask_agent", %{"agent" => id, "for" => then}, socket) when then in ["assign", "mention"] do
-    case socket.assigns.agent_offers do
+  # the list. With none of your own: making one, for this list. `chat`: after an @ in the list's chat.
+  def handle_event("ask_agent", %{"agent" => id, "for" => then} = params, socket) when then in ["assign", "mention"] do
+    chat = params["chat"] == true
+
+    case if(chat, do: socket.assigns.chat_offers, else: socket.assigns.agent_offers) do
       %{place: place, offers: [%{id: nil}]} ->
         {:noreply, push_patch(socket, to: "/app/settings/agents/new?to=#{place.kind}:#{place.id}")}
 
       %{place: place, offers: offers} ->
         offer = Enum.find(offers, &(&1.id == id))
-        {:noreply, assign(socket, agent_ask: offer && %{task_id: socket.assigns.task_id, agent: offer, place: place, for: then})}
+        {:noreply, assign(socket, agent_ask: offer && %{task_id: if(!chat, do: socket.assigns.task_id), chat: chat, agent: offer, place: place, for: then})}
 
       nil ->
         {:noreply, assign(socket, agent_ask: nil)}
@@ -2100,11 +2345,11 @@ defmodule WxWeb.AppLive do
 
   def handle_event("agent_ask_cancel", _, socket), do: {:noreply, assign(socket, agent_ask: nil)}
 
-  def handle_event("agent_ask_add", _, %{assigns: %{agent_ask: %{task_id: task_id} = ask, task_id: task_id, current_user: user}} = socket) do
+  def handle_event("agent_ask_add", _, %{assigns: %{agent_ask: %{} = ask, current_user: user}} = socket) do
     socket = assign(socket, agent_ask: nil)
 
     case Wx.Agents.add_to(user, ask.agent.id, ask.place) do
-      {:ok, _} when ask.for == "assign" -> write(socket, Web.update(user, Wx.Task, "tasks", task_id, %{"assignee_id" => ask.agent.id}))
+      {:ok, _} when ask.for == "assign" -> write(socket, Web.update(user, Wx.Task, "tasks", ask.task_id, %{"assignee_id" => ask.agent.id}))
       {:ok, _} -> {:noreply, socket |> load() |> push_event("mention", %{name: ask.agent.name})}
       _ -> write(socket, {:error, {:invalid, "Couldn't add #{ask.agent.name}. Try again."}})
     end
@@ -2239,8 +2484,8 @@ defmodule WxWeb.AppLive do
 
   def handle_event("follow_moved", _, socket), do: {:noreply, socket}
 
-  def handle_event("comment", %{"text" => text}, socket) do
-    text = String.trim(text)
+  def handle_event("comment", %{"text" => text} = params, socket) do
+    text = String.trim(linked(params, text))
 
     if text == "",
       do: {:noreply, socket},
@@ -2350,7 +2595,7 @@ defmodule WxWeb.AppLive do
   def handle_event("link_role", %{"link" => id, "role" => role}, socket),
     do: write(socket, Wx.Api.Router.request("PUT", "invite_links/#{id}", %{"role" => role}, socket.assigns.current_user))
 
-  def handle_event("close_sharing", _, socket), do: {:noreply, assign(socket, sharing: nil, inviting: nil, invite_problems: [], invite_not_here: [])}
+  def handle_event("close_sharing", _, socket), do: {:noreply, assign(socket, sharing: nil, share_list: nil, inviting: nil, invite_problems: [], invite_not_here: [])}
 
   # Who can join: anyone with the link (a new link, people who join can view) or only people you invite (the link off).
   # Waiting to join's Cancel invitation: the link in their email stops working.
@@ -2524,6 +2769,8 @@ defmodule WxWeb.AppLive do
 
       # Esc while a delete is being asked: only the question goes.
       "Escape" when socket.assigns.confirm_delete != nil -> {:noreply, assign(socket, confirm_delete: nil)}
+      # A floating chat closes before the to-do it may be beside.
+      "Escape" when socket.assigns.chat_at != nil -> {:noreply, open_chat(socket, nil)}
       "n" -> {:noreply, push_event(socket, "focus", %{selector: "##{socket.assigns.dom}add-form input"})}
       # Search lives in the command bar, as on the Mac.
       "/" -> {:noreply, socket |> assign(cmd_open: true, cmd_query: "", cmd_index: 0, cmd_drill: nil) |> load()}
@@ -3419,14 +3666,17 @@ defmodule WxWeb.AppLive do
   end
 
   # The list's people in the header (not me): here and active first (a green
-  # ring), then here but idle (a yellow ring), then the rest; four at most.
-  defp header_people(%{view: {:list, id}, invitation: nil, present: present}, user) do
+  # ring), then here but idle (a yellow ring), then the rest; four at most. Where
+  # they open the chat, all of them: its button says how many more there are.
+  defp header_people(%{view: {:list, id}, invitation: nil, present: present, chat_people: people}, user) do
     here = Map.new(present, &{&1.user_id, if(&1.idle, do: :idle, else: :active)})
     rank = %{active: 0, idle: 1, nil: 2}
 
-    for(m <- members(user, id), m.status == "accepted", m.user_id != user.id, do: %{user_id: m.user_id, state: here[m.user_id]})
-    |> Enum.sort_by(&{rank[&1.state], &1.user_id})
-    |> Enum.take(4)
+    # (Where there's a chat, a shared folder's people too: they open it.)
+    others = people || for(m <- members(user, id), m.status == "accepted", m.user_id != user.id, do: m.user_id)
+
+    sorted = for(id <- others, do: %{user_id: id, state: here[id]}) |> Enum.sort_by(&{rank[&1.state], &1.user_id})
+    if people, do: sorted, else: Enum.take(sorted, 4)
   end
 
   defp header_people(_assigns, _user), do: []
@@ -3569,8 +3819,10 @@ defmodule WxWeb.AppLive do
   end
 
   # What ⌘K does to a list, for the pane of the one in use; nil when that's the first list.
-  defp in_active(socket, message) do
-    with %{pid: pid} <- socket.assigns.panes[active(socket.assigns)] do
+  defp in_active(socket, message), do: in_list(socket, active(socket.assigns), message)
+
+  defp in_list(socket, view, message) do
+    with %{pid: pid} <- socket.assigns.panes[view] do
       send(pid, message)
       {:noreply, load(socket)}
     end
@@ -3763,8 +4015,14 @@ defmodule WxWeb.AppLive do
   def screen(true, _detail), do: "home"
   def screen(_home, _detail), do: "list"
 
-  # Here, with this to-do of the first list open (nil: none).
-  defp app_path(socket, task: task), do: address(views(socket.assigns), task, 0)
+  # Here, with this to-do of the first list open (nil: none). The chat stays as it is.
+  defp app_path(socket, task: task), do: address(views(socket.assigns), task, 0, socket.assigns.chat_at)
+
+  # Here, with the chat of the list at `chat` open (nil: none).
+  defp open_chat(socket, chat, opts \\ []) do
+    %{task_id: task, at: at} = socket.assigns
+    push_patch(socket, [to: address(views(socket.assigns), task, at, chat)] ++ opts)
+  end
 
   defp blank(""), do: nil
   defp blank(v), do: v
@@ -3860,6 +4118,8 @@ defmodule WxWeb.AppLive do
   # In a list with no agents: what Assign and typing @ offer (Wx.AgentOffers).
   defp agent_offers(_user, nil, _lists, _users), do: nil
   defp agent_offers(user, detail, lists, users), do: Wx.AgentOffers.for_list(user, lists[detail.task.list_id], Enum.map(detail.members, &users[&1.user_id]))
+
+  defp chat_members(people), do: Enum.map(people || [], &%{user_id: &1})
 
   # Who a comment can @mention (auto-complete): the list's other members, as JSON.
   defp mention_names(detail, users, me) do
@@ -4006,7 +4266,7 @@ defmodule WxWeb.AppLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class={["wx-app", @sidebar_hidden && "wx-no-sidebar"]} id="wx-app" data-screen={screen(@home, @detail || @trashed)} phx-hook="Keys" data-sound={@theme_sound} data-complete-exit={JS.transition("wx-finishing", time: 460)}>
+    <div class={["wx-app", @sidebar_hidden && "wx-no-sidebar"]} id="wx-app" data-screen={screen(@home and is_nil(@chat), @detail || @trashed)} phx-hook="Keys" data-sound={@theme_sound} data-complete-exit={JS.transition("wx-finishing", time: 460)}>
       <%!-- The theme: built from the built-in themes and fonts only, so it's safe unescaped (a style element doesn't decode entities). --%>
       <style id="wx-theme"><%= Phoenix.HTML.raw(@theme_style) %></style>
       <%!-- An agent's status, said once when it changes (agent_avatar.js). --%>
@@ -4145,7 +4405,7 @@ defmodule WxWeb.AppLive do
       </main>
       <%= for {view, i} <- Enum.with_index(@beside, 1) do %>
         {live_render(@socket, WxWeb.PaneLive, id: "pane-" <> place(view), container: {:section, class: "wx-main wx-pane", "data-place": place(view), "aria-labelledby": "pane-#{place(view)}-list-title"},
-          session: %{"place" => place(view), "task" => @at == i && @task_id, "origin" => @origin})}
+          session: %{"place" => place(view), "task" => if(@at == i, do: @task_id), "chat" => @chat_at == i, "origin" => @origin})}
       <% end %>
 
       <%!-- The open item: a rounded card on the right. One scroll view holds the title,
@@ -4158,7 +4418,7 @@ defmodule WxWeb.AppLive do
 
       <aside :if={@detail} class="wx-detail" id={"detail-#{@epoch}"}>
         <%!-- Where the lists or the list aren't beside it: back to the list. --%>
-        <.back to={address([@view | @beside], nil, 0)} id="back-to-list">{if @at == 0, do: @title, else: title(Enum.at(@beside, @at - 1), Map.values(@lists), [])}</.back>
+        <.back to={address([@view | @beside], nil, 0, @chat_at)} id="back-to-list">{if @at == 0, do: @title, else: title(Enum.at(@beside, @at - 1), Map.values(@lists), [])}</.back>
         <div class="wx-card" id="detail-card" phx-hook="DetailCard" phx-mounted={JS.ignore_attributes(["data-comments", "style"])}>
         <div class="wx-card-body" id="detail-scroll" phx-mounted={JS.ignore_attributes(["style"])}>
         <div class="wx-detail-spacer" aria-hidden="true"></div>
@@ -4210,6 +4470,14 @@ defmodule WxWeb.AppLive do
                   offers={@agent_offers} ask={asking_agent(@agent_ask, @detail, "assign")} />
               </div>
             </details>
+            <%!-- The list it's in, when it's open from a smart list or a search: goes there, the item still open beside it
+                 (on a phone, where it would cover the list, only the list). --%>
+            <%= if own = list_elsewhere(assigns) do %>
+              <.link :for={{id, size, task} <- [{"list-chip", "wx-wide-only", @detail.task.id}, {"list-chip-phone", "wx-phone-only", nil}]} id={id}
+                     patch={its_list(assigns, own.id, task)} class={["wx-chip-list", size]} aria-label={"Open the list " <> title({:list, own.id}, [own], [])}>
+                <.icon name="icon-list-bullet" class="wx-chip-icon" /><span>{title({:list, own.id}, [own], [])}</span>
+              </.link>
+            <% end %>
           </div>
         </div>
 
@@ -4263,7 +4531,7 @@ defmodule WxWeb.AppLive do
           <div :for={c <- @detail.comments} class="wx-comment" id={"comment-#{c.id}"} phx-hook="PageBlock" tabindex="0">
             <.avatar user={@users[c.author_id]} size={20} />
             <div class="wx-comment-body">
-              <p class="wx-comment-text"><.comment_text text={c.text} /></p>
+              <p class="wx-comment-text"><.comment_text spans={Wx.LinkedText.spans(c.text, @link_titles)} /></p>
               <p class="wx-comment-meta"><.member m={member_of(@users, c.author_id)} /> · {comment_when(c, @today, @tz_offset)}{if c.edited_at, do: " · edited"}</p>
               <details :if={c.author_id == @current_user.id} class="wx-comment-edit" id={"comment-edit-#{c.id}"} phx-mounted={JS.ignore_attributes(["open"])}>
                 <summary>Edit</summary>
@@ -4285,7 +4553,7 @@ defmodule WxWeb.AppLive do
           <% last = List.last(@detail.comments) %>
           <button :if={last} type="button" class="wx-latest-comment" id="latest-comment" aria-label="Show the comments">
             <.avatar user={@users[last.author_id]} size={24} />
-            <span class="wx-latest-body"><span class="wx-latest-text">{Wx.CommentText.plain(last.text)}</span><span class="wx-latest-who"><.member m={member_of(@users, last.author_id)} /></span></span>
+            <span class="wx-latest-body"><span class="wx-latest-text">{Wx.LinkedText.line(last.text, @link_titles)}</span><span class="wx-latest-who"><.member m={member_of(@users, last.author_id)} /></span></span>
             <span :if={length(@detail.comments) > 1} class="wx-latest-count" aria-label={"#{length(@detail.comments)} comments"}>{length(@detail.comments)}</span>
           </button>
           <details class="wx-plus" id={"detail-plus-#{@epoch}"} phx-mounted={JS.ignore_attributes(["open"])}>
@@ -4315,6 +4583,7 @@ defmodule WxWeb.AppLive do
             </div>
           </details>
           <form phx-submit="comment" id="comment-form" phx-hook="CommentForm" class="wx-comment-form wx-grow">
+            <input type="hidden" name="linked" id="comment-linked" phx-update="ignore" />
             <textarea name="text" id="comment-text" rows="1" placeholder="Add a comment…" autocomplete="off" required phx-hook="GrowingField" class="wx-growing" aria-label="Comment" data-task={@detail.task.id} data-agent-offers={@agent_offers && Jason.encode!(@agent_offers.offers)} data-mentions={mention_names(@detail, @users, @current_user)} data-mention-owners={mention_owners(@detail, @users, @current_user)}
                       aria-autocomplete="list" aria-controls="comment-mentions" phx-mounted={JS.ignore_attributes(["aria-activedescendant"])}></textarea>
             <button class="wx-send" title="Send (or press Return)">Send</button>
@@ -4348,6 +4617,10 @@ defmodule WxWeb.AppLive do
         </div>
       </aside>
       </div>
+
+      <%!-- An open list's chat, over it. --%>
+      <WxWeb.ChatView.floating chat={@chat} place={@chat && place(chat_list(assigns))} origin={@origin} users={@users} today={@today} tz_offset={@tz_offset} editing={@chat_editing} offers={@chat_offers} ask={@agent_ask}
+        mentions={@chat && mention_names(@chat, @users, @current_user)} owners={@chat && mention_owners(@chat, @users, @current_user)} />
 
       <%!-- A list that closes fades here (assets/js/pages.js). --%>
       <div id="pages-leaving" phx-update="ignore"></div>
@@ -4432,20 +4705,15 @@ defmodule WxWeb.AppLive do
             <button type="button" id="empty-trash" class="wx-share" phx-click="trash_ask" phx-value-id="">Empty Trash</button>
           </div>
           <div :if={!@invitation and is_nil(@trash)} class="wx-header-actions">
-            <div :if={@header_people != []} class="wx-present" aria-label="People on this list">
-              <span :for={p <- @header_people} class={"wx-here" <> if(p.state, do: " wx-#{p.state}", else: "")}
-                    title={case p.state do
-                      :active -> "#{member_of(@users, p.user_id).plain} is here"
-                      :idle -> "#{member_of(@users, p.user_id).plain} is here (idle)"
-                      nil -> member_of(@users, p.user_id).plain
-                    end}>
-                <.avatar user={@users[p.user_id]} size={30} />
-              </span>
-            </div>
+            <%!-- The list's people. Where it has a chat, they're its button. --%>
+            <div :if={@header_people != [] and !@chat_people} class="wx-present" aria-label="People on this list"><.here_people people={@header_people} users={@users} /></div>
+            <WxWeb.ChatView.button :if={@header_people != [] and @chat_people} people={@header_people} glance={@glance} users={@users} open={@row_chat} list_id={elem(@view, 1)} dom={@dom} />
             <span id={@dom <> "idle-watch"} phx-hook="Idle" hidden></span>
-            <button :if={can_share?(assigns)} phx-click="open_sharing" class="wx-share">Share</button>
+            <%!-- (With a chat button, it's in the ⋯ and in the chat.) --%>
+            <% people? = @header_people != [] and @chat_people != nil %>
+            <button :if={not people? and can_share?(assigns)} phx-click="open_sharing" class="wx-share">Share</button>
             <%!-- A list in a shared folder is shared with the folder's members. --%>
-            <button :if={@open_list && @open_list.shared_folder_id} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class="wx-share">Share</button>
+            <button :if={@open_list && @open_list.shared_folder_id && not people?} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class="wx-share">Share</button>
             <details :if={match?({:saved, _}, @view)} class="wx-more" id={@dom <> "saved-more-#{@epoch}"}>
               <summary aria-label="Search options" title="Search options"><.icon name="icon-ellipsis" class="size-5" /></summary>
               <div class="wx-menu"><.saved_actions id={elem(@view, 1)} title={@title} class="wx-quiet" /></div>
@@ -4453,6 +4721,8 @@ defmodule WxWeb.AppLive do
             <details :if={elem(@view, 0) not in [:search, :saved]} class="wx-more" id={@dom <> "list-more-#{@epoch}"}>
               <summary aria-label="List options" title="List options"><.icon name="icon-ellipsis" class="size-5" /></summary>
               <div class="wx-menu">
+            <button :if={people? and can_share?(assigns)} id={@dom <> "menu-share"} phx-click="open_sharing" class="wx-quiet">Share…</button>
+            <button :if={@open_list && @open_list.shared_folder_id && people?} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class="wx-quiet">Share…</button>
             <button :if={can_share?(assigns)} phx-click="start_rename_list" class="wx-quiet">Rename</button>
             <form :if={can_share?(assigns)} phx-change="place_list" class="wx-inline" id={@dom <> "place-list-#{@epoch}"}>
               <select name="folder">
@@ -4513,13 +4783,23 @@ defmodule WxWeb.AppLive do
         </div>
         <%!-- As on the Mac and iPhone: the + opens a menu (a photo or a file); so does "/" typed first. --%>
         <WxWeb.QueryField.query_field :if={@query && !@invitation} state={query_state(assigns)} dom={@dom} />
-        <div :if={!@invitation and is_nil(@trash) and is_nil(@query)} class="wx-add-wrap" id={@dom <> "add-wrap"} phx-hook="AddMenu">
-          <form phx-submit="add" phx-change="add_typing" class="wx-add" id={@dom <> "add-form"} phx-hook="ResetOnSubmit">
-            <button :if={@mixed} type="button" class="wx-add-menu-button" title="Add a page, photo or file" aria-label="Add a page, photo or file" aria-haspopup="menu" aria-expanded="false">
+        <div :if={!@invitation and is_nil(@trash) and is_nil(@query)} class="wx-add-wrap" id={@dom <> "add-wrap"} phx-hook="AddMenu" data-chat={@chat_writes}>
+          <form phx-submit="add" phx-change="add_typing" class={["wx-add", @add_message && "wx-add-message"]} id={@dom <> "add-form"} phx-hook="ResetOnSubmit" data-to-do={@add_mode == :to_do}>
+            <button :if={@add_message} type="button" class="wx-add-menu-button wx-add-to-do" title="Write a to-do instead" aria-label="Write a to-do instead"><.icon name="icon-bubble-left" class="wx-add-plus" /></button>
+            <button :if={@mixed and !@add_message} type="button" class="wx-add-menu-button" title="Add a page, photo or file" aria-label="Add a page, photo or file" aria-haspopup="menu" aria-expanded="false">
               <.icon name="icon-plus" class="wx-add-plus" />
             </button>
             <.icon :if={!@mixed} name="icon-plus" class="wx-add-plus" />
-            <input name="title" placeholder={if @mixed, do: "Add a to-do, page, link, or file", else: "Add a to-do…"} autocomplete="off" aria-label="Add a to-do" />
+            <input name="title" id={@dom <> "add-title"} placeholder={cond do
+              @add_message -> "Message #{@title}…"
+              @mixed -> "Add a to-do, page, link, or file"
+              true -> "Add a to-do…"
+            end} autocomplete="off" aria-label={if @add_message, do: "Message #{@title}", else: "Add a to-do"} phx-hook="AddField"
+              data-mentions={@chat_writes && mention_names(%{members: chat_members(@chat_people)}, @users, @current_user)} data-mention-owners={@chat_writes && mention_owners(%{members: chat_members(@chat_people)}, @users, @current_user)}
+              aria-autocomplete="list" aria-controls={@dom <> "add-mentions"} phx-mounted={JS.ignore_attributes(["aria-activedescendant"])} />
+            <input type="hidden" name="linked" id={@dom <> "add-linked"} phx-update="ignore" />
+            <button :if={@add_message} class="wx-send" title="Send (or press Return)">Send</button>
+            <ul id={@dom <> "add-mentions"} class="wx-mentions" role="listbox" aria-label="Mention" phx-update="ignore" hidden></ul>
           </form>
           <%!-- Chips to tap (as Reminders' quick bar): only what applies (a date typed, taken
                unless it's tapped off; the date, star and who once chosen), then a … menu with every choice
@@ -4565,6 +4845,8 @@ defmodule WxWeb.AppLive do
           </form>
           <%!-- Opened and closed in the browser (AddMenu), so a redraw leaves it as it is. --%>
           <div :if={@mixed} class="wx-add-menu" id={@dom <> "add-menu"} role="menu" hidden phx-update="ignore">
+            <button type="button" role="menuitem" data-message><.icon name="icon-bubble-left" /> Chat</button>
+            <hr data-message />
             <button type="button" role="menuitem" data-page><.icon name="icon-doc-plaintext" /> Page</button>
             <button type="button" role="menuitem" data-accept="image/*"><.icon name="icon-photo" /> Photo</button>
             <button type="button" role="menuitem" data-accept="image/*" data-capture="environment" class="wx-touch-only"><.icon name="icon-camera" /> Take Photo</button>
@@ -4662,6 +4944,22 @@ defmodule WxWeb.AppLive do
                     class={elem(item, 0) == "delete" && "wx-menu-danger"}>{elem(item, 1)}</button>
           <% end %>
         </div>
+    """
+  end
+
+  attr :people, :list, required: true
+  attr :users, :map, required: true
+
+  defp here_people(assigns) do
+    ~H"""
+    <span :for={p <- @people} class={"wx-here" <> if(p.state, do: " wx-#{p.state}", else: "")}
+          title={case p.state do
+            :active -> "#{member_of(@users, p.user_id).plain} is here"
+            :idle -> "#{member_of(@users, p.user_id).plain} is here (idle)"
+            nil -> member_of(@users, p.user_id).plain
+          end}>
+      <.avatar user={@users[p.user_id]} size={30} />
+    </span>
     """
   end
 
@@ -4883,7 +5181,8 @@ defmodule WxWeb.AppLive do
         custom: assigns.custom or Wx.When.custom_shown?(repeat_of(task)),
         repeat_label: Wx.When.repeat_label(task.recurrence_type, task.recurrence_interval, task.recurrence_days),
         units: [{"day", "day", "days"}, {"week", "week", "weeks"}, {"month", "month", "months"}, {"year", "year", "years"}],
-        remind_label: Wx.When.summary(rule, task.due_date, task.recurrence_type, task.recurrence_interval, today),
+        # (On weekdays, or counted from the day it's completed, the reminder's weekday changes: none to name.)
+        remind_label: Wx.When.summary(rule, task.due_date, unless(task.recurrence_days || task.recurrence_from, do: task.recurrence_type), task.recurrence_interval, today),
         # The day the reminder fires on, as the day row shows it at its right.
         remind_day: rule && Wx.When.short_date(if(rule.mode == "relative", do: Date.add(task.due_date, rule.day_offset), else: rule.local_date), today),
         rule: rule,
@@ -4891,6 +5190,7 @@ defmodule WxWeb.AppLive do
         offsets: offsets,
         fixed_day: Date.to_iso8601(fixed_day),
         zone_note: r && zone_note(r, zone),
+        snooze_note: r && Wx.When.snooze_note(r, zone),
         anything: task.due_date || task.recurrence_type || r
       )
 
@@ -4949,6 +5249,7 @@ defmodule WxWeb.AppLive do
               <input type="time" id="when-clock-input" name="time" value={@time} required aria-label="Reminder time" />
             </form>
           </div>
+          <p :if={@snooze_note} class="wx-when-note"><.when_icon name="bell" />{@snooze_note}</p>
           <p :if={@zone_note} class="wx-when-note"><.when_icon name="globe" />{@zone_note}</p>
           <p :if={@problem} class="wx-when-problem" role="alert">{@problem}</p>
         </div>
@@ -4985,6 +5286,16 @@ defmodule WxWeb.AppLive do
           </div>
           <p class="wx-when-repeat-result" id="when-repeat-result">{@repeat_label}</p>
         </div>
+        <form :if={@task.recurrence_type} class="wx-when-row wx-when-from" id="when-repeat-from" phx-change="repeat_from">
+          <label class="wx-when-row-label" for="when-repeat-from-select">Counts from</label>
+          <span class="wx-when-menu-value wx-when-repeat">
+            <select id="when-repeat-from-select" name="from">
+              <option value="due" selected={@task.recurrence_from != "completed"}>Due date</option>
+              <option value="completed" selected={@task.recurrence_from == "completed"}>Completion date</option>
+            </select>
+            <.when_icon name="chevrons-up-down" class="wx-when-updown" />
+          </span>
+        </form>
       </section>
     </div>
     """
@@ -5091,7 +5402,7 @@ defmodule WxWeb.AppLive do
   def when_label(%{task: task, reminder: reminder}, today, zone) do
     day = task.due_date && due_label(task.due_date, today)
 
-    case reminder && when_local(reminder, zone) do
+    case reminder && when_local(%{reminder | remind_at: Wx.ReminderRule.rings_at(reminder)}, zone) do
       nil -> day
       {d, t} when d == task.due_date -> "#{day} #{Calendar.strftime(t, "%H:%M")}"
       {d, t} when is_nil(day) -> "#{due_label(d, today)} #{Calendar.strftime(t, "%H:%M")}"
@@ -5101,11 +5412,11 @@ defmodule WxWeb.AppLive do
   end
 
   # The question about this to-do, in Assign or over the comment.
-  defp asking_agent(%{task_id: id, for: place} = ask, %{task: %{id: id}}, place), do: ask
+  defp asking_agent(%{chat: false, task_id: id, for: place} = ask, %{task: %{id: id}}, place), do: ask
   defp asking_agent(_, _, _), do: nil
 
   # "Add Robin to “Garden”?", before an agent offered in a list with none is added to it.
-  defp agent_ask(assigns) do
+  def agent_ask(assigns) do
     ~H"""
     <div class="wx-row wx-confirm wx-agent-ask" id="agent-ask">
       <span class="wx-grow">{WxWeb.AgentsPane.words_for(:add, @ask.agent.name, @ask.place)}</span>
@@ -5251,12 +5562,12 @@ defmodule WxWeb.AppLive do
   # A comment's text: links and inline Markdown (Wx.CommentText, the same on
   # every client). Each span is escaped text in an element; never HTML from
   # the comment. On one line: the paragraph keeps white space as typed.
-  attr :text, :string, required: true
+  attr :spans, :list, required: true, doc: "Wx.LinkedText.spans/2; `mention: true` is someone's name in a message"
 
   def comment_text(assigns) do
     # Where each link opens: a to-do's or list's link (wx://…) its page here, others a new tab.
     spans =
-      for s <- Wx.CommentText.spans(assigns.text) do
+      for s <- assigns.spans do
         case s[:link] && Wx.CommentText.web_href(s.link) do
           {href, where} -> Map.merge(s, %{link: href, new_tab: where == :new_tab})
           _ -> Map.delete(s, :link)
@@ -5266,7 +5577,7 @@ defmodule WxWeb.AppLive do
     assigns = assign(assigns, :spans, spans)
 
     ~H"""
-    <%= for s <- @spans do %><%= if s[:link] do %><a href={s.link} target={if s.new_tab, do: "_blank"} rel={if s.new_tab, do: "noopener noreferrer"} class="wx-comment-link"><.comment_span span={s} /></a><% else %><.comment_span span={s} /><% end %><% end %>
+    <%= for s <- @spans do %><%= cond do %><% s[:link] && s.new_tab -> %><a href={s.link} target="_blank" rel="noopener noreferrer" class="wx-comment-link"><.comment_span span={s} /></a><% s[:link] -> %><.link patch={s.link} class="wx-comment-link"><.comment_span span={s} /></.link><% s[:mention] -> %><span class="wx-mention"><.comment_span span={s} /></span><% true -> %><.comment_span span={s} /><% end %><% end %>
     """
   end
 
@@ -5413,18 +5724,22 @@ defmodule WxWeb.AppLive do
           <span class="wx-act-sentence">
             <span class="wx-act-who"><.member m={member_of(@users, e.actor_id)} />{if e.via, do: " via " <> e.via}</span>
             <span class="wx-act-verb">{e.verb}</span>
-            <span :if={e.kind not in [:commented, :mentioned]} class="wx-act-place">{e.place}</span>
+            <span :if={e.kind not in [:commented, :mentioned, :answered]} class="wx-act-place">{e.place}</span>
           </span>
           <span class="wx-act-time">{e.time}</span>
         </div>
         <%!-- A comment: its to-do (box, title on up to two lines), the comment in a bubble, an elbow between, then "N comments ›". --%>
-        <div :if={e.kind in [:commented, :mentioned]} class="wx-act-comment" phx-click={e.task_id && e.list_id && "open_from_activity"} phx-value-task={e.task_id} phx-value-list={e.list_id}>
+        <%!-- A message in a list's chat: its list (icon, title) in the to-do's place, then "Chat ›". --%>
+        <div :if={e.kind in [:commented, :mentioned, :answered]} class="wx-act-comment" phx-click={if e.message_id, do: "open_chat_from_activity", else: e.task_id && e.list_id && "open_from_activity"} phx-value-task={e.task_id} phx-value-list={e.list_id}>
           <div class="wx-act-ref">
-            <span class="wx-act-boxcol"><span class={["wx-act-box", hd(e.lines).task_done && "wx-done"]}></span></span>
+            <span class="wx-act-boxcol"><.icon :if={e.message_id} name="icon-list-bullet" class="wx-act-list-icon" /><span :if={!e.message_id} class={["wx-act-box", hd(e.lines).task_done && "wx-done"]}></span></span>
             <span class="wx-act-ref-title" title={e.place}>{e.place}</span>
           </div>
           <div class="wx-act-bubble"><span class="wx-act-elbow"></span><span class="wx-act-text" title={hd(e.lines).text}>{hd(e.lines).text}</span></div>
           <div :if={@history} class="wx-act-comment-actions"><.history_actions line={hd(e.lines)} history={@history} /></div>
+          <span :if={e.message_id} class="wx-act-link">
+            <.icon name="icon-bubble-left" class="wx-act-link-icon" />Chat<.icon name="icon-chevron-right" class="wx-act-link-icon" />
+          </span>
           <span :if={e.comments > 0} class="wx-act-link">
             <.icon name="icon-bubble-left" class="wx-act-link-icon" />{if e.comments == 1, do: "1 comment", else: "#{e.comments} comments"}<.icon name="icon-chevron-right" class="wx-act-link-icon" />
           </span>
@@ -5545,6 +5860,7 @@ defmodule WxWeb.AppLive do
   end
 
   # An event's identity (its newest item's), for "Show N more".
+  def activity_event_id(%{message_id: "" <> id}), do: id
   def activity_event_id(%{items: [first | _]}), do: "#{first.kind}:#{first.task_id || first.list_id}:#{DateTime.to_unix(first.at, :millisecond)}"
 
   # An activity day's header: Today, Yesterday, or the date.
@@ -5552,7 +5868,8 @@ defmodule WxWeb.AppLive do
   def activity_day(%{label: :yesterday}), do: "Yesterday"
   def activity_day(%{date: date}), do: Calendar.strftime(date, "%A, %B %-d")
 
-  # An event's sentence: a to-do's (comments, mentions) opens the to-do, a list's opens the list.
+  # An event's sentence: a to-do's (comments, mentions) opens the to-do, a message's its chat, a list's the list.
+  defp activity_open_event(%{message_id: "" <> _}), do: "open_chat_from_activity"
   defp activity_open_event(%{task_id: id}) when is_binary(id), do: "open_from_activity"
   defp activity_open_event(%{list_id: id}) when is_binary(id), do: "open_list_from_activity"
   defp activity_open_event(_), do: nil

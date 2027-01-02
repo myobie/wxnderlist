@@ -165,56 +165,91 @@ enum AddedFile {
 }
 
 
-/// The add field: a text view that grows to four lines (Return in it adds; pasted lines
-/// stay) and takes pasted images too (the keyboard's "Paste from Screenshots", the edit
-/// menu's Paste), each added as a photo item. SwiftUI's TextField takes only text, so a
-/// pasted screenshot did nothing.
-struct AddTextField: UIViewRepresentable {
-    @Binding var text: String
+/// What a list's add field and its chat are written in: a text view that grows a few lines. A message's
+/// names and to-dos are in the link colour while you write; a to-do in it shows as its title
+/// (WxCore's LinkedText). In the add field Return adds (pasted lines stay), and pasted images (the
+/// keyboard's "Paste from Screenshots", the edit menu's Paste) are each added as a photo item.
+/// SwiftUI's TextField takes only text in one colour.
+struct WritingField: UIViewRepresentable {
+    @Binding var text: LinkedText
+    /// Where the caret is, in characters.
+    @Binding var caret: Int
     /// Typing in it (the keyboard is up): set from here and followed.
     @Binding var focused: Bool
     let placeholder: String
     let swatch: Swatch
+    /// It's a message: who can be named in it, and a to-do's title by its id. nil: only words.
+    var message: Message?
+    var maxLines: CGFloat = 4
+    /// In the theme's letters (the list's), or the system's (a to-do's and the chat's).
+    var themed = true
+    var enabled = true
+    /// What it's written for (the message being changed): with another, the caret goes to the end of its words.
+    var about: String?
+    /// The placeholder's colour, if it isn't the usual one.
+    var hint: Color?
+    var name = "addField"
+    /// No button beside it puts the keyboard away (a tap above it does): VoiceOver has an action for it.
+    var saysStop = false
     /// Pasted images (JPEG); nil: it takes only text.
     var pasteImages: (([Data]) -> Void)?
     /// Return typed (the keyboard's blue key, or a hardware keyboard's), wherever the cursor is:
-    /// it adds what's there and types no line break. Pasted lines still stay.
+    /// it adds what's there and types no line break. Pasted lines still stay. nil: a new line.
     var onReturn: (() -> Void)?
+    /// With nothing written, the keyboard's Return is Done and puts it away. From the first letter on it's a new line.
+    var doneWhenEmpty = false
 
-    static let maxLines: CGFloat = 4
+    struct Message {
+        let names: [String]
+        let linkTitle: (String) -> String?
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> AddTextView {
-        let view = AddTextView()
+    func makeUIView(context: Context) -> WritingTextView {
+        let view = WritingTextView()
         view.delegate = context.coordinator
         view.backgroundColor = .clear
-        // It always scrolls: as tall as its words up to four lines, it has nothing to scroll.
+        // It always scrolls: as tall as its words up to its most lines, it has nothing to scroll.
         // (Turning scrolling on and off as it grows moved the words back to the top on every key.)
         view.isScrollEnabled = true
         view.showsVerticalScrollIndicator = false
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.adjustsFontForContentSizeCategory = true
-        view.returnKeyType = .done
-        view.accessibilityIdentifier = "addField"
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.addSubview(view.placeholderLabel)
         return view
     }
 
-    func updateUIView(_ view: AddTextView, context: Context) {
-        context.coordinator.parent = self
-        let font = Self.font(swatch.appearance.font.design)
+    func updateUIView(_ view: WritingTextView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        coordinator.updating = true
+        defer { coordinator.updating = false }
+        let font = Self.font(themed ? swatch.appearance.font.design : .default)
         if view.font != font { view.font = font; view.placeholderLabel.font = font }
-        view.textColor = UIColor(swatch.fgPrimary)
         view.tintColor = UIColor(swatch.link)
         view.placeholderLabel.text = placeholder
-        view.placeholderLabel.textColor = UIColor(swatch.fgSecondary)
-        if view.text != text { view.text = text }
-        view.placeholderLabel.isHidden = !text.isEmpty
-        view.accessibilityLabel = text.isEmpty ? placeholder : nil
+        view.placeholderLabel.textColor = UIColor(enabled ? hint ?? swatch.fgSecondary : swatch.fgTertiary)
+        view.accessibilityIdentifier = name
+        if view.isEditable != enabled { view.isEditable = enabled; view.isSelectable = enabled }
+        if coordinator.about != about {
+            coordinator.about = about
+            view.show(text.text, caret: text.text.count)
+        } else if view.text != text.text {
+            view.show(text.text, caret: caret)
+        }
+        coordinator.setReturnKey(view)
+        view.colour(coloured, ink: UIColor(swatch.fgPrimary), link: UIColor(swatch.link))
+        view.placeholderLabel.isHidden = !text.text.isEmpty
+        view.accessibilityLabel = text.text.isEmpty ? placeholder : nil
         view.pasteImages = pasteImages
+        // On the text view itself: it's what VoiceOver reads, not the SwiftUI view around it.
+        view.accessibilityCustomActions = saysStop && focused ? [UIAccessibilityCustomAction(name: String(localized: "Stop writing")) { [weak coordinator] _ in
+            coordinator?.parent.focused = false
+            return true
+        }] : nil
         // Focus follows the binding (after this update: a responder change inside one warns).
         if focused != view.isFirstResponder {
             let focus = focused
@@ -222,11 +257,21 @@ struct AddTextField: UIViewRepresentable {
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: AddTextView, context: Context) -> CGSize? {
+    /// What's in the link colour: names, and to-dos' titles.
+    private var coloured: [NSRange] {
+        guard let message else { return [] }
+        let words = text.text
+        return text.links.map { link in
+            let start = words.index(words.startIndex, offsetBy: link.start)
+            return NSRange(start..<words.index(start, offsetBy: link.count), in: words)
+        } + Mention.ranges(words, names: message.names).map { NSRange($0, in: words) }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: WritingTextView, context: Context) -> CGSize? {
         let width = proposal.width ?? 240
         let font = view.font ?? Self.font(.default)
-        let most = ceil(font.lineHeight * Self.maxLines)
-        // Past four lines it scrolls. The words are measured on their own: asking the text view
+        let most = ceil(font.lineHeight * maxLines)
+        // Past its most lines it scrolls. The words are measured on their own: asking the text view
         // to measure itself lays it out again and moves it while it's being typed in.
         return CGSize(width: width, height: max(ceil(font.lineHeight), min(Self.height(of: view.text ?? "", font: font, width: width), most)))
     }
@@ -254,18 +299,50 @@ struct AddTextField: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
-        var parent: AddTextField
-        init(_ parent: AddTextField) { self.parent = parent }
+        var parent: WritingField
+        /// The field is being drawn from its state: what it says of itself meanwhile isn't typing.
+        var updating = false
+        var about: String?
+        init(_ parent: WritingField) {
+            self.parent = parent
+            about = parent.about
+        }
+
+        /// What Return says, for what's in the field. (Not in the middle of composing a letter: changing the key ends that.)
+        func setReturnKey(_ view: UITextView) {
+            let key: UIReturnKeyType = parent.onReturn != nil || parent.doneWhenEmpty && !view.hasText ? .done : .default
+            guard view.returnKeyType != key, view.markedTextRange == nil else { return }
+            view.returnKeyType = key
+            if view.isFirstResponder { view.reloadInputViews() }
+        }
 
         func textViewDidChange(_ view: UITextView) {
-            parent.text = view.text
-            (view as? AddTextView)?.placeholderLabel.isHidden = !view.text.isEmpty
+            guard !updating else { return }
+            let (words, caret) = ((view.text ?? ""), (view as? WritingTextView)?.caret ?? 0)
+            var text = parent.text, at = caret
+            text.edit(to: words, caret: caret)
+            // A to-do's link pasted in is its title (not in the middle of composing a letter).
+            if let message = parent.message, view.markedTextRange == nil { at = text.titleLinks(caret: caret, title: message.linkTitle) }
+            if parent.caret != at { parent.caret = at }
+            parent.text = text
+            (view as? WritingTextView)?.placeholderLabel.isHidden = !words.isEmpty
+            setReturnKey(view)
             view.invalidateIntrinsicContentSize()
         }
-        /// A Return typed in the middle of the text adds, as one at the end does.
+        func textViewDidChangeSelection(_ view: UITextView) {
+            // (While typing, the new text comes after this: its own caret with it.)
+            guard !updating, view.text == parent.text.text, let caret = (view as? WritingTextView)?.caret, caret != parent.caret else { return }
+            parent.caret = caret
+        }
+        /// A Return typed in the middle of the text adds, as one at the end does. In an empty message it's Done.
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText typed: String) -> Bool {
-            guard typed == "\n", let onReturn = parent.onReturn else { return true }
-            onReturn()
+            guard typed == "\n" else { return true }
+            if let onReturn = parent.onReturn {
+                onReturn()
+                return false
+            }
+            guard parent.doneWhenEmpty, !view.hasText else { return true }
+            parent.focused = false
             return false
         }
         func textViewDidBeginEditing(_ view: UITextView) { if !parent.focused { parent.focused = true } }
@@ -281,7 +358,39 @@ struct AddTextField: UIViewRepresentable {
 }
 #endif
 
-final class AddTextView: UITextView {
+final class WritingTextView: UITextView {
+    /// What's drawn in which colour.
+    private struct Coloured: Equatable { var text: String, ranges: [NSRange], ink: UIColor, link: UIColor }
+    private var coloured: Coloured?
+
+    /// Where the caret is, in characters.
+    var caret: Int {
+        let all = (text ?? "") as NSString
+        return all.substring(to: min(selectedRange.location + selectedRange.length, all.length)).count
+    }
+
+    /// Other words than were typed, and the caret in them.
+    func show(_ words: String, caret: Int) {
+        text = words
+        selectedRange = NSRange(location: (String(words.prefix(caret)) as NSString).length, length: 0)
+    }
+
+    /// Names and to-dos' titles in the link colour. (What's typed next is in the text's own.)
+    func colour(_ ranges: [NSRange], ink: UIColor, link: UIColor) {
+        guard markedTextRange == nil else { return }
+        let wanted = Coloured(text: text, ranges: ranges, ink: ink, link: link)
+        guard wanted != coloured else { return }
+        let plain = ranges.isEmpty && coloured?.ranges.isEmpty != false && coloured?.ink == ink
+        coloured = wanted
+        if !plain {
+            textStorage.beginEditing()
+            textStorage.addAttribute(.foregroundColor, value: ink, range: NSRange(location: 0, length: textStorage.length))
+            for range in ranges { textStorage.addAttribute(.foregroundColor, value: link, range: range) }
+            textStorage.endEditing()
+        }
+        typingAttributes[.foregroundColor] = ink
+    }
+
     #if DEBUG
     override var contentOffset: CGPoint {
         didSet {
@@ -343,5 +452,24 @@ final class AddTextView: UITextView {
             }
             pasteImages(all)
         }
+    }
+}
+
+/// A button at the end of a comment or message field, level with the field's last line, whatever the text size.
+struct BesideFieldLine: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+    let side: CGFloat
+    let control: CGFloat
+    /// The field's font.
+    var design = Font.Design.default
+
+    func body(content: Content) -> some View {
+        let _ = textSize
+        content.padding(.bottom, Self.below(side: side, control: control, line: ceil(WritingField.font(design).lineHeight)))
+    }
+
+    /// The field is `control` tall with one line, and taller once the line is over the 22 it has room for.
+    nonisolated static func below(side: CGFloat, control: CGFloat, line: CGFloat) -> CGFloat {
+        (max(control, line + control - 22) - side) / 2
     }
 }

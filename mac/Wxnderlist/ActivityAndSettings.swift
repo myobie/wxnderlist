@@ -291,8 +291,9 @@ final class ActivityViewController: NSViewController, NSTableViewDataSource, NST
         }
         if let ref = layout.reference {
             // A comment: its to-do (box and title), then the comment in a bubble, joined by an elbow.
+            // A message in a list's chat: the same, with the list and its icon.
             let line = shown.first
-            let box = ActivityCheckbox(on: line?.done ?? false, palette: palette)
+            let box = e.messageID == nil ? ActivityCheckbox(on: line?.done ?? false, palette: palette) : Self.listIcon()
             box.frame = ref.box
             row.addSubview(box)
             let title = ActivityText(wrappingLabelWithString: e.place)
@@ -311,7 +312,7 @@ final class ActivityViewController: NSViewController, NSTableViewDataSource, NST
             row.addSubview(connector)
             let bubble = ActivityBubble(text: line?.text ?? "", palette: palette)
             bubble.frame = ref.bubble
-            bubble.onClick = { [weak self] in self?.openAndClose(list: e.listID, task: e.taskID) }
+            bubble.onClick = { [weak self] in self?.openEvent(e) }
             bubble.menu = line.flatMap { historyMenu($0) }
             row.addSubview(bubble)
         }
@@ -319,7 +320,7 @@ final class ActivityViewController: NSViewController, NSTableViewDataSource, NST
             let control = ActivityLink(symbol: link.symbol, text: link.text, trailing: link.trailing, palette: palette, accent: false)
             control.frame = link.frame
             switch link.action {
-            case .open: control.onClick = { [weak self] in self?.openAndClose(list: e.listID, task: e.taskID) }
+            case .open: control.onClick = { [weak self] in self?.openEvent(e) }
             case .toggle: control.onClick = { [weak self] in self?.toggle(e) }
             }
             row.addSubview(control)
@@ -327,9 +328,18 @@ final class ActivityViewController: NSViewController, NSTableViewDataSource, NST
         return row
     }
 
-    /// A comment's to-do is under it, so its sentence names no place.
+    /// A comment's to-do (or a message's list) is under it, so its sentence names no place.
     func placeInSentence(_ e: ActivityFeed.Event) -> String {
-        [.commented, .mentioned].contains(e.kind) ? "" : e.place
+        [.commented, .mentioned, .answered].contains(e.kind) ? "" : e.place
+    }
+
+    /// Beside a list's name, where a to-do has its box.
+    private static func listIcon() -> NSImageView {
+        let icon = NSImageView(image: NSImage.icon("list.bullet", pointSize: 12, weight: .regular) ?? NSImage())
+        icon.contentTintColor = .secondaryLabelColor
+        icon.imageScaling = .scaleProportionallyDown
+        icon.setAccessibilityElement(false)
+        return icon
     }
 
     /// "Name verb place" on one line: three labels, so the verb is a plain grey label like every other
@@ -399,18 +409,26 @@ final class ActivityViewController: NSViewController, NSTableViewDataSource, NST
 
     // MARK: Clicks
 
-    /// A sentence opens the to-do it's on (comments) or its list.
+    /// A sentence opens the to-do it's on (comments), its list, or the list's chat.
     @objc func open() {
         let row = table.clickedRow
         guard row >= 0, row < rows.count, case .event(let e, _) = rows[row] else { return }
-        openAndClose(list: e.listID, task: e.taskID)
+        openEvent(e)
     }
 
-    func openAndClose(list: String?, task: String?) {
+    func openEvent(_ e: ActivityFeed.Event) { openAndClose(list: e.listID, task: e.taskID, chat: e.messageID != nil) }
+
+    func openAndClose(list: String?, task: String?, chat: Bool = false) {
         guard let list, model.list(list) != nil else { return }
+        let app = NSApp.delegate as? AppDelegate
+        // A chat in a window of its own comes forward.
+        if chat, app?.showChatWindow(listID: list) == true {
+            if !staysOpen { view.window?.performClose(nil) }
+            return
+        }
         // In a window of its own, the main window can be closed or behind others: it comes forward.
-        if staysOpen, let app = NSApp.delegate as? AppDelegate { return app.show(list: list, task: task, near: model) }
-        if let task { model.open(task, in: list) } else { model.selection = .list(list) }
+        if staysOpen, let app { return app.show(list: list, task: task, chat: chat, near: model) }
+        if chat { model.open(chat: list) } else if let task { model.open(task, in: list) } else { model.selection = .list(list) }
         if !staysOpen { view.window?.performClose(nil) }
     }
 
@@ -512,8 +530,8 @@ enum ActivityLayout {
         let right = width - margin
         var bottom = textTop + 15
         switch e.kind {
-        case .commented, .mentioned:
-            // The to-do: a 16 box (as on the cards) centred where the design has its 18, its title at 83 (up to two lines).
+        case .commented, .mentioned, .answered:
+            // The to-do (or the list): a 16 box (as on the cards) centred where the design has its 18, its title at 83 (up to two lines).
             let titleWidth = right - referenceX
             let titleHeight = min(32, ceil(NSAttributedString(string: e.place, attributes: [.font: font(13)])
                 .boundingRect(with: NSSize(width: titleWidth, height: 100), options: [.usesLineFragmentOrigin]).height))
@@ -530,8 +548,8 @@ enum ActivityLayout {
             let connector = NSRect(x: box.midX, y: box.maxY + 6, width: referenceX - 4.5 - box.midX, height: elbowY - box.maxY - 6)
             out.reference = Reference(box: box, title: title, connector: connector, bubble: bubble)
             bottom = bubble.maxY
-            if e.comments > 0 {
-                let text = e.comments == 1 ? String(localized: "1 comment") : String(localized: "\(e.comments) comments")
+            if e.comments > 0 || e.messageID != nil {
+                let text = e.messageID != nil ? String(localized: "Chat") : e.comments == 1 ? String(localized: "1 comment") : String(localized: "\(e.comments) comments")
                 out.link = Link(symbol: "bubble.left", text: text, trailing: "chevron.right",
                                 frame: NSRect(x: referenceX + bubblePadding, y: bottom + noteGap, width: right - referenceX - bubblePadding, height: noteHeight), action: .open)
                 bottom += noteGap + noteHeight

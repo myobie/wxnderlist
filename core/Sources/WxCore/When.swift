@@ -246,6 +246,17 @@ public enum When {
         }
     }
 
+    /// The Remind me value for a to-do. On weekdays, or counted from the day it's completed, the reminder's
+    /// weekday changes from one to-do to the next: none is named.
+    public static func summary(_ s: Summary, task: TaskRecord, today: String) -> String {
+        summary(s, due: task.dueDate, recurrenceType: task.repeatsFromCompletion ? nil : task.recurrenceType,
+                recurrenceInterval: task.recurrenceInterval, recurrenceDays: task.recurrenceDays, today: today)
+    }
+
+    /// What a repeat counts from, as the When editors say it: the row, and its two choices (the usual first).
+    public static let countsFrom = "Counts from"
+    public static func countsFromLabel(completed: Bool) -> String { completed ? "Completion date" : "Due date" }
+
     /// "New York time · 00:00 in Berlin" when the reminder was set in another zone than `here`.
     public static func zoneNote(_ r: ReminderRecord, here: TimeZone) -> String? {
         guard let id = r.timeZone, let set = TimeZone(identifier: id), set.identifier != here.identifier,
@@ -255,6 +266,20 @@ public enum When {
         f.dateFormat = "HH:mm"
         func city(_ z: TimeZone) -> String { (z.identifier.split(separator: "/").last.map(String.init) ?? z.identifier).replacingOccurrences(of: "_", with: " ") }
         return "\(city(set)) time · \(f.string(from: at)) in \(city(here))"
+    }
+
+    /// "Snoozed until 10:12", with the day when that isn't today; nil when it isn't snoozed (any more).
+    public static func snoozeNote(_ r: ReminderRecord, due: String?, here: TimeZone = .current, now: Date = Date()) -> String? {
+        guard let until = r.snoozedUntil.flatMap(ReminderRule.parseInstant), until > now,
+              let own = ReminderRule.ownDate(r, due: due), until > own else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = here
+        f.dateFormat = "yyyy-MM-dd"
+        let day = f.string(from: until), today = f.string(from: now)
+        f.dateFormat = "HH:mm"
+        let time = f.string(from: until)
+        return day == today ? "Snoozed until \(time)" : "Snoozed until \(shortDate(day, today: today)) at \(time)"
     }
 
     /// A stored reminder as a `Summary`, its fixed day and time read in `zone` (the device's).
@@ -331,8 +356,15 @@ public enum ReminderRule {
     }
 
     /// When a stored reminder fires now: a relative one from the to-do's current due date
-    /// (the server's copy may still be on its way after a move), else its instant.
+    /// (the server's copy may still be on its way after a move), else its instant; or when it's
+    /// snoozed until, if that's later.
     public static func effectiveDate(_ reminder: ReminderRecord, due: String?) -> Date? {
+        guard let own = ownDate(reminder, due: due) else { return nil }
+        return max(own, reminder.snoozedUntil.flatMap(parseInstant) ?? own)
+    }
+
+    /// Its own time, snoozed or not.
+    static func ownDate(_ reminder: ReminderRecord, due: String?) -> Date? {
         if reminder.isRelative, let due, let offset = reminder.dayOffset, let time = reminder.localTime,
            let zone = reminder.timeZone.flatMap(TimeZone.init(identifier:)) {
             return resolve(due: due, dayOffset: offset, time: time, zone: zone)

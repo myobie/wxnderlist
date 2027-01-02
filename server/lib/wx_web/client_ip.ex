@@ -9,7 +9,7 @@ defmodule WxWeb.ClientIP do
   def from_conn(%Plug.Conn{} = conn) do
     case header() do
       nil -> conn.remote_ip
-      name -> parse(List.keyfind(conn.req_headers, name, 0)) || conn.remote_ip
+      name -> parse(conn.req_headers, name) || conn.remote_ip
     end
   end
 
@@ -21,7 +21,7 @@ defmodule WxWeb.ClientIP do
   def from_connect_info(info) when is_map(info) do
     case header() do
       nil -> get_in(info, [:peer_data, :address])
-      name -> parse(List.keyfind(Map.get(info, :x_headers) || [], name, 0))
+      name -> parse(Map.get(info, :x_headers) || [], name)
     end
   end
 
@@ -34,12 +34,15 @@ defmodule WxWeb.ClientIP do
     end
   end
 
-  defp parse({_, value}) do
-    case :inet.parse_address(String.to_charlist(String.trim(value))) do
-      {:ok, ip} -> ip
+  # A proxy that adds to the header (x-forwarded-for) puts the address it saw last. What's before
+  # it came from the visitor, who can write anything there.
+  defp parse(headers, name) do
+    with [_ | _] = values <- for({^name, value} <- headers, do: value),
+         last = values |> List.last() |> String.split(",") |> List.last() |> String.trim(),
+         {:ok, ip} <- :inet.parse_address(String.to_charlist(last)) do
+      ip
+    else
       _ -> nil
     end
   end
-
-  defp parse(_), do: nil
 end

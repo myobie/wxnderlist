@@ -168,11 +168,7 @@ struct RowStar: View {
             switch indicator {
             case .assignee:
                 if let agent = row.agent {
-                    let eyes = AgentAvatar.stillEyes(agent.status).map { eye in
-                        let r = eye.rect
-                        return [r.x, r.y, r.width, r.height, eye.radius].map { "\($0)" }.joined(separator: ",")
-                    }
-                    parts.append(["a", agent.color.hex(dark: colors.dark), AgentColor.eyesHex(dark: colors.dark), eyes.joined(separator: ";"), agent.label])
+                    parts.append(["a", agent.color.hex(dark: colors.dark), AgentColor.eyesHex(dark: colors.dark), eyes(agent.status), agent.label])
                 } else if let assignee = task.assigneeID {
                     parts.append(["p"] + person(session, assignee, idle: nil))
                 }
@@ -195,7 +191,15 @@ struct RowStar: View {
         return parts.map { $0.joined(separator: field) }.joined(separator: part)
     }
 
-    private static func person(_ session: Session, _ id: String, idle: Bool?) -> [String] {
+    /// An agent's eyes: "x,y,width,height,radius;…" on a 20 grid.
+    static func eyes(_ status: AgentWorkStatus?) -> String {
+        AgentAvatar.stillEyes(status).map { eye in
+            let r = eye.rect
+            return [r.x, r.y, r.width, r.height, eye.radius].map { "\($0)" }.joined(separator: ",")
+        }.joined(separator: ";")
+    }
+
+    static func person(_ session: Session, _ id: String, idle: Bool?) -> [String] {
         let name = session.name(id)
         return [session.initials(id), css(hue: StableHash.hue(name)), session.picture(id) ?? "",
                 idle.map { $0 ? "#FFCC00" : "#34C759" } ?? "", name + (idle == nil ? "" : (idle! ? ", idle" : ", here"))]

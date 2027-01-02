@@ -7,20 +7,22 @@ import GRDB
 extension Store {
     public struct ActivityItem: Sendable, Equatable {
         /// `deleted` and `changed` come only from history (`ActivityFeed.items(history:)`).
-        public enum Kind: String, Sendable { case created, completed, commented, mentioned, assigned, joined, invited, deleted, changed }
-        public let kind: Kind
+        public enum Kind: String, Sendable { case created, completed, commented, mentioned, answered, assigned, joined, invited, deleted, changed }
+        public internal(set) var kind: Kind
         public let actorID: String?
         public let via: String?
         public let at: Date
         public let taskID: String?
         public let listID: String?
-        /// The to-do's title (added, completed, assigned), the comment, or the list's (invited).
+        /// The to-do's title (added, completed, assigned), the comment, the message, or the list's (invited).
         public let text: String
         /// Where it happened, by name: the to-do (for comments) and its list.
         public var taskTitle: String?
         public var listTitle: String?
         /// An invitation's membership (a list's or a shared folder's), for Join.
         public var membershipID: String?
+        /// The message in the list's chat that mentioned or answered you (`ChatActivity.swift`).
+        public var messageID: String?
         /// Not seen yet: see `activity()` for the one rule.
         public var unread = false
         /// The to-do is completed now (its checkbox in the activity), and how many comments it has.
@@ -44,7 +46,7 @@ extension Store {
             self.unread = unread
         }
         /// Identity for views (rows keyed by item, not position: a new item doesn't shift state onto others).
-        public var id: String { historyID ?? "\(kind.rawValue):\(taskID ?? listID ?? ""):\(at.timeIntervalSince1970)" }
+        public var id: String { historyID ?? messageID ?? "\(kind.rawValue):\(taskID ?? listID ?? ""):\(at.timeIntervalSince1970)" }
     }
 
     /// Other people's recent actions on lists I can see, newest first.
@@ -53,7 +55,8 @@ extension Store {
     /// - it's older than the last time the activity list was opened (`activity_read_at`), or
     /// - it happened on a list before you joined it (accepting an invitation
     ///   doesn't bring in everything that was there as news), or
-    /// - it's about a to-do you've opened since (your read marker for it).
+    /// - it's about a to-do you've opened since (your read marker for it), or
+    /// - it's a message you've read in the list's chat.
     public func activity(limit: Int = 50) throws -> [ActivityItem] {
         try marked(try activityItems(limit: limit), readAt: activityReadAt())
     }
@@ -66,7 +69,7 @@ extension Store {
         var items = items
         let me = try currentUserID() ?? ""
         let about = Set(items.compactMap(\.taskID))
-        let (joined, seen) = try read { db -> ([String: Date], [String: Date]) in
+        let (joined, seen, chats) = try read { db -> ([String: Date], [String: Date], [String: String]) in
             var joined: [String: Date] = [:]
             for m in try MembershipRecord.filter(Column("user_id") == me).fetchAll(db) {
                 if let at = UUIDv7.date(of: m.id) { joined[m.listID] = at }
@@ -83,13 +86,18 @@ extension Store {
             for r in try ReadMarkerRecord.filter(Column("user_id") == me && about.contains(Column("task_id"))).fetchAll(db) {
                 if let at = UUIDv7.date(of: r.readThroughID) { seen[r.taskID] = at }
             }
-            return (joined, seen)
+            var chats: [String: String] = [:]
+            if items.contains(where: { $0.messageID != nil }) {
+                for p in try ListPreferenceRecord.filter(Column("user_id") == me && Column("chat_read_through_id") != nil).fetchAll(db) { chats[p.listID] = p.chatReadThroughID }
+            }
+            return (joined, seen, chats)
         }
         for i in items.indices {
             let item = items[i]
             let beforeJoining = item.kind != .invited && item.listID.flatMap { joined[$0] }.map { item.at <= $0 } == true
             let opened = item.taskID.flatMap { seen[$0] }.map { item.at <= $0 } == true
-            items[i].unread = item.at > readAt && !beforeJoining && !opened
+            let read = item.messageID.map { $0 <= chats[item.listID ?? ""] ?? "" } == true
+            items[i].unread = item.at > readAt && !beforeJoining && !opened && !read
         }
         return items
     }
@@ -104,8 +112,9 @@ extension Store {
         // Ids sort by time. Written times do too, to the second; a day's room for one with an offset.
         let afterID = after.map(UUIDv7.floor) ?? ""
         let afterTime = after.map { ISOTime.day($0.addingTimeInterval(-86_400)) } ?? ""
-        return try read { db in
-            var items: [ActivityItem] = []
+        let said = try chatItems(me: me, lists: open, afterID: afterID, limit: limit, words: words)
+        var items = try read { db in
+            var items = said
             let tasks = TaskRecord.filter(open.contains(Column("list_id")))
             for t in try tasks.filter(Column("created_by_id") != me && Column("id") >= afterID).order(Column("id").desc).limit(limit).fetchAll(db) {
                 if let by = t.createdByID, let at = UUIDv7.date(of: t.id) {
@@ -183,6 +192,16 @@ extension Store {
             }
             return items
         }
+        // "@John Jones" is for the John it names, when there are others on the list.
+        guard words, items.contains(where: { $0.kind == .mentioned && $0.messageID == nil }) else { return items }
+        let myName = try fetch(UserRecord.self, id: me)?.name ?? ""
+        var names: [String: [String]] = [:]
+        for i in items.indices where items[i].kind == .mentioned && items[i].messageID == nil {
+            guard let list = items[i].listID else { continue }
+            if names[list] == nil { names[list] = try mentionNames(inList: list, me: me) }
+            if !ChatWork.asks(items[i].text, name: myName, names: names[list] ?? []) { items[i].kind = .commented }
+        }
+        return items
     }
 
     /// Activity not seen yet (the rule is on `activity()`).

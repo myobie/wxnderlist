@@ -58,8 +58,19 @@ print(max(ios, key=lambda r: [int(x) for x in r["version"].split(".")])["identif
 port() { [ -f "$PORTFILE" ] && cat "$PORTFILE"; }
 url() { echo "http://localhost:$(port)"; }
 
-# A port nothing is listening on (the system hands out a free one).
-free_port() { python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+# A port nothing is listening on, below the ones the system gives a connection's own end (49152 and up): the
+# server listens on 127.0.0.1 only, so an app trying [::1] first from the same number connects to itself.
+free_port() {
+  python3 -I -c '
+import random, socket
+for port in random.sample(range(20000, 40000), 200):
+    try:
+        socket.create_server(("127.0.0.1", port)).close()
+    except OSError:
+        continue
+    print(port)
+    break'
+}
 
 stop() {
   if running; then

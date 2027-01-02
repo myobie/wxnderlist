@@ -43,7 +43,7 @@ struct ShowTask: AsyncParsableCommand {
             var facts: [String] = []
             if t.starred { facts.append("★ starred") }
             if let due = t.dueDate { facts.append("due \(due)") }
-            if let r = t.recurrenceType { facts.append("repeats every \(t.recurrenceInterval ?? 1) \(r)" + When.onDays(t.recurrenceDays)) }
+            if let r = t.recurrenceType { facts.append("repeats every \(t.recurrenceInterval ?? 1) \(r)" + When.onDays(t.recurrenceDays) + (t.repeatsFromCompletion ? " from completion" : "")) }
             if t.assigneeID != nil { facts.append("assigned to \(s.userName(t.assigneeID))") }
             if let reminder = try s.store.reminder(forTask: t.id) { facts.append("reminder \(reminder.remindAt)") }
             if !facts.isEmpty { print("  " + facts.joined(separator: " · ")) }
@@ -168,6 +168,7 @@ struct Activity: AsyncParsableCommand {
                     case .completed: "completed \"\(item.text)\""
                     case .commented: "commented \"\(item.text)\""
                     case .mentioned: "mentioned you: \"\(item.text)\""
+                    case .answered: "answered you: \"\(item.text)\""
                     case .assigned: "assigned you \"\(item.text)\""
                     case .joined: "joined \(item.listTitle ?? "a list")"
                     case .invited: "invited you to \(item.text)"

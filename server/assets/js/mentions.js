@@ -43,8 +43,10 @@ export function complete(text, t, name) {
 // it is and what a screen reader says, Wx.MemberName) to its list (an element to fill).
 // After the names, in a list with no agents, those it could get (data-agent-offers): picking one calls
 // `ask`, and once it's on the list the "mention" event (its name) writes the mention.
+// `todos` (query, then) finds the list's to-dos it could be, after the names; `put` writes a picked one.
+// `when` (typing): whether to offer anything there.
 // Returns a keydown handler that takes Up, Down, Return, Tab and Esc while the list shows.
-export function attach(field, list, ask = () => {}) {
+export function attach(field, list, ask = () => {}, {todos, put, when = () => true} = {}) {
   let shown = [], at = 0, t = null, asked = null
   const agents = () => { try { return JSON.parse(field.dataset.agentOffers || "[]") } catch { return [] } }
   const names = () => { try { return JSON.parse(field.dataset.mentions || "[]") } catch { return [] } }
@@ -57,6 +59,12 @@ export function attach(field, list, ask = () => {}) {
     list.replaceChildren(...shown.map((name, i) => {
       const li = document.createElement("li")
       li.textContent = name.title || name
+      if (name.task) {
+        // The row's checkbox, small.
+        const box = document.createElement("i")
+        box.className = "wx-mention-box"
+        li.prepend(box)
+      }
       // An agent: whose it is after its name, dimmer ("Claude for Wx" Ann).
       const m = whose[name]
       if (m && m.owner) {
@@ -69,7 +77,7 @@ export function attach(field, list, ask = () => {}) {
       li.id = `${list.id}-${i}`
       li.setAttribute("role", "option")
       li.setAttribute("aria-selected", String(i === at))
-      li.className = i === at ? "wx-on" : ""
+      li.classList.toggle("wx-on", i === at)
       li.addEventListener("mousedown", e => { e.preventDefault(); pick(name) })
       return li
     }))
@@ -77,6 +85,11 @@ export function attach(field, list, ask = () => {}) {
     say()
   }
   const pick = name => {
+    if (name.task) {
+      const {start, query} = t
+      hide()
+      return put(name.task, name.title, start, start + 1 + query.length)
+    }
     if (name.title) {
       asked = t
       hide()
@@ -89,13 +102,24 @@ export function attach(field, list, ask = () => {}) {
     field.value = done.text
     field.setSelectionRange(done.caret, done.caret)
     hide()
-    field.dispatchEvent(new Event("input"))
+    field.dispatchEvent(new Event("input", {bubbles: true}))
   }
   const look = () => {
     t = typing(field.value, field.selectionStart)
-    shown = t ? [...offers(t.query, names()), ...agentOffers(t.query, agents())].slice(0, 6) : []
+    if (t && !when(t)) t = null
+    const now = t, people = t ? [...offers(t.query, names()), ...agentOffers(t.query, agents())].slice(0, 6) : []
+    // (The to-dos shown stay until the new ones are here, so the list doesn't jump.)
+    shown = [...people, ...(t && t.query ? shown.filter(o => o.task) : [])]
     at = 0
     draw()
+    if (!t || !t.query.trim() || !todos) return
+    todos(t.query, tasks => {
+      if (t !== now) return
+      const chosen = shown[at]
+      shown = [...people, ...tasks.map(({id, title}) => ({task: id, title}))]
+      at = Math.max(0, shown.findIndex(o => o === chosen || (o.task && o.task === chosen?.task)))
+      draw()
+    })
   }
   field.addEventListener("input", look)
   field.addEventListener("click", look)

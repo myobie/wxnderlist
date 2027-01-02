@@ -97,6 +97,8 @@ enum ViewDump {
         default:
             // Custom views that describe themselves (avatars, badges).
             // Views that describe themselves: avatars, badges, the themed background.
+            // The chat's button: who's here (their rings) and what's new are its value.
+            if let chat = view as? FloatingChatView.Area, !chat.label.isEmpty { return "chat \(quote(chat.label))" + (chat.said.isEmpty ? "" : " says \(quote(chat.said))") }
             if let label = view.accessibilityLabel(), !label.isEmpty, view.subviews.isEmpty || view is ListBackgroundView { return "view \(quote(label))" }
             return nil
         }

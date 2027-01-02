@@ -33,6 +33,7 @@ import WxCore
             }
             model.selection = .list(ids["Trip"]!)
             pages = Self.controller(model)
+            pages.mouseIsDown = { false }
             window = Self.window(pages, width: width, scale: scale)
             pages.onDetail = { [weak self] in self?.told.append($0) }
         }
@@ -62,6 +63,20 @@ import WxCore
             for _ in 0..<3 { await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } } }
         }
 
+        /// The to-do's selected in this list, and the move that begins is looked at before anything else runs: other tests
+        /// can hold the main queue up for longer than a move takes.
+        @MainActor func select(_ title: String?, in list: String, then look: @escaping @MainActor () throws -> Void) async throws {
+            try page(list).model.selectedTaskIDs = title.map { [ids[$0]!] } ?? []
+            try await next(look)
+        }
+
+        /// In the main queue's next turn, right after what's queued already.
+        @MainActor func next(_ look: @escaping @MainActor () throws -> Void) async throws {
+            try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                DispatchQueue.main.async { done.resume(with: Result { try MainActor.assumeIsolated(look) }) }
+            }
+        }
+
         /// Until a list's rows are these (a write takes a moment).
         @MainActor func shows(_ list: String, _ titles: [String]) async throws -> Bool {
             let deadline = ContinuousClock.now + .seconds(5)
@@ -76,6 +91,7 @@ import WxCore
 
         @MainActor func close() {
             window.close()
+            model.stopListening()
             for (key, was) in defaults { UserDefaults.standard.set(was, forKey: key) }
             Task { [model, home] in
                 while model.writing > 0 { try? await Task.sleep(for: .milliseconds(10)) }
@@ -88,7 +104,7 @@ import WxCore
     func layout(_ pages: ListPagesViewController) -> [String] {
         pages.view.layoutSubtreeIfNeeded()
         return pages.pages.map { "\($0.titleLabel.stringValue) \($0.view.isHidden ? "hidden" : "\(NSStringFromRect($0.view.frame)) \($0.view.layer!.cornerRadius) \($0.titleLabel.frame.minX) \($0.shareButton.isHidden)")" }
-            + [pages.detailHost.isHidden ? "no details" : NSStringFromRect(pages.detailHost.frame)]
+            + [pages.openHost.map { NSStringFromRect($0.frame) } ?? "no details"]
     }
 
     @Test func listsOpenAsCardsAndTheLastOneFillsTheWindow() async throws {
@@ -154,24 +170,106 @@ import WxCore
         defer { f.close() }
         f.toggle("Home")
         #expect(f.told == [true])
-        #expect(f.pages.detailHost.isHidden)
+        #expect(f.pages.openHost == nil)
         try await f.select("Pack", in: "Trip")
-        var trip = try f.page("Trip").view.frame, home = try f.page("Home").view.frame, detail = f.pages.detailHost.frame
-        #expect(!f.pages.detailHost.isHidden && detail.minX == trip.maxX + 2 && home.minX == detail.maxX + 16)
-        #expect(try corners(f.page("Trip").view) == [16, 8] && corners(f.pages.detailHost) == [8, 16] && corners(f.page("Home").view) == [16, 16])
+        var trip = try f.page("Trip").view.frame, home = try f.page("Home").view.frame, detail = try #require(f.pages.openHost).frame
+        #expect(detail.minX == trip.maxX + 2 && home.minX == detail.maxX + 16)
+        #expect(try corners(f.page("Trip").view) == [16, 8] && corners(#require(f.pages.openHost)) == [8, 16] && corners(f.page("Home").view) == [16, 16])
         #expect(f.pages.activeDetail.titleField.stringValue == "Pack")
         // Another list's to-do: the first's isn't selected any more, and the page is beside that list.
         try await f.select("Dishes", in: "Home")
         #expect(f.model.selectedTaskIDs.isEmpty)
-        trip = try f.page("Trip").view.frame; home = try f.page("Home").view.frame; detail = f.pages.detailHost.frame
+        trip = try f.page("Trip").view.frame; home = try f.page("Home").view.frame; detail = try #require(f.pages.openHost).frame
         #expect(home.minX == trip.maxX + 16 && detail.minX == home.maxX + 2)
-        #expect(try corners(f.page("Trip").view) == [16, 16] && corners(f.pages.detailHost) == [8, 16] && corners(f.page("Home").view) == [16, 8])
+        #expect(try corners(f.page("Trip").view) == [16, 16] && corners(#require(f.pages.openHost)) == [8, 16] && corners(f.page("Home").view) == [16, 8])
         #expect(f.pages.activeDetail.titleField.stringValue == "Dishes")
-        #expect(f.pages.detailHost.subviews == [f.pages.activeDetail.view])
+        #expect(f.pages.openHost?.subviews == [f.pages.activeDetail.view])
         // With its list the first and only one, they're in the window's pane.
         f.toggle("Trip")
-        #expect(f.told == [true, false] && f.pages.detailHost.isHidden && !f.pages.detailInPages)
+        #expect(f.told == [true, false] && f.pages.openHost == nil && !f.pages.detailInPages)
         #expect(f.model.selectedTaskIDs == [f.ids["Dishes"]!])
+    }
+
+    /// Opened, closed, or opened in another list instead: an open to-do comes out of its own list's right edge and
+    /// goes back in there, as wide as it is all the way, and nothing overlaps.
+    @Test func detailsComeOutOfTheirListAndGoBackIn() async throws {
+        let f = try await Fixture(width: 1400)
+        Motion.watched = true
+        defer { Motion.watched = false; f.close() }
+        f.toggle("Home")
+        f.pages.place(at: 1)
+        func watch(_ step: String, opens: String?, closes: String?) throws {
+            var widths: [String: [CGFloat]] = [:]
+            for p in stride(from: 0.0, through: 0.95, by: 0.05) {
+                f.pages.place(at: p)
+                var last = 0.0
+                for name in ["Trip", "Home"] {
+                    let page = try f.page(name), host = f.pages.detailHost(of: page.model)
+                    #expect(page.view.frame.minX >= last + 16, "\(step) \(p): \(name) is over what's before it")
+                    last = page.view.frame.maxX
+                    guard !host.isHidden else { continue }
+                    #expect(host.frame.minX >= last && host.frame.minX <= last + 2, "\(step) \(p): \(name)'s to-do isn't at its edge")
+                    #expect(host.subviews.allSatisfy { $0.frame.width == host.full && $0.frame.maxX == host.bounds.maxX }, "\(step) \(p)")
+                    last = max(last, host.frame.maxX)
+                    widths[name, default: []].append(host.frame.width)
+                }
+                #expect(abs(last - (1400 - 16)) <= 1, "\(step) \(p): the row ends at \(last)")
+            }
+            #expect(Set(widths.keys) == Set([opens, closes].compactMap { $0 }), "\(step)")
+            if let opens { #expect(widths[opens] == widths[opens]?.sorted() && widths[opens]?.last ?? 0 > 300, "\(step)") }
+            if let closes { #expect(widths[closes] == widths[closes]?.sorted(by: >) && widths[closes]?.first ?? 0 > 300, "\(step)") }
+        }
+        func select(_ title: String?, in list: String, _ look: @escaping @MainActor () throws -> Void) async throws {
+            // Where the move before this one ended.
+            f.pages.place(at: 1)
+            try await f.select(title, in: list, then: look)
+        }
+        try await select("Pack", in: "Trip") { try watch("the first", opens: "Trip", closes: nil) }
+        try await select("Dishes", in: "Home") {
+            #expect(f.pages.detailHost(of: f.model).picture != nil)
+            try watch("another list's instead", opens: "Home", closes: "Trip")
+        }
+        try await select(nil, in: "Home") {
+            #expect(f.pages.openHost == nil)
+            try watch("none", opens: nil, closes: "Home")
+        }
+    }
+
+    /// A to-do closes, and the row is laid out (or the move before ends) before the move that closes it begins: it's
+    /// still there, as it was, and goes back in from there.
+    @Test func aToDoThatClosesStaysUntilItsMoveBegins() async throws {
+        let f = try await Fixture(width: 1400)
+        Motion.watched = true
+        defer { Motion.watched = false; f.close() }
+        f.toggle("Home")
+        try await f.select("Dishes", in: "Home")
+        f.pages.place(at: 1)
+        let page = try f.page("Home"), host = f.pages.detailHost(of: page.model), was = [page.view.frame, host.frame]
+        page.model.selectedTaskIDs = []
+        f.pages.place(at: 1)
+        #expect(!host.isHidden && [page.view.frame, host.frame] == was)
+        try await f.next {
+            f.pages.place(at: 0.5)
+            #expect(!host.isHidden && host.picture != nil && host.frame.width > 0 && host.frame.width < was[1].width)
+        }
+    }
+
+    /// A click on the open to-do closes it at once. A second one right after is a double-click on that to-do, wherever its row is by then.
+    @Test func aClickOnTheOpenToDoClosesItAtOnce() async throws {
+        let f = try await Fixture(width: 1400)
+        defer { f.close() }
+        f.toggle("Home")
+        try await f.select("Dishes", in: "Home")
+        let page = try f.page("Home"), row = try #require(page.table.selectedRowIndexes.first)
+        page.table.click(row: row)
+        #expect(page.model.selectedTaskIDs.isEmpty)
+        func click(_ count: Int, after seconds: TimeInterval) -> NSEvent? {
+            NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime + seconds,
+                               windowNumber: 0, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
+        }
+        #expect(TaskTableView.closedByFirstClick(click(2, after: 0)) == f.ids["Dishes"])
+        #expect(TaskTableView.closedByFirstClick(click(1, after: 0)) == nil)
+        #expect(TaskTableView.closedByFirstClick(click(2, after: NSEvent.doubleClickInterval + 0.1)) == nil)
     }
 
     /// The first closes: the next one goes on in the first's view as it was.
@@ -286,6 +384,20 @@ import WxCore
         #expect(onScreen(f) == ["Trip 16", "Home 392", "Shop 768"])
     }
 
+    /// A click in a list partly past the edge: the lists move once the button is up.
+    @Test func theListsWaitForTheMouseButton() async throws {
+        let f = try await Fixture(width: 800)
+        defer { f.close() }
+        for list in ["Home", "Shop", "Work"] { f.toggle(list) }
+        var held = true
+        f.pages.mouseIsDown = { held }
+        f.model.activate()
+        #expect(onScreen(f) == ["Home -328", "Shop 48", "Work 424"])
+        held = false
+        for _ in 0..<100 where onScreen(f).first != "Trip 16" { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(onScreen(f) == ["Trip 16", "Home 392", "Shop 768"])
+    }
+
     @Test func itComesToRestWithAListAtTheLeft() async throws {
         let f = try await Fixture(width: 800)
         defer { f.close() }
@@ -342,7 +454,7 @@ import WxCore
         }
         try await f.select("Milk", in: "Shop")
         f.pages.view.layoutSubtreeIfNeeded()
-        let shop = try f.page("Shop").view.frame, detail = f.pages.detailHost.frame
+        let shop = try f.page("Shop").view.frame, detail = try #require(f.pages.openHost).frame
         #expect(shop.minX >= 16 && detail.minX == shop.maxX + 2 && detail.maxX <= 640 - 16)
     }
 

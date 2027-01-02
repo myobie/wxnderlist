@@ -12,7 +12,7 @@ defmodule Wx.GroupingTest do
       items =
         for i <- c["items"] do
           %{id: i["id"], title: i["title"], list: i["list"] || "", list_title: i["list_title"] || "", list_rank: i["list_rank"] || 0,
-            due: i["due"], added: i["added"], completed: i["completed"], assignee: i["assignee"], assignee_name: i["assignee_name"], agent: i["agent"] || false, status: i["status"]}
+            due: i["due"], added: i["added"], completed: i["completed"], starred: i["starred"] || false, assignee: i["assignee"], assignee_name: i["assignee_name"], agent: i["agent"] || false, status: i["status"]}
         end
 
       sections = Wx.Grouping.sections(items, c["by"], c["today"] || @fixture["today"])
@@ -26,7 +26,7 @@ defmodule Wx.GroupingTest do
     for c <- @moves["cases"] do
       change = Wx.Grouping.change(%{title: c["item"]["title"]}, c["by"], c["from"], c["to"], @moves["today"])
       # The fixture's words for the server's fields.
-      fields = %{"title" => "title", "due_date" => "due", "assignee_id" => "assignee", "list_id" => "list"}
+      fields = %{"title" => "title", "due_date" => "due", "assignee_id" => "assignee", "list_id" => "list", "starred" => "starred"}
       assert (change && Map.new(change, fn {k, v} -> {fields[k], v} end)) == c["change"], c["name"]
     end
   end

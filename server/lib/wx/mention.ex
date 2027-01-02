@@ -91,6 +91,15 @@ defmodule Wx.Mention do
     |> Enum.uniq()
   end
 
+  @doc """
+  Whether a text asks the one called `name`, among a list's `names`: "@Claude (Bob)" doesn't ask Claude (Ann).
+  Their own name goes first: a first name two members share asks each of them.
+  """
+  def asks?(text, name, names), do: 0 in in_comment(text, [name || "" | List.delete(names, name)])
+
+  @doc "The names of everyone on a list, for `asks?/3`."
+  def names(list_id), do: list_id |> members() |> Enum.map(&(&1.name || ""))
+
   # The longest member name `text` starts with (ignoring case), ending at a non-letter.
   defp whole_name(text, names) do
     lower = String.downcase(text)
@@ -109,10 +118,35 @@ defmodule Wx.Mention do
 
   # A word (trailing punctuation dropped) that's a member's whole name or first word.
   defp word_name(text, names) do
-    [word | _] = String.split(text, ~r/\s/u, parts: 2) ++ [""]
-    wanted = word |> String.replace(~r/[^\p{L}\p{N}_-]+$/u, "") |> String.downcase()
+    wanted = text |> first_word() |> String.downcase()
     if wanted == "", do: nil, else: Enum.find_index(names, &matches?(&1, wanted))
   end
+
+  # Without the punctuation after it.
+  defp first_word(text) do
+    [word | _] = String.split(text, ~r/\s/u, parts: 2)
+    String.replace(word, ~r/[^\p{L}\p{N}_-]+$/u, "")
+  end
+
+  @doc "Where a text names one of these people with \"@\" (the \"@\" too), to draw them: `{byte it starts at, bytes}`."
+  def ranges(text, names) do
+    ~r/(?:^|\s)[^\p{L}\p{N}@\s]*@/u
+    |> Regex.scan(text, return: :index)
+    |> Enum.flat_map(fn [{start, length}] ->
+      at = start + length - 1
+      after_at = binary_part(text, at + 1, byte_size(text) - at - 1)
+
+      cond do
+        i = whole_name(after_at, names) -> [{at, 1 + byte_size(String.slice(after_at, 0, String.length(Enum.at(names, i))))}]
+        word_name(after_at, names) -> [{at, 1 + byte_size(first_word(after_at))}]
+        true -> []
+      end
+    end)
+  end
+
+  @doc "Whether a text starts with \"@\" and a member's name, as a message for the list's chat does (`Wx.ListChat.message?/3`)."
+  def starts_with?("@" <> rest, names), do: name_at(String.graphemes(rest), names) != nil
+  def starts_with?(_text, _names), do: false
 
   @doc "The accepted members of a list a comment mentions, as `%Wx.User{}`s."
   def mentioned_members(list_id, text) do

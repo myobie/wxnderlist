@@ -11,9 +11,9 @@ import WxCore
     nonisolated static let running = env["WX_SNAPSHOT"] != nil
     /// Hosting the unit tests (make mac-test).
     nonisolated static let hostingUnitTests = env["XCTestConfigurationFilePath"] != nil
-    /// Where copying puts things: a pasteboard of its own in a check, which leaves the clipboard
-    /// of whoever is at the Mac alone.
-    static let pasteboard: NSPasteboard = running
+    /// Where copying puts things: a pasteboard of its own in a check or a unit test, which leaves the
+    /// clipboard of whoever is at the Mac alone.
+    static let pasteboard: NSPasteboard = running || hostingUnitTests
         ? NSPasteboard(name: .init("com.wxnderlist.mac-check.\(ProcessInfo.processInfo.processIdentifier)")) : .general
     #else
     nonisolated static let running = false

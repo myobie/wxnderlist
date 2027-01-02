@@ -1,8 +1,8 @@
 import Foundation
 
 /// An iPhone that folds, open and wider than it's tall: the lists (or a list) in the left half and
-/// the open to-do in the right one, the same width, so they meet at the fold. Everywhere else the
-/// iPhone shows one screen at a time. Both are drawn from the one path, so folding the phone
+/// what's opened beside it (a to-do) in the right one, the same width, so they
+/// meet at the fold. Everywhere else the iPhone shows one screen at a time. Both are drawn from the one path, so folding the phone
 /// with a to-do open shows that to-do, with Back to its list.
 public enum SideBySide {
     /// Halves narrower than this would be less than an iPhone's width.
@@ -17,21 +17,21 @@ public enum SideBySide {
         return (max(0, half - leading), max(0, half - trailing))
     }
 
-    /// The path's two parts: what's on the left, and the to-dos on the right (the first one,
-    /// then those opened from it).
-    public static func split<Screen>(_ path: [Screen], isTodo: (Screen) -> Bool) -> (left: [Screen], right: [Screen]) {
-        let at = path.firstIndex(where: isTodo) ?? path.count
+    /// The path's two parts: what's on the left, and on the right what's opened beside a list
+    /// (`isBeside`: a to-do), then the to-dos opened from it.
+    public static func split<Screen>(_ path: [Screen], isBeside: (Screen) -> Bool) -> (left: [Screen], right: [Screen]) {
+        let at = path.firstIndex(where: isBeside) ?? path.count
         return (Array(path[..<at]), Array(path[at...]))
     }
 
-    /// The path after the left half went somewhere: the to-do stays only while its list does.
-    public static func leftWent<Screen: Equatable>(to left: [Screen], from path: [Screen], isTodo: (Screen) -> Bool) -> [Screen] {
-        left == split(path, isTodo: isTodo).left ? path : left
+    /// The path after the left half went somewhere: what's beside a list stays only while the list does.
+    public static func leftWent<Screen: Equatable>(to left: [Screen], from path: [Screen], isBeside: (Screen) -> Bool) -> [Screen] {
+        left == split(path, isBeside: isBeside).left ? path : left
     }
 
-    /// The path after the right half went deeper into to-dos, or back (`deeper`: what's over its first one).
-    public static func rightWent<Screen>(to deeper: [Screen], from path: [Screen], isTodo: (Screen) -> Bool) -> [Screen] {
-        let parts = split(path, isTodo: isTodo)
+    /// The path after the right half went deeper, or back (`deeper`: what's over its first one).
+    public static func rightWent<Screen>(to deeper: [Screen], from path: [Screen], isBeside: (Screen) -> Bool) -> [Screen] {
+        let parts = split(path, isBeside: isBeside)
         return parts.left + parts.right.prefix(1) + deeper
     }
 }

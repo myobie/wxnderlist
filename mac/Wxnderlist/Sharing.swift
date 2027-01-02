@@ -73,11 +73,12 @@ extension SidebarViewController: NSMenuDelegate {
         switch node.kind {
         case .list(let list):
             // The list's ⋯ menu without Group By and Sort By (WxCore ListMenu).
-            for (i, section) in ListMenu.sidebarSections(menuSubject(list), toFolder: canMoveToFolder(list), toSharedFolder: canMoveToSharedFolder(list)).enumerated() {
+            for (i, section) in ListMenu.sidebarSections(menuSubject(list), chat: (try? model.store.hasChat(list: list.id)) == true, toFolder: canMoveToFolder(list), toSharedFolder: canMoveToSharedFolder(list)).enumerated() {
                 if i > 0 { menu.addItem(.separator()) }
                 for item in section {
                     let action: Selector? = switch item {
                     case .openInNewWindow: #selector(openInNewWindow(_:))
+                    case .openChatInNewWindow: #selector(openChatInNewWindow(_:))
                     case .rename: #selector(renameItem(_:))
                     case .duplicate: #selector(duplicateItem(_:))
                     case .showHistory: #selector(showListHistory(_:))
@@ -390,6 +391,11 @@ extension SidebarViewController: NSMenuDelegate {
         if !change.loses.isEmpty { lines.append("Loses access: " + change.loses.map(\.name).joined(separator: ", ")) }
         let message = lines.isEmpty ? "Nobody's access changes." : lines.joined(separator: "\n")
         return await Dialog.run { Prompt.confirm(String(localized: "Move the list?"), message: message, button: String(localized: "Move")) }
+    }
+
+    @objc func openChatInNewWindow(_ sender: NSMenuItem) {
+        guard case .list(let list)? = (sender.representedObject as? SidebarNode)?.kind else { return }
+        (NSApp.delegate as? AppDelegate)?.openChatWindow(listID: list.id)
     }
 
     @objc func openInNewWindow(_ sender: NSMenuItem) {

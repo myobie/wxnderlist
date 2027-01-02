@@ -71,11 +71,11 @@ defmodule Wx.Backup do
 
   # A server that stopped halfway leaves its temporary files. Six hours is longer than any backup takes.
   @leftover_seconds 6 * 3600
-  @doc "Deletes the temporary files of backups that never finished (when the server starts, and before each backup)."
+  @doc "Deletes the temporary files of backups, imports and assistants' files that never finished (when the server starts, and before each backup)."
   def sweep_leftovers do
     old = System.os_time(:second) - @leftover_seconds
 
-    for path <- Path.wildcard(Path.join(System.tmp_dir!(), "wx-{backup,restore,upload}-*")),
+    for path <- Path.wildcard(Path.join(System.tmp_dir!(), "wx-{backup,restore,upload,import,mcp-file}-*")),
         {:ok, %{mtime: at}} <- [File.stat(path, time: :posix)],
         at < old,
         do: File.rm_rf(path)
@@ -161,7 +161,7 @@ defmodule Wx.Backup do
     lists = Enum.uniq_by(Reads.lists_by_ids(user, direct_ids) ++ Enum.flat_map(folder_ids, &Reads.lists_in_folder(user, &1)), & &1.id)
     list_ids = Enum.map(lists, & &1.id)
 
-    children = fn schema -> schema |> where([r], r.list_id in ^list_ids and is_nil(r.deleted_at)) |> order_by([r], r.id) |> Repo.all() end
+    children = &Wx.Export.rows(&1, list_ids)
     own = fn schema -> schema |> where([r], r.user_id == ^user.id and is_nil(r.deleted_at)) |> Repo.all() end
 
     tasks = children.(Wx.Task)
@@ -220,17 +220,37 @@ defmodule Wx.Backup do
   """
   def restore(%User{} = user, zip) when is_binary(zip), do: alone(user, fn -> unpack(user, zip) end)
 
-  defp unpack(user, zip) do
+  @doc "`restore/2` for a caller that runs it in `alone/2` itself."
+  def unpack(user, zip) do
     dir = temp_path("wx-restore")
 
     try do
-      with {:ok, names} <- unzip(zip, dir),
-           {:ok, data} <- account_json(dir) do
-        files = for ~c"files/" ++ id <- names, into: %{}, do: {List.to_string(id), Path.join([dir, "files", List.to_string(id)])}
-        {:ok, write(user, data, files)}
+      with {:ok, names} <- unzip(zip, dir) do
+        one_here(fn ->
+          with {:ok, data} <- account_json(dir) do
+            files = for ~c"files/" ++ id <- names, into: %{}, do: {List.to_string(id), Path.join([dir, "files", List.to_string(id)])}
+            {:ok, write(user, data, files)}
+          end
+        end)
       end
     after
       File.rm_rf(dir)
+    end
+  end
+
+  # One account.json at a time is in this machine's memory. Another restore waits a while for
+  # its turn (each try waits longer, up to 8 seconds).
+  defp one_here(fun) do
+    lock = {{__MODULE__, :restoring}, self()}
+
+    if :global.set_lock(lock, [node()], Application.get_env(:wxnderlist, :restore_retries, 10)) do
+      try do
+        fun.()
+      after
+        :global.del_lock(lock, [node()])
+      end
+    else
+      {:error, 429, %{error: "busy", message: "Another backup is being restored on this server. Try again in a few minutes."}}
     end
   end
 
@@ -250,7 +270,7 @@ defmodule Wx.Backup do
     archive = if File.regular?(zip), do: String.to_charlist(zip), else: :not_a_file
 
     with true <- is_list(archive),
-         {:ok, [_comment | entries]} <- :zip.list_dir(archive),
+         {:ok, [_comment | entries]} <- list_dir(archive),
          entries = for({:zip_file, name, info, _comment, offset, packed} <- entries, do: {name, elem(info, 1), offset, packed}),
          :ok <- if(length(entries) <= @max_entries and entries |> Enum.map(&elem(&1, 1)) |> Enum.sum() <= max, do: :ok, else: :too_big),
          :ok <- really_fits(zip, entries, max),
@@ -262,6 +282,20 @@ defmodule Wx.Backup do
       :too_big -> {:error, 413, %{error: "too_large", message: "That backup unpacks to more than #{size_text(max)}."}}
       :account_too_big -> {:error, 413, %{error: "too_large", message: "That backup's account.json is over #{size_text(max_account())}."}}
       _ -> not_a_backup
+    end
+  end
+
+  # The zip's list of files, read in a process of its own that ends when it takes too much memory:
+  # a zip can list millions of files, with long names, and say anything about how many.
+  @max_list_words 50_000_000
+  defp list_dir(archive) do
+    words = Application.get_env(:wxnderlist, :max_backup_list_words, @max_list_words)
+    {_, ref} = :erlang.spawn_opt(fn -> exit({:listed, :zip.list_dir(archive)}) end, [:monitor, max_heap_size: %{size: words, kill: true, error_logger: false}])
+
+    receive do
+      {:DOWN, ^ref, _, _, {:listed, list}} -> list
+      {:DOWN, ^ref, _, _, :killed} -> :too_big
+      {:DOWN, ^ref, _, _, _} -> :not_a_zip
     end
   end
 
@@ -342,7 +376,23 @@ defmodule Wx.Backup do
   defp backup_entry?(~c"files/" ++ id), do: List.to_string(id) =~ ~r/\A[A-Za-z0-9-]{1,64}\z/
   defp backup_entry?(_), do: false
 
+  # Read in a process of its own that ends when it takes too much memory (as `list_dir/1`): short
+  # items take many times their bytes once read. Real to-dos and history take about 10 times at
+  # the most while they're read, pages far less, so this is some 160 MB of to-dos and history.
+  @max_account_words 200_000_000
   defp account_json(dir) do
+    words = Application.get_env(:wxnderlist, :max_backup_account_words, @max_account_words)
+    read = fn -> exit({:read, read_account(dir)}) end
+    {_, ref} = :erlang.spawn_opt(read, [:monitor, max_heap_size: %{size: words, kill: true, error_logger: false}])
+
+    receive do
+      {:DOWN, ^ref, _, _, {:read, result}} -> result
+      {:DOWN, ^ref, _, _, :killed} -> {:error, 413, %{error: "too_large", message: "That backup holds too much to restore at once."}}
+      {:DOWN, ^ref, _, _, _} -> {:error, 422, %{error: "invalid", message: "That isn't a Wxnderlist backup."}}
+    end
+  end
+
+  defp read_account(dir) do
     with {:ok, json} <- File.read(Path.join(dir, "account.json")),
          {:ok, %{"format" => @format, "version" => v} = data} when v <= @version <- Jason.decode(json) do
       {:ok, data}
@@ -444,7 +494,7 @@ defmodule Wx.Backup do
           params =
             %{"id" => id.(t["id"]), "list_id" => id.(t["list_id"]), "title" => t["title"], "position" => t["position"],
               "starred" => t["starred"] == true, "kind" => t["kind"] || "todo", "url" => t["url"], "due_date" => t["due_date"]}
-            |> Map.merge(if completed, do: %{}, else: %{"recurrence_type" => t["recurrence_type"], "recurrence_interval" => t["recurrence_interval"], "recurrence_days" => t["recurrence_days"]})
+            |> Map.merge(if completed, do: %{}, else: %{"recurrence_type" => t["recurrence_type"], "recurrence_interval" => t["recurrence_interval"], "recurrence_days" => t["recurrence_days"], "recurrence_from" => t["recurrence_from"]})
             |> put_present("assignee_id", if(t["assignee_id"] == me, do: user.id))
 
           result = post.("tasks", params)

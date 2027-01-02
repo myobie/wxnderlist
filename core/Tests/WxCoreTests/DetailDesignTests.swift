@@ -213,4 +213,46 @@ struct DetailDesignTests {
         for x in [34.0, DetailDesign.textInset, 200] { #expect(!DetailDesign.isOnSubtaskBox(x: x), "x \(x)") }
         #expect(DetailDesign.subtaskBoxReach < DetailDesign.textInset)
     }
+
+    @Test func theListPillShowsOnlyAwayFromTheItemsOwnList() {
+        #expect(ListPill.shows(itemList: "trip", under: nil, open: true))
+        #expect(ListPill.shows(itemList: "trip", under: "home", open: true))
+        #expect(!ListPill.shows(itemList: "trip", under: "trip", open: true))
+        // Sliding away to the home screen, it doesn't appear on its way out.
+        #expect(!ListPill.shows(itemList: "trip", under: nil, open: false))
+    }
+
+    @Test func theListPillNeverTakesRoomFromWhenAndWho() {
+        func place(_ pills: Double, _ natural: Double) -> [Double] {
+            let p = ListPill.place(pills: pills, natural: natural, width: 338, gap: 8)
+            return [p.below ? 1 : 0, p.width]
+        }
+        // All of it fits.
+        #expect(place(160, 80) == [0, 80])
+        #expect(place(250, 80) == [0, 80])
+        // A long name is cut short beside them.
+        #expect(place(160, 400) == [0, 170])
+        #expect(place(234, 400) == [0, 96])
+        // Less than its icon and a few letters: under them, with the whole row.
+        #expect(place(235, 400) == [1, 338])
+        #expect(place(330, 120) == [1, 120])
+        #expect(place(338, 60) == [1, 60])
+        // The Mac's text is smaller, and so is the least of it.
+        #expect(!ListPill.place(pills: 170, natural: 400, width: 250, gap: 8, least: ListPill.leastOnMac).below)
+        #expect(ListPill.place(pills: 171, natural: 400, width: 250, gap: 8, least: ListPill.leastOnMac).below)
+    }
+
+    /// Drawn again where it was put, it stays there: it never goes back and forth.
+    @Test func theListPillSettlesFromItsDrawnWidth() {
+        for pills in stride(from: 100.0, through: 338, by: 1) {
+            for natural in [40.0, 80, 95, 96, 120, 400] {
+                let left = max(0, 338 - pills - 8)
+                let below = ListPill.below(pills: pills, drawn: min(natural, left), width: 338, gap: 8)
+                let again = ListPill.below(pills: pills, drawn: below ? min(natural, 338) : min(natural, left), width: 338, gap: 8)
+                #expect(again == below, "\(pills) \(natural)")
+                // Where it's put when its own width is known, but for the half point that says it was cut short.
+                if abs(natural - left) > 0.5 { #expect(below == ListPill.place(pills: pills, natural: natural, width: 338, gap: 8).below, "\(pills) \(natural)") }
+            }
+        }
+    }
 }

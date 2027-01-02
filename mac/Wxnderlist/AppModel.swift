@@ -82,10 +82,7 @@ final class AppModel {
             guard openInTrash != oldValue else { return }
             // One item is open at a time, whichever list it's in.
             if openInTrash != nil {
-                for page in pages {
-                    if !page.selectedTaskIDs.isEmpty { page.selectedTaskIDs = [] }
-                    page.chatOpen = false
-                }
+                for page in pages where !page.selectedTaskIDs.isEmpty { page.selectedTaskIDs = [] }
                 activate()
             }
             NotificationCenter.default.post(name: .storeDidChange, object: self)
@@ -235,8 +232,8 @@ final class AppModel {
         /// The lists open beside it, and which of them all the to-dos are selected in (0: the first).
         var beside: [Selection] = []
         var page = 0
-        /// That page's chat is open instead.
-        var chat = false
+        /// The list whose chat is open over it, counted the same way.
+        var chat: Int?
     }
     private(set) var backStack: [Place] = []
     private(set) var forwardStack: [Place] = []
@@ -262,7 +259,11 @@ final class AppModel {
             let wanted = ([place.selection] + place.beside).dropFirst(place.page).first
             let page = pages.first { $0.selection == wanted } ?? self
             page.selectedTaskIDs = place.taskIDs.filter { task($0) != nil }
-            if place.chat { page.chatOpen = true }
+            if let chat = place.chat {
+                let wanted = ([place.selection] + place.beside).dropFirst(chat).first
+                let page = pages.first { $0.selection == wanted } ?? self
+                if page.chatList.flatMap(chatWindow) == nil { page.chatOpen = true }
+            }
             navigating = false
             NotificationCenter.default.post(name: .selectionDidChange, object: self)
             return
@@ -271,8 +272,8 @@ final class AppModel {
 
     /// This window as it is, for the way back, its first list being `first`.
     private func here(at first: Selection) -> Place {
-        let page = pages.firstIndex { !$0.selectedTaskIDs.isEmpty || $0.chatOpen } ?? 0
-        return Place(selection: first, taskIDs: pages[page].selectedTaskIDs, beside: beside.compactMap(\.selection), page: page, chat: pages[page].chatOpen)
+        let page = pages.firstIndex { !$0.selectedTaskIDs.isEmpty } ?? 0
+        return Place(selection: first, taskIDs: pages[page].selectedTaskIDs, beside: beside.compactMap(\.selection), page: page, chat: pages.firstIndex(where: \.chatOpen))
     }
 
     private func remember(_ place: Place) {
@@ -519,6 +520,7 @@ final class AppModel {
         // The pill hides it.
         let shown = visibleTasks()
         if itemFilter != .all, !(shown.open + shown.completed).contains(where: { $0.id == item }) { itemFilter = .all }
+        closeChats()
         selectedTaskIDs = [item]
     }
 
@@ -530,7 +532,6 @@ final class AppModel {
                 for page in pages {
                     if page !== self, !page.selectedTaskIDs.isEmpty { page.selectedTaskIDs = [] }
                     page.openInTrash = nil
-                    page.chatOpen = false
                 }
                 activate()
             }
@@ -541,21 +542,91 @@ final class AppModel {
 
     // MARK: The list's chat
 
-    /// The open list's chat is open, where a to-do's details would be (session state): one at a time
-    /// in a window, and instead of a selected to-do.
+    /// The open list's chat is open, over the list (session state): one at a time in a window. What's selected stays.
     var chatOpen = false {
         didSet {
             guard chatOpen != oldValue else { return }
             if chatOpen {
-                for page in pages {
-                    if page !== self { page.chatOpen = false }
-                    page.selectedTaskIDs = []
-                    page.openInTrash = nil
-                }
+                for page in pages where page !== self { page.chatOpen = false }
                 activate()
             }
             NotificationCenter.default.post(name: .taskSelectionDidChange, object: self)
         }
+    }
+
+    /// How tall you dragged the floating chat; nil: as tall as its messages. One height for every list and window, kept on
+    /// this Mac. (An app with a data folder of its own, as in the checks, forgets it.)
+    var chatHeight: Double? {
+        get {
+            if keeps, !Self.knowsChatHeight {
+                Self.knowsChatHeight = true
+                Self.keptChatHeight = UserDefaults.standard.object(forKey: Self.chatHeightKey) as? Double
+            }
+            return Self.keptChatHeight
+        }
+        set {
+            guard newValue != chatHeight else { return }
+            Self.keptChatHeight = newValue
+            if keeps { UserDefaults.standard.set(newValue, forKey: Self.chatHeightKey) }
+            NotificationCenter.default.post(name: Self.chatHeightDidChange, object: nil)
+        }
+    }
+    static let chatHeightDidChange = Notification.Name("WxChatHeightDidChange"), chatHeightKey = "chatHeight"
+    private static var keptChatHeight: Double?, knowsChatHeight = false
+    private let keeps = Account.customDirectory == nil
+
+    /// Whichever of the window's lists has its chat open: closed.
+    func closeChats() { for page in pages where page.chatOpen { page.chatOpen = false } }
+
+    /// Opens a list with its chat, from a notification.
+    func open(chat listID: String) {
+        if selection != .list(listID) { selection = .list(listID) }
+        openItsChat()
+    }
+
+    /// Opens the list's chat: over the list, or the window it has of its own comes forward.
+    func openItsChat() {
+        if let window = chatList.flatMap(chatWindow) { window.comeForward() } else { chatOpen = true }
+    }
+
+    // MARK: Chats in windows of their own
+
+    private final class ChatWindow { weak var controller: ChatWindowController?; init(_ controller: ChatWindowController) { self.controller = controller } }
+    /// By list. The first window's model has them, for every window.
+    private var chatWindows: [String: ChatWindow] = [:]
+
+    func chatWindow(_ listID: String) -> ChatWindowController? { (primary ?? self).chatWindows[listID]?.controller }
+    var openChatWindows: [ChatWindowController] { (primary ?? self).chatWindows.values.compactMap(\.controller) }
+    /// One per list; nil: it's closed.
+    func setChatWindow(_ controller: ChatWindowController?, for listID: String) {
+        (primary ?? self).chatWindows[listID] = controller.map(ChatWindow.init)
+        NotificationCenter.default.post(name: Self.chatWindowsDidChange, object: nil)
+    }
+    /// One opened or closed, or can be seen now, or not any more: what's new shows beside its list's name, or doesn't.
+    static let chatWindowsDidChange = Notification.Name("WxChatWindowsDidChange")
+
+    /// Where you left the last one, kept on this Mac as the height is.
+    var chatWindowFrame: NSRect? {
+        get {
+            if keeps, Self.keptChatWindowFrame == nil { Self.keptChatWindowFrame = UserDefaults.standard.string(forKey: Self.chatWindowKey).map(NSRectFromString) }
+            return Self.keptChatWindowFrame
+        }
+        set {
+            Self.keptChatWindowFrame = newValue
+            if keeps { UserDefaults.standard.set(newValue.map(NSStringFromRect), forKey: Self.chatWindowKey) }
+        }
+    }
+    static let chatWindowKey = "chatWindowFrame"
+    private static var keptChatWindowFrame: NSRect?
+
+    /// The other people on a list, here and active first (a green ring), then here but idle (yellow), then the rest.
+    func chatFaces(_ listID: String) -> [FloatingChatView.Shown.Face] {
+        // (Who's here is known of the list that's open.)
+        let open = selection == .list(listID) && (primary == nil || host != nil || primary?.selection == .list(listID))
+        let here = open ? Dictionary(present.map { ($0.userID, $0.idle) }, uniquingKeysWith: { a, b in a && b }) : [:]
+        func rank(_ id: String) -> Int { here[id].map { $0 ? 1 : 0 } ?? 2 }
+        return ((try? store.people(inList: listID)) ?? []).filter { $0 != me }.sorted { (rank($0), $0) < (rank($1), $1) }
+            .map { .init(userID: $0, idle: here[$0], name: member($0).plain) }
     }
 
     /// The list whose chat could open here; nil for one without (the Inbox, a server without chats).
@@ -567,30 +638,74 @@ final class AppModel {
     /// The open chat's list.
     var openChat: String? { chatOpen ? chatList : nil }
 
-    /// The details are open: one to-do's, an item's in the Trash, or the list's chat.
-    var showsDetail: Bool { selectedTaskIDs.count == 1 || openInTrash != nil || openChat != nil }
+    /// The details are open: one to-do's, or an item's in the Trash.
+    var showsDetail: Bool { selectedTaskIDs.count == 1 || openInTrash != nil }
 
-    /// Messages being written, by list: kept while the app runs, for every window.
-    private var chatDrafts: [String: String] = [:]
+    /// What's in each list's message box, a new message or one being changed: kept while the app runs, for every window.
+    private var chatWritings: [String: ChatWriting] = [:]
 
-    func chatDraft(_ listID: String) -> String { (primary ?? self).chatDrafts[listID] ?? "" }
-    func setChatDraft(_ text: String, _ listID: String) { (primary ?? self).chatDrafts[listID] = text.isEmpty ? nil : text }
+    func chatWriting(_ listID: String) -> ChatWriting { (primary ?? self).chatWritings[listID] ?? ChatWriting() }
+    private func changeChatWriting(_ listID: String, _ change: (inout ChatWriting) -> Void) {
+        var writing = chatWriting(listID)
+        change(&writing)
+        (primary ?? self).chatWritings[listID] = writing.isEmpty ? nil : writing
+    }
+
+    /// The box's words.
+    func chatDraft(_ listID: String) -> String { chatWriting(listID).text.markdown }
+    func setChatDraft(_ text: String, _ listID: String) { changeChatWriting(listID) { $0.text = LinkedText(markdown: text) } }
+
+    /// Changes a message of yours in the box.
+    func editMessage(_ message: ChatPane.Message, in listID: String) {
+        changeChatWriting(listID) { $0.start(message) }
+        chatWritingChanged()
+    }
+
+    /// The box is back to the new message.
+    func stopEditingMessage(in listID: String) {
+        changeChatWriting(listID) { $0.stop() }
+        chatWritingChanged()
+    }
+
+    /// Saves the changed message. If that fails, the box keeps the words, and the reason is shown.
+    func saveMessage(_ id: String, _ text: String, in listID: String) {
+        var saved = false
+        perform({ engine in try await engine.editMessage(id, text: text); await MainActor.run { saved = true } }, then: { [weak self] in
+            guard saved, let self else { return }
+            changeChatWriting(listID) { $0.saved(id, text) }
+            chatWritingChanged()
+        })
+    }
+
+    /// Every window draws from the first one's.
+    private func chatWritingChanged() {
+        (primary ?? self).storeChanged()
+        if primary != nil { storeChanged() }
+    }
+
+    /// A message that's gone, or a list you may only view now: changing it ends.
+    private func followChatWritings() {
+        for id in (primary ?? self).chatWritings.keys { changeChatWriting(id) { $0.follow(store) } }
+    }
 
     /// Sends a message. One that can't be sent goes back in the field, and the reason is shown.
     func sendMessage(_ text: String, to listID: String) {
-        setChatDraft("", listID)
         var sent = false
         perform({ engine in _ = try await engine.addMessage(toList: listID, text: text); await MainActor.run { sent = true } },
                 then: { [weak self] in if !sent { self?.putBack(text, in: listID) } })
     }
 
     func putBack(_ text: String, in listID: String) {
-        setChatDraft(ListChat.putBack(text, in: chatDraft(listID)), listID)
-        // Every window draws from the first one's drafts.
-        (primary ?? self).storeChanged()
-        if primary != nil { storeChanged() }
-        // Sent from the list: its words are in the chat's box now, so that opens (unless a to-do is open).
-        if chatList == listID, selectedTaskIDs.isEmpty { chatOpen = true }
+        changeChatWriting(listID) { $0.draft = LinkedText(markdown: ListChat.putBack(text, in: $0.draft.markdown)) }
+        chatWritingChanged()
+        // Sent from the list: its words are in the chat's box now, so that opens.
+        if chatList == listID { openItsChat() }
+    }
+
+    /// A changed message the server refused: its words go back in the box too.
+    func putBack(_ unsaved: MessageRecord) {
+        changeChatWriting(unsaved.listID) { $0.putBack(unsaved, in: store) }
+        chatWritingChanged()
     }
 
     /// Opens a to-do a message links to; Back goes to the chat again. False when it isn't here.
@@ -599,6 +714,7 @@ final class AppModel {
         let place = Selection.list(task.listID), window = windowModel
         guard selection != place else {
             if let first = window.selection { window.remember(window.here(at: first)) }
+            closeChats()
             selectedTaskIDs = [taskID]
             NotificationCenter.default.post(name: .selectionDidChange, object: window)
             return true
@@ -661,6 +777,7 @@ final class AppModel {
                     guard let model = toastFor.model else { return }
                     model.say(refusal.toast)
                     if let unsent = refusal.unsent { model.putBack(unsent.text, in: unsent.listID) }
+                    if let unsaved = refusal.unsaved { model.putBack(unsaved) }
                 }
             }
         }
@@ -797,15 +914,24 @@ final class AppModel {
     }
 
     func stop() async {
+        stopListening()
+        // Sync belongs to the first window's model.
+        if primary == nil { await coordinator.stop() }
+    }
+
+    private var stopped = false
+
+    /// Nothing that happens redraws it any more, nor the lists beside it.
+    func stopListening() {
+        stopped = true
         clock?.invalidate()
         idleTimer?.invalidate()
         pruneTimer?.invalidate()
         observations.forEach(NotificationCenter.default.removeObserver)
         observations = []
         observer?.cancel()
-        for page in beside { await page.stop() }
-        // Sync belongs to the first window's model.
-        if primary == nil { await coordinator.stop() }
+        systemAppearanceObserver = nil
+        for page in beside { page.stopListening() }
     }
 
     /// Coalesces bursts of commits (a walk writes many) into one reload per run loop turn.
@@ -814,7 +940,7 @@ final class AppModel {
         changeToPost = max(changeToPost ?? change, change)
         guard !queued else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, let change = changeToPost else { return }
+            guard let self, !stopped, let change = changeToPost else { return }
             changeToPost = nil
             // Search looks in pages' text, so its results can change with it.
             if change < .everything, !(isSearch && change == .pages) {
@@ -826,6 +952,7 @@ final class AppModel {
             AppIcon.draw(palette)
             repairSelection()
             if chatOpen, openChat == nil { chatOpen = false }
+            followChatWritings()
             Latency.start("redraw")
             NotificationCenter.default.post(name: .storeDidChange, object: self)
             Latency.end("redraw")
@@ -1015,6 +1142,8 @@ final class AppModel {
     }
 
     func present(_ error: Error) {
+        // (A unit test opens no windows, and nobody would close this one.)
+        if Checks.hostingUnitTests { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "That didn't work")
         alert.informativeText = describe(error)

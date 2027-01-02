@@ -48,6 +48,7 @@
       "tag",
       "date",
       "added",
+      "starred",
       "person",
       "agent",
       "status"
@@ -59,6 +60,7 @@
       "tag",
       "date",
       "added",
+      "starred",
       "person",
       "agent",
       "status"
@@ -81,6 +83,7 @@
       "tag",
       "date",
       "added",
+      "starred",
       "person",
       "agent",
       "status"
@@ -92,6 +95,7 @@
       "tag",
       "date",
       "added",
+      "starred",
       "person",
       "agent",
       "status"
@@ -103,6 +107,7 @@
       "tag",
       "date",
       "added",
+      "starred",
       "person",
       "agent",
       "status"
@@ -113,6 +118,7 @@
       "completed",
       "list",
       "tag",
+      "starred",
       "person",
       "agent"
     ],

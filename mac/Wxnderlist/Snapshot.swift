@@ -330,9 +330,21 @@ enum Snapshot {
                     if arg == "remind", let when = DueDatePopover.shown?.contentViewController as? DueDatePopover {
                         when.remindRow.performClick(nil)
                     }
+                case "snooze":
+                    // As its notification's button ("Milk=snooze-1-hour").
+                    let of = arg.split(separator: "=").map(String.init)
+                    if of.count == 2, let snooze = Snooze(rawValue: of[1]), let t = (try? model.store.fetchAll(TaskRecord.self))?.first(where: { $0.title == of[0] }), let r = (try? model.store.reminder(forTask: t.id)) ?? nil {
+                        Notifications.shared.snooze(r.id, snooze)
+                    }
                 case "whenRepeat":
                     // Picks in Repeat to-do's menu in the open When popover ("week:2", "" for Never).
                     (DueDatePopover.shown?.contentViewController as? DueDatePopover)?.pickRepeat(value: arg)
+                case "whenFrom":
+                    // Picks in Counts from's menu under it ("due" or "completion").
+                    if let due = DueDatePopover.shown?.contentViewController as? DueDatePopover {
+                        due.fromMenu.selectItem(at: arg == "completion" ? 2 : 1)   // after the pull-down's title
+                        due.pickFrom(due.fromMenu)
+                    }
                 case "openCommand":
                     // ⌘K and type, without running anything.
                     CommandBarPanel.toggle(controller)
@@ -391,6 +403,10 @@ enum Snapshot {
                     let done = Self.chooseFromListMenu(controller, path: path)
                     Prompt.automatedAnswer = nil
                     if !done { Snapshot.unhandled.append(step) }
+                case "openItsList":
+                    // Clicks the open item's list pill.
+                    let detail = controller.detail
+                    if detail.listChip.isHidden { Snapshot.unhandled.append(step) } else { detail.listChip.performClick(nil) }
                 case "pressPill":
                     // Clicks a filter pill as the mouse does, by its tag or kind (tag:home, links), or the × (clear).
                     controller.tasks.filterBar.views.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == arg }?.performClick(nil)
@@ -1703,7 +1719,7 @@ enum Snapshot {
             _ = controller.tasks.validateMenuItem(item)
             return item.isHidden ? nil : item.title + (item.state == .on ? " ✓" : "")
         }
-        if let data = try? JSONSerialization.data(withJSONObject: Self.more(controller).merging(["rows": rows, "trash": controller.tasks.trashView?.rootView.dumpText.components(separatedBy: "\n"), "trashed": controller.detailItem.isCollapsed ? [] : controller.detail.trashed?.rootView.dumpText.components(separatedBy: "\n") ?? [], "pages": controller.pages.report, "filter_bar": controller.tasks.filterReport, "list_menu": controller.tasks.listMenuReport, "group_pill": controller.tasks.groupReport, "list_history_shown": controller.tasks.listHistoryShown, "row_lines": controller.tasks.rowLines, "selected_rows": controller.tasks.selectedRowLines, "detail_axis": axis, "detail_writing": controller.detail.writingAxis(), "row_menu": rowMenu, "chat_shown": !controller.detailItem.isCollapsed && !controller.detail.chat.isHidden && !controller.detail.card.isHidden, "sidebar": sidebar, "sidebar_rows": (0..<controller.sidebar.outline.numberOfRows).compactMap { (controller.sidebar.outline.item(atRow: $0) as? SidebarNode)?.title },
+        if let data = try? JSONSerialization.data(withJSONObject: Self.more(controller).merging(["rows": rows, "trash": controller.tasks.trashView?.rootView.dumpText.components(separatedBy: "\n"), "trashed": controller.detailItem.isCollapsed ? [] : controller.detail.trashed?.rootView.dumpText.components(separatedBy: "\n") ?? [], "pages": controller.pages.report, "filter_bar": controller.tasks.filterReport, "list_menu": controller.tasks.listMenuReport, "group_pill": controller.tasks.groupReport, "list_history_shown": controller.tasks.listHistoryShown, "row_lines": controller.tasks.rowLines, "selected_rows": controller.tasks.selectedRowLines, "detail_axis": axis, "detail_writing": controller.detail.writingAxis(), "row_menu": rowMenu, "chat_shown": controller.model.openChat != nil, "sidebar": sidebar, "sidebar_rows": (0..<controller.sidebar.outline.numberOfRows).compactMap { (controller.sidebar.outline.item(atRow: $0) as? SidebarNode)?.title },
             // Each row's icon: a list's emoji, else its symbol's name.
             "sidebar_icons": Dictionary((0..<controller.sidebar.outline.numberOfRows).compactMap { controller.sidebar.outline.item(atRow: $0) as? SidebarNode }.map { ($0.title, $0.emoji ?? $0.symbol) }, uniquingKeysWith: { a, _ in a }),
                                                                    "sort_menu": sortItems,
@@ -2186,10 +2202,10 @@ extension Snapshot {
 
     static func headerHeightsOf(_ controller: MainWindowController) -> [String: Double] {
         let tasks = controller.tasks
-        let avatar: Double = tasks.people.isHidden ? 0 : Double(tasks.people.arrangedSubviews.first?.frame.height ?? 0)
+        let chat = tasks.floating
         return ["share": tasks.shareButton.isHidden ? 0 : Double(tasks.shareButton.frame.height),
                 "more": tasks.menuButton.isHidden ? 0 : Double(tasks.menuButton.frame.height),
-                "avatar": avatar]
+                "chat": chat.isHidden || chat.button.isHidden ? 0 : Double(chat.button.frame.height)]
     }
 
     /// Sidebar rows with their + showing: whether a shared mark shows, and whether it's clear of the +.
@@ -2378,7 +2394,9 @@ extension Snapshot {
         }
         return ["open": true, "custom": custom, "width": due.view.frame.width, "height": due.view.frame.height,
                 "due_days": days.filter(\.isDue).map(\.day), "today_days": days.filter(\.isToday).map(\.day),
-                "days": days.count, "repeat": due.repeatValue, "remind": due.remindRow.value]
+                "days": days.count, "repeat": due.repeatValue,
+                "counts_from": due.fromLine.isHidden ? "" : due.fromMenu.accessibilityValue() as? String ?? "", "remind": due.remindRow.value,
+                "remind_note": due.zoneLine.isHidden ? "" : due.zoneNote.stringValue]
     }
 }
 #endif

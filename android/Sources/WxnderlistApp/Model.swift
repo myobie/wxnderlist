@@ -244,7 +244,11 @@ enum Place: Hashable {
     /// wx:// link) goes on top of whatever is showing.
     var path = NavigationPath() {
         // A search's changes are gone when you leave it.
-        didSet { if path.isEmpty, queryEdit != nil { stopQuery() } }
+        didSet {
+            if path.isEmpty, queryEdit != nil { stopQuery() }
+            // Back at the lists, no chat is open.
+            if path.isEmpty { chat.follow(nil) }
+        }
     }
     /// The deleted lists and folders of the Trash that show what's in them.
     var unfoldedInTrash: Set<String> = []
@@ -263,6 +267,8 @@ enum Place: Hashable {
     @ObservationIgnored private var toastHide: Task<Void, Never>?
     /// What a row's menu asks for in a sheet (home presents it).
     var asking: RowAsk?
+    /// The lists' chats.
+    let chat = ChatSession()
     /// The list a list's ⋯ asked to share, or rename (home presents these too).
     var sharingList: String?
     var renamingList: String?
@@ -279,7 +285,7 @@ enum Place: Hashable {
     @ObservationIgnored private var openList: String?
     @ObservationIgnored private var openTask: String?
     /// The app is in the background.
-    @ObservationIgnored private var idle = false
+    private(set) var idle = false
     @ObservationIgnored private var observer: StoreObserver?
     @ObservationIgnored private var accountObserver: NSObjectProtocol?
 
@@ -296,6 +302,7 @@ enum Place: Hashable {
                 self?.version += 1
                 self?.followKeptQuery()
                 self?.markOpenTaskRead()
+                self?.followChat()
                 TodayWidget.publishSoon(widgetStore)
                 if let self { Reminders.reconcileSoon(self) }
             }
@@ -315,6 +322,8 @@ enum Place: Hashable {
         Task {
             // The engine's notes (a file that didn't upload, a refused change) go to logcat.
             await engine.setLogger { line in logger.info("\(line)") }
+            // A change the server refused is put back as the server has it: say why, instead of it just jumping back.
+            await engine.setRefusalHandler { [weak self] refusal in Task { @MainActor in self?.follow(refusal) } }
             await coordinator.onStatus { [weak self] status in
                 Task { @MainActor in self?.status = status }
             }
@@ -325,7 +334,7 @@ enum Place: Hashable {
     /// What `read` answered since the store last changed. A screen slid over another draws both again,
     /// and each asks for most things several times: only the first reads the database. Every write goes
     /// to the store, which raises `version`, so nothing older than the screen is shown.
-    private func once<T>(_ key: String, _ read: () -> T) -> T {
+    func once<T>(_ key: String, _ read: () -> T) -> T {
         if answers.version != version { answers = (version, [:]) }
         if let known = answers.known[key] as? Answer<T> { return known.value }
         let value = read()
@@ -659,12 +668,25 @@ enum Place: Hashable {
     func open(_ route: TaskRoute) {
         guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
         openedAt = Date()
-        openTodo(route.id)
+        openTodo(route.id, from: route.from)
     }
 
     /// A to-do on its own screen: over the lists, or in the right half where there is one.
-    func openTodo(_ id: String) {
-        if beside { openBeside(id) } else { path.append(TaskRoute(id: id)) }
+    /// `from`: the list whose screen it's opened from (nil: a smart list, a search or somewhere else).
+    func openTodo(_ id: String, from: String? = nil) {
+        if beside { openBeside(id, from: from) } else { path.append(TaskRoute(id: id, from: from)) }
+    }
+
+    /// The list an open to-do is in, when it was opened from somewhere else (WxCore ListPill).
+    func listElsewhere(_ task: TaskRecord, from: String?) -> ListRecord? {
+        ListPill.shows(itemList: task.listID, under: from, open: true) ? list(task.listID) : nil
+    }
+
+    /// The list's pill tapped: that list, in place of what was open. In the right half the to-do stays open beside it.
+    func openItsList(_ task: TaskRecord) {
+        path = NavigationPath()
+        path.append(Place.list(task.listID))
+        if beside { openBeside(task.id, from: task.listID) }
     }
 
     // MARK: Side by side (WxCore SideBySide)
@@ -673,10 +695,12 @@ enum Place: Hashable {
     private(set) var beside = false
     /// The to-do in the right half, and what's opened over it there.
     private(set) var rightTask: String?
+    private(set) var rightFrom: String?
     var rightPath = NavigationPath()
 
-    func openBeside(_ id: String?) {
+    func openBeside(_ id: String?, from: String? = nil) {
         rightTask = id
+        rightFrom = from
         rightPath = NavigationPath()
     }
 
@@ -685,8 +709,9 @@ enum Place: Hashable {
         guard now != beside else { return }
         beside = now
         guard !now, let id = rightTask else { return }
+        let from = rightFrom
         openBeside(nil)
-        path.append(TaskRoute(id: id))
+        path.append(TaskRoute(id: id, from: from))
     }
 
     func push<Route: Hashable>(_ route: Route, beside: Bool) {
@@ -924,6 +949,11 @@ enum Place: Hashable {
 
     func setRepeat(_ id: String, _ choice: When.RepeatChoice) {
         perform { try await $0.setRepeat(task: id, choice.type, choice.interval) }
+    }
+
+    /// What its repeat counts from: its due date, or the day it's completed.
+    func setRepeatFrom(_ id: String, completed: Bool) {
+        perform { try await $0.setRepeatFrom(task: id, completed: completed) }
     }
 
     /// Repeat ▸ Custom…'s repeat (WxCore When.Repeat); an undated to-do becomes due today.
@@ -1351,6 +1381,8 @@ enum Place: Hashable {
     }
 
     func showToast(_ new: Toast) {
+        // What's wrong shows at the bottom, where the keyboard is while you write in a chat.
+        if new.kind == .problem, chat.isWriting { chat.rest() }
         let shown = toast?.followed(by: new) ?? new
         toast = shown
         toastHide?.cancel()
@@ -1369,7 +1401,7 @@ enum Place: Hashable {
         if tapped.kind == .moved, let id = tapped.items.first?.id, let task = task(id) {
             path = NavigationPath()
             path.append(Place.list(task.listID))
-            return openTodo(id)
+            return openTodo(id, from: task.listID)
         }
         guard tapped.undoes else { return }
         let ids = tapped.items.map(\.id)
@@ -1418,7 +1450,7 @@ enum Place: Hashable {
     }
 
     /// The list on screen (`ListScreen` says).
-    @ObservationIgnored var onScreen: Place?
+    var onScreen: Place?
 
     /// The list whose add field takes the keyboard when it shows (Add a To-Do).
     var wantsAdd: String?

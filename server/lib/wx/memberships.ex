@@ -132,6 +132,8 @@ defmodule Wx.Memberships do
              :ok <- Params.check_revision(target, base),
              changes = changed_fields(target, personal_fields(target, user, Map.take(params, ["status", "role", "can_invite", "sidebar_position", "private_folder_id"]))),
              :ok <- allowed_changes(changes, target, me, user),
+             # Saved as it was: nothing to write, and nobody to tell.
+             :changed <- if(changes == %{}, do: {:unchanged, target}, else: :changed),
              :ok <- Wx.Agents.may_change(target, changes, memberships),
              {:ok, capped} <- agents_to_cap(memberships, target, changes, me),
              :ok <- if(changes["status"] == "accepted", do: Wx.Limits.list(user), else: :ok),
@@ -152,6 +154,9 @@ defmodule Wx.Memberships do
 
           membership = Repo.get!(ListMembership, id)
           %Result{value: membership, changes: [membership | Enum.map(capped, &Repo.get!(ListMembership, &1.id))], users: users}
+        else
+          {:unchanged, row} -> %Result{value: row}
+          error -> error
         end
       end)
     end

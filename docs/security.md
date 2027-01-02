@@ -6,12 +6,12 @@ How people's data is protected. The connection to the server is encrypted when i
 
 - There are no passwords: people sign in with email codes, sign-in links or Apple.
 - On a self-hosted server (`SELF_HOSTED=on`, set by `compose.yaml`) only an admin makes accounts, and there's no Sign in with Apple and no guests. See [People on a self-hosted server](#people-on-a-self-hosted-server).
-- Email codes come from a cryptographic random source. After 20 wrong codes for an address in a day, no code works for it until the day has passed. Its sign-in emails then have only the link, which can't be guessed, so nobody can lock someone else out. An address can be asked for five emails an hour; after that it still gets a new one whenever the last one has stopped working.
+- Email codes come from a cryptographic random source. After 20 wrong codes for an address in a day, no code works for it until the day has passed. Its sign-in emails then have only the link, which can't be guessed, so nobody can lock someone else out. An address can be asked for five emails in ten minutes; after that it still gets a new one whenever the last one has stopped working.
 - Links in emails (sign in, add an email) and invite links do nothing when opened: the page has a button, which sends that page's forgery token. So a mail scanner that opens links changes nothing, and another site can't sign a browser in or join someone to a list. Adding an email also needs you signed in as the account that asked.
 - An invitation emailed to an address with no account makes that account when its page's button is pressed (signed out): the email shows the address is theirs, as a sign-in link does. It works once, for 30 days, only while nobody has that address, and never on a self-hosted server. An address that has an account by then signs in as usual.
 - On an iPhone, iPad or Mac, a sign-in link's page first offers to open the app. The app gets a ticket, not the link's own token: it's signed, can be used once, expires after five minutes, and ends when the link is used either way. Making it writes nothing, so opening the page still changes nothing. The app shows the server and the email and asks before it signs in, and before it switches accounts.
 - Another app on the device could register the same kind of link (`wxnderlist://`) and get the ticket. It would have to use it before you do, within the five minutes, and you'd get the email about a new device.
-- Settings ▸ Account ▸ Add a Device shows a QR code and a link, with a code that does the same. They can be used once and expire after 15 minutes; using one ends them all. The QR code is made on the server or in the app, never by another service.
+- Settings ▸ Account ▸ Add a Device shows a QR code and a link, with a code that does the same. They can be used once and expire after 15 minutes; using one ends all three. The QR code is made on the server or in the app, never by another service.
 - Asking whose a link is (only its email is said) and signing in with it are [rate limited](limits.md#rate-limits) by network. Links, tickets and codes aren't written to the log.
 - Device tokens expire after 90 days unused. Settings lists your devices and revokes any of them.
 - Signing in again in the Mac or iPhone app replaces its last sign-in there, which stops working. The app recognises itself by a random id it made, not by anything about the hardware: the iPhone app keeps it in the Keychain (it outlasts deleting the app), the Mac app in its own folder. The id signs nobody in, and only replaces sign-ins of the account being signed in to. A sign-in without one (a browser, an older app, `wx`) stays until it's signed out or expires.
@@ -68,7 +68,7 @@ A self-hosted server can let people sign in with its own OIDC provider (beta; `W
 - Anyone who can edit in a shared folder can take a list out of it. The list is then theirs, and everyone else in the folder loses it ([architecture.md](architecture.md#sharing-rules)). Make someone a commenter or viewer if they shouldn't be able to.
 - Inviting someone shows only the address you typed until they accept, even if their account has another main email.
 - You can block a person, and report an invitation, a comment or a person ([features.md](features.md#report-and-block)).
-- Every to-do and list has a history (who changed what, when) with restore. It's deleted with the data it describes.
+- Every to-do and list has a history (who changed what, when) with restore. What was done to a to-do while it was in a list you can't see isn't shown to you. It's deleted with the data it describes.
 
 ## Limits
 

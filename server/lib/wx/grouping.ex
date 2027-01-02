@@ -14,6 +14,7 @@ defmodule Wx.Grouping do
       then earlier years (on the person's day).
     * "completed" ("Date completed", the Completed smart list only): by the day it was
       completed, with Date added's sections.
+    * "starred": Starred, then "Not starred" (not in the Starred smart list, where all are).
     * "person": by who it's assigned to (people and agents, by name), then "Unassigned".
     * "agent": to-dos assigned to agents, by agent, then "No agent".
     * "status" ("Agent status"): agents' to-dos by where the agent is with them (Working,
@@ -24,15 +25,16 @@ defmodule Wx.Grouping do
   its `group_by.*` setting (`Wx.Web.chosen_grouping/2`).
   """
 
-  @labels %{"none" => "None", "list" => "List", "tag" => "Tag", "date" => "Date", "added" => "Date added", "completed" => "Date completed", "person" => "Person", "agent" => "Agent", "status" => "Agent status"}
+  @labels %{"none" => "None", "list" => "List", "tag" => "Tag", "date" => "Date", "added" => "Date added", "completed" => "Date completed", "starred" => "Starred", "person" => "Person", "agent" => "Agent", "status" => "Agent status"}
 
   def label(by), do: Map.fetch!(@labels, by)
 
   @doc "What a view offers: a list (nil) or a smart list's kind."
-  def choices(nil), do: ~w(none tag date added person agent status)
-  def choices("agents"), do: ~w(status agent list date added person tag none)
-  def choices("completed"), do: ~w(none completed list tag person agent)
-  def choices(_smart), do: ~w(none list tag date added person agent status)
+  def choices(nil), do: ~w(none tag date added starred person agent status)
+  def choices("agents"), do: ~w(status agent list date added starred person tag none)
+  def choices("completed"), do: ~w(none completed list tag starred person agent)
+  def choices("starred"), do: ~w(none list tag date added person agent status)
+  def choices(_smart), do: ~w(none list tag date added starred person agent status)
 
   @doc "What a view groups by until something else is picked: Today by date while something in it is overdue."
   def standard(smart, overdue \\ false)
@@ -46,7 +48,7 @@ defmodule Wx.Grouping do
 
   @doc """
   The sections `[{id, title, ids}]` for items (maps with id, title, list, list_title,
-  list_rank, due (a Date or "YYYY-MM-DD"), added and completed (the days it was made and completed, the same), assignee, assignee_name, agent), or nil for none.
+  list_rank, due (a Date or "YYYY-MM-DD"), added and completed (the days it was made and completed, the same), starred, assignee, assignee_name, agent), or nil for none.
   """
   def sections(_items, "none", _today), do: nil
 
@@ -97,6 +99,8 @@ defmodule Wx.Grouping do
   # days (8 to 30), a month of this year, an earlier year.
   defp key(item, "added", today, _), do: past(Map.get(item, :added), "added", today)
   defp key(item, "completed", today, _), do: past(Map.get(item, :completed), "completed", today)
+
+  defp key(item, "starred", _, _), do: if(Map.get(item, :starred), do: {"starred:yes", "Starred", ["0"]}, else: {"starred:no", "Not starred", ["1"]})
 
   defp key(%{assignee: nil}, "person", _, _), do: {"person", "Unassigned", ["1"]}
   defp key(item, "person", _, _), do: {"person:" <> item.assignee, item.assignee_name || "", ["0", String.downcase(item.assignee_name || ""), item.assignee]}
@@ -154,13 +158,15 @@ defmodule Wx.Grouping do
   def change(_task, "date", _from, "date:today", today), do: %{"due_date" => to_string(today)}
   def change(_task, "date", _from, "date:tomorrow", today), do: %{"due_date" => today |> to_string() |> Date.from_iso8601!() |> Date.add(1) |> Date.to_iso8601()}
   def change(_task, "date", _from, "date:none", _today), do: %{"due_date" => nil}
+  def change(_task, "starred", _from, "starred:yes", _today), do: %{"starred" => true}
+  def change(_task, "starred", _from, "starred:no", _today), do: %{"starred" => false}
   def change(_task, "person", _from, "person:" <> who, _today), do: %{"assignee_id" => who}
   def change(_task, "agent", _from, "agent:" <> who, _today), do: %{"assignee_id" => who}
   def change(_task, by, _from, by, _today) when by in ~w(person agent status), do: %{"assignee_id" => nil}
   def change(_task, _by, _from, _to, _today), do: nil
 
   @doc "Whether a to-do can be dropped on this section at all (Later, Overdue, the days added and completed, and an agent's status don't)."
-  def takes_drops?(section), do: section in ~w(tag person agent status date:today date:tomorrow date:none) or String.starts_with?(section, ~w(list: tag: person: agent:))
+  def takes_drops?(section), do: section in ~w(tag person agent status date:today date:tomorrow date:none starred:yes starred:no) or String.starts_with?(section, ~w(list: tag: person: agent:))
 
   # Without the tags in `old`, and with `new`: in the first old one's place, else at the end; not twice.
   defp retagged(title, old, new) do
@@ -203,7 +209,7 @@ defmodule Wx.Grouping do
       who = t.assignee_id && users[t.assignee_id]
 
       %{id: t.id, title: t.title, list: t.list_id, list_title: list && if(list.is_inbox, do: "Inbox", else: list.title), list_rank: r,
-        due: t.due_date, added: day(t.created_at, offset), completed: t.completed && day(t.completed_at || t.updated_at, offset), assignee: t.assignee_id, assignee_name: who && name(who, users), agent: who != nil and who.kind == "agent", status: sections[t.id]}
+        due: t.due_date, added: day(t.created_at, offset), completed: t.completed && day(t.completed_at || t.updated_at, offset), starred: t.starred, assignee: t.assignee_id, assignee_name: who && name(who, users), agent: who != nil and who.kind == "agent", status: sections[t.id]}
     end)
   end
 

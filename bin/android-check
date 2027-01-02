@@ -52,7 +52,7 @@ PORT = SERVER.rsplit(":", 1)[-1]
 OUT = os.path.join(run(os.path.join(ROOT, "bin/test-server"), "out").strip(), "android-check")
 CLI_HOME = os.path.join(OUT, "cli")
 # The app's id, as bin/android installs it: the iPhone's, else Skip.env's placeholder.
-APP = setting("Signing.local.xcconfig", "WX_BUNDLE_ID") or setting("android/Skip.env", "PRODUCT_BUNDLE_IDENTIFIER")
+APP = os.environ.get("WX_BUNDLE_ID") or setting("Signing.local.xcconfig", "WX_BUNDLE_ID") or setting("android/Skip.env", "PRODUCT_BUNDLE_IDENTIFIER")
 ACTIVITY = f"{APP}/{setting('android/Skip.env', 'ANDROID_PACKAGE_NAME')}.MainActivity"
 failures = []
 
@@ -71,6 +71,8 @@ def launch(route, actions="", email=None):
         adb("shell", "pm", "clear", APP)
     else:
         adb("shell", "am", "force-stop", APP)
+    # Android's notifications, pulled down by an earlier swipe, would lie over it and take its taps.
+    adb("shell", "cmd", "statusbar", "collapse")
     extras = {"WX_SERVER_URL": SERVER, "WX_ROUTE": route, "WX_ACTIONS": actions}
     if email:
         extras["WX_SIGN_IN_EMAIL"] = email
@@ -132,11 +134,11 @@ def settled(name, expect=(), absent=(), timeout=30):
 
 
 def tap(label, timeout=15, last=False):
-    """Taps the first (or `last`) thing on screen whose text or description is `label`."""
+    """Taps the first (or `last`) thing on screen whose text or description is `label` (a field's words may end in "…")."""
     deadline = time.time() + timeout
     while time.time() < deadline:
         for t, l, b, r, text, desc, _ in sorted(screen(), key=lambda e: e[0], reverse=last):
-            if label in (text, desc):
+            if label in (text, desc) or text == label + "…":
                 adb("shell", "input", "tap", str((l + r) // 2), str((t + b) // 2))
                 return
         time.sleep(0.5)
@@ -169,8 +171,14 @@ def press_key(desc, timeout=10):
     deadline = time.time() + timeout
     while time.time() < deadline:
         adb("shell", "uiautomator", "dump", "--windows", "/sdcard/keys.xml")
-        found = re.search(rf'content-desc="{re.escape(desc)}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
-                          adb("shell", "cat", "/sdcard/keys.xml"))
+        keys = adb("shell", "cat", "/sdcard/keys.xml")
+        bounds = r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+        found = re.search(rf'content-desc="{re.escape(desc)}"' + bounds, keys)
+        # Android's own keyboard (an emulator without Google's) is one view without its keys: the action key is its last one.
+        if not found and (whole := re.findall(r'resource-id="com.android.inputmethod.latin:id/keyboard_view"' + bounds, keys)):
+            l, t, r, b = map(int, whole[-1])
+            adb("shell", "input", "tap", str(r - (r - l) // 14), str(b - (b - t) // 8))
+            return True
         if found:
             l, t, r, b = map(int, found.groups())
             x, y = str((l + r) // 2), str((t + b) // 2)
@@ -522,6 +530,32 @@ def mention():
     oracle("mention", "task:Tent", setup=shared_trip, touch=touch, expect=("Ask @Ben Brooks today",))
 
 
+def comment_tap_above():
+    """Writing a comment, a tap above the field only puts the keyboard away: it keeps what's typed, and the box tapped isn't ticked."""
+    def touch():
+        tap("Add a comment")
+        time.sleep(1)
+        adb("shell", "input", "text", "Later")
+        if not keyboard_shown():
+            failures.append("comment tap above: no keyboard to put away")
+        tap("Complete")
+        deadline = time.time() + 5
+        while time.time() < deadline and keyboard_shown():
+            time.sleep(0.3)
+        if keyboard_shown():
+            failures.append("comment tap above: the keyboard stayed")
+        settled("comment tap above", expect=("Later", "Complete"), absent=("Mark as Not Done",))
+        # With the keyboard gone, the box works as ever.
+        tap("Complete")
+        settled("comment tap above (ticked)", expect=("Mark as Not Done",))
+        tap("Mark as Not Done")
+        tap("Send")
+        time.sleep(1)
+        hide_keyboard()
+
+    oracle("comment-tap-above", "task:Tent", setup=shared_trip, touch=touch, expect=("Complete",))
+
+
 def swipe_hold(label):
     x, y = spot(label)
     adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "900")
@@ -537,6 +571,125 @@ def shared_trip(cli, to_do="Tent"):
     cli("share", "Trip", email)
     wx(ben, "accept", wx(ben, "invites").split()[0])
     return email
+
+
+def chat_friend(cli):
+    """Trip, shared with Ben, who wrote in its chat. Answers Ben's own `wx`."""
+    email = f"android-ben-{uuid.uuid4().hex[:8]}@example.com"
+    profile = f"ben-{uuid.uuid4().hex[:6]}"
+    ben = lambda *args: wx(profile, *args)
+    run(WX, "login", "-p", profile, "--dev", "--server", SERVER, "--email", email, "--name", "Ben Brooks", env={"WX_HOME": CLI_HOME})
+    cli("list", "add", "Trip")
+    cli("add", "Trip", "Tent")
+    cli("share", "Trip", email)
+    ben("accept", ben("invites").split()[0])
+    ben("chat", "send", "Trip", "Who drives?")
+    return ben
+
+
+def chat_from_another_device():
+    """The open chat: what I send, and what a friend writes meanwhile, as a fresh launch draws them; then it's read."""
+    friend = []
+
+    def remote(cli):
+        friend[0]("chat", "send", "Trip", "Thank you")
+        friend[0]("chat", "send", "Trip", "See you at the station")
+
+    # (A bubble says who wrote it and when: the age is cut out. My words, sent a moment before, are read as they are on the server.)
+    oracle("chat", "chat:Trip", setup=lambda cli: friend.append(chat_friend(cli)), actions="wait:1500; send-message:Trip=I will", remote=remote,
+           expect=("Who drives?", "I will", "Thank you", "See you at the station", "Message Trip"))
+    picture("chat")
+    adb("shell", "input", "keyevent", "4")
+    shown = settled("chat (closed)", expect=("Chat with Ben Brooks",), absent=("Message Trip",))
+    if any("unread" in t for t in texts(shown)):
+        failures.append("chat: read while it was open, and still unread")
+
+
+def chat_written_in():
+    """Typing in the chat keeps the keyboard, picking a name too; Send empties the box; Back hides the keyboard, then closes the chat."""
+    def touch():
+        tap("Message Trip…")
+        time.sleep(1)
+        adb("shell", "input", "text", "Ask%s@Be")
+        settled("chat-typed (offered)", expect=("Mention Ben Brooks",))
+        tap("Mention Ben Brooks")
+        time.sleep(1)
+        adb("shell", "input", "text", "today")
+        time.sleep(1)
+        if not keyboard_shown():
+            failures.append("chat-typed: the keyboard went down while writing")
+        tap("Send")
+        settled("chat-typed (sent)", expect=("Ask @Ben Brooks today",), absent=("Send",))
+        if not keyboard_shown():
+            failures.append("chat-typed: sending put the keyboard away")
+        hide_keyboard()
+
+    oracle("chat-typed", "chat:Trip", setup=chat_friend, touch=touch, expect=("Who drives?", "Ask @Ben Brooks today", "Message Trip"))
+
+
+def chat_message_edited():
+    """A message of mine changed in the box and saved; what was half written is back in the box."""
+    def setup(cli):
+        chat_friend(cli)
+        cli("chat", "send", "Trip", "I will")
+
+    def touch():
+        shown = settled("chat-edit (opened)", expect=("I will",), timeout=60)
+        t, l, b, r = next(e[:4] for e in shown if "I will" in e[5] or "I will" in e[4])
+        adb("shell", "input", "swipe", str((l + r) // 2), str((t + b) // 2), str((l + r) // 2), str((t + b) // 2), "900")
+        tap("Edit")
+        settled("chat-edit (editing)", expect=("Editing your message",))
+        adb("shell", "input", "text", "%son%sFriday")
+        tap("Save")
+        settled("chat-edit (saved)", expect=("I will on Friday",), absent=("Editing your message",))
+        hide_keyboard()
+
+    oracle("chat-edit", "chat:Trip", setup=setup, touch=touch, expect=("Who drives?", "I will on Friday"), absent=("Editing your message",))
+
+
+def chat_opens_and_closes():
+    """Its button opens it every time, and ×, a tap beside it and Back close it, with Android's animations on and off."""
+    def touch():
+        settled("chat-open (the list)", expect=("Chat with Ben Brooks, 1 unread",), timeout=60)
+        # (× and a tap beside it, then Back: after each it has to open again.)
+        for close in (lambda: tap("Close the chat"), lambda: adb("shell", "input", "tap", *map(str, beside())), lambda: adb("shell", "input", "keyevent", "4")):
+            x, y = next(((l + r) // 2, (t + b) // 2) for t, l, b, r, _, desc, _ in screen() if desc.startswith("Chat with Ben Brooks"))
+            adb("shell", "input", "tap", str(x), str(y))
+            settled("chat-open (open)", expect=("Who drives?", "Message Trip"))
+            close()
+            settled("chat-open (closed)", expect=("Chat with Ben Brooks",), absent=("Message Trip",))
+
+    def beside():
+        # A little under the card, which ends under its message box.
+        t, l, b, r = next(e[:4] for e in screen() if "Message Trip…" in (e[4], e[5]))
+        return (l + r) // 2, b + 300
+
+    scale = adb("shell", "settings", "get", "global", "animator_duration_scale").strip()
+    try:
+        for name, value in (("chat-open", "1"), ("chat-open-still", "0")):
+            adb("shell", "settings", "put", "global", "animator_duration_scale", value)
+            oracle(name, "list:Trip", setup=chat_friend, touch=touch, expect=("Chat with Ben Brooks", "Tent"), absent=("unread",))
+    finally:
+        adb("shell", "settings", *(("delete", "global", "animator_duration_scale") if scale == "null" else ("put", "global", "animator_duration_scale", scale)))
+
+
+def chat_new_message():
+    """The chat closed: a new message shows under the bar, then only how many there are, as at a launch."""
+    friend = []
+
+    def remote(cli):
+        friend[0]("chat", "send", "Trip", "Do we need blankets?")
+        words = "Ben Brooks: Do we need blankets?. 2 unread. Open the chat"
+        deadline = time.time() + 6
+        while words not in texts(screen()):
+            if time.time() > deadline:
+                failures.append("chat-new: the new message never showed")
+                break
+        # Its five seconds pass.
+        time.sleep(7)
+
+    oracle("chat-new", "list:Trip", setup=lambda cli: friend.append(chat_friend(cli)), remote=remote, expect=("Chat with Ben Brooks, 2 unread",), absent=("Open the chat",))
+    picture("chat-new")
 
 
 def row_menu():
@@ -894,6 +1047,60 @@ def agent_offered():
     oracle("offer", "task:Water the roses", setup=setup, touch=touch, expect=("Hi @Robin",))
 
 
+def list_pill():
+    """An item opened from a smart list says which list it's in, in a pill after When and Who, which stay where they are in
+    the item's own list; it goes under them when there's hardly room. A tap goes to that list."""
+    long = "Everything for the summer house by the lake"
+    shapes = {"Neither": [], "Both": ["--due", "tomorrow"], "Crowded": ["--due", "2031-10-28", "--repeat", "week"]}
+
+    def setup(cli):
+        cli("agent", "create", "Research helper", "--agent-profile", f"pill-{uuid.uuid4().hex[:6]}")
+        for l, mark in [("Trip", "short"), (long, "long")]:
+            cli("list", "add", l)
+            cli("agent", "invite", "Research helper", l)
+            for shape, options in shapes.items():
+                cli("add", l, f"{shape}, {mark}")
+                if options:
+                    cli("edit", f"{shape}, {mark}", *options, "--assign", "Research helper" if shape == "Crowded" else "me")
+
+    cli = signed_in("pill", setup)
+
+    def box(words):
+        """Where the first thing whose words start with one of `words` is: left, top, right."""
+        return next(((l, t, r) for t, l, b, r, text, desc, c in screen() if any((text or desc).startswith(w) for w in words)), None)
+
+    for l, mark in [("Trip", "short"), (long, "long")]:
+        for shape in shapes:
+            name = f"{shape}, {mark}"
+            # (A date is written as the device's language has it.)
+            when, who = {"Neither": ("When", "Who"), "Both": ("Tomorrow", "Me"), "Crowded": ("28 Oct", "Research")}[shape]
+            launch(f"list:{l}")
+            settled(f"pill ({name}, its list)", expect=(name,))
+            tap(name)
+            settled(f"pill ({name}, own)", expect=("Add a comment",), absent=(f"Open the list {l}",))
+            own = [box([when, "Oct 28"]), box([who])]
+            launch(f"in:all:{name}")
+            settled(f"pill ({name})", expect=(f"Open the list {l}",))
+            picture("list-pill-" + name.lower().replace(", ", "-"))
+            now, pill = [box([when, "Oct 28"]), box([who])], box([f"Open the list {l}"])
+            if None in own + now or own != now:
+                failures.append(f"pill: {name}: When and Who moved: {own}, {now}")
+            elif pill and shape != "Crowded" and not pill[0] > now[1][0]:
+                failures.append(f"pill: {name}: it isn't after Who: {pill}, {now[1]}")
+            elif pill and shape == "Crowded" and not pill[1] > now[1][1] + 40:
+                failures.append(f"pill: {name}: it isn't under When: {pill}, {now[0]}")
+    launch("in:all:Both, short")
+    settled("pill (again)", expect=("Open the list Trip",))
+    tap("Open the list Trip")
+    settled("pill (tapped)", expect=("Neither, short",), absent=("Add a comment", "Neither, long"))
+
+
+def list_pill_renamed():
+    """The item's list is renamed on another device while the item is open from a smart list."""
+    oracle("pillrename", "in:all:Milk", setup=lambda cli: (cli("list", "add", "Trip"), cli("add", "Trip", "Milk")),
+           remote=lambda cli: cli("list", "rename", "Trip", "Summer trip"), expect=("Open the list Summer trip",))
+
+
 def side_by_side():
     """The size of a phone that folds, open: a list and the open to-do beside each other. Folded, the
     to-do is over its list; opened again, beside it."""
@@ -998,6 +1205,11 @@ def show_widgets(spec):
     settled("widgets (there)", expect=("Add a To-Do",))
 
 
+def set_up_widget():
+    """The first widget's settings (WidgetSetup.kt), as holding it on a home screen offers them."""
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY.replace(".MainActivity", ".WidgetHost"), "--ez", "WX_WIDGET_SETTINGS", "true")
+
+
 def signed_in(name, setup):
     """Ann, with what `setup` makes, signed in to the app: another device's command line, as `oracle` has it."""
     profile = f"{name}-{uuid.uuid4().hex[:6]}"
@@ -1080,9 +1292,89 @@ def widgets_open():
     hide_keyboard()
 
 
+def widget_sorted():
+    """A widget's settings: Sort by, the one it has ticked; picking another sorts the widget and saves at once."""
+    def setup(cli):
+        cli("list", "add", "Camping")
+        for title in ("Tent", "Apples", "Map"):   # the last added is first
+            cli("add", "Camping", title)
+
+    signed_in("widgetsort", setup)
+    settled("widget sort (list there)", expect=("Camping",))
+    time.sleep(2)
+    show_widgets("list 379x200 Camping; add 180x80")
+
+    def titles():
+        return [s[4] for s in settled("widget sort", expect=("Tent", "Apples", "Map")) if s[4] in ("Tent", "Apples", "Map")]
+
+    if titles() != ["Map", "Apples", "Tent"]:
+        failures.append(f"widget sort: not in the list's order: {titles()}")
+    set_up_widget()
+    settled("widget sort (settings)", expect=("Show in the widget", "Sort by", "Same as the List", "Camping"))
+    picture("widget-settings")
+    tap("Same as the List")
+    settled("widget sort (choices)", expect=("Due Date", "Alphabetically", "Newest First"))
+    tap("Alphabetically")
+    settled("widget sort (picked)", expect=("Sort by", "Alphabetically", "Camping"), absent=("Same as the List",))
+    adb("shell", "input", "keyevent", "4")
+    if titles() != ["Apples", "Map", "Tent"]:
+        failures.append(f"widget sort: not alphabetical: {titles()}")
+
+
+def reminder_snoozed():
+    """A reminder's notification has Snooze buttons; one works with the app not running: it rings again then, and its own time stays."""
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS", check=False)
+    # Exact alarms, which a person can allow: without them Android rings up to three quarters of the wait late.
+    adb("shell", "appops", "set", APP, "SCHEDULE_EXACT_ALARM", "allow")
+    cli = signed_in("snooze", lambda cli: cli("add", "Inbox", "Water the ferns"))
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 35))
+    cli("remind", "Water the ferns", at)
+    time.sleep(6)  # it syncs, and sets the alarm a second after
+    adb("shell", "input", "keyevent", "3")
+    time.sleep(1)
+    # Android only stops one it holds in its cache, a while after leaving it.
+    deadline = time.time() + 25
+    while adb("shell", "pidof", APP, check=False).strip() and time.time() < deadline:
+        adb("shell", "am", "kill", APP)
+        time.sleep(1)
+    if adb("shell", "pidof", APP, check=False).strip():
+        failures.append("snooze: the app still runs")
+
+    def notification(words, timeout=60):
+        """Where `words` is on the open notification shade."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            adb("shell", "cmd", "statusbar", "expand-notifications")
+            time.sleep(1)
+            adb("shell", "uiautomator", "dump", "/sdcard/shade.xml", check=False)
+            for node in ET.fromstring(adb("exec-out", "cat", "/sdcard/shade.xml")).iter("node"):
+                if (node.get("text") or "") == words:
+                    l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds")))
+                    return (l + r) // 2, (t + b) // 2
+        failures.append(f"snooze: no {words!r} among the notifications")
+
+    if notification("Water the ferns"):
+        spot = notification("1 hour", timeout=10)
+        picture("snooze-notification")
+        if spot:
+            adb("shell", "input", "tap", str(spot[0]), str(spot[1]))
+    adb("shell", "cmd", "statusbar", "collapse")
+    time.sleep(3)
+    scheduled = adb("shell", "dumpsys", "alarm")
+    if "wxnderlist.app.REMIND" not in scheduled:
+        failures.append("snooze: no alarm to ring again")
+    launch("task:Water the ferns")
+    settled("snooze (its to-do)", expect=("Water the ferns", "When"))
+    tap("When")
+    settled("snooze (When)", expect=("Snoozed until",))
+    picture("snooze-when")
+    adb("shell", "appops", "set", APP, "SCHEDULE_EXACT_ALARM", "default")
+
+
 CASES = [trash, trash_from_another_device, comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, mention,
-         row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, side_by_side, widgets_live_and_fresh, widgets_open, account_pages, guest_deleted]
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, comment_tap_above, mention, chat_from_another_device, chat_written_in, chat_message_edited, chat_opens_and_closes, chat_new_message,
+         row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, list_pill, list_pill_renamed, side_by_side, widgets_live_and_fresh, widgets_open, widget_sorted, reminder_snoozed, account_pages, guest_deleted]
 
 
 def main():

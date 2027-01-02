@@ -165,6 +165,16 @@ defmodule WxWeb.MicrosoftImportTest do
     assert %{message: "Microsoft To Do isn't answering" <> _} = at(ann, :failed)
   end
 
+  test "a file bigger than one may be stops coming in" do
+    microsoft()
+    path = Path.join(System.tmp_dir!(), "wx-test-#{Wx.UUIDv7.generate()}")
+    on_exit(fn -> File.rm(path) end)
+    assert Wx.Import.MicrosoftAPI.file_to("T", "L-trip=", "T1", "A1", path, 11) == :ok
+    assert File.read!(path) == "seat 12, ok"
+    assert Wx.Import.MicrosoftAPI.file_to("T", "L-trip=", "T1", "A1", path, 10) == {:error, :too_big}
+    assert File.stat!(path).size <= 10
+  end
+
   test "a file that can't be read is left out by name, and leaves nothing behind; the rest comes over", %{conn: conn, ann: ann} do
     microsoft(%{"GET /v1.0/me/todo/lists/L-trip%3D/tasks/T1/attachments/A1/$value" => status(404)})
     sign_in(conn)

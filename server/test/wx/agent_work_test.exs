@@ -101,6 +101,38 @@ defmodule Wx.AgentWorkTest do
     assert triggers(claude) == []
   end
 
+  test "a mention of someone else whose name starts the same doesn't wait" do
+    ann = user!("ann")
+    bob = user!("bob")
+    list = list!(ann, "House")
+    share!(ann, list, bob, "editor")
+    [anns, bobs] = for {who, name} <- [{ann, "Claude (Ann)"}, {bob, "Claude (Bob)"}], do: agent!(who, name)
+    add!(ann, list, anns)
+    add!(bob, list, bobs)
+    task = task!(ann, list, "Paint the fence")
+
+    comment!(ann, task, "@Claude (Bob) which colour?")
+    comment!(ann, task, "@claudette knows, or write to paint@claude.example")
+    assert triggers(anns) == []
+    # The first name they share asks each of them (Ann's: Bob's takes work from Bob only).
+    comment!(ann, task, "@claude which colour?")
+    assert triggers(anns) == [{task.id, "comment"}]
+    assert triggers(bobs) == []
+  end
+
+  test "an agent that can only read the list has no work there, and can't claim any" do
+    ann = user!("ann")
+    list = list!(ann, "House")
+    claude = agent!(ann)
+    add!(ann, list, claude, "viewer")
+    task = task!(ann, list, "Plan the garden")
+    assign!(ann, task, claude)
+    at = reload(task).assigned_at
+    assert AgentWork.waiting(claude) == []
+    assert {:error, :not_waiting} = AgentWork.claim(claude, claude, task.id, "assigned:" <> DateTime.to_iso8601(at), "api")
+    refute reload(task).agent_claimed
+  end
+
   test "a claim is taken once; claimed work leaves the work queue; only the agent or its owner claims" do
     ann = user!("ann")
     bob = user!("bob")

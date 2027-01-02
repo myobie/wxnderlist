@@ -7,7 +7,7 @@ import WxCore
 /// - Today: what's due today and overdue, with a box to complete each one;
 ///   on the Lock Screen as a count, a short list, or a line.
 /// - List: the same, starting with the Inbox.
-///   Editing either one picks what it shows: a smart list or a list.
+///   Editing either one picks what it shows (a smart list or a list) and how it's sorted.
 /// - Add a To-Do: one tap opens the app ready to type (plus a Control Center
 ///   button on the iPhone).
 /// They read the snapshot the app writes to the app group (WidgetSnapshot);
@@ -18,14 +18,16 @@ struct ToDosEntry: TimelineEntry {
     let snapshot: WidgetSnapshot
     /// What's shown: a list's id, or a smart list's (WidgetSnapshot.id). Nil: the Inbox.
     let listID: String?
+    /// The widget's Sort By.
+    var sort: WidgetSnapshot.Sort = .list
 
     /// Now, and after midnight from the same snapshot (what's due is worked out again).
-    static func timeline(_ listID: String?) -> Timeline<ToDosEntry> {
+    static func timeline(_ listID: String?, _ sort: WidgetSortChoice) -> Timeline<ToDosEntry> {
         // The app reloads widgets when to-dos change.
         let tomorrow = Calendar.current.startOfDay(for: Date().addingTimeInterval(86_400))
         let snapshot = WidgetSnapshot.load() ?? .empty
-        return Timeline(entries: [ToDosEntry(date: Date(), snapshot: snapshot.on(Store.localDate()), listID: listID),
-                                  ToDosEntry(date: tomorrow, snapshot: snapshot.on(Store.localDate(tomorrow)), listID: listID)], policy: .after(tomorrow))
+        return Timeline(entries: [ToDosEntry(date: Date(), snapshot: snapshot.on(Store.localDate()), listID: listID, sort: sort.sort),
+                                  ToDosEntry(date: tomorrow, snapshot: snapshot.on(Store.localDate(tomorrow)), listID: listID, sort: sort.sort)], policy: .after(tomorrow))
     }
 }
 
@@ -127,6 +129,7 @@ struct ToDosWidgetView: View {
     let entry: ToDosEntry
 
     var shown: WidgetSnapshot.ListItems? { entry.snapshot.list(entry.listID) }
+    var items: [WidgetSnapshot.Item] { shown?.first(entry.sort) ?? [] }
     var smart: Store.SmartList? { shown.flatMap { WidgetSnapshot.smartList($0.id) } }
     var nothing: String { smart == .today ? "Nothing due today" : smart == .tomorrow ? "Nothing due tomorrow" : "Nothing to do" }
 
@@ -147,8 +150,8 @@ struct ToDosWidgetView: View {
             case .accessoryRectangular:
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(title) · \(count)").font(.headline).lineLimit(1)
-                    ForEach(Array((shown?.items ?? []).prefix(2)), id: \.id) { Text($0.title).font(.caption).lineLimit(1) }
-                    if shown?.items.isEmpty != false { Text(smart == .today ? "Nothing due" : nothing).font(.caption) }
+                    ForEach(Array(items.prefix(2)), id: \.id) { Text($0.title).font(.caption).lineLimit(1) }
+                    if items.isEmpty { Text(smart == .today ? "Nothing due" : nothing).font(.caption) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .containerBackground(.clear, for: .widget)
@@ -174,7 +177,7 @@ struct ToDosWidgetView: View {
                 Spacer()
                 if let shown { Text("\(shown.count)").font(.headline).foregroundStyle(look.fgSecondary) }
             }
-            if shown?.items.isEmpty != false {
+            if items.isEmpty {
                 Text(shown == nil ? "Open Wxnderlist to see your lists" : nothing).font(.subheadline).foregroundStyle(look.fgSecondary)
                     .frame(maxHeight: .infinity)
             } else {
@@ -194,7 +197,7 @@ struct ToDosWidgetView: View {
     /// The first `count` to-dos, from the top: 9 apart, closer (down to 4) where that's
     /// what it takes to fit them.
     func rows(_ count: Int, _ look: WidgetLook) -> some View {
-        let items = (shown?.items ?? []).prefix(count)
+        let items = items.prefix(count)
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items), id: \.id) { item in
                 if item.id != items.first?.id { Spacer(minLength: 4).frame(maxHeight: 9) }
@@ -261,11 +264,24 @@ struct WidgetListQuery: EntityQuery {
     func suggestedEntities() async throws -> [WidgetListEntity] { WidgetListEntity.all() }
 }
 
+/// A widget's Sort By (WxCore's WidgetSnapshot.Sort): as the app shows the list until you pick.
+enum WidgetSortChoice: String, AppEnum {
+    case list, due, alpha, recent
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Sort By"
+    static let caseDisplayRepresentations: [WidgetSortChoice: DisplayRepresentation] = [
+        .list: "Same as the List", .due: "Due Date", .alpha: "Alphabetically", .recent: "Newest First",
+    ]
+
+    var sort: WidgetSnapshot.Sort { WidgetSnapshot.Sort(rawValue: rawValue) ?? .list }
+}
+
 /// The List widget's choice: the Inbox until you pick.
 struct PickListIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Pick a List"
     static let description = IntentDescription("The list or smart list the widget shows.")
     @Parameter(title: "List", optionsProvider: Options()) var list: WidgetListEntity?
+    @Parameter(title: "Sort By", default: .list) var sort: WidgetSortChoice
     init() {}
 
     struct Options: DynamicOptionsProvider {
@@ -279,6 +295,7 @@ struct PickTodayIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Pick What's Shown"
     static let description = IntentDescription("The smart list or list the widget shows.")
     @Parameter(title: "List", optionsProvider: Options()) var list: WidgetListEntity?
+    @Parameter(title: "Sort By", default: .list) var sort: WidgetSortChoice
     init() {}
 
     struct Options: DynamicOptionsProvider {
@@ -296,11 +313,11 @@ struct TodayProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: PickTodayIntent, in context: Context) async -> ToDosEntry {
-        ToDosEntry(date: Date(), snapshot: (WidgetSnapshot.load() ?? .empty).on(Store.localDate()), listID: configuration.list?.id ?? WidgetSnapshot.id(.today))
+        ToDosEntry(date: Date(), snapshot: (WidgetSnapshot.load() ?? .empty).on(Store.localDate()), listID: configuration.list?.id ?? WidgetSnapshot.id(.today), sort: configuration.sort.sort)
     }
 
     func timeline(for configuration: PickTodayIntent, in context: Context) async -> Timeline<ToDosEntry> {
-        ToDosEntry.timeline(configuration.list?.id ?? WidgetSnapshot.id(.today))
+        ToDosEntry.timeline(configuration.list?.id ?? WidgetSnapshot.id(.today), configuration.sort)
     }
 }
 
@@ -316,10 +333,10 @@ struct ListProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: PickListIntent, in context: Context) async -> ToDosEntry {
         guard let snapshot = WidgetSnapshot.load(), snapshot.lists?.isEmpty == false else { return placeholder(in: context) }
-        return ToDosEntry(date: Date(), snapshot: snapshot.on(Store.localDate()), listID: configuration.list?.id)
+        return ToDosEntry(date: Date(), snapshot: snapshot.on(Store.localDate()), listID: configuration.list?.id, sort: configuration.sort.sort)
     }
 
-    func timeline(for configuration: PickListIntent, in context: Context) async -> Timeline<ToDosEntry> { ToDosEntry.timeline(configuration.list?.id) }
+    func timeline(for configuration: PickListIntent, in context: Context) async -> Timeline<ToDosEntry> { ToDosEntry.timeline(configuration.list?.id, configuration.sort) }
 }
 
 // The kinds stay as they are: they're how widgets already on someone's screen find their code.

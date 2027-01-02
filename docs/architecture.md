@@ -197,6 +197,7 @@ Enforced in the database (trigger) and in permission tests: a list with `shared_
 | `due_date` | Date only. |
 | `recurrence_type`, `recurrence_interval` | day / week / month / year, every N. |
 | `recurrence_days` | A weekly repeat's weekdays (1 Monday … 7 Sunday), or null for the due date's day. Only with `week`: another repeat, or none, drops them. The next to-do is due on the next of them after the due date in its week, else the first of them N weeks on. |
+| `recurrence_from` | What it counts from: null for its due date, `completed` for the day it's completed. Only with a repeat. |
 | `completed`, `completed_at`, `completed_by_id` | |
 | `next_occurrence_id` | Set by the server when completing a repeating task creates the next one. |
 | `assignee_id`, `assigned_by_id`, `assigned_at` | Shared lists only. |
@@ -251,7 +252,9 @@ An agent mentioned in a message is waiting, working or done with it, or doesn't 
 
 Turning `LIST_CHAT` on changes no revision. So an app keeps what the server last said, and when that goes from off to on it walks every list once. While it's off, messages an app already has stay on the device and aren't shown.
 
-The rules every client shares (what's unread, when "@Name …" in the add field is a message, what shows of the latest message beside the list) are in `WxCore/ListChat.swift`, with their cases in `fixtures/list_chat.json`. What an open chat shows is one value made from the store, `ChatPane` (`WxCore/ChatPane.swift`): the messages, a line per agent that's asked something, and what an empty chat offers to ask. Its rules have their cases there too (`status`, `questions`, `mentions`). How its messages sit together as bubbles (which share a face, which corners are joined, how wide they get) is `ChatBubbles` (`bubbles` there), and the colour of your own is `myBubble` in `fixtures/color-system.json`.
+The rules every client shares (what's unread, when "@Name …" in the add field is a message, what shows of the latest message beside the list) are in `WxCore/ListChat.swift`, with their cases in `fixtures/list_chat.json`. What an open chat shows is one value made from the store, `ChatPane` (`WxCore/ChatPane.swift`): the messages, a line per agent that's asked something, and what an empty chat offers to ask. Its rules have their cases there too (`status`, `questions`, `mentions`). How its messages sit together as bubbles (which share a face, which corners are joined, how wide they get) is `ChatBubbles` (`bubbles` there), and the colour of your own is `myBubble` in `fixtures/color-system.json`. The web has the same rules in `Wx.ListChat`, `Wx.ChatPane` and `assets/js/chat_bubbles.js`, checked against the same cases.
+
+How the chat floats over its list (the button, a new message, the open card, where each is and how they move into each other) is `WxCore/FloatingChat.swift`, with its cases in `fixtures/floating_chat.json`. The web's is `assets/js/floating.js`, checked against the same cases.
 
 A to-do in a message or a comment is a Markdown link with its title, `[Buy firewood](wx://task/<id>)`. While it's being written, the box shows only the title (`LinkedText`): typing "@" and a word offers the list's to-dos after its people, and a pasted to-do link becomes its title. A bare `wx://task/<id>` that was sent anyway is shown as the title (`Store.titled`). Cases: `fixtures/linked_text.json`.
 
@@ -342,6 +345,7 @@ Each person sets their own. Lives under the user, so nobody else's devices recei
 | `user_id` | Parent. |
 | `task_id` | The to-do it's for. Unique with `user_id`. |
 | `remind_at` | timestamptz. Oban job scheduled for this time. |
+| `snoozed_until` | timestamptz, null when not snoozed. It rings at the later of the two. A new time clears it, and a repeat's next to-do doesn't get it. |
 
 Someone who has left the to-do's list isn't reminded, and their reminder no longer follows its due date.
 
@@ -353,7 +357,7 @@ One user's view settings for one list. Only exists once they pick a sort, move s
 | `user_id`, `list_id` | |
 | `sort` | `shared` (default), `alpha`, `recent`, `due` (by due date, no date last), `manual`. |
 | `manual_order` | Array of task ids, used when `sort` is `manual`. Only this user's devices edit it, so a plain array is fine. Tasks not in the array (new, or moved in) show after the ordered ones, newest first, until dragged. |
-| `group_by` | What the list is grouped by: `none`, `tag`, `date`, `added`, `person`, `agent`, `status`. Null until something is picked (the list's default). A write that leaves it out keeps it. |
+| `group_by` | What the list is grouped by: `none`, `tag`, `date`, `added`, `starred`, `person`, `agent`, `status`. Null until something is picked (the list's default). A write that leaves it out keeps it. |
 | `chat_read_through_id` | Last message seen in the list's chat. Unread = messages from others with a greater id, written after this user was invited (their membership's id is smaller). A write that leaves it out keeps it. In a merge the greater id wins, so a chat never becomes unread again. |
 
 ### read_marker
@@ -365,7 +369,7 @@ Unread state for comments.
 | `read_through_id` | Last comment id seen. Unread = comments with a greater id (UUIDv7 sorts by time) that are also newer than the `activity_read_at` setting. |
 
 ### Activity feed
-Not an entity. Each client builds it locally from fields it already has: `created_by_id`, `completed_by_id`, `assigned_by_id`, comment authors, `invited_by_id`, plus timestamps. Unread = newer than the `activity_read_at` setting, unless you joined the list or opened the to-do since (`ActivityFeed`, `Wx.ActivityFeed`).
+Not an entity. Each client builds it locally from fields it already has: `created_by_id`, `completed_by_id`, `assigned_by_id`, comment authors, chat messages, `invited_by_id`, plus timestamps. Unread = newer than the `activity_read_at` setting, unless you joined the list, opened the to-do or read the list's chat since (`ActivityFeed`, `Wx.ActivityFeed`).
 
 ## Permissions
 
@@ -635,7 +639,8 @@ On a row, someone else having the to-do open is a capsule in the checkbox's colo
 
 The server creates the next occurrence.
 
-- When a write sets `completed = true` on a task with a recurrence, the same transaction creates the next task (server-generated UUIDv7, next due date, same title, list, star, assignee, recurrence; the page's writing copied: its text blocks and dividers, as a new page, not the rows it places) and stores its id in the completed task's `next_occurrence_id`.
+- When a write sets `completed = true` on a task with a recurrence, the same transaction creates the next task (server-generated UUIDv7, next due date, same title, list, star, assignee, recurrence and what it counts from; the page's writing copied: its text blocks and dividers, as a new page, not the rows it places) and stores its id in the completed task's `next_occurrence_id`.
+- The next due date counts from the to-do's due date, however late or early it was done, or, with `recurrence_from` = `completed` (or no due date), from the day it's completed: today in the time zone of whoever completes it, when the write arrives. `fixtures/when.json` (`next_due`) has the cases.
 - If `next_occurrence_id` is already set, nothing new is created, so complete → uncomplete → complete makes one occurrence, not two.
 - Clients see the new task through the normal push and walk. Completing offline means the next occurrence appears after the next sync.
 

@@ -18,6 +18,18 @@ struct MentionActivityTests {
             try CommentRecord(id: UUIDv7.generate(now: now.addingTimeInterval(1)), revision: 1, taskID: "t1", listID: "l1", authorID: "ann", text: "@john, can you bring the tent?", editedAt: nil).insert(db)
         }
 
+        // Someone else on the list whose name starts the same.
+        try store.write { db in
+            try UserRecord(id: "jones", revision: 1, rootID: nil, name: "John Jones", email: "jones@x", avatarKey: nil, kind: "person", ownerID: nil).insert(db)
+            try MembershipRecord(id: "m2", revision: 1, userID: "jones", listID: "l1", role: "editor", canInvite: false, status: "accepted", invitedByID: nil, sidebarPosition: "a0", privateFolderID: nil).insert(db)
+        }
+        let forJones = UUIDv7.generate(now: Date().addingTimeInterval(2))
+        try store.write { db in
+            try CommentRecord(id: forJones, revision: 1, taskID: "t1", listID: "l1", authorID: "ann", text: "@John Jones, and the stove?", editedAt: nil).insert(db)
+        }
+        #expect(try store.activity().first { $0.text.contains("stove") }?.kind == .commented)
+        try store.write { db in _ = try CommentRecord.deleteOne(db, key: forJones) }
+
         let kinds = try store.activity().filter { $0.taskID == "t1" && $0.kind != .created }.map(\.kind)
         #expect(kinds == [.mentioned, .commented])
         // Each says its to-do is done now and has two comments (the activity shows the box and "2 comments").

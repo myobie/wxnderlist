@@ -44,4 +44,25 @@ defmodule WxWeb.BackupApiTest do
   test "it needs a signed-in user" do
     assert build_conn() |> get("/api/backup") |> json_response(401)
   end
+
+  test "a backup sent while another of yours is being restored isn't read" do
+    ann = user!("ann")
+    test = self()
+
+    busy =
+      spawn_link(fn ->
+        Wx.Backup.alone(ann, fn ->
+          send(test, :busy)
+          receive do: (:done -> :ok)
+        end)
+      end)
+
+    assert_receive :busy
+    # Read, it would be over the limit (413).
+    Application.put_env(:wxnderlist, :max_backup_upload_bytes, 1_000)
+    on_exit(fn -> Application.delete_env(:wxnderlist, :max_backup_upload_bytes) end)
+    reply = authed(Wx.Accounts.issue_token(ann)) |> put_req_header("content-type", "application/zip") |> post("/api/backup", :binary.copy(<<0>>, 2_000))
+    assert json_response(reply, 429)["error"] == "busy"
+    send(busy, :done)
+  end
 end

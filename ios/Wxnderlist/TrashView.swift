@@ -312,7 +312,7 @@ extension Session {
 
     /// Opens an item of the Trash; the open one, tapped again beside the list, closes.
     func toggleTrashed(_ id: String) {
-        let list = SideBySide.split(path, isTodo: \.isTodo).left
+        let list = SideBySide.split(path, isBeside: \.isBeside).left
         path = trashed == id ? list : list + [.trashed(id)]
     }
 

@@ -3,6 +3,7 @@ defmodule Wx.PushTest do
 
   use Oban.Testing, repo: Wx.Repo
   import Swoosh.TestAssertions
+  import Wx.SelfHostedHelpers, only: [setting: 2]
   import Wx.SyncHelpers
   alias Wx.Api.Router
   alias Wx.{Push, PushDevice, Repo}
@@ -94,6 +95,21 @@ defmodule Wx.PushTest do
       run_jobs()
       assert_received {:push, _, %{kind: "assigned", title: "ann assigned you a to-do", body: "Pack", collapse: collapse}}
       assert collapse == task.id
+    end
+
+    test "a mention in a list's chat opens the list" do
+      setting(:list_chat, true)
+      ann = user!("ann")
+      bob = user!("bob")
+      list = list!(ann, "Trip")
+      share!(ann, list, bob)
+      device!(bob)
+
+      {:ok, _} = Router.call("POST", "messages", %{"id" => Wx.UUIDv7.generate(), "list_id" => list.id, "text" => "**@bob** socks?"}, ann)
+      run_jobs()
+      assert_received {:push, _, %{kind: "chat_mentioned", title: "ann mentioned you in Trip", body: "@bob socks?", list_id: list_id, task_id: nil, collapse: list_id}}
+      assert list_id == list.id
+      refute_email_sent()
     end
 
     test "a push or email cut off more than a day ago (run again after a crash) isn't sent" do

@@ -23,12 +23,12 @@ export const onTop = (el, show) => {
 const seen = window.visualViewport
 if (seen) {
   const root = document.documentElement
-  const stay = () => { if (root.classList.contains("wx-keys") && seen.offsetTop > 0 && document.querySelector(".wx-app")) window.scrollTo(0, 0) }
+  const stay = () => { if (root.classList.contains("wx-keyboard") && seen.offsetTop > 0 && document.querySelector(".wx-app")) window.scrollTo(0, 0) }
   const fit = () => {
     // Zoomed in by hand: leave it alone.
     const covered = seen.scale > 1.01 ? 0 : Math.round(root.clientHeight - seen.height)
     const up = covered > 120 && matchMedia("(pointer: coarse)").matches
-    root.classList.toggle("wx-keys", up)
+    root.classList.toggle("wx-keyboard", up)
     if (!up) {
       root.style.removeProperty("--app-h")
       root.style.removeProperty("--kb")

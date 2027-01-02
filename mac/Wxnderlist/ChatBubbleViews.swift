@@ -14,11 +14,14 @@ class ChatBubbleView: NSView {
     var fill: NSColor = .clear { didSet { needsDisplay = true } }
     /// The card's colour, around a face that's over the bubble.
     var ground: NSColor = .clear { didSet { needsDisplay = true } }
-    var corners = ChatBubbles.corners(width: 0, above: nil, below: nil) { didSet { if corners != oldValue { needsDisplay = true } } }
+    var corners = ChatBubbles.corners(width: 0, above: nil, below: nil, ChatBubbles.mac) { didSet { if corners != oldValue { needsDisplay = true; ring?.needsDisplay = true } } }
     private(set) var face = ChatBubbles.face
     private var place: ChatBubbles.Place?
     /// What shows below it while its run is pointed at (nil: nothing does).
     private(set) var who: NSTextField?
+
+    /// Around the bubble while its message is being changed.
+    private(set) var ring: ChatBubbleRing?
 
     private var bubbleWidth: NSLayoutConstraint!
     private var bubbleSide: NSLayoutConstraint!
@@ -27,12 +30,15 @@ class ChatBubbleView: NSView {
 
     init(model: AppModel, isMine: Bool) {
         self.isMine = isMine
-        avatar = AvatarView(model: model, size: ChatBubbles.faceSize)
+        avatar = AvatarView(model: model, size: ChatBubbles.mac.faceSize)
         super.init(frame: .zero)
         addLayoutGuide(bubble)
+        // Unclipped, a view is drawn again for every strip a scroll shows, however far from it: with a long
+        // chat that's every face and every message, each frame.
+        avatar.clipsToBounds = true
         addSubview(avatar)
         bubbleWidth = bubble.widthAnchor.constraint(equalToConstant: 0)
-        bubbleSide = isMine ? bubble.trailingAnchor.constraint(equalTo: trailingAnchor) : bubble.leadingAnchor.constraint(equalTo: leadingAnchor, constant: face.indent)
+        bubbleSide = isMine ? bubble.trailingAnchor.constraint(equalTo: trailingAnchor) : bubble.leadingAnchor.constraint(equalTo: leadingAnchor, constant: face.indent(ChatBubbles.mac))
         NSLayoutConstraint.activate([
             bubbleWidth, bubbleSide,
             bubble.topAnchor.constraint(equalTo: topAnchor),
@@ -59,11 +65,11 @@ class ChatBubbleView: NSView {
         guard place != self.place || face != self.face else { return }
         self.place = place
         self.face = face
-        if !isMine { bubbleSide.constant = face.indent }
+        if !isMine { bubbleSide.constant = face.indent(ChatBubbles.mac) }
         avatar.isHidden = isMine || !face.isOn(place)
         NSLayoutConstraint.deactivate(faceY)
         faceY = [face == .beside ? avatar.bottomAnchor.constraint(equalTo: bottomAnchor)
-            : avatar.centerYAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.padY + DetailLayout.commentLine / 2)]
+            : avatar.centerYAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.mac.padY + DetailLayout.commentLine / 2)]
         NSLayoutConstraint.activate(faceY)
         needsDisplay = true
     }
@@ -74,13 +80,32 @@ class ChatBubbleView: NSView {
         needsDisplay = true
     }
 
+    /// A ring around the bubble in this colour; nil: none.
+    func showRing(_ color: NSColor?) {
+        guard let color else { ring?.removeFromSuperview(); ring = nil; return }
+        let view = ring ?? ChatBubbleRing(self)
+        view.color = color
+        guard ring == nil else { return }
+        ring = view
+        let out = ChatBubbleRing.width
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: -out),
+            view.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: out),
+            view.topAnchor.constraint(equalTo: bubble.topAnchor, constant: -out),
+            view.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: out),
+        ])
+    }
+
     /// Who and when, in the gap below: it's outside the view, so nothing moves.
-    func showWho(_ words: String?, palette: Palette) {
-        guard let words else { who?.removeFromSuperview(); who = nil; return }
-        let label = who ?? NSTextField(labelWithString: "")
+    /// Whether it says something else now.
+    @discardableResult func showWho(_ words: String?, palette: Palette) -> Bool {
+        guard let words else { defer { who?.removeFromSuperview(); who = nil }; return who != nil }
+        let label = who ?? NSTextField(labelWithString: ""), before = who?.attributedStringValue
         label.attributedStringValue = NSAttributedString(string: words, attributes: DetailLayout.attributes(
             palette.font(DetailLayout.commentMetaSize), line: DetailLayout.commentMetaLine, color: palette.fgSecondary, wraps: false))
-        guard who == nil else { return }
+        guard who == nil else { return before != label.attributedStringValue }
         who = label
         label.setAccessibilityElement(false)
         label.lineBreakMode = .byTruncatingTail
@@ -92,9 +117,12 @@ class ChatBubbleView: NSView {
             isMine ? label.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -4) : label.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 4),
             isMine ? label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor) : label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
         ])
+        return true
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // (It can't clip: who wrote it goes under it, outside.)
+        guard dirtyRect.intersects(bounds) else { return }
         fill.setFill()
         Self.path(bubble.frame, corners: corners, nearLeft: !isMine).fill()
         guard !avatar.isHidden, face.ring > 0 else { return }
@@ -144,11 +172,41 @@ class ChatBubbleView: NSView {
     override func mouseExited(with event: NSEvent) { onPoint?(false) }
 }
 
-/// A message: its text as a comment's (links, selecting, Copy Text on a right-click).
+/// Outside the bubble's shape, following its corners. (A view of its own: a bubble goes up to its view's edges.)
+final class ChatBubbleRing: NSView {
+    static let width: CGFloat = 1.5
+    var color: NSColor = .clear { didSet { needsDisplay = true } }
+    private weak var bubble: ChatBubbleView?
+
+    init(_ bubble: ChatBubbleView) {
+        self.bubble = bubble
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let bubble else { return }
+        let half = Self.width / 2, c = bubble.corners
+        let corners = ChatBubbles.Corners(nearTop: c.nearTop + half, nearBottom: c.nearBottom + half, farTop: c.farTop + half, farBottom: c.farBottom + half)
+        let path = ChatBubbleView.path(bounds.insetBy(dx: half, dy: half), corners: corners, nearLeft: !bubble.isMine)
+        path.lineWidth = Self.width
+        color.setStroke()
+        path.stroke()
+    }
+}
+
+/// A message: its text as a comment's (links, selecting, a menu on a right-click).
 final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
     let text = CommentTextField(wrappingLabelWithString: "")
     /// Said by VoiceOver: who and when, as of now.
     var spoken: () -> String = { "" }
+    /// What its menu has after Copy Text, as of now.
+    var menuItems: () -> [NSMenuItem] = { [] }
     private var textWidth: NSLayoutConstraint!
     private var fitted: (most: CGFloat, width: CGFloat)?
 
@@ -160,14 +218,15 @@ final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
         text.isSelectable = true
         text.allowsEditingTextAttributes = true
         text.translatesAutoresizingMaskIntoConstraints = false
+        text.clipsToBounds = true
         addSubview(text, positioned: .below, relativeTo: avatar)
         let inset = text.alignmentRectInsets
         textWidth = text.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             textWidth,
-            text.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: ChatBubbles.padX - Self.cellInset + inset.left),
-            text.topAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.padY),
-            text.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatBubbles.padY),
+            text.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: ChatBubbles.mac.padX - Self.cellInset + inset.left),
+            text.topAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.mac.padY),
+            text.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatBubbles.mac.padY),
         ])
     }
 
@@ -182,12 +241,12 @@ final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
     /// As wide as its longest line.
     override func fit(_ most: CGFloat) -> CGFloat {
         if let fitted, fitted.most == most { return fitted.width }
-        let room = most - 2 * ChatBubbles.padX
+        let room = most - 2 * ChatBubbles.mac.padX
         let longest = min(room, ceil(text.attributedStringValue.boundingRect(with: NSSize(width: room, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).width))
         let inset = text.alignmentRectInsets, frame = longest + 2 * Self.cellInset
         text.preferredMaxLayoutWidth = frame
         textWidth.constant = frame - inset.left - inset.right
-        let width = longest + 2 * ChatBubbles.padX
+        let width = longest + 2 * ChatBubbles.mac.padX
         fitted = (most, width)
         return width
     }
@@ -195,6 +254,7 @@ final class ChatMessageView: ChatBubbleView, CommentMenuOwner {
     func contextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(CommentView.copyItem(text.stringValue))
+        for item in menuItems() { menu.addItem(item) }
         return menu
     }
 
@@ -225,9 +285,9 @@ final class ChatStatusView: ChatBubbleView {
         stackWidth = stack.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             stackWidth,
-            stack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: ChatBubbles.padX),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.padY),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatBubbles.padY),
+            stack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: ChatBubbles.mac.padX),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: ChatBubbles.mac.padY),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatBubbles.mac.padY),
         ])
     }
 
@@ -252,9 +312,16 @@ final class ChatStatusView: ChatBubbleView {
             // Only its owner can start it.
             if isMine {
                 let id = status.agent.id
-                start = ChatPill(String(localized: "How to start \(status.agent.name)"), height: 28, fill: palette.bgRaised, palette: palette) { [model] _ in
-                    SettingsWindowController.show(model: model)
-                    SettingsWindowController.shared?.choose(agent: id)
+                if let prompt = status.setupPrompt(mine: mine) {
+                    start = ChatPill(AgentSetup.copy, height: 28, fill: palette.bgRaised, palette: palette) { [model] _ in
+                        TaskLinks.write(prompt, title: nil, to: TaskLinks.pasteboard)
+                        model.say(.done(String(localized: "Copied"), message: String(localized: "Copied the prompt.")))
+                    }
+                } else {
+                    start = ChatPill(String(localized: "How to start \(status.agent.name)"), height: 28, fill: palette.bgRaised, palette: palette) { [model] _ in
+                        SettingsWindowController.show(model: model)
+                        SettingsWindowController.shared?.choose(agent: id)
+                    }
                 }
                 views.append(start!)
             }
@@ -269,7 +336,7 @@ final class ChatStatusView: ChatBubbleView {
     }
 
     override func fit(_ most: CGFloat) -> CGFloat {
-        let room = most - 2 * ChatBubbles.padX
+        let room = most - 2 * ChatBubbles.mac.padX
         var width = isWorking ? ChatDots.size.width : 0
         for l in [line, detail] where l.superview != nil {
             width = max(width, ceil(l.attributedStringValue.boundingRect(with: NSSize(width: room, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).width))
@@ -277,7 +344,7 @@ final class ChatStatusView: ChatBubbleView {
         width = min(room, max(width, start?.intrinsicContentSize.width ?? 0))
         for l in [line, detail] { l.preferredMaxLayoutWidth = width + 4 }
         stackWidth.constant = width
-        return width + 2 * ChatBubbles.padX
+        return width + 2 * ChatBubbles.mac.padX
     }
 }
 

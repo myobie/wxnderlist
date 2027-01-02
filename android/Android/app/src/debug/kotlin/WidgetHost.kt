@@ -55,6 +55,11 @@ class WidgetHost : Activity() {
     }
 
     private fun show(intent: Intent) {
+        // The first widget's settings, as holding it on a home screen offers them.
+        if (intent.hasExtra("WX_WIDGET_SETTINGS")) {
+            host.startAppWidgetConfigureActivityForResult(this, host.appWidgetIds.first(), 0, 1, null)
+            return
+        }
         val widgets = intent.getStringExtra("WX_WIDGETS") ?: return
         for (id in host.appWidgetIds) host.deleteAppWidgetId(id)
         column.removeAllViews()

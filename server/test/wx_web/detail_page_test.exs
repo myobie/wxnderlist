@@ -8,6 +8,7 @@ defmodule WxWeb.DetailPageTest do
   """
   use WxWeb.ConnCase, async: true
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
   import Wx.SyncHelpers
   alias Wx.{Pages, Repo}
@@ -42,6 +43,15 @@ defmodule WxWeb.DetailPageTest do
     list = list!(ann, "Trip")
     task = task!(ann, list, "Lisbon")
     %{conn: sign_in(conn, ann), ann: ann, list: list, task: task, path: "/app/lists/#{list.id}?task=#{task.id}"}
+  end
+
+  test "a subtask of a deleted to-do doesn't become a to-do", c do
+    gone = task!(c.ann, c.list, "Old plan")
+    sub = subtask!(c.ann, gone, "Cancel the hotel", "a0")
+    api!(c.ann, "DELETE", "tasks/#{gone.id}", %{"revision" => reload(gone).revision})
+    {:ok, view, _} = live(c.conn, c.path)
+    render_hook(view, "promote_subtask", %{"id" => sub.id})
+    refute Repo.exists?(from t in Wx.Task, where: t.title == "Cancel the hotel")
   end
 
   test "someone removed from the list, or only invited, gets nothing of its to-dos by asking for a selection", %{ann: ann, list: list, task: task} do
@@ -799,7 +809,7 @@ defmodule WxWeb.DetailPageTest do
       # What shows is the text without its marks, new lines and all (the paragraph keeps white space).
       # What shows is the text without its marks, new lines and all (the paragraph keeps white
       # space). The component's own HTML: the test's DOM drops text that's only spaces.
-      html = %{text: text, __changed__: nil} |> WxWeb.AppLive.comment_text() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
+      html = %{spans: Wx.LinkedText.spans(text, %{}), __changed__: nil} |> WxWeb.AppLive.comment_text() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
       shown = html |> String.replace(~r/<[^>]+>/, "") |> String.replace("&lt;", "<") |> String.replace("&gt;", ">")
       assert shown == Wx.CommentText.plain(text)
       assert shown == "Read https://example.com/a_(b). and the spec <b>x</b> y*z\nthen snake_case"
@@ -934,6 +944,22 @@ defmodule WxWeb.DetailPageTest do
       assert has_element?(view, "#when-repeat-select option[value=custom][selected]")
       assert has_element?(view, "#when-repeat-days button[phx-value-day='1'][aria-pressed=true]")
       assert has_element?(view, "#when-repeat-result", "Every week on Mon, Thu")
+    end
+
+    test "When: a repeat counts from its due date, or the day it's completed", %{conn: conn, task: task, path: path} do
+      {:ok, view, _} = live(conn, path)
+      refute has_element?(view, "#when-repeat-from")
+      view |> form("#when-repeat", %{"repeat" => "week:1"}) |> render_change()
+      assert has_element?(view, "#when-repeat-from option[value=due][selected]", "Due date")
+      view |> form("#when-repeat-from", %{"from" => "completed"}) |> render_change()
+      assert Repo.get!(Wx.Task, task.id).recurrence_from == "completed"
+      assert has_element?(view, "#when-repeat-from option[value=completed][selected]", "Completion date")
+      # Another repeat keeps it; Never takes it, and the line, away.
+      view |> form("#when-repeat", %{"repeat" => "month:1"}) |> render_change()
+      assert has_element?(view, "#when-repeat-from option[value=completed][selected]")
+      view |> form("#when-repeat", %{"repeat" => ""}) |> render_change()
+      refute has_element?(view, "#when-repeat-from")
+      assert Repo.get!(Wx.Task, task.id).recurrence_from == nil
     end
 
     test "When: Remind me's switch, its day menu and time field", %{conn: conn, ann: ann, task: task, path: path} do
@@ -1079,6 +1105,49 @@ defmodule WxWeb.DetailPageTest do
       view |> element("#who-chip .wx-assign-row.wx-on") |> render_click()
       assert Repo.get!(Wx.Task, task.id).assignee_id == nil
       assert has_element?(view, "#who-chip summary", "Who")
+    end
+
+    test "an address with a to-do of someone else's says nothing about it, asked to delete it beside other lists too", %{conn: conn, ann: ann, list: list} do
+      bob = user!("bob")
+      secret = task!(bob, list!(bob, "Private"), "Surprise for Ann")
+      mine = task!(ann, list, "Water the plants")
+      other = list!(ann, "Garden")
+
+      asked = fn task ->
+        {:ok, view, _} = live(conn, "/app/lists/#{other.id}?beside=#{list.id}&task=#{task.id}&in=1")
+        render_hook(view, "key", %{"key" => "delete"})
+        render(view)
+      end
+
+      # (Mine is asked about: the test does what it says.)
+      assert asked.(mine) =~ "Delete “Water the plants”?"
+      refute asked.(secret) =~ "Surprise"
+    end
+
+    test "opened from elsewhere, a pill after Who names its list and goes there", %{conn: conn, ann: ann, list: list, task: task, path: path} do
+      {:ok, view, _} = live(conn, path)
+      refute has_element?(view, ".wx-chip-list")
+
+      {:ok, view, _} = live(conn, "/app/smart/all?task=#{task.id}")
+      assert has_element?(view, "#who-chip ~ #list-chip", list.title)
+      assert has_element?(view, "#list-chip[aria-label='Open the list #{list.title}']")
+      # Where the list and the item are beside each other, the item stays open; on a phone it's only the list.
+      view |> element("#list-chip-phone") |> render_click()
+      assert_patch(view, "/app/lists/#{list.id}")
+      {:ok, view, _} = live(conn, "/app/smart/all?task=#{task.id}")
+      view |> element("#list-chip") |> render_click()
+      assert_patch(view, "/app/lists/#{list.id}?task=#{task.id}")
+      assert has_element?(view, "#detail-title", task.title)
+      refute has_element?(view, ".wx-chip-list")
+
+      # Beside other lists: in place of the one it's open from, or to its list when that's open too.
+      other = list!(ann, "Garden")
+      {:ok, view, _} = live(conn, "/app/lists/#{other.id}?beside=all&task=#{task.id}&in=1")
+      view |> element("#list-chip") |> render_click()
+      assert_patch(view, "/app/lists/#{other.id}?beside=#{list.id}&task=#{task.id}&in=1")
+      {:ok, view, _} = live(conn, "/app/lists/#{list.id}?beside=all&task=#{task.id}&in=1")
+      view |> element("#list-chip") |> render_click()
+      assert_patch(view, "/app/lists/#{list.id}?beside=all&task=#{task.id}")
     end
 
     test "the Who popover offers an agent once it's on the list, drawn as its hexagon", %{conn: conn, ann: ann, list: list, path: path} do

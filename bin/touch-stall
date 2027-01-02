@@ -1,0 +1,40 @@
+#!/bin/bash
+# Says what is moving when a touch test waits for an animation that never ends (bin/ios-touch
+# starts this beside its run, and stops it). At the first such wait in the log it saves, in the
+# folder given: stall.png (the screen), animations-left-*.txt (the animations XCUITest still waits
+# for, one file for each launch that had any, written by the app: AnimationsLeft), animations.txt
+# (the same count now; who asks SwiftUI for another frame, by bin/touch_stall_who.py; every
+# layer's animations; what every thread is doing) and sample.txt (ten seconds of the app).
+#
+#   bin/touch-stall <simulator's UDID> <app's bundle ID> <xcodebuild's log> <folder>
+HERE="$(cd "$(dirname "$0")" && pwd)"
+UDID="$1" BUNDLE="$2" LOG="$3" OUT="$4"
+rm -f "$OUT/stall.png" "$OUT/animations.txt" "$OUT/sample.txt" "$OUT"/animations-left-*.txt
+notes() { echo "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)/tmp"; }
+rm -f "$(notes)"/animations-left-*.txt
+until grep -q "App animations complete notification not received" "$LOG" 2>/dev/null; do sleep 2; done
+mkdir -p "$OUT"
+xcrun simctl io "$UDID" screenshot "$OUT/stall.png" >/dev/null 2>&1
+cp "$(notes)"/animations-left-*.txt "$OUT/" 2>/dev/null
+# (By its whole name: the tests' own app has the same beginning.)
+APP="$(xcrun simctl spawn "$UDID" launchctl list | awk -v name="UIKitApplication:$BUNDLE[" 'index($3, name) == 1 { print $1; exit }')"
+case "$APP" in ''|*[!0-9]*) echo "the app wasn't running" > "$OUT/animations.txt"; exit 0 ;; esac
+sample "$APP" 10 -file "$OUT/sample.txt" >/dev/null 2>&1
+COMMANDS="$(mktemp)"
+trap 'rm -f "$COMMANDS"' EXIT
+# (The count first: "who" slows the app, which leaves animations unfinished.) One line for each
+# animation: its key, its layer's view, how long, how often, when it began.
+cat > "$COMMANDS" <<'LLDB'
+expression -l objc -O -- @import UIKit; @import QuartzCore; NSMutableString *out = [NSMutableString new]; NSMutableArray *q = [NSMutableArray new]; for (UIScene *s in [UIApplication sharedApplication].connectedScenes) { if ([s isKindOfClass:[UIWindowScene class]]) { for (UIWindow *w in ((UIWindowScene *)s).windows) [q addObject:w.layer]; } } [out appendFormat:@"now %f, windows %d\n", CACurrentMediaTime(), (int)q.count]; while (q.count) { CALayer *l = q[0]; [q removeObjectAtIndex:0]; for (NSString *k in l.animationKeys) { CAAnimation *a = [l animationForKey:k]; [out appendFormat:@"animation %@ (%@) of %@ in %@: lasts %f, repeats %f, began %f, removed when done %d, at %@\n", k, [a class], l.delegate ? [l.delegate class] : [l class], l.superlayer.delegate ? [l.superlayer.delegate class] : [l.superlayer class], a.duration, a.repeatCount, a.beginTime, a.removedOnCompletion, NSStringFromCGRect(l.frame)]; } if (l.sublayers) [q addObjectsFromArray:l.sublayers]; } out
+thread backtrace all
+detach
+quit
+LLDB
+# A debugger that can't attach (it may wait for a permission) mustn't hold anything up.
+PYTHONDONTWRITEBYTECODE=1 xcrun lldb -p "$APP" --batch -o "command script import $HERE/touch_stall_who.py" \
+  -o 'expression -l objc -O -- (NSString *)[NSClassFromString(@"WxAnimationsLeft") performSelector:@selector(report)]' \
+  -o who -s "$COMMANDS" > "$OUT/animations.txt" 2>&1 < /dev/null &
+LLDB_PID=$!
+for _ in $(seq 120); do kill -0 "$LLDB_PID" 2>/dev/null || exit 0; sleep 1; done
+kill "$LLDB_PID" 2>/dev/null
+echo "the debugger took over two minutes" >> "$OUT/animations.txt"

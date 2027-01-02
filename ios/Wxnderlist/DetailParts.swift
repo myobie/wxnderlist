@@ -154,6 +154,28 @@ struct DetailPill<Leading: View>: View {
     }
 }
 
+/// When and Who, and the list's pill after them, or under them when there's hardly room (ListPill.place).
+struct WhenWhoRow: Layout {
+    private func places(_ width: CGFloat?, _ subviews: Subviews) -> (size: CGSize, list: CGRect?) {
+        guard let pills = subviews.first else { return (.zero, nil) }
+        let first = pills.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        guard subviews.count > 1 else { return (first, nil) }
+        let natural = subviews[1].sizeThatFits(.unspecified)
+        let place = ListPill.place(pills: first.width, natural: natural.width, width: width ?? .infinity, gap: D.pillGap)
+        let at = place.below ? CGPoint(x: 0, y: first.height + D.pillGap) : CGPoint(x: first.width + D.pillGap, y: 0)
+        let list = CGRect(origin: at, size: CGSize(width: place.width, height: natural.height))
+        return (CGSize(width: max(first.width, list.maxX), height: max(first.height, list.maxY)), list)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width, subviews).size }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+        guard let list = places(proposal.width ?? bounds.width, subviews).list else { return }
+        subviews[1].place(at: CGPoint(x: bounds.minX + list.minX, y: bounds.minY + list.minY), proposal: ProposedViewSize(list.size))
+    }
+}
+
 // MARK: - The navigation at the bottom
 
 /// The glass the bottom navigation floats on (and the newest comment's
@@ -233,7 +255,7 @@ struct DetailComment: View {
                 .measured("comment-avatar")
             VStack(alignment: .leading, spacing: D.commentMetaGap) {
                 // Links (open in the browser) and inline Markdown: WxCore's CommentText, as on every client.
-                Text(CommentText.attributed(comment.text))
+                Text(CommentText.attributed(session.store.titled(comment.text)))
                     .font(DetailFont.font(D.commentText))
                     .tint(swatch.link)
                     .lineSpacing(DetailFont.lineSpacing(D.commentText, line: D.commentLine))
@@ -249,6 +271,7 @@ struct DetailComment: View {
                     .accessibilityLabel(D.commentMeta(author: who.spoken, time: time, edited: comment.editedAt != nil))
             }
         }
+        .modifier(OpensLinks())
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10, style: .continuous).inset(by: -6))
         .contextMenu {
             Button { UIPasteboard.general.string = comment.text } label: { Label("Copy Text", icon: "doc.on.doc") }
@@ -288,7 +311,7 @@ struct LatestCommentBubble: View {
                 HStack(spacing: 10) {
                     AvatarView(userID: latest.authorID, size: inCard ? PadPanes.cardBubbleEnd : D.bubbleAvatar, initialSize: 13)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(CommentText.plain(latest.text).replacingOccurrences(of: "\n", with: " "))
+                        Text(CommentText.plain(session.store.titled(latest.text)).replacingOccurrences(of: "\n", with: " "))
                             .font(DetailFont.font(D.bubbleText)).foregroundStyle(swatch.fgPrimary).lineLimit(1)
                         let who = session.member(latest.authorID)
                         Text("\(who.text(ownerColor: swatch.fgTertiary))\(D.commentMeta(author: "", time: time, edited: false))")
@@ -310,7 +333,7 @@ struct LatestCommentBubble: View {
                 .navGlass(Capsule(), swatch: swatch)
             }
             .buttonStyle(PressScale())
-            .accessibilityLabel("\(count) comments. Newest: \(CommentText.plain(latest.text))")
+            .accessibilityLabel("\(count) comments. Newest: \(CommentText.plain(session.store.titled(latest.text)))")
         }
         .measured("bubble", global: true)
     }

@@ -6,7 +6,7 @@ import WxCore
 /// live under the user) are the source of truth; after every change this
 /// reconciles what's scheduled with them, so a reminder set on the phone rings
 /// on the Mac too, even with the socket closed. Clicking one, or a push about a
-/// to-do (docs/push.md), opens the to-do.
+/// to-do or a list's chat (docs/push.md), opens that.
 final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Notifications()
     weak var model: AppModel?
@@ -83,9 +83,17 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// A reminder's notification: its buttons put it off (WxCore Snooze).
+    private static let reminder = "reminder"
+
     /// Set before launching ends (applicationWillFinishLaunching), so a tap
     /// that launches the app is delivered.
-    func listen() { UNUserNotificationCenter.current().delegate = self }
+    func listen() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let snoozes = Snooze.allCases.map { UNNotificationAction(identifier: $0.rawValue, title: $0.title) }
+        center.setNotificationCategories([UNNotificationCategory(identifier: Self.reminder, actions: snoozes, intentIdentifiers: [])])
+    }
 
     func start(_ model: AppModel) {
         self.model = model
@@ -97,68 +105,107 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(reconcile), name: .storeDidChange, object: model)
         reconcile()
         openPending()
+        let waiting = snoozes
+        snoozes = []
+        for s in waiting { snooze(s.reminderID, s.snooze) }
     }
 
     @objc func reconcile() {
         guard let model else { return }
         if pending != nil { openPending() }
-        var wanted: [String: (title: String, list: String, date: Date, taskID: String)] = [:]
-        for r in (try? model.store.fetchAll(ReminderRecord.self)) ?? [] {
-            // A relative reminder fires from the to-do's due date as it is here now (the server moves it too).
-            guard let task = model.task(r.taskID), !task.completed,
-                let date = ReminderRule.effectiveDate(r, due: task.dueDate), date > Date()
-            else { continue }
-            let at = ReminderRule.iso(date)
-            let list = model.list(task.listID).map { $0.isInbox ? "Inbox" : $0.title } ?? ""
-            wanted["\(r.id)@\(at)@\(StableHash.fnv1a(task.title + "\n" + list))"] = (task.title, list, date, task.id)
-        }
-        let center = UNUserNotificationCenter.current()
-        center.getPendingNotificationRequests { pending in
-            let have = Set(pending.map(\.identifier))
-            let stale = have.subtracting(wanted.keys)
-            center.removePendingNotificationRequests(withIdentifiers: Array(stale))
-            for (id, r) in wanted where !have.contains(id) {
-                let content = UNMutableNotificationContent()
-                content.title = r.title
-                content.subtitle = r.list
-                content.sound = .default
-                content.userInfo = ["task_id": r.taskID]
-                let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: r.date)
-                center.add(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
-            }
-        }
+        let notices = (try? ReminderNotice.wanted(model.store)) ?? []
+        Task { await schedule(notices) }
         NSApp.dockTile.badgeLabel = { let n = (try? model.store.badgeCount()) ?? 0; return n > 0 ? "\(n)" : nil }()
     }
 
+    private static func request(_ notice: ReminderNotice) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.subtitle = notice.list
+        content.sound = .default
+        content.categoryIdentifier = reminder
+        content.userInfo = ["task_id": notice.taskID, "reminder_id": notice.reminderID]
+        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: notice.at)
+        return UNNotificationRequest(identifier: notice.key, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
+    }
+
+    /// macOS's scheduled notifications become the store's reminders: those no longer among them go, new ones are added.
+    private func schedule(_ notices: [ReminderNotice]) async {
+        let center = UNUserNotificationCenter.current()
+        let have = Set(await center.pendingNotificationRequests().map(\.identifier))
+        center.removePendingNotificationRequests(withIdentifiers: Array(have.subtracting(notices.map(\.key))))
+        for notice in notices where !have.contains(notice.key) { try? await center.add(Self.request(notice)) }
+    }
+
+    /// Snoozed from its notification, before an account was open: done as it opens.
+    private var snoozes: [(reminderID: String, snooze: Snooze)] = []
+
+    /// Snoozed from its notification: rings again then, on every device.
+    func snooze(_ reminderID: String, _ snooze: Snooze) {
+        guard let model else { return snoozes.append((reminderID, snooze)) }
+        model.perform { try await $0.snooze(reminder: reminderID, snooze) }
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        // The chat it's about is in front of you: it's there already.
+        let list = NotificationSubject(notification.request.content.userInfo).flatMap { $0.isChat ? $0.listID : nil }
+        if let list, await MainActor.run(body: { Self.showsChat(list) }) { return [] }
+        return [.banner, .sound]
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
-        guard let taskID = info["task_id"] as? String else { return }
-        let listID = info["list_id"] as? String
+        if let chosen = Snooze(rawValue: response.actionIdentifier) {
+            if let reminder = info["reminder_id"] as? String { await snooze(reminder, chosen) }
+            return
+        }
+        guard let subject = NotificationSubject(info) else { return }
         await MainActor.run {
-            pending = (taskID, listID, Date())
+            pending = TappedNotification(subject)
             openPending()
             NSApp.activate()
         }
     }
 
-    /// A tapped notification not opened yet: it launched the app before an
-    /// account was open, or it's a push (docs/push.md) about a to-do that
-    /// hasn't synced (its list opens meanwhile). Tried again after each change,
-    /// for a minute.
-    private var pending: (taskID: String, listID: String?, at: Date)?
+    /// This Mac shows the system's notifications (PushSetting): what one says isn't said beside a list's people too.
+    @MainActor private(set) static var shows = false
+    /// Asked again when that may have changed (.pushDidChange), and as the app comes to the front.
+    @MainActor static func follow(_ transport: SocketTransport) async {
+        shows = PushSetting.shows(permission: await permission(), serverOn: await transport.pushOn, wanted: PushSetting.wanted, registered: await transport.pushRegistered)
+    }
+
+    /// This list's chat is what you're looking at: open in the window in front, with nothing over it,
+    /// or in a window of its own that shows.
+    @MainActor static func showsChat(_ listID: String) -> Bool {
+        if NSApp.windows.contains(where: { ($0.windowController as? ChatWindowController).map { $0.listID == listID && $0.isLookedAt } == true }) { return true }
+        guard NSApp.isActive, let window = NSApp.keyWindow, window.attachedSheet == nil, let main = window.windowController as? MainWindowController else { return false }
+        return main.model.pages.contains { $0.openChat == listID }
+    }
+
+    /// The list's chat was read: what's still in Notification Center about it goes.
+    @MainActor func chatRead(_ listID: String) {
+        // (Only once the app itself runs, not in a test.)
+        guard model != nil else { return }
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let read = delivered.filter { NotificationSubject($0.request.content.userInfo)?.isAbout(chat: listID) == true }.map(\.request.identifier)
+            if !read.isEmpty { center.removeDeliveredNotifications(withIdentifiers: read) }
+        }
+    }
+
+    /// Not opened yet: tried again after each change.
+    private var pending: TappedNotification?
 
     func openPending() {
-        guard let p = pending, let model else { return }
-        if let task = model.task(p.taskID) {
-            model.open(p.taskID, in: task.listID)
-            pending = nil
-        } else {
-            if let listID = p.listID, model.list(listID) != nil, model.selection != .list(listID) { model.selection = .list(listID) }
-            if Date().timeIntervalSince(p.at) > 60 { pending = nil }
+        guard var tapped = pending, let model else { return }
+        let (place, done) = tapped.next(in: model.store)
+        // (Before going there: that can ask again.)
+        pending = done ? nil : tapped
+        switch place {
+        case .task(let id, let list): model.open(id, in: list)
+        case .chat(let list): if (NSApp.delegate as? AppDelegate)?.showChatWindow(listID: list) != true { model.open(chat: list) }
+        case .list(let list): if model.selection != .list(list) { model.selection = .list(list) }
+        case nil: break
         }
     }
 }

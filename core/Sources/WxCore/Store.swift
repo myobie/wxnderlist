@@ -205,6 +205,24 @@ public final class Store: Sendable {
         }
         registerListChatMigration(&migrator)
         registerChatWorkMigration(&migrator)
+        migrator.registerMigration("v33 repeat from") { db in
+            try db.alter(table: "tasks") { t in t.add(column: "recurrence_from", .text) }
+            // As v30: another device may have set it already, and this one stored the row without it at the
+            // same revision. Unconfirm repeating to-dos and the path to their lists, so the next walk fetches them.
+            let lists = "SELECT DISTINCT list_id FROM tasks WHERE recurrence_type IS NOT NULL"
+            try db.execute(sql: "UPDATE bases SET json = json_set(json, '$.revision', -1) WHERE entity_type = 'task' AND entity_id IN (SELECT id FROM tasks WHERE recurrence_type IS NOT NULL)")
+            try db.execute(sql: "UPDATE shared_folders SET revision = -1 WHERE id IN (SELECT shared_folder_id FROM lists WHERE id IN (\(lists)))")
+            try db.execute(sql: "UPDATE list_memberships SET revision = -1 WHERE list_id IN (\(lists))")
+            try db.execute(sql: "UPDATE lists SET revision = -1 WHERE id IN (\(lists))")
+            try db.execute(sql: "UPDATE tasks SET revision = -1 WHERE recurrence_type IS NOT NULL AND revision > 0")
+            try db.execute(sql: "UPDATE roots SET revision = -1")
+        }
+        migrator.registerMigration("v34 snoozed reminders") { db in
+            try db.alter(table: "reminders") { t in t.add(column: "snoozed_until", .text) }
+            // Another device may have snoozed one already: fetch what's mine alone again.
+            try db.execute(sql: "DELETE FROM meta WHERE key = ?", arguments: [SyncEngine.personalKey])
+            try db.execute(sql: "UPDATE roots SET revision = -1")
+        }
         registerTrashMigration(&migrator)
         return migrator
     }
@@ -480,8 +498,13 @@ public final class Store: Sendable {
     /// A list's to-dos the way I've chosen to see them (`ListSort`): the shared order,
     /// alphabetical, newest first, by due date, or my private manual order.
     public func sortedTasks(inList listID: String) throws -> [TaskRecord] {
+        try sortedAsShown(tasks(inList: listID), inList: listID)
+    }
+
+    /// Some of a list's to-dos (in the shared order) that way.
+    func sortedAsShown(_ tasks: [TaskRecord], inList listID: String) throws -> [TaskRecord] {
         let pref = try preference(forList: listID)
-        return ListSort.sorted(try tasks(inList: listID), sort: pref?.sort, manualOrder: pref?.manualOrder ?? [],
+        return ListSort.sorted(tasks, sort: pref?.sort, manualOrder: pref?.manualOrder ?? [],
                                id: \.id, title: \.title, due: \.dueDate)
     }
 

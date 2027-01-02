@@ -27,8 +27,8 @@ final class ListPagesViewController: NSViewController {
     var paneWidth: (() -> CGFloat)?
 
     private let canvas = Canvas()
-    let detailHost = NSView()
-    private var shownDetail: TaskDetailViewController?
+    /// Each list's own details, by list: they come out from under its right edge, and go back there.
+    private var hosts: [ObjectIdentifier: DetailHost] = [:]
 
     init(model: AppModel, tasks: TaskListViewController, detail: TaskDetailViewController, makeDetail: @escaping (AppModel) -> TaskDetailViewController = { TaskDetailViewController(model: $0) }) {
         self.model = model
@@ -61,17 +61,27 @@ final class ListPagesViewController: NSViewController {
         return new
     }
 
-    /// The page whose to-do's details (or chat, or item of the Trash) are open, when they're a page here.
+    /// Where a list's details are drawn.
+    func detailHost(of page: AppModel) -> DetailHost {
+        let id = ObjectIdentifier(page)
+        if let made = hosts[id] { return made }
+        let new = DetailHost()
+        hosts[id] = new
+        canvas.addSubview(new, positioned: canvas.detailOver ? .above : .below, relativeTo: nil)
+        return new
+    }
+
+    /// The open to-do's (nil: none is open here).
+    var openHost: DetailHost? { detailInPages ? openPage.flatMap { hosts[ObjectIdentifier($0)] } : nil }
+    /// The list whose to-do's details are open.
+    private var openPage: AppModel? { several ? model.pages.first(where: \.showsDetail) : endsInPane ? model : nil }
+
+    /// The page whose to-do's (or item of the Trash's) details are open, when they're a page here.
     private var detailAfter: Int? { several ? model.pages.firstIndex(where: \.showsDetail) : nil }
 
     override func loadView() {
         view = canvas
         canvas.controller = self
-        detailHost.wantsLayer = true
-        detailHost.layer?.cornerCurve = .continuous
-        detailHost.layer?.masksToBounds = true
-        detailHost.isHidden = true
-        canvas.addSubview(detailHost)
         add(tasks)
     }
 
@@ -101,7 +111,7 @@ final class ListPagesViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        place(at: progress)
+        place(at: progress, carry: carried)
         // Nothing to its left in the window: the sidebar is hidden.
         if view.window != nil { onSidebarShown?(view.convert(NSPoint.zero, to: nil).x >= 1) }
     }
@@ -116,10 +126,12 @@ final class ListPagesViewController: NSViewController {
         /// How much of a cut side each is (0 or 1, in between on the way): a list's right, its open to-do's left.
         var cutLeft: CGFloat = 0
         var cutRight: CGFloat = 0
+        /// How wide what's in it is laid out: an open to-do keeps its width while it comes out and goes in.
+        var full: CGFloat = 0
 
         func toward(_ to: Pose, _ p: CGFloat) -> Pose {
             Pose(frame: Self.mix(frame, to.frame, p), card: Self.mix(card, to.card, p), alpha: Self.mix(alpha, to.alpha, p),
-                 cutLeft: Self.mix(cutLeft, to.cutLeft, p), cutRight: Self.mix(cutRight, to.cutRight, p))
+                 cutLeft: Self.mix(cutLeft, to.cutLeft, p), cutRight: Self.mix(cutRight, to.cutRight, p), full: Self.mix(full, to.full, p))
         }
         static func mix(_ a: CGFloat, _ b: CGFloat, _ p: CGFloat) -> CGFloat { p >= 1 ? b : a + (b - a) * p }
         static func mix(_ a: NSRect, _ b: NSRect, _ p: CGFloat) -> NSRect {
@@ -129,29 +141,30 @@ final class ListPagesViewController: NSViewController {
 
     /// Where the move under way began, by page (nil: nothing moves), and how far it is (0 to 1).
     private var from: [ObjectIdentifier: Pose]?
-    private var detailFrom: Pose?
+    private var detailsFrom: [ObjectIdentifier: Pose] = [:]
     private(set) var progress: CGFloat = 1
     private var began: CFTimeInterval = 0
+    /// How far into the move the last frame was, and how much of the speed it began with has gone into it (Glide.carry).
+    private var elapsed: CFTimeInterval = 0
+    private var carried: CGFloat = 0
+    /// Where each page and its details go from and to, as last drawn, and how fast they were as the move began (points a
+    /// second): a move that starts during another goes on from there.
+    private struct Way { var from: NSRect, to: NSRect }
+    private struct Speed { var x: CGFloat = 0, width: CGFloat = 0 }
+    private var ways: [ObjectIdentifier: Way] = [:]
+    private var speeds: [ObjectIdentifier: Speed] = [:]
     private var link: CADisplayLink?
     /// Counts the moves: only the last one's end puts things away.
     private var moves = 0
-    static let duration: CFTimeInterval = 0.5
-    /// Lists that closed, fading under the others until the move ends: their views, and what keeps them.
-    private var leaving: [(view: NSView, pose: Pose, page: TaskListViewController?)] = []
+    /// Lists that closed, and their details, fading under the others until the move ends: their views, and what keeps them.
+    private var leaving: [(view: NSView, pose: Pose, keeps: NSViewController?)] = []
     /// Where the pages are as the open lists are about to change.
     private var before: [ObjectIdentifier: Pose]?
-    private var detailBefore: Pose?
+    private var detailsBefore: [ObjectIdentifier: Pose]?
 
     /// The move ends with one list and its to-do's details, which go to the window's own pane then.
     private var endsInPane: Bool { !several && detailInPages && model.showsDetail }
     private(set) var detailInPages = false
-
-    /// From rest to rest, quick in the middle.
-    static func ease(_ t: CGFloat) -> CGFloat {
-        guard t < 1 else { return 1 }
-        let x = 9 * max(0, t)
-        return (1 - (1 + x) * exp(-x)) / (1 - 10 * exp(-9))
-    }
 
     /// Where the list's own header goes when it fills the pane (TaskListViewController.titleTop).
     private var fullTop: CGFloat {
@@ -193,13 +206,16 @@ final class ListPagesViewController: NSViewController {
     private struct Shown: Equatable { var lists: [ObjectIdentifier], active: ObjectIdentifier, detail: Int? }
     private var shown: Shown?
 
+    /// Whether a mouse button is held, for tests (someone may be using this Mac while they run).
+    var mouseIsDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+
     /// The list now in use comes into view, with its open to-do.
     private func revealActive() {
         let now = Shown(lists: model.pages.map(ObjectIdentifier.init), active: ObjectIdentifier(model.activePage), detail: detailAfter)
         guard now != shown else { return }
         let was = shown
         // A click in a list that's partly past the edge: the row moves once the click is over, not under it.
-        if let was, was.lists == now.lists, was.detail == now.detail, NSEvent.pressedMouseButtons != 0 {
+        if let was, was.lists == now.lists, was.detail == now.detail, mouseIsDown() {
             return Deferred.after(0.05, DispatchWorkItem { [weak self] in self?.move() })
         }
         shown = now
@@ -392,7 +408,7 @@ final class ListPagesViewController: NSViewController {
             guard endsInPane else { return ([Pose(frame: NSRect(origin: .zero, size: size), card: 0)], nil, false) }
             let pane = paneWidth?() ?? 380, inset = DetailLayout.paneInset
             return ([Pose(frame: NSRect(x: 0, y: 0, width: max(0, size.width - pane), height: size.height), card: 0)],
-                    Pose(frame: NSRect(x: size.width - pane, y: inset, width: max(0, pane - inset), height: max(0, size.height - 2 * inset)), card: 1), false)
+                    Pose(frame: NSRect(x: size.width - pane, y: inset, width: max(0, pane - inset), height: max(0, size.height - 2 * inset)), card: 1, full: max(0, pane - inset)), false)
         }
         // Under the toolbar as the list's own header is when the sidebar is hidden.
         let gap = CGFloat(OpenListsLayout.gap), top = max(gap, fullTop - TaskListViewController.titleInRow + gap)
@@ -400,6 +416,7 @@ final class ListPagesViewController: NSViewController {
         let layout = layout(), scrolled = offset(layout)
         func pose(_ place: OpenListsLayout.Place) -> Pose { Pose(frame: NSRect(x: place.x - scrolled, y: top, width: max(0, place.width), height: height), card: 1) }
         var pages = layout.lists.map(pose), detail = layout.detail.map(pose)
+        if let width = detail?.frame.width { detail?.full = width }
         if let at = layout.detailAfter, !layout.detailCovers {
             pages[at].cutRight = 1
             detail?.cutLeft = 1
@@ -407,32 +424,59 @@ final class ListPagesViewController: NSViewController {
         return (pages, detail, layout.detailCovers)
     }
 
+    /// An open to-do before it comes out of its list, and once it's back in: nothing of it, at the list's right edge.
+    private func closed(at list: Pose, full: CGFloat, covers: Bool) -> Pose {
+        Pose(frame: NSRect(x: list.frame.maxX, y: list.frame.minY, width: 0, height: list.frame.height), card: 1, cutLeft: covers ? 0 : 1, full: full)
+    }
+
     /// Puts everything where it is at this point of the move. Every step is laid out for its own width,
-    /// so rows, fields and buttons narrow and widen with their page.
-    func place(at p: CGFloat) {
-        guard canvas.bounds.width > 0 else { return }
+    /// so rows, fields and buttons narrow and widen with their page. `carry`: how far the speed it began with has taken it.
+    func place(at p: CGFloat, carry: CGFloat = 0) {
+        guard canvas.bounds.width > 0, !waiting else { return }
         progress = p
+        carried = carry
         let goal = goal(), many = model.pages.count > 2, top = fullTop, room = canvas.bounds.width
+        let open = goal.detail == nil ? nil : openPage
+        // Details over their list stay over it until they're gone.
+        let covers = goal.covers || (open == nil && from != nil && canvas.detailOver)
+        ways = [:]
+        /// On the way from `start` to `end`.
+        func on(_ view: NSView, _ start: Pose?, _ end: Pose, _ speed: Speed) -> Pose {
+            guard let start else { return end }
+            ways[ObjectIdentifier(view)] = Way(from: start.frame, to: end.frame)
+            var pose = start.toward(end, p)
+            pose.frame.origin.x += speed.x * carry
+            pose.frame.size.width = max(0, pose.frame.width + speed.width * carry)
+            return pose
+        }
         // Lists that just opened come in from the right together, at the widths they will have.
         let opening = from.map { from in zip(pages, goal.pages).filter { from[ObjectIdentifier($0.0.model)] == nil }.map(\.1.frame.minX).min() ?? 0 } ?? 0
         for (page, end) in zip(pages, goal.pages) {
-            let start = from.map { $0[ObjectIdentifier(page.model)] ?? Pose(frame: end.frame.offsetBy(dx: max(0, room - opening) + 24, dy: 0), card: 1) }
-            let pose = start?.toward(end, p) ?? end
+            let id = ObjectIdentifier(page.model)
+            let start = from.map { $0[id] ?? Pose(frame: end.frame.offsetBy(dx: max(0, room - opening) + 24, dy: 0), card: 1) }
+            let speed = speeds[ObjectIdentifier(page.view)] ?? Speed()
+            let pose = on(page.view, start, end, speed)
             show(page.view, pose)
             // Past the edge there's nothing to draw. (What's being typed there goes on: a hidden view loses the keys.)
             page.view.isHidden = (pose.frame.maxX <= 0 || pose.frame.minX >= room) && !holdsFocus(page.view)
             page.place(card: pose.card, tight: many, fullTop: top)
+            // Its details follow its right edge: out from under it, or back in.
+            guard let host = hosts[id] else { continue }
+            let was = start == nil ? nil : detailsFrom[id], opens = page.model === open
+            guard opens || was != nil else { host.isHidden = true; continue }
+            let last = opens ? goal.detail! : closed(at: end, full: was!.full, covers: covers)
+            let first = start.map { was ?? closed(at: $0, full: last.full, covers: covers) }
+            // Setting off with its list, it's as fast as the list's edge.
+            var detail = on(host, first, last, speeds[ObjectIdentifier(host)] ?? Speed(x: speed.x + speed.width))
+            if start != nil { detail.alpha = OpenListsLayout.seen(out: detail.frame.width) }
+            host.fromLeft = covers
+            host.full = detail.full
+            show(host, detail)
+            host.arrange()
+            host.isHidden = !opens && detail.frame.width < 1
         }
         for closed in leaving { closed.view.alphaValue = 1 - min(1, p * 1.6) }
-        // The details appear at their place as the lists move off it, and fade where they were.
-        if let end = goal.detail {
-            show(detailHost, detailFrom.map { $0.alpha > 0 ? $0.toward(end, p) : Pose(frame: end.frame, card: 1, alpha: p) } ?? end)
-            detailHost.isHidden = false
-        } else {
-            detailHost.alphaValue = detailFrom.map { $0.alpha * (1 - p) } ?? 0
-            detailHost.isHidden = detailHost.alphaValue == 0
-        }
-        canvas.detailOver = goal.covers
+        canvas.detailOver = covers
     }
 
     private func show(_ view: NSView, _ pose: Pose) {
@@ -469,12 +513,25 @@ final class ListPagesViewController: NSViewController {
         return Pose(frame: page.view.frame, card: page.card, alpha: page.view.isHidden ? 0 : page.view.alphaValue, cutLeft: cut.left, cutRight: cut.right)
     }
 
-    private func detailPose() -> Pose? {
-        if detailInPages {
-            let cut = cuts[ObjectIdentifier(detailHost)] ?? (0, 0)
-            return detailHost.isHidden ? nil : Pose(frame: detailHost.frame, card: 1, alpha: detailHost.alphaValue, cutLeft: cut.left, cutRight: cut.right)
+    /// The details that show, by list.
+    private func detailPoses() -> [ObjectIdentifier: Pose] {
+        guard detailInPages else {
+            return paneCard?().map { [ObjectIdentifier(model): Pose(frame: canvas.convert($0, from: nil), card: 1, full: $0.width)] } ?? [:]
         }
-        return paneCard?().map { Pose(frame: canvas.convert($0, from: nil), card: 1) }
+        return hosts.filter { !$0.value.isHidden }.mapValues { host in
+            let cut = cuts[ObjectIdentifier(host)] ?? (0, 0)
+            return Pose(frame: host.frame, card: 1, alpha: host.alphaValue, cutLeft: cut.left, cutRight: cut.right, full: host.full)
+        }
+    }
+
+    /// How fast everything is now.
+    private func speedsNow() -> [ObjectIdentifier: Speed] {
+        guard from != nil, link != nil else { return [:] }
+        return Dictionary(uniqueKeysWithValues: ways.map { id, way in
+            let was = speeds[id] ?? Speed()
+            func now(_ from: CGFloat, _ to: CGFloat, _ speed: CGFloat) -> CGFloat { Glide.speed(from: from, to: to, speed: speed, after: elapsed) }
+            return (id, Speed(x: now(way.from.minX, way.to.minX, was.x), width: now(way.from.width, way.to.width, was.width)))
+        })
     }
 
     private var moving: Bool { Motion.animates(in: view.window) && !Motion.reduced }
@@ -484,20 +541,26 @@ final class ListPagesViewController: NSViewController {
         // To-dos on their way to their rows are there.
         for page in pages { page.endLanding() }
         before = Dictionary(uniqueKeysWithValues: pages.map { (ObjectIdentifier($0.model), pose(of: $0)) })
-        detailBefore = detailPose()
+        detailsBefore = detailPoses()
         // The first list closes and the next takes its place in the same view: it fades as a picture.
         let staying = model.beside.first { $0.selection == lists.first }
         guard moving, let staying, lists.first != model.selection else { return }
-        if let image = TaskListViewController.dragImage(of: tasks.view) {
+        func fade(_ view: NSView, _ pose: Pose) {
+            guard let image = TaskListViewController.dragImage(of: view) else { return }
             let still = NSImageView(image: image)
-            still.frame = tasks.view.frame
+            still.frame = view.frame
             still.wantsLayer = true
             still.layer?.cornerRadius = DetailLayout.cardRadius
             still.layer?.masksToBounds = true
             canvas.addSubview(still, positioned: .below, relativeTo: nil)
-            leaving.append((still, pose(of: tasks), nil))
+            leaving.append((still, pose, nil))
         }
-        before?[ObjectIdentifier(model)] = beside[ObjectIdentifier(staying)].map { pose(of: $0.tasks) }
+        fade(tasks.view, pose(of: tasks))
+        let first = ObjectIdentifier(model), next = ObjectIdentifier(staying)
+        if detailInPages, let pose = detailsBefore?[first], let host = hosts[first] { fade(host, pose) }
+        before?[first] = beside[next].map { pose(of: $0.tasks) }
+        let nextDetail = detailsBefore?[next]
+        detailsBefore?[first] = nextDetail
     }
 
     @objc private func openListsChanged() {
@@ -509,10 +572,13 @@ final class ListPagesViewController: NSViewController {
         }
         for (id, closed) in beside where !open.contains(id) {
             beside[id] = nil
-            if let detail = closed.detail {
-                if shownDetail === detail { shownDetail = nil }
-                detail.view.removeFromSuperview()
-                detail.removeFromParent()
+            closed.detail?.removeFromParent()
+            if let host = hosts.removeValue(forKey: id) {
+                if before != nil, moving, !host.isHidden, closed.tasks.model.selection != model.selection {
+                    leaving.append((host, detailsBefore?[id] ?? Pose(frame: host.frame, card: 1), closed.detail))
+                } else {
+                    host.removeFromSuperview()
+                }
             }
             closed.tasks.removeFromParent()
             if closed.tasks.model.selection == model.selection, before != nil {
@@ -531,6 +597,7 @@ final class ListPagesViewController: NSViewController {
             beside[ObjectIdentifier(page)] = Beside(tasks: new)
             add(new)
         }
+        canvas.sortDetails()
         for page in pages { page.drawChrome() }
         move()
         if lost { view.window?.makeFirstResponder(activeTasks.table) }
@@ -547,37 +614,52 @@ final class ListPagesViewController: NSViewController {
             if several { move() }
         }
     }
+    /// Another to-do was picked, and the move to it is about to begin: until then everything stays where it's drawn, which is
+    /// where that move starts. (Placed now, it would jump to where it goes, and the closed to-do would be gone.)
     private var waiting = false
     private var movedTo: (pages: [Pose], detail: Pose?)?
-    /// When the details last opened (`Canvas.hitTest`).
+    /// When the details last opened (`Canvas.hitTest`), and in which list.
     fileprivate var openedAt: TimeInterval = 0
+    private weak var openedIn: AppModel?
 
     /// Moves everything to where it goes now, or puts it there at once.
     private func move() {
         guard isViewLoaded else { return }
+        waiting = false
         let start = before ?? Dictionary(uniqueKeysWithValues: pages.filter { $0.view.frame.width > 0 }.map { (ObjectIdentifier($0.model), pose(of: $0)) })
-        let detailStart = before == nil ? detailPose() : detailBefore
+        let detailsStart = detailsBefore ?? detailPoses()
+        // The same lists, sent elsewhere on the way: they keep their speed. (When lists come or go they set off anew.)
+        let speedsStart = before == nil && pages.allSatisfy({ from?[ObjectIdentifier($0.model)] != nil }) ? speedsNow() : [:]
         before = nil
-        detailBefore = nil
+        detailsBefore = nil
         if several, !detailInPages {
             detailInPages = true
             onDetail?(true)
             // The pane has closed: the lists have its room.
             view.superview?.layoutSubtreeIfNeeded()
         }
-        if let at = detailAfter { put(detail(of: model.pages[at])) } else if endsInPane { put(firstDetail) }
+        let open = openPage
+        if let open { put(detail(of: open), in: detailHost(of: open)) }
         if several { revealActive() } else { shown = nil; stopSettling(); pulled = nil; leading = nil }
         let end = goal()
         let same = movedTo.map { $0.pages == end.pages && $0.detail == end.detail } ?? false
         movedTo = (end.pages, end.detail)
-        if same, leaving.isEmpty { return place(at: progress) }
-        if end.detail != nil, detailStart == nil { openedAt = ProcessInfo.processInfo.systemUptime }
+        if same, leaving.isEmpty { return place(at: progress, carry: carried) }
+        let opens = open != nil && open !== openedIn
+        openedIn = open
+        if opens { openedAt = ProcessInfo.processInfo.systemUptime }
         moves += 1
         let move = moves
-        guard moving, view.window != nil, canvas.bounds.width > 0 else { return arrive(move) }
+        guard moving, view.window != nil, canvas.bounds.width > 0 else {
+            arrive(move)
+            if opens, Motion.reduced, Motion.animates(in: view.window), let host = openHost { fadeIn(host) }
+            return
+        }
         from = start
-        detailFrom = detailStart ?? Pose(frame: .zero, card: 1, alpha: 0)
+        detailsFrom = detailsStart
+        speeds = speedsStart
         began = CACurrentMediaTime()
+        elapsed = 0
         place(at: 0)
         canvas.layoutSubtreeIfNeeded()
         if link == nil {
@@ -586,7 +668,15 @@ final class ListPagesViewController: NSViewController {
             link = new
         }
         // A window that isn't on screen gets no frames: the move still ends.
-        Deferred.after(Self.duration + 0.2, DispatchWorkItem { [weak self] in self?.arrive(move) })
+        Deferred.after(Glide.duration + 0.2, DispatchWorkItem { [weak self] in self?.arrive(move) })
+    }
+
+    /// With Reduce Motion nothing slides: the details fade in at their place.
+    private func fadeIn(_ host: NSView) {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.duration = 0.15
+        host.layer?.add(fade, forKey: "fadeIn")
     }
 
     /// A link keeps its target: this one lets the view go when its window closes in the middle of a move.
@@ -595,9 +685,10 @@ final class ListPagesViewController: NSViewController {
         init(_ pages: ListPagesViewController) { self.pages = pages }
         @objc @MainActor func tick(_ link: CADisplayLink) {
             guard let pages else { return link.invalidate() }
-            let t = CGFloat((link.targetTimestamp - pages.began) / ListPagesViewController.duration)
-            guard t < 1 else { return pages.arrive(pages.moves) }
-            pages.place(at: ListPagesViewController.ease(t))
+            let t = link.targetTimestamp - pages.began
+            guard t < Glide.duration else { return pages.arrive(pages.moves) }
+            pages.elapsed = t
+            pages.place(at: Glide.share(after: t), carry: Glide.carry(after: t))
             pages.canvas.layoutSubtreeIfNeeded()
         }
         @objc @MainActor func settle(_ link: CADisplayLink) {
@@ -609,33 +700,40 @@ final class ListPagesViewController: NSViewController {
     /// The end of a move, unless it has ended or another has begun since.
     private func arrive(_ move: Int) {
         guard moves == move, from != nil || progress == 1 else { return }
+        // The next move is about to begin from here. (If it turns out there's none, this one ends then.)
+        if waiting { return Deferred.after(0, DispatchWorkItem { [weak self] in self?.arrive(move) }) }
         link?.invalidate()
         link = nil
         from = nil
-        detailFrom = nil
+        detailsFrom = [:]
+        speeds = [:]
         leaving.forEach { $0.view.removeFromSuperview() }
         leaving = []
         if !several, detailInPages {
             detailInPages = false
-            shownDetail = nil
-            detailHost.isHidden = true
+            hosts.values.forEach { $0.isHidden = true }
             onDetail?(false)
             view.superview?.layoutSubtreeIfNeeded()
         }
         place(at: 1)
+        for host in hosts.values where host.isHidden { host.picture = nil }
         canvas.layoutSubtreeIfNeeded()
     }
 
-    private func put(_ detail: TaskDetailViewController) {
-        guard shownDetail !== detail || detail.view.superview !== detailHost else { return }
-        shownDetail?.view.removeFromSuperview()
-        shownDetail = detail
+    private func put(_ detail: TaskDetailViewController, in host: DetailHost) {
+        host.picture = nil
+        guard detail.view.superview !== host else { return }
+        host.subviews.forEach { $0.removeFromSuperview() }
         detail.inPages = true
         detail.view.removeFromSuperview()
         detail.view.translatesAutoresizingMaskIntoConstraints = true
-        detail.view.autoresizingMask = [.width, .height]
-        detail.view.frame = detailHost.bounds
-        detailHost.addSubview(detail.view)
+        detail.view.autoresizingMask = []
+        host.addSubview(detail.view)
+        // Closing, it goes back into its list as it was.
+        detail.willEmpty = { [weak self, weak host, weak detail] in
+            guard let self, let host, let detail, detailInPages, moving, !host.isHidden, detail.view.superview === host, host.picture == nil else { return }
+            host.picture = TaskListViewController.dragImage(of: detail.view).map(NSImageView.init(image:))
+        }
     }
 
     /// The first list's details go back to the window's own pane.
@@ -647,7 +745,39 @@ final class ListPagesViewController: NSViewController {
     var report: [String: Any] {
         ["lists": pages.map { $0.titleLabel.stringValue }, "active": activeTasks.titleLabel.stringValue, "rows": pages.map(\.rowLines),
          "frames": pages.map { $0.view.isHidden ? "hidden" : "\(Int($0.view.frame.minX))+\(Int($0.view.frame.width))" },
-         "detail": detailHost.isHidden ? "" : "\(Int(detailHost.frame.minX))+\(Int(detailHost.frame.width))"]
+         "detail": openHost.map { "\(Int($0.frame.minX))+\(Int($0.frame.width))" } ?? ""]
+    }
+
+    /// A list's open to-do, or as much of it as is out: what's in it keeps its width, and is cut off at the list's edge.
+    final class DetailHost: NSView {
+        var full: CGFloat = 0
+        /// Over its list (there's no room beside it) it comes in from the right with its left side first.
+        var fromLeft = false
+        /// What it showed, once that's closed: its to-do isn't open any more as it goes back in.
+        var picture: NSImageView? {
+            didSet {
+                oldValue?.removeFromSuperview()
+                guard let picture else { return }
+                picture.imageScaling = .scaleNone
+                picture.setAccessibilityElement(false)
+                addSubview(picture)
+                arrange()
+            }
+        }
+
+        init() {
+            super.init(frame: .zero)
+            wantsLayer = true
+            layer?.cornerCurve = .continuous
+            layer?.masksToBounds = true
+            isHidden = true
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        func arrange() {
+            let frame = NSRect(x: fromLeft ? 0 : bounds.width - full, y: 0, width: full, height: bounds.height)
+            for view in subviews where view.frame != frame { view.frame = frame }
+        }
     }
 
     /// The ground the cards lie on.
@@ -656,19 +786,17 @@ final class ListPagesViewController: NSViewController {
         /// The details lie under the lists, which slide off them, or over the one they cover.
         var detailOver = false {
             didSet {
-                guard detailOver != oldValue, let host = controller?.detailHost else { return }
-                // (Sorted, not taken out and put back: that would end what's being typed.)
-                let context = UnsafeMutableRawPointer(Unmanaged.passUnretained(host).toOpaque())
-                let front: @convention(c) (NSView, NSView, UnsafeMutableRawPointer?) -> ComparisonResult = { a, b, host in
-                    let a = Unmanaged.passUnretained(a).toOpaque() == host, b = Unmanaged.passUnretained(b).toOpaque() == host
-                    return a == b ? .orderedSame : a ? .orderedDescending : .orderedAscending
-                }
-                let back: @convention(c) (NSView, NSView, UnsafeMutableRawPointer?) -> ComparisonResult = { a, b, host in
-                    let a = Unmanaged.passUnretained(a).toOpaque() == host, b = Unmanaged.passUnretained(b).toOpaque() == host
-                    return a == b ? .orderedSame : a ? .orderedAscending : .orderedDescending
-                }
-                sortSubviews(detailOver ? front : back, context: context)
+                if detailOver != oldValue { sortDetails() }
             }
+        }
+        /// (Sorted, not taken out and put back: that would end what's being typed.)
+        func sortDetails() {
+            sortSubviews({ a, b, over in
+                MainActor.assumeIsolated {
+                    let a = a is DetailHost, b = b is DetailHost
+                    return a == b ? .orderedSame : a == (over != nil) ? .orderedDescending : .orderedAscending
+                }
+            }, context: detailOver ? Unmanaged.passUnretained(self).toOpaque() : nil)
         }
         var ground: NSColor = .clear { didSet { if ground != oldValue { needsDisplay = true } } }
         nonisolated override var isFlipped: Bool { true }
@@ -688,20 +816,24 @@ final class ListPagesViewController: NSViewController {
             // A double-click's second click, on what moved under the pointer as the first opened the details: it's the row's.
             if controller.detailInPages, let event = NSApp.currentEvent, event.type == .leftMouseDown, event.clickCount == 2,
                event.timestamp - controller.openedAt < NSEvent.doubleClickInterval { return self }
+            // Or as the first closed them.
+            if TaskTableView.closedByFirstClick(NSApp.currentEvent) != nil { return self }
             let inside = superview.map { convert(point, from: $0) } ?? point
             // The edge of a list the details cover: a click there closes them.
-            if detailOver, NSApp.currentEvent?.type == .leftMouseDown, bounds.contains(inside), !controller.detailHost.frame.contains(inside) { return self }
+            if detailOver, let open = controller.openHost, NSApp.currentEvent?.type == .leftMouseDown, bounds.contains(inside), !open.frame.contains(inside) { return self }
             return super.hitTest(point)
         }
 
         override func mouseDown(with event: NSEvent) {
             guard let controller else { return super.mouseDown(with: event) }
-            if event.clickCount == 2, let id = controller.model.activePage.selectedTaskIDs.first {
+            if event.clickCount == 2, let id = TaskTableView.closedByFirstClick(event) ?? controller.model.activePage.selectedTaskIDs.first {
                 (NSApp.delegate as? AppDelegate)?.openDetailWindow(taskID: id)
                 return
             }
+            // An open chat closes, and that's all.
+            if FloatingChatView.closes(controller.model, event) { return }
             // The ground between the cards: nothing stays selected.
-            for page in controller.model.pages { page.selectedTaskIDs = []; page.openInTrash = nil; page.chatOpen = false }
+            for page in controller.model.pages { page.selectedTaskIDs = []; page.openInTrash = nil }
         }
     }
 }

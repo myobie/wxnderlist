@@ -233,7 +233,7 @@ struct ListOptionsMenu: View {
             if case .saved(let id) = selection { Button { session.name(.rename(id)) } label: { Label(item.title, icon: item.symbol) } }
         case .deleteSearch:
             if case .saved(let id) = selection { Button(role: .destructive) { session.deletingSearch = id } label: { Label(item.title, icon: item.symbol) } }
-        case .shareAsText, .openInNewWindow, .duplicate, .moveToFolder, .moveToSharedFolder:
+        case .shareAsText, .openInNewWindow, .openChatInNewWindow, .duplicate, .moveToFolder, .moveToSharedFolder:
             EmptyView()
         case .leave:
             if case .list(let id) = selection {

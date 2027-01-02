@@ -206,8 +206,9 @@ extension SyncEngine {
         let settings = (row as? SettingRecord).map { [$0.key: $0.value] } ?? [:]
         // Nobody chose it: nothing to tell.
         if settings["languages"] != nil { languagesRefused = true; return }
-        let unsent = (row as? MessageRecord).flatMap { $0.revision == 0 ? $0 : nil }
-        refusalHandler?(Refusal(type: R.entityType, settings: settings, reason: Refusal.reason(error), status: error.status, unsent: unsent))
+        let message = row as? MessageRecord, isNew = message?.revision == 0
+        refusalHandler?(Refusal(type: R.entityType, settings: settings, reason: Refusal.reason(error), status: error.status,
+                                unsent: isNew ? message : nil, unsaved: isNew ? nil : message))
     }
 
     /// Writes the synced `time_zone` setting when it isn't `zone` (the
@@ -312,6 +313,7 @@ extension SyncEngine {
                 $0.dayOffset = nil
                 $0.localTime = nil
                 $0.timeZone = zoneID
+                $0.snoozedUntil = nil
             }
         } else {
             try insertNew(ReminderRecord(id: UUIDv7.generate(), revision: 0, userID: userID, taskID: taskID, remindAt: at, timeZone: zoneID))
@@ -335,6 +337,7 @@ extension SyncEngine {
                 $0.dayOffset = dayOffset
                 $0.localTime = time
                 $0.timeZone = zone.identifier
+                $0.snoozedUntil = nil
             }
         } else {
             try insertNew(ReminderRecord(id: UUIDv7.generate(), revision: 0, userID: userID, taskID: taskID, remindAt: at,
@@ -351,7 +354,7 @@ extension SyncEngine {
     public func setDueDate(task taskID: String, _ day: String?) throws {
         try updateTask(taskID) {
             $0.dueDate = day
-            if day == nil { $0.recurrenceType = nil; $0.recurrenceInterval = nil; $0.recurrenceDays = nil }
+            if day == nil { $0.recurrenceType = nil; $0.recurrenceInterval = nil; $0.recurrenceDays = nil; $0.recurrenceFrom = nil }
         }
     }
 
@@ -366,13 +369,20 @@ extension SyncEngine {
             $0.recurrenceType = type
             $0.recurrenceInterval = interval
             $0.recurrenceDays = days?.isEmpty == false ? days : nil
+            if type == nil { $0.recurrenceFrom = nil }
             if let due { $0.dueDate = due }
         }
     }
 
+    /// What its repeat counts from: its due date, or the day it's completed. Nothing for a to-do that doesn't repeat.
+    public func setRepeatFrom(task taskID: String, completed: Bool) throws {
+        guard try self.task(taskID).recurrenceType != nil else { return }
+        try updateTask(taskID) { $0.recurrenceFrom = completed ? TaskRecord.fromCompletion : nil }
+    }
+
     /// Clear all: the shared due date and repeat, and my reminder (nobody else's).
     public func clearSchedule(task taskID: String) throws {
-        try updateTask(taskID) { $0.dueDate = nil; $0.recurrenceType = nil; $0.recurrenceInterval = nil; $0.recurrenceDays = nil }
+        try updateTask(taskID) { $0.dueDate = nil; $0.recurrenceType = nil; $0.recurrenceInterval = nil; $0.recurrenceDays = nil; $0.recurrenceFrom = nil }
         try clearReminder(task: taskID)
     }
 

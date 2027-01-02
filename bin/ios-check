@@ -677,6 +677,51 @@ def state_presence_of_a_friend():
         for h in holders: h.kill()
 
 
+def chat_friend(name):
+    # A list with a friend on it, who writes in its chat; and what sets it up.
+    friend_email = f"ioscheck-{name}-friend-{TAG}@example.com"
+    friend = cli_as(friend_email, f"o{name}friend", "Ben Okafor")
+    def setup(cli):
+        cli("list", "add", "Trip"); cli("add", "Trip", "Milk"); cli("share", "Trip", friend_email)
+        friend("sync"); friend("accept", "Trip")
+        friend("chat", "send", "Trip", "Who drives?")
+    return friend, setup
+
+
+def state_chat_from_another_device():
+    # The open chat: what I send, and what a friend writes meanwhile, as a fresh launch draws them; and it's read.
+    friend, setup = chat_friend("chat")
+    live, fresh, email = oracle("chat", "chat:Trip", "route:chat:Trip; wait:1500; send-message:Trip=I will; wait:1200; remote; wait:1500",
+                                setup=setup, remote=lambda cli: (friend("chat", "send", "Trip", "Thank you"), friend("chat", "send", "Trip", "See you at the station")))
+    expect(not live["automation_problems"] and not fresh["automation_problems"], f"automation: {live['automation_problems']} {fresh['automation_problems']}")
+    texts = sql(f"select string_agg(m.text, '|' order by m.id) from messages m join lists l on l.id = m.list_id join users u on u.id = l.created_by_id where u.email = '{email}'")
+    expect(texts == "Who drives?|I will|Thank you|See you at the station", f"messages on the server: {texts!r}")
+    unread = sql(f"select count(*) from messages m join list_preferences p on p.list_id = m.list_id join users u on u.id = p.user_id where u.email = '{email}' and m.id > p.chat_read_through_id")
+    expect(unread == "0", f"unread after it was open: {unread}")
+
+
+def state_chat_message_edited():
+    # A message of mine changed in the box and saved: as a fresh launch draws it, with what was half written back.
+    _, setup = chat_friend("chatedit")
+    def sets_up(cli):
+        setup(cli)
+        cli("sync"); cli("chat", "send", "Trip", "I will")
+    live, fresh, email = oracle("chatedit", "chat:Trip", "route:chat:Trip; wait:1500; edit-message:Trip=I will; wait:1200; write-in:chat=I will, on Friday; wait:800; save-message:Trip; wait:1500; hide-keyboard; wait:1000",
+                                setup=sets_up)
+    expect(not live["automation_problems"] and not fresh["automation_problems"], f"automation: {live['automation_problems']} {fresh['automation_problems']}")
+    expect(live["chat_box"] == "", f"left in the box: {live['chat_box']!r}")
+    texts = sql(f"select string_agg(m.text, '|' order by m.id) from messages m join lists l on l.id = m.list_id join users u on u.id = l.created_by_id where u.email = '{email}'")
+    expect(texts == "Who drives?|I will, on Friday", f"messages on the server: {texts!r}")
+
+
+def state_chat_glance_from_another_device():
+    # The chat closed: a new message shows under the title, then only its count in the button, as at a launch.
+    friend, setup = chat_friend("glance")
+    live, _, _ = oracle("glance", "list:Trip", "route:list:Trip; wait:1500; remote; wait:800",
+                        setup=setup, remote=lambda cli: (friend("chat", "send", "Trip", "Do we need blankets?"), time.sleep(9)))
+    expect(not live["automation_problems"], f"automation: {live['automation_problems']}")
+
+
 def state_invite_link():
     # A list's invite link (made as viewer on another device) in its sharing sheet: who can join, the role, share, reset.
     oracle("invitelink", "sharing:Trip", "route:sharing:Trip; wait:5000",
@@ -753,6 +798,57 @@ def state_link_item_page_from_another_device():
                remote=lambda cli: cli("subtask", "add", "Tiles", "Pick a grout"))
     finally:
         stop()
+
+
+def detail_list_pill():
+    # An item opened from a smart list says which list it's in, in a pill after When and Who, whatever those say:
+    # they stay where they are in the item's own list, and the pill goes under them when there's hardly room.
+    email = f"ioscheck-listpill-{TAG}@example.com"
+    cli = cli_as(email, "olistpill")
+    long = "Everything for the summer house by the lake"
+    for l in ["Trip", long]:
+        cli("list", "add", l)
+    # Its owner's name comes after an agent's: the widest Who.
+    cli("agent", "create", "Research helper", "--agent-profile", "olistpillagent")
+    for l in ["Trip", long]:
+        cli("agent", "invite", "Research helper", l)
+    shapes = {"Neither": [], "A date": ["--due", "tomorrow"], "A person": ["--assign", email], "Both": ["--due", "tomorrow", "--assign", email],
+              "Crowded": ["--due", local_day(9), "--repeat", "week", "--assign", "Research helper"]}
+    names = []
+    for l, mark in [("Trip", "short"), (long, "long")]:
+        for shape, options in shapes.items():
+            name = f"{shape}, {mark}"
+            names.append(name)
+            cli("add", l, name)
+            if options:
+                cli("edit", name, *options)
+    fresh = True
+    for name in names:
+        shot = "list-pill-" + name.lower().replace(", ", "-").replace(" ", "-")
+        own = launch(shot + "-own", actions=f"route:task:{name}; measured:pill-when,pill-who", email=email, fresh=fresh)["detail_layout"]
+        fresh = False
+        r = launch(shot, actions=f"route:in:all:{name}; measured:pill-when,pill-who,pill-list", email=email)
+        expect(r["automation_problems"] == [], f"the app couldn't: {r['automation_problems']}")
+        expect(r["open_task"] == name, f"{name} isn't open: {r['open_task']!r}")
+        frames = r["detail_layout"]
+        expect("pill-list" not in own, f"{name}: the pill shows in its own list")
+        for pill in ["pill-when", "pill-who"]:
+            expect(all(abs(a - b) <= 0.5 for a, b in zip(own[pill], frames[pill])), f"{name}: {pill} moved: {own[pill]}, {frames[pill]}")
+        (wx, _, _, _), (x, y, w, h), (lx, ly, lw, lh) = frames["pill-when"], frames["pill-who"], frames["pill-list"]
+        expect(not name.startswith("Crowded") or ly > y, f"{name}: the pill found room beside {frames['pill-who']}")
+        if abs(ly - y) <= 0.5:
+            expect(abs(lx - (x + w + 8)) <= 0.5, f"{name}: the pill isn't after Who: {frames['pill-list']}, {frames['pill-who']}")
+        else:
+            expect(abs(lx - wx) <= 0.5 and abs(ly - (y + h + 8)) <= 0.5, f"{name}: the pill isn't under When: {frames['pill-list']}, {frames['pill-who']}")
+        expect(lx + lw <= frames["card"][2] - 11.5 and abs(lh - h) <= 0.5, f"{name}: the pill is {frames['pill-list']}")
+
+
+def state_list_pill_follows_a_rename():
+    # Its list is renamed on another device while an item of it is open from a smart list.
+    def setup(cli):
+        cli("list", "add", "Trip"); cli("add", "Trip", "Milk")
+    oracle("list-pill", "in:all:Milk", "route:in:all:Milk; wait:1500; remote", setup=setup,
+           remote=lambda cli: cli("list", "rename", "Trip", "Summer trip"))
 
 
 def detail_latest_layout():
@@ -966,7 +1062,7 @@ ORACLES = [state_comment_from_another_device, state_overview_from_another_device
            state_page_keeps_a_remote_edit, state_leave_ask_follows_a_rename, state_smart_list_from_another_device, state_changed_smart_list_from_another_device, state_saved_searches_from_another_device, state_open_saved_search_follows,
            state_search_kept_here, state_smart_list_changed_here, state_tomorrow_comes_and_goes,
            state_theme_from_another_device, state_settings_from_another_device, state_account_from_another_device, state_agents_settings_from_another_device, state_subtasks_from_another_device, state_mixed_from_another_device, due_plan_and_ribbon, state_detail_like_the_mac, state_link_from_another_device, links_on_a_todo, state_home_in_a_serif_theme, state_row_counts_from_another_device,
-           state_presence_of_a_friend, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
+           state_presence_of_a_friend, state_list_pill_follows_a_rename, state_chat_from_another_device, state_chat_message_edited, state_chat_glance_from_another_device, state_invite_link, state_command_bar, state_link_preview, state_link_item_page_from_another_device]
 
 
 # ── Scenarios ────────────────────────────────────────────────────────────────
@@ -1023,7 +1119,7 @@ def day(offset):
     return (datetime.date.today() + datetime.timedelta(days=offset)).isoformat()
 
 
-LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"]
+LIST_CHOICES = ["None", "Tag", "Date", "Date added", "Starred", "Person", "Agent", "Agent status"]
 
 
 def group_items(choices, on):
@@ -1041,13 +1137,17 @@ def list_menu():
     expect(r["group_pill"] == {"label": "Group by", "on": False, "choices": ["None ✓"] + LIST_CHOICES[1:]}, f"the Group by pill: {r['group_pill']}")
     # Grouping from the menu (what its Group By writes) sections the rows, ticked in the submenu.
     r = launch("list-menu-group-tag", route="list:Inbox", actions="group:Inbox=tag; wait:500; route:list:Inbox; wait:300", email=email)
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Tag"), f"Group By after Tag: {r['list_menu']}")
     expect(r["row_lines"] == ["# #home", "Fence #home", "# #shop", "Milk #shop", "# No tag", "Call Sam"], f"by tag: {r['row_lines']}")
     expect(r["group_pill"]["label"] == "Grouped by tag" and r["group_pill"]["on"] and "Tag ✓" in r["group_pill"]["choices"], f"the pill, grouped: {r['group_pill']}")
     # By date added: all made today, under Today, in their order (the sections are WxCore's, fixtures/grouping.json).
     r = launch("list-menu-group-added", route="list:Inbox", actions="group:Inbox=added; wait:500; route:list:Inbox; wait:300", email=email)
-    expect(r["list_menu"][:8] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
+    expect(r["list_menu"][:len(LIST_CHOICES) + 1] == group_items(LIST_CHOICES, "Date added"), f"Group By after Date added: {r['list_menu']}")
     expect(r["row_lines"] == ["# Today", "Call Sam", "Fence #home", "Milk #shop"], f"by date added: {r['row_lines']}")
+    # By starred: starred on top, the rest below.
+    r = launch("list-menu-group-starred", route="list:Inbox", actions="star:Milk #shop; group:Inbox=starred; wait:500; route:list:Inbox; wait:300", email=email)
+    expect(r["row_lines"] == ["# Starred", "Milk #shop", "# Not starred", "Call Sam", "Fence #home"], f"by starred: {r['row_lines']}")
+    expect(r["group_pill"]["label"] == "Grouped by starred" and r["group_pill"]["on"], f"the pill, grouped by starred: {r['group_pill']}")
     # Starred groups by list until something else is picked; its ⋯ is Group By and what it shows.
     r = launch("list-menu-starred", route="smart:starred", actions="star:Milk #shop; star:Call Sam; wait:1500; route:smart:starred; wait:300", email=email)
     expect(r["list_menu"] == group_items(["None", "List", "Tag", "Date", "Date added", "Person", "Agent", "Agent status"], "List") + ["-", "Edit What It Shows…"]
@@ -1215,6 +1315,13 @@ def reminders_ring():
     r = launch("reminders", route="task:feed the cat", actions="add:feed the cat; wait:800; remind:feed the cat; wait:1500")
     expect(r["reminders"] >= 1, f"no reminder rows: {r}")
     expect(r["pending_notifications"] >= 1, f"no local notification scheduled: {r['pending_notifications']}")
+
+
+def reminder_snoozed():
+    # As its notification's button does: another time to ring, its own kept, and the editor says so.
+    r = launch("snooze", route="task:repot the fern", actions="add:repot the fern; wait:800; remind:repot the fern; wait:1500; snooze:repot the fern=snooze-tomorrow; wait:1500")
+    found = sql(f"select r.snoozed_until > r.remind_at, r.remind_at < now() + interval '1 hour' from reminders r join tasks t on t.id = r.task_id join users u on u.id = r.user_id where u.email = '{ANN}' and t.title = 'repot the fern'")
+    expect(found == "t|t", f"the server has snoozed, its own time kept: {found!r}")
 
 
 def complete_then_reopen():
@@ -1828,7 +1935,7 @@ def background_refresh():
         expect(ok, f"{message}{why()}")
 
 
-SCENARIOS = ORACLES + [moved_says_where, trash, state_trash_from_another_device, today_groups_by_date_when_overdue, critical_flows, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
+SCENARIOS = ORACLES + [moved_says_where, trash, state_trash_from_another_device, today_groups_by_date_when_overdue, critical_flows, detail_list_pill, detail_latest_layout, sending_a_comment_shows_it_whole, history_draws_like_activity, new_account_is_asked_its_name, report_and_block, sign_in_and_inbox, quick_add, page_and_comments, page_paste_picture, list_menu, group_by_people_shots, state_grouped_from_another_device, groups_fold, grouping_is_kept, agents_smart_list, state_agents_from_another_device, group_by_agent_status_and_two_tags, state_two_tags_from_another_device, page_in_the_theme_font, reminders_ring, reminder_snoozed, complete_then_reopen, delete_and_undo, complete_and_undo, tag_search, searches, sharing_and_live_notes, folder_invitation, tomorrow_smart_list, add_in_today, smart_list_pills, completed_pills_and_groups, settings_round_trip, agents_settings_inline, agents_places, agents_as_members, share_sheet, shortcuts_widget_spotlight, task_links, a_refused_setting_says_why,
                                try_without_an_account, restored_server, diagnostic_report, delete_account, background_refresh]
 
 if __name__ == "__main__":

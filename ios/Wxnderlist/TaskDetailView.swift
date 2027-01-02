@@ -30,11 +30,11 @@ struct TaskDetailView: View {
     /// field is untouched replaces both (so leaving never reverts it).
     @State private var title = ""
     @State private var titleBase = ""
-    @State private var comment = ""
+    @State private var comment = LinkedText()
     /// Where the caret is in the comment: an "@" typed anywhere offers people, not only at the end.
-    @State private var commentSelection: TextSelection?
+    @State private var commentCaret = 0
     /// The keyboard is in the comment field: Back and ⋯ step aside, + is Send, and an × leaves it.
-    @FocusState private var writingComment: Bool
+    @State private var writingComment = false
     /// Writing the title (its × is here; the page's is in the bar above the keyboard).
     @FocusState private var writingTitle: Bool
     /// The keyboard is up for the page or the title (not the comment): only an × shows, where ⋯ is.
@@ -110,7 +110,9 @@ struct TaskDetailView: View {
                             .onAppear { ToastPlace.shared.bubbles += 1 }
                             .onDisappear { ToastPlace.shared.bubbles -= 1 }
                         }
-                        navigation(task, swatch: swatch, proxy: proxy)
+                        // (Worked out by itself: inside this body, a Debug build ran out of the main thread's stack as a
+                        // to-do opened from its list's chat. testNamesAndToDosInTheChat.)
+                        OwnBody { navigation(task, swatch: swatch, proxy: proxy) }
                     }
                     .padding(.horizontal, inCard ? PadPanes.cardNavigation : D.navSide(writing: writingComment || writingPage))
                     // Where the system's bottom search field sits (28 above the screen's bottom, into the
@@ -143,12 +145,12 @@ struct TaskDetailView: View {
                     }
                     .onChange(of: comments.last?.id) { _, _ in revealNewComment(comments, proxy) }
                     #if DEBUG
-                    .onChange(of: comment, initial: true) { _, text in DetailMeasure.commentField = text }
+                    .onChange(of: comment, initial: true) { _, text in DetailMeasure.commentField = text.markdown }
                     #endif
                     .onChange(of: session.sendCommentRequest) { _, words in
                         guard let words else { return }
                         session.sendCommentRequest = nil
-                        comment = words
+                        comment = LinkedText(markdown: words)
                         sendComment(task.id, proxy: proxy)
                     }
                     .onChange(of: writingComment) { _, now in
@@ -162,8 +164,8 @@ struct TaskDetailView: View {
                         }
                     }
                     .task { if let agents = try? await session.engine.agents(), agents != session.fetchedAgents { session.ownAgents = agents } }
-                    // A to-do opened from this one has its own keyboard.
-                    .modifier(IgnoresKeyboardOver())
+                    // A to-do opened from this one has its own keyboard, and so has the list's chat beside it.
+                    .modifier(IgnoresKeyboardOver(on: cardWriting?.wrappedValue != true, over: inCard && session.path.contains(where: \.isChat), takes: cardWriting?.wrappedValue == true, inCard: inCard))
                     .onAppear {
                         showing = true
                         title = task.title
@@ -198,10 +200,7 @@ struct TaskDetailView: View {
                     }
             }
             .modifier(AgentAskAlert(inRow: false) { name, typing in
-                let done = Mention.write(name, in: comment, at: typing)
-                comment = done.text
-                commentSelection = TextSelection(insertionPoint: comment.index(comment.startIndex, offsetBy: min(done.caret, comment.count)))
-                writingComment = true
+                change { $0.write(name, at: typing) }
             })
             .alert("Add Link", isPresented: $addingLink) {
                 TextField("https://…", text: $newLink)
@@ -334,6 +333,10 @@ struct TaskDetailView: View {
             .padding(.horizontal, D.cardPadding)
             .coordinateSpace(.named(Self.contentSpace))
         }
+        // Writing a comment, a tap anywhere above it only puts the keyboard away: it doesn't also open, tick or write
+        // on what's under it. A drag still scrolls, and holding a comment still opens its menu.
+        .contentShape(Rectangle())
+        .highPriorityGesture(TapGesture().onEnded { writingComment = false }, including: writingComment && !inCard ? .all : .subviews)
         .scrollDismissesKeyboard(.interactively)
         .scrollPosition($scrollPosition)
         // The comment keyboard keeps what was in view: it comes up as a bottom inset, and the writing
@@ -470,7 +473,8 @@ struct TaskDetailView: View {
     }
 
     /// When and Who, 8 apart, starting where the title's text starts. When
-    /// opens the due plan; Who lists the people it can be assigned to.
+    /// opens the due plan; Who lists the people it can be assigned to. After them,
+    /// the list it's in, when it was opened from somewhere else (ListPill).
     func pills(_ task: TaskRecord, swatch: Swatch) -> some View {
         let today = Store.localDate()
         let overdue = task.dueDate.map { $0 < today && !task.completed } ?? false
@@ -479,7 +483,7 @@ struct TaskDetailView: View {
         let when = DueLabel.summary(due: task.dueDate, reminder: reminder, repeats: false, today: today)
         let set = when != nil || repeats
         let whenColor = !set ? swatch.pills : overdue ? swatch.lateText : swatch.setText
-        return HStack(spacing: D.pillGap) {
+        return WhenWhoRow { HStack(spacing: D.pillGap) {
             Button { session.showDuePlan = true } label: {
                 // Repeat with no date still says When (as on the web: "When ↻").
                 DetailPill(text: when ?? String(localized: "When"), repeats: repeats, textColor: whenColor,
@@ -509,8 +513,21 @@ struct TaskDetailView: View {
             .buttonStyle(.plain)
             .measured("pill-who")
             .accessibilityLabel(task.assigneeID.map { "Assigned to \($0 == session.me ? session.userName($0) : session.member($0).spoken)" } ?? "Who")
-            Spacer(minLength: 0)
         }
+        if let list = session.listElsewhere(task) {
+            // An iPad's list is beside the item, which stays open; an iPhone's list comes back in its place.
+            Button { saveTitle(); if closeDetail == nil { session.path = [.list(list.id)] } else { session.show(.list(list.id), task: task.id) } } label: {
+                DetailPill(text: list.displayName, textColor: swatch.pills, fill: swatch.fillArea, leadingPadding: 10) {
+                    WxImage("list.bullet", size: .iconSmall).foregroundStyle(swatch.pills)
+                        .frame(width: D.pillIcon, height: D.pillIcon)
+                }
+            }
+            .buttonStyle(.plain)
+            .measured("pill-list")
+            .accessibilityLabel("Open the list \(list.displayName)")
+        }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, D.titleInset(for: task.kind))
     }
 
@@ -538,21 +555,20 @@ struct TaskDetailView: View {
     /// comment capsule (52 tall: "Add a comment…" and, at its end, a 36 + for
     /// what goes on the page) · ⋯ (52, the options), 10 apart. Writing a
     /// comment, Back and ⋯ step aside: the capsule is the field (it grows with
-    /// what's typed, up to six lines) with a 40 Send at its end, and an × (52)
-    /// puts the keyboard away (what's typed stays). Return sends; sending empties
-    /// the field, puts the keyboard away and shows the comment in the thread.
+    /// what's typed, up to six lines), the bar's full width, with a 40 Send at its end.
+    /// A tap anywhere above it puts the keyboard away (what's typed stays), as Done does in
+    /// an iPad's keyboard row. Sending empties the field, puts the keyboard away and shows
+    /// the comment in the thread.
     func navigation(_ task: TaskRecord, swatch: Swatch, proxy: ScrollViewProxy) -> some View {
-        let listName = session.list(task.listID)?.displayName ?? ""
-        let empty = comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        // "@" and some letters before the caret: the people it could be, to tap.
-        let typing = writingComment ? Mention.typing(comment, caret: commentCaret) : nil
-        let names: [String] = mentionOffers(typing, listID: task.listID)
-        // In a list with no agents: one of yours, or making one.
-        let offered = typing == nil ? nil : session.agentOffers(inList: task.listID)
-        let agents: [AgentOffer] = typing.flatMap { offered?.typed($0.query) } ?? []
+        let backName = session.nameBehind(task)
+        let empty = comment.text.allSatisfy(\.isWhitespace)
+        // "@" and some letters before the caret: the people and to-dos it could be, to tap.
+        let offers = writingComment ? MentionChips.offers(comment.text, caret: commentCaret, listID: task.listID, except: task.id, session) : nil
         return VStack(alignment: .leading, spacing: 8) {
-        if let typing, !names.isEmpty || !agents.isEmpty {
-            mentionChips(typing, names: names, agents: agents, place: offered?.place, listID: task.listID, swatch: swatch)
+        if let offers {
+            MentionChips(offers: offers, listID: task.listID, swatch: swatch,
+                         pickName: { name in change { $0.write(name, at: offers.typing) } },
+                         pickTask: { other in change { $0.put(other.id, title: other.title, at: offers.typing) } })
         }
         // One glass group (the native way to draw glass side by side).
         GlassEffectContainer(spacing: D.navGap) { HStack(alignment: .bottom, spacing: D.navGap) {
@@ -575,7 +591,7 @@ struct TaskDetailView: View {
                 Button { saveTitle(); goBack() } label: { DetailControl(symbol: "chevron.backward", swatch: swatch) }
                     .buttonStyle(PressScale())
                     .measured("control-back", global: true)
-                    .accessibilityLabel(listName.isEmpty ? "Back" : "Back to \(listName)")
+                    .accessibilityLabel(backName.isEmpty ? "Back" : "Back to \(backName)")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
             if inCard, !writingComment {
@@ -586,13 +602,12 @@ struct TaskDetailView: View {
             // stack working it out as a to-do opened (as the list's add bar did; testCustomRepeat).
             AnyView(
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(text: $comment, selection: $commentSelection, prompt: Text("Add a comment…").foregroundStyle(swatch.fgSecondary), axis: .vertical) { Text("Comment") }
-                    .font(DetailFont.font(D.fieldText))
-                    .foregroundStyle(swatch.fgPrimary)
-                    .focused($writingComment)
-                    .accessibilityIdentifier("comment-text")
-                    .lineLimit(1...6)
-                    // Return is a new line; the button sends.
+                WritingField(text: $comment, caret: $commentCaret, focused: $writingComment, placeholder: String(localized: "Add a comment…"), swatch: swatch,
+                             message: .init(names: (try? session.store.mentionNames(inList: task.listID, me: session.me)) ?? [], linkTitle: session.store.linkTitle),
+                             maxLines: 6, themed: false, name: "comment-text", doneWhenEmpty: true)
+                    // The tap above the field, for VoiceOver.
+                    .accessibilityAction(named: "Stop writing") { writingComment = false }
+                    // Return is a new line (Done with nothing written); the button sends.
                     .padding(.vertical, (navControl - 22) / 2)
                     // One line (17 type, about 22) is less than the capsule, so the + and Send sit centred in it.
                     .frame(maxWidth: .infinity, minHeight: navControl, alignment: .leading)
@@ -611,13 +626,13 @@ struct TaskDetailView: View {
                     .buttonStyle(PressScale())
                     .disabled(empty)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .padding(.bottom, (navControl - D.navSend) / 2)
+                    .modifier(BesideFieldLine(side: D.navSend, control: navControl))
                     .measured("control-send", global: true)
                     .accessibilityLabel("Send")
                     .accessibilityIdentifier("comment-send")
                 } else if !inCard {
                     plusMenu(task, swatch: swatch)
-                        .padding(.bottom, (navControl - D.navPlus) / 2)
+                        .modifier(BesideFieldLine(side: D.navPlus, control: navControl))
                 }
             }
             .padding(.leading, D.navFieldLeading)
@@ -630,15 +645,7 @@ struct TaskDetailView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("comment-field")
             )
-            if writingComment, inCard {
-                // Done is in the keyboard's row.
-            } else if writingComment {
-                Button { writingComment = false } label: { DetailControl(symbol: "xmark", swatch: swatch) }
-                    .buttonStyle(PressScale())
-                    .measured("control-cancel", global: true)
-                    .accessibilityLabel("Stop writing")
-                    .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
-            } else {
+            if !writingComment {
                 optionsMenu(task, swatch: swatch)
                     .accessibilityIdentifier("detail-more")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
@@ -652,65 +659,13 @@ struct TaskDetailView: View {
             NavigationStack { HistoryView(subject: .task(task.id)) }
         }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: names)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: offers?.ids)
     }
 
-    /// The caret in the comment, in characters (its end when the field hasn't said).
-    var commentCaret: Int {
-        guard let selection = commentSelection, case .selection(let range) = selection.indices,
-              range.upperBound <= comment.endIndex else { return comment.count }
-        return comment.distance(from: comment.startIndex, to: range.upperBound)
-    }
-
-    /// The names to offer for the mention being typed (none: not typing one).
-    func mentionOffers(_ typing: Mention.Typing?, listID: String) -> [String] {
-        guard let typing else { return [] }
-        let all: [String] = (try? session.store.mentionNames(inList: listID, me: session.me)) ?? []
-        return Mention.offers(typing.query, names: all).map { all[$0] }
-    }
-
-    /// The people an "@…" before the caret could be, to tap: a tap writes "@Name ".
-    func mentionChips(_ typing: Mention.Typing, names: [String], agents: [AgentOffer], place: AgentPlace?, listID: String, swatch: Swatch) -> some View {
-        let members = (try? session.store.mentionMembers(inList: listID, me: session.me)) ?? [:]
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(names, id: \.self) { name in
-                    Button {
-                        let done = Mention.complete(comment, typing, name: name)
-                        comment = done.text
-                        commentSelection = TextSelection(insertionPoint: comment.index(comment.startIndex, offsetBy: min(done.caret, comment.count)))
-                    } label: {
-                        // An agent: whose it is after its name, dimmer.
-                        Text("\(Text("@" + name))\(members[name]?.owner.map { Text(" " + $0).fontWeight(.regular).foregroundStyle(swatch.onButtons.opacity(0.75)) } ?? Text(""))")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(swatch.onButtons)
-                            .padding(.horizontal, 16)
-                            .frame(height: 32)
-                            .background(swatch.buttons, in: Capsule())
-                    }
-                    .buttonStyle(PressScale())
-                    .accessibilityLabel("Mention \(members[name]?.spoken ?? name)")
-                    .accessibilityIdentifier("mention:" + name)
-                }
-                if let place {
-                    ForEach(agents) { offer in
-                        Button { session.pick(offer, at: place, then: .mention(typing)) } label: {
-                            Text(offer.title)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(swatch.pills)
-                                .padding(.horizontal, 16)
-                                .frame(height: 32)
-                                .background(swatch.fillArea, in: Capsule())
-                        }
-                        .buttonStyle(PressScale())
-                        .accessibilityIdentifier("mention:" + offer.title)
-                    }
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .scrollClipDisabled()
-        .transition(.opacity)
+    /// Changes the comment (a name, a to-do) and writes on after it.
+    func change(_ edit: (inout LinkedText) -> Int) {
+        commentCaret = edit(&comment)
+        writingComment = true
     }
 
     /// + at the comment capsule's end: what goes on the page (every kind has one), and linking an item.
@@ -835,22 +790,22 @@ struct TaskDetailView: View {
     /// soon as it's written here) is scrolled to in the thread; a failure puts the words back
     /// and says why (WxCore's CommentDraft).
     func sendComment(_ taskID: String, proxy: ScrollViewProxy) {
-        guard let text = CommentDraft.toSend(comment) else { return }
+        guard let text = CommentDraft.toSend(comment.markdown) else { return }
         // The keyboard first: going, it commits a word it was still suggesting into the field,
         // which would come back after the field is emptied.
         writingComment = false
-        comment = ""
+        comment = LinkedText()
         let session = session
         Task { @MainActor in
             await Task.yield()
-            comment = ""
+            comment = LinkedText()
             do {
                 let posted = try await session.engine.addComment(to: taskID, text: text)
                 newCommentID = posted.id
                 revealNewComment((try? session.store.comments(forTask: taskID)) ?? [], proxy)
                 await session.coordinator.nudge()
             } catch {
-                comment = CommentDraft.afterFailure(sent: text, field: comment)
+                comment = LinkedText(markdown: CommentDraft.afterFailure(sent: text, field: comment.markdown))
                 session.showToast(CommentDraft.failure(Session.describe(error)))
             }
         }
@@ -1056,14 +1011,21 @@ struct PlusMenu: View {
             if inCard {
                 DetailControl(symbol: "plus", swatch: swatch)
             } else {
+                // Only the icon, as in the list's add field.
                 WxImage("plus")
-                    .foregroundStyle(swatch.buttons)
+                    .foregroundStyle(swatch.fgSecondary)
                     .frame(width: D.navPlus, height: D.navPlus)
-                    .background(Circle().fill(swatch.fillArea))
                     .touchArea(width: D.navPlus, height: D.navPlus)
             }
         }
         .measured("control-plus", global: true)
         .accessibilityLabel("Add to this to-do")
     }
+}
+
+/// What's in it is worked out in a body of its own, not inside the one it's written in: that takes less of the stack.
+struct OwnBody<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
 }

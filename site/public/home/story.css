@@ -2328,14 +2328,15 @@ footer .ask a {
     padding: 24px 0 22px;
   }
   .apps {
-    flex-direction: row;
+    flex-flow: row wrap;
+    justify-content: center;
     gap: 8px;
     font-size: clamp(14px, 3.8vw, 16px);
   }
   .apps .pill {
     width: auto;
     min-height: 44px;
-    padding: 0.65em 1.1em;
+    padding: 0.65em 0.85em;
     gap: 0.45em;
     white-space: nowrap;
   }

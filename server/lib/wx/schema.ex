@@ -173,6 +173,8 @@ defmodule Wx.Task do
     field :recurrence_interval, :integer
     # A weekly repeat's weekdays (ISO: Monday 1 … Sunday 7), sorted; nil: the due date's day.
     field :recurrence_days, {:array, :integer}
+    # What it counts from: nil, the due date; "completed", the day it's completed.
+    field :recurrence_from, :string
     field :completed, :boolean, default: false
     field :completed_at, :utc_datetime_usec
     field :completed_by_id, :binary_id
@@ -192,7 +194,7 @@ defmodule Wx.Task do
     synced_fields()
   end
 
-  @editable ~w(list_id title position starred due_date recurrence_type recurrence_interval recurrence_days completed assignee_id kind url)a
+  @editable ~w(list_id title position starred due_date recurrence_type recurrence_interval recurrence_days recurrence_from completed assignee_id kind url)a
   @max_title 255
 
   def editable_fields, do: @editable
@@ -238,6 +240,7 @@ defmodule Wx.Task do
     |> validate_inclusion(:recurrence_type, @recurrence_types)
     |> validate_number(:recurrence_interval, greater_than: 0)
     |> recurrence_days()
+    |> recurrence_from()
     |> validate_inclusion(:kind, @kinds)
     # A title is one line in a row: 255 characters at most. Checked only when
     # the title changes, so an older, longer title can still be completed or moved.
@@ -258,6 +261,18 @@ defmodule Wx.Task do
       get_field(changeset, :recurrence_type) != "week" or days == [] -> put_change(changeset, :recurrence_days, nil)
       Enum.all?(days, &(&1 in 1..7)) -> put_change(changeset, :recurrence_days, days |> Enum.uniq() |> Enum.sort())
       true -> add_error(changeset, :recurrence_days, "must be weekdays, 1 (Monday) to 7 (Sunday)")
+    end
+  end
+
+  # Only a repeat counts from anything; "due" is the usual, kept as nil.
+  defp recurrence_from(changeset) do
+    from = get_field(changeset, :recurrence_from)
+
+    cond do
+      is_nil(from) -> changeset
+      is_nil(get_field(changeset, :recurrence_type)) or from == "due" -> put_change(changeset, :recurrence_from, nil)
+      from == "completed" -> changeset
+      true -> add_error(changeset, :recurrence_from, "must be due or completed")
     end
   end
 

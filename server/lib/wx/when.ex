@@ -72,6 +72,17 @@ defmodule Wx.When do
     if date.year == today.year, do: base, else: "#{base}, #{date.year}"
   end
 
+  @doc "\"Snoozed until 10:12\", with the day when that isn't today; nil when it isn't snoozed (any more)."
+  def snooze_note(r, zone, now \\ DateTime.utc_now()) do
+    until = Wx.ReminderRule.rings_at(r)
+
+    if until != r.remind_at and DateTime.compare(until, now) == :gt do
+      local = DateTime.shift_zone!(until, zone)
+      {day, today} = {DateTime.to_date(local), now |> DateTime.shift_zone!(zone) |> DateTime.to_date()}
+      "Snoozed until " <> if(day == today, do: "", else: short_date(day, today) <> " at ") <> Calendar.strftime(local, "%H:%M")
+    end
+  end
+
   @doc "The editor's heading: When (Reminder when there's a reminder but no due date), Due Today, or Due Mon, Dec 14."
   def heading(due, today, reminder? \\ false)
   def heading(nil, _today, reminder?), do: if(reminder?, do: "Reminder", else: "When")

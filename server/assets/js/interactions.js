@@ -468,6 +468,8 @@ export const Keys = {
       // Esc closes an open menu, and only that.
       if (e.key === "Escape") {
         if (e.defaultPrevented || document.querySelector(".wx-row-menu")) return
+        // A dialog closes itself (Dialog), and only it goes.
+        if (document.querySelector("dialog.wx-dialog[open]")) return
         const menu = [...document.querySelectorAll("details.wx-more[open]")].pop()
         if (menu) {
           e.preventDefault()

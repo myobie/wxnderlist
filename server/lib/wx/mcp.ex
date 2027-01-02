@@ -259,7 +259,7 @@ defmodule Wx.MCP do
           literal: bool("Don't read dates or repeats from the titles.")}, ["list"]),
       tool("update_task", "Change a to-do. Only the fields given change. Answers with the to-do (updated), with the same fields as tasks.",
         %{task: str(@task_ref), title: str("New title."), due_date: str("YYYY-MM-DD, or \"none\"."), starred: bool("Star or unstar."), completed: bool("Complete or reopen."),
-          repeat: str("day, week, month or year, optionally :N (week:2), weekly on days (week:mon,thu or week:2:mon,thu), or \"none\"."), list: str("Move it to this list."),
+          repeat: str("day, week, month or year, optionally :N (week:2), weekly on days (week:mon,thu or week:2:mon,thu), or \"none\"."), repeat_from: str("What a repeat counts from: due (its due date, the usual) or completion (the day it's completed)."), list: str("Move it to this list."),
           reminder: str("ISO 8601 timestamp with zone or none."), before: str("Place before this to-do id."), after: str("Place after this to-do id."),
           assignee: str("Assign it to a member of its list (a name, \"me\" for yourself, or \"none\"). An agent hands work back by assigning the person who assigned it.")}, ["task"]),
       tool("work_queue", "Your work queue as an agent (not anyone's Inbox list; for that, use tasks with list Inbox): to-dos assigned to you, and comments asking you something, that you haven't answered yet. " <>
@@ -1047,7 +1047,8 @@ defmodule Wx.MCP do
                                   nil -> {:ok, %{}}
                                   ref -> with {:ok, l} <- find_list(ref, user), do: {:ok, %{"list_id" => l.id}}
                                 end),
-         {:ok, repeat} <- repeat(args["repeat"]) do
+         {:ok, repeat} <- repeat(args["repeat"]),
+         {:ok, from} <- repeat_from(args["repeat_from"]) do
       due = case args["due_date"] do
         nil -> %{}
         "none" -> %{"due_date" => nil}
@@ -1055,7 +1056,7 @@ defmodule Wx.MCP do
       end
 
       plain = args |> Map.take(~w(title starred completed)) |> Map.new()
-      {:ok, plain |> Map.merge(due) |> Map.merge(repeat) |> Map.merge(list_change)}
+      {:ok, plain |> Map.merge(due) |> Map.merge(repeat) |> Map.merge(from) |> Map.merge(list_change)}
     end
   end
 
@@ -1089,6 +1090,11 @@ defmodule Wx.MCP do
       :error -> {:error, "repeat must be day, week, month or year, optionally :N (1 to 99), weekly days like week:mon,thu or week:2:mon,thu, or none"}
     end
   end
+
+  defp repeat_from(nil), do: {:ok, %{}}
+  defp repeat_from("due"), do: {:ok, %{"recurrence_from" => nil}}
+  defp repeat_from("completion"), do: {:ok, %{"recurrence_from" => "completed"}}
+  defp repeat_from(_), do: {:error, "repeat_from must be due or completion"}
 
   defp view_for(ref, user) do
     if String.downcase(ref) in @smart, do: {:ok, {:smart, String.downcase(ref)}}, else: with({:ok, l} <- find_list(ref, user), do: {:ok, {:list, l.id}})
@@ -1137,12 +1143,12 @@ defmodule Wx.MCP do
   defp image?(f), do: f.content_type in @images
   defp text?(f), do: String.starts_with?(f.content_type || "", "text/") or f.content_type in @texts
 
-  # Only files in lists you've joined, and not deleted.
+  # Only files in lists you've joined, not deleted, nor their to-do.
   defp find_file(id, user) do
     joined = user |> readable_lists() |> MapSet.new(& &1.id)
 
-    case Wx.UUIDv7.valid?(id) && Repo.get(Wx.Attachment, id) do
-      %Wx.Attachment{deleted_at: nil} = f -> if MapSet.member?(joined, f.list_id), do: {:ok, f}, else: {:error, "No file \"#{id}\""}
+    case Wx.UUIDv7.valid?(id) && Wx.ListItems.by_ids(user, :file, [id]) do
+      [f] -> if MapSet.member?(joined, f.list_id), do: {:ok, f}, else: {:error, "No file \"#{id}\""}
       _ -> {:error, "No file \"#{id}\""}
     end
   end
@@ -1266,7 +1272,7 @@ defmodule Wx.MCP do
       due_today: not t.completed and t.due_date != nil and Date.compare(t.due_date, ctx.today) == :eq,
       overdue: not t.completed and t.due_date != nil and Date.compare(t.due_date, ctx.today) == :lt,
       time_zone: ctx.time_zone,
-      repeats: t.recurrence_type && "every #{t.recurrence_interval || 1} #{t.recurrence_type}" <> Wx.When.on_days(t.recurrence_days),
+      repeats: t.recurrence_type && "every #{t.recurrence_interval || 1} #{t.recurrence_type}" <> Wx.When.on_days(t.recurrence_days) <> if(t.recurrence_from == "completed", do: " from completion", else: ""),
       reminder: iso(ctx.reminders[t.id]),
       agent_status: ctx.statuses[t.id],
       assigned_to: person(ctx, t.assignee_id),

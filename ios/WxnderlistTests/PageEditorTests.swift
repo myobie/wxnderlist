@@ -200,6 +200,29 @@ import WxCore
         XCTAssert(failures.isEmpty, "\n" + failures.joined(separator: "\n"))
     }
 
+    /// An iPad's to-do gets wider while you write in it, and narrower after: live equals fresh, "Write something
+    /// here" and the marks beside the lines never stretched with it (seen in a full run's picture, Dec 31).
+    func testANewWidthStretchesNothing() async throws {
+        let (session, list) = try await Self.offline()
+        for (name, keys) in [("an empty page", []), ("only a bullet", ["-", " "]), ("a bullet with words", ["-", " ", "One"])] as [(String, [String])] {
+            let task = try await session.engine.createTask(listID: list, title: name)
+            let page = Page(session: session, taskID: task.id)
+            await page.type(keys)
+            page.display()
+            for width in [534, 330] as [CGFloat] {
+                page.view.frame.size.width = width
+                page.view.layoutIfNeeded()
+                let fresh = Page(session: session, taskID: task.id, showing: page.editor.lines)
+                fresh.view.frame.size.width = width
+                fresh.view.layoutIfNeeded()
+                fresh.view.setNeedsDisplay()
+                let part = CGRect(x: 0, y: 0, width: width, height: 60)
+                XCTAssert(Page.inked(fresh.marks(in: part, width: Int(width))), "\(name): nothing drawn")
+                XCTAssert(page.marks(in: part, width: Int(width)) == fresh.marks(in: part, width: Int(width)), "\(name), \(width) wide: not what a fresh page draws")
+            }
+        }
+    }
+
     /// An item under another is set in by its level, its other lines under its words, its mark beside
     /// them; the bar has Outdent and Indent only in a list; ← from the words goes to the line above.
     func testAnItemUnderAnother() async throws {
@@ -341,9 +364,9 @@ import WxCore
         func marks() -> [UInt8] { marks(in: CGRect(x: 0, y: 0, width: 26, height: min(view.bounds.height, 1000))) }
 
         /// The same, of one part of the column.
-        func marks(in part: CGRect) -> [UInt8] {
+        func marks(in part: CGRect, width: Int = 26) -> [UInt8] {
             display()
-            let width = 26, height = Int(part.height)
+            let height = Int(part.height)
             var pixels = [UInt8](repeating: 0, count: width * height * 4)
             pixels.withUnsafeMutableBytes { raw in
                 let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,

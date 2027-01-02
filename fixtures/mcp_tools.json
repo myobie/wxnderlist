@@ -284,6 +284,10 @@
             "type": "string",
             "description": "day, week, month or year, optionally :N (week:2), weekly on days (week:mon,thu or week:2:mon,thu), or \"none\"."
           },
+          "repeat_from": {
+            "type": "string",
+            "description": "What a repeat counts from: due (its due date, the usual) or completion (the day it's completed)."
+          },
           "assignee": {
             "type": "string",
             "description": "Assign it to a member of its list (a name, \"me\" for yourself, or \"none\"). An agent hands work back by assigning the person who assigned it."

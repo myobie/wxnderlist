@@ -66,10 +66,13 @@ struct Reminders: AsyncParsableCommand {
     func run() async throws {
         try await withSession(common) { s in
             try await s.sync(common)
-            for r in try s.store.fetchAll(ReminderRecord.self).sorted(by: { $0.remindAt < $1.remindAt }) {
-                let title = (try? s.store.fetch(TaskRecord.self, id: r.taskID))??.title ?? short(r.taskID)
-                print("\(r.remindAt)  \(title)")
+            let reminders = try s.store.fetchAll(ReminderRecord.self).map { r in
+                let task = try s.store.fetch(TaskRecord.self, id: r.taskID)
+                // When it rings: a snoozed one later than its own time.
+                let at = ReminderRule.effectiveDate(r, due: task?.dueDate).map(ReminderRule.iso) ?? r.remindAt
+                return (at: at, title: task?.title ?? short(r.taskID))
             }
+            for r in reminders.sorted(by: { $0.at < $1.at }) { print("\(r.at)  \(r.title)") }
         }
     }
 }

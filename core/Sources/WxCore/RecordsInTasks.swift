@@ -165,7 +165,7 @@ public struct FileRecord: SyncRecord {
 public struct ReminderRecord: SyncRecord {
     public static let entityType = EntityType.reminder
     public static let databaseTableName = "reminders"
-    public static let editableFields = ["remind_at", "mode", "day_offset", "local_time", "time_zone"]
+    public static let editableFields = ["remind_at", "mode", "day_offset", "local_time", "time_zone", "snoozed_until"]
     public var id: String
     public var revision: Int
     public var userID: String
@@ -176,6 +176,8 @@ public struct ReminderRecord: SyncRecord {
     public var dayOffset: Int?
     public var localTime: String?
     public var timeZone: String?
+    /// When it rings again, put off from its notification (ISO 8601, UTC; `Snooze`). Over once its own time is later.
+    public var snoozedUntil: String?
 
     public init(id: String, revision: Int, userID: String, taskID: String, remindAt: String,
                 mode: String? = "fixed", dayOffset: Int? = nil, localTime: String? = nil, timeZone: String? = nil) {
@@ -200,6 +202,7 @@ public struct ReminderRecord: SyncRecord {
         case dayOffset = "day_offset"
         case localTime = "local_time"
         case timeZone = "time_zone"
+        case snoozedUntil = "snoozed_until"
     }
 
     static func registerRuleMigration(_ migrator: inout DatabaseMigrator) {

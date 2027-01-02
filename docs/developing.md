@@ -54,7 +54,7 @@ Attached files are stored by [Garage](https://garagehq.deuxfleurs.fr) (`brew ins
 `make install-wx` puts `wx` from this checkout in `~/.local/bin` (add `PREFIX=/usr/local/bin` for another place). `wx --help` lists every command. Each command signs in as a profile (`-p`), syncs, acts, and syncs again (`--no-sync` skips that).
 
 - **Lists and folders:** `lists`, `list add|rename|move|rm`, `folders`, `folder …`, `order`, `sort`, `reorder`
-- **To-dos:** `add` reads quick-add text ("call mom tomorrow at 5pm #family", "pay rent every month on the 1st *"; `--literal` turns that off). Also `edit` (`--due`, `--star`, `--assign`, `--repeat week:2` or `week:mon,thu`), and `complete`, `move` and `rm`, which take several to-dos. `undo` brings back the last deleted to-do.
+- **To-dos:** `add` reads quick-add text ("call mom tomorrow at 5pm #family", "pay rent every month on the 1st *"; `--literal` turns that off). Also `edit` (`--due`, `--star`, `--assign`, `--repeat week:2` or `week:mon,thu`, `--repeat-from completion`), and `complete`, `move` and `rm`, which take several to-dos. `undo` brings back the last deleted to-do.
 - **Details:** `task`, `page show|write|edit|rm` (a to-do's writing; edits merge), `comment`, `chat` (a list's chat, on a server with `LIST_CHAT=on`), `activity`, `conversations`, `attach`, `files`, `download`
 - **Smart lists and settings:** `today`, `tomorrow`, `starred`, `assigned`, `all`, `completed`, `settings`, `set`, `badge`
 - **Sharing:** `share`, `invites`, `accept`, `leave`, `members`, `role`, `remove`, `me`
@@ -78,7 +78,7 @@ AppKit, in `mac/`. Releases and their updates: [docs/mac-updates.md](mac-updates
 make mac-run
 ```
 
-It signs in against `make server` (development sign-in: an email and a name). Development builds have a menu on the sign-in screen with This Mac and staging. On a Mac without the project's Apple team it's signed ad hoc (see "Signing and devices"). Its data lives in `~/Library/Application Support/Wxnderlist`; set `WX_APP_HOME` to use another folder. Unit tests (`make mac-test`) never use it: without a `WX_APP_HOME` they get a temporary folder. `make mac-snapshot OUT=/tmp/wx.png SELECT=today` renders the window to a PNG and quits, for checking the UI from a script (see `Snapshot` in `mac/Wxnderlist/Snapshot.swift` for `WX_SNAPSHOT_ACTIONS`).
+It signs in against `make server` (development sign-in: an email and a name). Development builds have a menu on the sign-in screen with This Mac and staging. On a Mac without the project's Apple team it's signed ad hoc (see "Signing and devices"). Its data lives in `~/Library/Application Support/Wxnderlist`; set `WX_APP_HOME` to use another folder. Unit tests (`make mac-test`) never use it: without a `WX_APP_HOME` they get a temporary folder. Only Debug builds have that protection, so a Release build quits at once when it's started to run tests. `make mac-snapshot OUT=/tmp/wx.png SELECT=today` renders the window to a PNG and quits, for checking the UI from a script (see `Snapshot` in `mac/Wxnderlist/Snapshot.swift` for `WX_SNAPSHOT_ACTIONS`).
 
 ## The iPhone app
 

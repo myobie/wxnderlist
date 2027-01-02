@@ -193,6 +193,13 @@ defmodule WxWeb.StateOracleTest do
       refute render(view) =~ "To-dos only"
     end
 
+    test "an open item's list pill follows a rename", %{conn: conn, ann: ann, list: list, milk: milk} do
+      path = "/app/smart/all?task=#{milk.id}"
+      {:ok, view, _} = live(conn, path)
+      api!(ann, "PUT", "lists/#{list.id}", %{"revision" => Repo.get!(Wx.List, list.id).revision, "title" => "Summer trip"})
+      assert assert_fresh(view, conn, path) =~ "Open the list Summer trip"
+    end
+
     test "Today has the pills too: its to-dos' tags, a pick narrows the rows, none without tags", %{conn: conn, ann: ann, list: list, milk: milk} do
       path = "/app/smart/today"
       due = %{"due_date" => Date.to_iso8601(Date.utc_today())}
