@@ -334,16 +334,29 @@ import XCTest
         XCTAssertEqual(box.view.caret, 26)
     }
 
-    // MARK: Beside an iPad list's name
+    // MARK: Beside the list
 
-    func testThePillTakesWhatTheNameLeaves() {
-        let none = PadPanes.WindowButtons()
-        // 600 wide, a name of 200, the people and ⋯ 100, Show Lists 40 (and 12 between each, 10 before the people).
-        XCTAssertEqual(TitleRowLayout.room(in: 600, title: 200, controls: 100, leading: 0, windowButtons: none), 278)
-        XCTAssertEqual(TitleRowLayout.room(in: 600, title: 200, controls: 100, leading: 40, windowButtons: none), 226)
-        // Nearly as long as its line: nothing left.
-        XCTAssertEqual(TitleRowLayout.room(in: 600, title: 485, controls: 100, leading: 0, windowButtons: none), 0)
-        // On a line of its own already: all of the first one.
-        XCTAssertEqual(TitleRowLayout.room(in: 600, title: 500, controls: 100, leading: 40, windowButtons: none), 426)
+    /// Beside the list (an iPad), a to-do and the chat leave each other open. Over it (an iPhone), a to-do from a notification takes the chat's place.
+    func testAToDoBesideTheListLeavesTheChatOpen() async throws {
+        let tent = try await session.engine.createTask(listID: list, title: "Pack the tent").id, milk = try await session.engine.createTask(listID: other, title: "Oat milk").id
+        session.besideList = true
+        session.openChat(list)
+        session.open(taskID: tent)
+        XCTAssertEqual(session.path, [.list(list), .chat(list), .task(tent)])
+        XCTAssertTrue(session.looksAtChat(list), "both are in front")
+        XCTAssertEqual(session.screens, [.list(list), .task(tent)])
+        session.closeChat(list)
+        XCTAssertEqual(session.path, [.list(list), .task(tent)])
+        session.openChat(list)
+        session.openChat(list)
+        XCTAssertEqual(session.path, [.list(list), .chat(list), .task(tent)])
+        session.screens = [.list(list)]
+        XCTAssertEqual(session.path, [.list(list), .chat(list)], "the to-do closed alone")
+        session.open(taskID: milk)
+        XCTAssertEqual(session.path, [.list(other), .task(milk)], "another list hasn't this chat")
+        session.besideList = false
+        session.openChat(list)
+        session.open(taskID: tent)
+        XCTAssertEqual(session.path, [.list(list), .task(tent)])
     }
 }

@@ -242,7 +242,7 @@ def run():
                 return print(f"✗ ios-touch {why}", flush=True)
             failed = lambda t: [l.strip() for l in t.splitlines() if "failed" in l and "Test Case" in l]
             # First the iPad's, on one (the others are an iPhone's, and skip them).
-            for name, only, on in [("ios-touch-ipad", ["PadTests"], {"WX_SIMULATOR": "Wx Test iPad"}), ("ios-touch", [], env)]:
+            for name, only, on in [("ios-touch-ipad", ["PadTests", "TouchTests/testTheChatOverItsListOnAnIPad"], {"WX_SIMULATOR": "Wx Test iPad"}), ("ios-touch", [], env)]:
                 r.step(name, ["bin/ios-touch", *only], failed_lines=failed, env=on)
                 # The whole xcodebuild log (each failure's debugDescription of the app), and what was moving when a
                 # step waited for an animation (bin/touch-stall), before the next run writes over them.

@@ -289,6 +289,9 @@ final class Session {
         }
     }
 
+    /// To-dos open beside the list here (an iPad's panes, a folding iPhone's halves), not over it.
+    var besideList = false
+
     /// Tells the list's other copies what this one has open (from the path).
     func tellPresence() {
         var listID: String?
@@ -870,7 +873,7 @@ final class Session {
     /// Shows a to-do (from Spotlight, the widget or a link).
     func open(taskID: String) {
         guard let t = task(taskID) else { return }
-        path = [.list(t.listID), .task(t.id)]
+        show(.list(t.listID), task: t.id)
     }
 
     /// Adds what was shared from other apps (the share sheet) to the Inbox.

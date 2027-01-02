@@ -23,7 +23,7 @@ struct FloatingChatCasesTests {
         func group(_ key: String) throws -> Case { Case(fields: try #require(fields[key]?.objectValue, "\(key) in \(self)")) }
 
         func box(_ key: String) throws -> F.Box { try FloatingChatCasesTests.box(numbers(key)) }
-        func sizes() throws -> F.Sizes { try string("layout") == "mac" ? F.mac : F.phone }
+        func sizes() throws -> F.Sizes { try string("layout") == "mac" ? F.mac : string("layout") == "pad" ? F.pad : F.phone }
     }
 
     static func number(_ value: JSONValue) -> Double? { if case .number(let n) = value { n } else { nil } }
@@ -62,7 +62,7 @@ struct FloatingChatCasesTests {
 
     /// Nothing in the file that no test here reads.
     @Test func everyGroupIsChecked() {
-        #expect(Set(file.fields.keys) == ["comment", "constants", "look", "sizes", "count", "button_width", "mac_preview_width", "mac_card", "mac_tall", "mac_set", "phone_card",
+        #expect(Set(file.fields.keys) == ["comment", "constants", "look", "sizes", "count", "button_width", "mac_preview_width", "mac_card", "mac_tall", "mac_set", "pad_preview_width", "pad_card", "phone_card",
                                           "phone_handle", "phone_preview", "shape", "face", "parts", "step", "paces", "spring", "hold", "drag", "opens", "handle", "folds", "pull"])
     }
 
@@ -73,8 +73,10 @@ struct FloatingChatCasesTests {
         }
         try check(file.group("constants"), ["preview_for": F.previewFor, "most_faces": Double(F.mostFaces), "widest_preview": F.widestPreview, "least_preview": F.leastPreview,
                                             "mac_width": F.macWidth, "side": F.phoneSide, "compact_height": F.compactHeight, "least_set": F.leastSet, "pull": F.pull,
-                                            "pull_starts": F.pullStarts, "pulls_out": F.pullsOut])
-        for (name, s) in [("mac", F.mac), ("phone", F.phone)] {
+                                            "pull_starts": F.pullStarts, "pulls_out": F.pullsOut, "pad_width": F.padWidth, "pad_over_keyboard": F.padOverKeyboard,
+                                            "widest_pad_preview": F.widestPadPreview, "after_words": F.afterWords, "control": F.control, "control_gap": F.controlGap,
+                                            "least_reach": F.leastReach])
+        for (name, s) in [("mac", F.mac), ("phone", F.phone), ("pad", F.pad)] {
             try check(file.group("sizes").group(name), [
                 "button": s.button, "face": s.face, "overlap": s.overlap, "inset": s.inset, "before_icon": s.beforeIcon, "after_icon": s.afterIcon, "icon": s.icon,
                 "count": s.count, "count_pad": s.countPad, "count_text": s.countText, "preview": s.preview, "preview_face": s.previewFace, "preview_inset": s.previewInset,
@@ -117,6 +119,9 @@ struct FloatingChatCasesTests {
         for c in try cases("mac_preview_width") {
             #expect(try F.macPreviewWidth(words: c.number("words"), count: c.number("count"), room: c.number("room")) == c.maybe("width"), "\(c)")
         }
+        for c in try cases("pad_preview_width") {
+            #expect(try F.padPreviewWidth(words: c.number("words"), count: c.number("count"), room: c.number("room")) == c.maybe("width"), "\(c)")
+        }
         for c in try cases("phone_preview") {
             #expect(try F.phonePreview(width: c.number("width"), top: c.number("top")) == c.box("box"), "\(c)")
         }
@@ -133,6 +138,15 @@ struct FloatingChatCasesTests {
         }
         for c in try cases("mac_set") {
             #expect(try F.macSet(c.number("height"), most: c.number("most")) == c.number("set"), "\(c)")
+        }
+    }
+
+    @Test func whereTheIPadsCardIs() throws {
+        for c in try cases("pad_card") {
+            let button = try c.numbers("button")
+            let box = try F.padCard(width: c.number("width"), height: c.number("height"), keyboard: c.number("keyboard"), side: c.number("side"), button: (button[0], button[1]),
+                                    title: c.number("title"), under: c.number("under"), free: c.number("free"), tall: c.number("tall"))
+            #expect(try same(list(box), c.numbers("box")), "\(c): \(box)")
         }
     }
 

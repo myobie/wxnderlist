@@ -11,6 +11,11 @@ import WxCore
     /// The lists whose chat is pulled down to the bar at the bottom.
     private(set) var tall: Set<String> = []
     func setTall(_ on: Bool, _ listID: String) { if on { tall.insert(listID) } else if tall.contains(listID) { tall.remove(listID) } }
+    /// How tall you dragged the chat where it's beside or under a wide list's name (an iPad); nil: as tall as its messages. One
+    /// height for every list, kept on this device.
+    var height: Double? = UserDefaults.standard.object(forKey: "chatHeight") as? Double {
+        didSet { if height != oldValue { UserDefaults.standard.set(height, forKey: "chatHeight") } }
+    }
     /// What was just sent from a list's add field: it shows there for a moment (ChatGlance).
     var sent: ChatGlance.Line?
     #if DEBUG
@@ -64,14 +69,32 @@ import WxCore
 extension Session {
     func hasChat(_ listID: String) -> Bool { (try? store.hasChat(list: listID)) == true }
 
-    /// This list's chat is what shows, with no to-do and no sheet over it.
-    func looksAtChat(_ listID: String) -> Bool {
-        path.last == .chat(listID) && sharing == nil && !showSettings && !showActivity && !showCommandBar && reporting == nil
+    /// The path without the list's chat, which floats over the list (FloatingChat.stack). Set, the chat stays open while its list does.
+    var screens: [Destination] {
+        get { FloatingChat.stack(path, isChat: \.isChat) }
+        set {
+            let new = FloatingChat.went(to: newValue, from: path, isChat: \.isChat)
+            if new != path { path = new }
+        }
     }
 
-    /// The list with its chat open: over it, or beside it where there's room.
+    /// A list and a to-do. Beside the list, the to-do leaves its open chat as it is.
+    func show(_ list: Destination, task: String) {
+        if besideList { screens = [list, .task(task)] } else { path = [list, .task(task)] }
+    }
+
+    /// This list's chat is what shows, with no to-do and no sheet over it.
+    func looksAtChat(_ listID: String) -> Bool {
+        (besideList ? path.contains(.chat(listID)) : path.last == .chat(listID)) && sharing == nil && !showSettings && !showActivity && !showCommandBar && reporting == nil
+    }
+
+    /// The list with its chat open over it. A to-do beside the list stays.
     func openChat(_ listID: String) {
         guard hasChat(listID) else { return }
+        if besideList, path.first == .list(listID) {
+            if !path.contains(.chat(listID)) { path.insert(.chat(listID), at: 1) }
+            return
+        }
         path = [.list(listID), .chat(listID)]
     }
 

@@ -36,6 +36,11 @@ import WxCore
     @ObservationIgnored private var tall = FloatingChat.Spring(0, FloatingChat.phonePaces.compact)
     @ObservationIgnored private var content = FloatingChat.Spring(0, FloatingChat.phonePaces.opens)
     @ObservationIgnored private var heights: (messages: Double?, box: Double?) = (nil, nil)
+    /// Beside or under a wide list's name: as tall as FloatingChat.macTall says.
+    struct Wide: Equatable { var bare: Bool, set: Double? }
+    @ObservationIgnored var wide: Wide? { didSet { if wide != oldValue { aim() } } }
+    /// Its height is under a finger.
+    @ObservationIgnored private var sizing = false
     @ObservationIgnored private var held: (open: Double, preview: Double)?
     /// How far a finger has pulled it, with Reduce Motion.
     @ObservationIgnored private var pulled: Double?
@@ -69,8 +74,13 @@ import WxCore
     func measured(messages: Double? = nil, box: Double? = nil) {
         if let messages { heights.messages = messages }
         if let box { heights.box = box }
-        guard let m = heights.messages, let b = heights.box else { return }
-        let wanted = m + b
+        aim()
+    }
+
+    private func aim() {
+        guard !sizing, let m = heights.messages, let b = heights.box else { return }
+        let header = FloatingChat.pad.header
+        let wanted = wide.map { FloatingChat.macTall(content: header + m + b, bare: $0.bare, set: $0.set) - header } ?? m + b
         guard wanted != content.target else { return }
         content.target = wanted
         if content.value == 0 || open.value < 0.3 || Self.still || UIAccessibility.isReduceMotionEnabled { content.jump(to: wanted) }
@@ -140,6 +150,15 @@ import WxCore
         go(target)
         return size
     }
+
+    /// The handle of a wide one: it's as tall as the finger has it, and stays so once `wide` says it too.
+    func size(to height: Double) {
+        sizing = true
+        content.jump(to: height - FloatingChat.pad.header)
+        move()
+    }
+
+    func sized() { sizing = false; aim() }
 
     // MARK: Moving
 
@@ -349,9 +368,11 @@ struct ChatGrip: UIViewRepresentable {
     let moved: (Double) -> Void
     /// As `ChatPan`'s.
     let ended: (Double, Double) -> Void
+    var tappedTwice: (() -> Void)?
 
     final class Strip: UIView {
         var grip: ChatGrip?
+        @objc func tapTwice() { grip?.tappedTwice?() }
         @objc func pan(_ pan: UIPanGestureRecognizer) {
             // (In the window: the strip moves with the finger.)
             let y = pan.translation(in: nil).y
@@ -373,6 +394,11 @@ struct ChatGrip: UIViewRepresentable {
         let strip = Strip(), pan = UIPanGestureRecognizer(target: strip, action: #selector(Strip.pan))
         pan.maximumNumberOfTouches = 1
         strip.addGestureRecognizer(pan)
+        if tappedTwice != nil {
+            let taps = UITapGestureRecognizer(target: strip, action: #selector(Strip.tapTwice))
+            taps.numberOfTapsRequired = 2
+            strip.addGestureRecognizer(taps)
+        }
         return strip
     }
 

@@ -164,8 +164,8 @@ struct TaskDetailView: View {
                         }
                     }
                     .task { if let agents = try? await session.engine.agents(), agents != session.fetchedAgents { session.ownAgents = agents } }
-                    // A to-do opened from this one has its own keyboard.
-                    .modifier(IgnoresKeyboardOver())
+                    // A to-do opened from this one has its own keyboard, and so has the list's chat beside it.
+                    .modifier(IgnoresKeyboardOver(on: cardWriting?.wrappedValue != true, over: inCard && session.path.contains(where: \.isChat), takes: cardWriting?.wrappedValue == true, inCard: inCard))
                     .onAppear {
                         showing = true
                         title = task.title
@@ -516,7 +516,7 @@ struct TaskDetailView: View {
         }
         if let list = session.listElsewhere(task) {
             // An iPad's list is beside the item, which stays open; an iPhone's list comes back in its place.
-            Button { saveTitle(); session.path = closeDetail == nil ? [.list(list.id)] : [.list(list.id), .task(task.id)] } label: {
+            Button { saveTitle(); if closeDetail == nil { session.path = [.list(list.id)] } else { session.show(.list(list.id), task: task.id) } } label: {
                 DetailPill(text: list.displayName, textColor: swatch.pills, fill: swatch.fillArea, leadingPadding: 10) {
                     WxImage("list.bullet", size: .iconSmall).foregroundStyle(swatch.pills)
                         .frame(width: D.pillIcon, height: D.pillIcon)

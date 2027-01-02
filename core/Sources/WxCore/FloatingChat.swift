@@ -1,6 +1,6 @@
 import Foundation
 
-/// A list's chat over its list, on the Mac and the iPhone: a button with the other people's faces, which grows into
+/// A list's chat over its list, on the Mac, the iPhone and the iPad: a button with the other people's faces, which grows into
 /// a new message for a few seconds, or into the chat. Everything is placed here from the state and how far each has
 /// grown (`open`, `preview`, `compact`: 0 to 1), so it can be stopped and turned round anywhere. Both apps only draw it.
 /// The cases every client passes: fixtures/floating_chat.json.
@@ -36,6 +36,14 @@ public enum FloatingChat {
     public static let phone = Sizes(button: 36, face: 24, overlap: 4, inset: 6, beforeIcon: 8, afterIcon: 8, icon: 20, count: 28, countPad: 8, countText: 13,
                                     preview: PhoneDetail.bubbleHeight, previewFace: PhoneDetail.bubbleAvatar, previewInset: 9, previewCount: PhoneDetail.bubbleBadge,
                                     header: 44, headerFace: 28, headerOverlap: 3, inside: 12, top: 26, bottom: 33, least: 300, most: 455)
+    /// Beside or under a wide list's name (an iPad, an open folding iPhone): the iPhone's, with the Mac's new message and heights.
+    public static let pad = Sizes(button: 36, face: 24, overlap: 4, inset: 6, beforeIcon: 8, afterIcon: 8, icon: 20, count: 28, countPad: 8, countText: 13,
+                                  preview: 36, previewFace: 24, previewInset: 6, previewCount: 28,
+                                  header: 44, headerFace: 28, headerOverlap: 3, inside: 12, top: 26, bottom: 33, least: 440, most: 600)
+
+    /// The iPhone's and the iPad's round buttons in the header (⋯, and × on an iPad): their size, and the same room to the card's top,
+    /// to its right edge and between them. Their middle is the faces', and their round edge follows the card's corner.
+    public static let control = 32.0, controlGap = 10.0
 
     // MARK: The button
 
@@ -59,10 +67,17 @@ public enum FloatingChat {
     public static let leastPreview = 150.0
 
     /// nil: no room for words. `count`: the count's whole width (0: none).
-    public static func macPreviewWidth(words: Double, count: Double, room: Double) -> Double? {
-        let most = min(widestPreview, room)
+    public static func macPreviewWidth(words: Double, count: Double, room: Double) -> Double? { previewWidth(words, count, room, widest: widestPreview, mac) }
+    /// The iPad's, the same way.
+    public static func padPreviewWidth(words: Double, count: Double, room: Double) -> Double? { previewWidth(words, count, room, widest: widestPadPreview, pad) }
+    public static let widestPadPreview = 380.0
+    /// From the words to the line's right edge, without a count.
+    public static let afterWords = 13.0
+
+    private static func previewWidth(_ words: Double, _ count: Double, _ room: Double, widest: Double, _ s: Sizes) -> Double? {
+        let most = min(widest, room)
         guard most >= leastPreview else { return nil }
-        let wanted = mac.previewInset + mac.previewFace + 8 + words.rounded(.up) + (count > 0 ? 8 + count + 4 : 13)
+        let wanted = s.previewInset + s.previewFace + 8 + words.rounded(.up) + (count > 0 ? 8 + count + 4 : afterWords)
         return min(wanted, most)
     }
 
@@ -102,6 +117,17 @@ public enum FloatingChat {
     /// The height to keep for a card dragged to `height`, in a list that has room for `most`.
     public static func macSet(_ height: Double, most: Double) -> Double { max(leastSet, min(height, most)).rounded() }
     public static let macWidth = 376.0
+
+    /// The iPad's open chat in its list, placed as the Mac's. `under`: its top where it doesn't fit beside the name. `free`: what stays
+    /// free under it; the `keyboard` covers the list's last points, and the card ends `padOverKeyboard` above it. `tall`: as `macTall` says.
+    public static func padCard(width: Double, height: Double, keyboard: Double, side: Double, button: (maxX: Double, y: Double), title: Double, under: Double, free: Double, tall: Double) -> Box {
+        let beside = button.maxX - padWidth >= title + 16
+        let y = beside ? button.y : under
+        let wide = beside ? padWidth : min(padWidth, max(0, width - 2 * side))
+        let end = keyboard > 0 ? max(free, keyboard + padOverKeyboard) : free
+        return Box(x: (beside ? button.maxX : width - side) - wide, y: y, width: wide, height: min(tall, max(0, height - y - end)), top: pad.top, bottom: pad.bottom)
+    }
+    public static let padWidth = 386.0, padOverKeyboard = 12.0
 
     /// From the screen's sides to the iPhone's card and its new message, and from the keyboard to the card.
     public static let phoneSide = 8.0
@@ -291,10 +317,12 @@ public enum FloatingChat {
         return CGRect(x: max(screen.minX, x), y: top - height, width: width, height: height)
     }
 
-    // MARK: The finger (iPhone)
+    // MARK: The finger (iPhone and iPad)
 
     /// Pushing the header up by this much would close a card this tall.
-    public static func reach(card height: Double) -> Double { max(150, height * 0.8) }
+    public static func reach(card height: Double) -> Double { max(leastReach, height * 0.8) }
+    /// An iPad's card, however tall: its header is near the screen's top, so a finger can't go further.
+    public static let leastReach = 150.0
     /// Pulling the button down by this much would open it.
     public static let pull = 230.0
 

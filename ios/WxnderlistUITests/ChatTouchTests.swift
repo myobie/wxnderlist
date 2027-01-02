@@ -4,7 +4,7 @@ import XCTest
 /// press on a bubble goes, and where the messages are while the keyboard comes and goes.
 ///
 ///     bin/ios-touch TouchTests/testTheChatOpensFromTheFaces
-///     WX_SIMULATOR="Wx Test iPad" bin/ios-touch TouchTests/testTheChatBesideItsListOnAnIPad
+///     WX_SIMULATOR="Wx Test iPad" bin/ios-touch TouchTests/testTheChatOverItsListOnAnIPad
 extension TouchTests {
     /// Ann's "Weekend trip", with Ben on it; Ann is who the app signs in.
     struct Trip {
@@ -430,27 +430,100 @@ extension TouchTests {
         XCTAssert(message("I will on Friday", in: app).exists, "stopping changed the message:\n\(app.debugDescription)")
     }
 
-    /// An iPad: the chat opens beside its list; it's written in and changed there.
-    @MainActor func testTheChatBesideItsListOnAnIPad() async throws {
+    /// An iPad: the chat floats in its list's corner, and a to-do stays open beside both. It's as tall as it's dragged, until its
+    /// handle is tapped twice. ×, Esc, a push on its header and a tap beside it close it; the tap also does what it does there.
+    @MainActor func testTheChatOverItsListOnAnIPad() async throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's panes")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
         let trip = try await trip()
         try await say("Who drives?", as: trip.ben, in: trip)
-        let app = open(trip, route: "list", animations: false)
-        let people = element(app, "listPeople")
+        let app = open(trip, route: "list")
+        let people = element(app, "listPeople"), handle = element(app, "chat-height"), close = element(app, "chat-done")
+        func row(_ title: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != 'chat-message'", title)).firstMatch }
+        func closed(_ how: String) { wait("\(how) didn't close it", in: app) { !self.isOpen(app) } }
+        row("Book the cabin").tap()
+        XCTAssert(element(app, "comment-field").waitForExistence(timeout: 5), "the to-do didn't open:\n\(app.debugDescription)")
+
+        let button = people.frame
         people.tap()
         XCTAssert(message("Who drives?", in: app).waitForExistence(timeout: 10), "the chat didn't open:\n\(app.debugDescription)")
-        XCTAssert(element(app, "addField").isHittable, "the list went")
-        box(app).tap()
-        app.typeText("I will")
-        element(app, "chat-send").tap()
-        XCTAssert(message("I will", in: app).waitForExistence(timeout: 5), "not sent:\n\(app.debugDescription)")
-        editsAMessage(app)
+        try await Task.sleep(for: .seconds(0.6))
+        XCTAssert(element(app, "comment-field").exists, "the to-do went")
+        // ⋯ and × are 32 wide, 10 from the card's right edge and 10 apart.
+        let share = element(app, "chat-share"), edge = handle.frame.maxX
+        XCTAssertEqual(edge - close.frame.midX, 26, accuracy: 1)
+        XCTAssertEqual(close.frame.midX - share.frame.midX, 42, accuracy: 1)
+        XCTAssert(close.frame.midY > button.maxY, "it isn't under the name, where it has no room beside it")
         keep(app, "pad-chat")
-        // Written in, it's over its list until Done.
+
+        // (As tall as its messages, also where it was dragged before.)
+        func twice() { handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).doubleTap() }
+        twice()
+        try await Task.sleep(for: .seconds(0.8))
+
+        // Written in: a tap in the box isn't one beside the card, though the card moves away under it.
+        let height = handle.frame.midY
+        box(app).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        XCTAssert(isOpen(app), "a tap in the box closed it")
+        XCTAssertFalse(handle.exists, "a handle over the keyboard")
+        try await Task.sleep(for: .seconds(0.6))
+        // (On its keys: after typeText iPadOS shrinks its keyboard to a bar, and the next touch only puts that away.)
+        func press(_ keys: String...) { for key in keys { app.keyboards.keys[key].firstMatch.tap() } }
+        press("I")
+        element(app, "chat-send").tap()
+        XCTAssert(message("I", in: app).waitForExistence(timeout: 5), "not sent:\n\(app.debugDescription)")
+        app.keyboards.buttons["Hide keyboard"].firstMatch.tap()
+        wait("the card isn't as tall again", in: app) { handle.exists && abs(handle.frame.midY - height) < 1 }
+        try await Task.sleep(for: .seconds(0.6))
+
+        func drag(_ y: CGFloat) {
+            let at = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            at.press(forDuration: 0.1, thenDragTo: at.withOffset(CGVector(dx: 0, dy: y)), withVelocity: 300, thenHoldForDuration: 0.2)
+        }
+        drag(90)
+        wait("it isn't taller", in: app) { handle.frame.midY > height + 60 }
+        drag(-170)
+        wait("it isn't less tall", in: app) { handle.frame.midY < height - 40 }
+        twice()
+        wait("it isn't as tall as its messages again", in: app) { abs(handle.frame.midY - height) < 1 }
+
+        close.tap()
+        closed("×")
+        XCTAssert(element(app, "comment-field").exists, "× closed the to-do too")
+        people.tap()
+        XCTAssert(element(app, "chat-box").waitForExistence(timeout: 5))
+        // (XCUITest's Esc doesn't reach the app; ⌘. is the same shortcut.)
+        app.typeKey(".", modifierFlags: .command)
+        closed("⌘.")
+        people.tap()
+        XCTAssert(element(app, "chat-box").waitForExistence(timeout: 5))
+        row("Buy firewood").tap()
+        closed("a tap on a to-do")
+        XCTAssert(row("Buy firewood").exists && element(app, "comment-field").waitForExistence(timeout: 5), "no to-do open")
+        // Writing in the chat, a tap in the to-do closes it and writes there.
+        people.tap()
+        XCTAssert(element(app, "chat-box").waitForExistence(timeout: 5))
+        let comment = element(app, "comment-field"), resting = comment.frame
+        box(app).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        try await Task.sleep(for: .seconds(0.6))
+        XCTAssertEqual(comment.frame.minY, resting.minY, accuracy: 1, "the to-do moved for the chat's keyboard")
+        app.textViews.matching(NSPredicate(format: "label == 'Page'")).firstMatch.tap()
+        closed("a tap in the to-do")
+        try await Task.sleep(for: .seconds(0.6))
+        press("N", "o")
+        XCTAssert(app.textViews.matching(NSPredicate(format: "value CONTAINS 'No'")).firstMatch.waitForExistence(timeout: 5), "not written in the to-do:\n\(app.debugDescription)")
         element(app, "keyboard-done").tap()
         XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done left the keyboard up")
-        wait("the chat isn't beside its list again", in: app) { people.isHittable && people.frame.maxX < element(app, "chat-title").frame.minX }
+        // The to-do closed, there's room beside the name: the card is in the button's place.
+        row("Buy firewood").tap()
+        XCTAssert(element(app, "comment-field").waitForNonExistence(timeout: 5), "the to-do stayed")
+        try await Task.sleep(for: .seconds(0.6))
+        let place = people.frame
         people.tap()
-        XCTAssert(element(app, "chat-title").waitForNonExistence(timeout: 5), "another tap on the people didn't close it:\n\(app.debugDescription)")
+        wait("it isn't where the button was", in: app) { handle.exists && abs(handle.frame.maxX - place.maxX) < 7 && close.frame.midY < place.maxY }
+        keep(app, "pad-chat-alone")
     }
 }
