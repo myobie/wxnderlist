@@ -1716,11 +1716,10 @@ struct CommentField<Plus: View>: View {
     /// The + menu's choices (shown while there's nothing written).
     @ViewBuilder let plus: () -> Plus
     @State var newComment = ""
-    /// Set to move the caret (after a name is picked); Skip doesn't say where the caret is.
-    @State var selection: TextSelection?
-    /// Where the caret is, in characters, worked out from each edit (WxCore Mention.caretAfterEdit):
-    /// an "@" typed anywhere offers people, not only at the end.
+    /// Where the caret is, in characters: an "@" typed anywhere offers people, not only at the end.
     @State var caret = 0
+    /// Goes up when the field is to show `newComment`: a name was picked, or it was sent.
+    @State var puts = 0
     /// An agent offered, in a list with none: asked about before it's added.
     @State var asking: AgentOfferAsk?
     /// Add an Agent… picked: where it would go.
@@ -1730,14 +1729,8 @@ struct CommentField<Plus: View>: View {
     func mention(_ name: String, _ typing: Mention.Typing) {
         let done = Mention.write(name, in: newComment, at: typing)
         newComment = done.text
-        let at = min(done.caret, newComment.count)
-        let index = newComment.index(newComment.startIndex, offsetBy: at)
-        #if os(Android)
-        selection = TextSelection(insertionPoint: TextSelectionIndex(index, in: newComment))
-        #else
-        selection = TextSelection(insertionPoint: index)
-        #endif
-        caret = at
+        caret = min(done.caret, newComment.count)
+        puts += 1
     }
 
     var body: some View {
@@ -1793,11 +1786,14 @@ struct CommentField<Plus: View>: View {
             // As on the iPhone: a capsule; + adds to the to-do until something's written, then ↑ sends it.
             let colors = session.colors
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Add a comment…", text: $newComment, selection: $selection, axis: .vertical)
-                    .lineLimit(6)
+                CommentTextField(placeholder: "Add a comment…", colors: [colors.fgPrimary, colors.fgTertiary, colors.solidBase],
+                                 put: newComment, at: String(newComment.prefix(caret)).utf16.count, puts: puts) { text, at in
+                    newComment = text
+                    caret = String(decoding: Array(text.utf16.prefix(at)), as: UTF16.self).count
+                }
                     .onKeyboardFocus { writing = $0 }
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
-                    .onChange(of: newComment) { old, new in caret = Mention.caretAfterEdit(old: old, new: new) }
                 let empty = newComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 if empty {
                     Menu { plus() } label: {
@@ -1809,7 +1805,7 @@ struct CommentField<Plus: View>: View {
                     .padding(.bottom, 8)
                     .accessibilityLabel(Text("Add to this to-do"))
                 } else {
-                    Button { session.comment(task.id, newComment); newComment = "" } label: {
+                    Button { session.comment(task.id, newComment); newComment = ""; caret = 0; puts += 1 } label: {
                         WxImage("arrow.up", size: 24)
                             .foregroundStyle(Color(css: colors.onSolid))
                             .frame(width: 34, height: 34)

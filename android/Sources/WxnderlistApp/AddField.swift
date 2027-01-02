@@ -54,6 +54,51 @@ struct AddFieldComposer: ContentComposer {
 }
 #endif
 
+/// Where a comment is written (`Skip/WxAddField.kt`).
+struct CommentTextField: View {
+    let placeholder: String
+    /// Text, placeholder and caret colours, as the theme writes them.
+    let colors: [String]
+    /// Each new `puts`: the field shows `put`, the caret at `at` (in UTF-16).
+    let put: String
+    let at: Int
+    let puts: Int
+    /// The words, and where the caret is (in UTF-16).
+    let changed: (String, Int) -> Void
+
+    var body: some View {
+        #if os(Android)
+        ComposeView { CommentFieldComposer(placeholder: placeholder, palette: colors.joined(separator: "|"), put: put, at: at, puts: puts, changed: changed) }
+        #else
+        TextField(placeholder, text: .constant(""))
+        #endif
+    }
+}
+
+#if SKIP
+struct CommentFieldComposer: ContentComposer {
+    let placeholder: String
+    let palette: String
+    let put: String
+    let at: Int
+    let puts: Int
+    let changed: (String, Int) -> Void
+
+    init(placeholder: String, palette: String, put: String, at: Int, puts: Int, changed: @escaping (String, Int) -> Void) {
+        self.placeholder = placeholder
+        self.palette = palette
+        self.put = put
+        self.at = at
+        self.puts = puts
+        self.changed = changed
+    }
+
+    @Composable func Compose(context: ComposeContext) {
+        WxCommentField(placeholder, palette, put, at, puts, changed, context.modifier.fillMaxWidth())
+    }
+}
+#endif
+
 extension View {
     /// The keyboard's ✓ does `action`. Android's keyboards run `onSubmit` only for a field with a
     /// label: without one, ✓ just hides the keyboard.
