@@ -471,7 +471,13 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     /// The iPad's lists are a pane beside the list, drawn as the Mac's sidebar: no cards, the open one tinted.
-    var pane: Bool { sizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad }
+    /// A folding iPhone's too, open and wider than it's tall.
+    var pane: Bool { sizeClass == .regular && (UIDevice.current.userInterfaceIdiom == .pad || folding) }
+    /// (Another large iPhone turned sideways is regular too, but not in height.)
+    private var folding: Bool { UIDevice.current.userInterfaceIdiom == .phone && heightClass == .regular && hasStrip }
+    @Environment(\.hasStrip) private var hasStrip
+    /// You hid the lists with their button: they stay hidden when the to-do beside the list closes.
+    @State private var listsHidden = false
 
     var body: some View {
         let _ = session.version
@@ -479,13 +485,14 @@ struct HomeView: View {
         let _ = Draws.count("home")
         #endif
         @Bindable var session = session
-        // Only on an iPad: a large iPhone turned sideways is regular too, and its split view showed only
-        // the empty to-do column.
         if pane {
-            // iPad: lists, to-dos and the open to-do side by side (PadPanes), driven by the
+            // iPad, and a folding iPhone, open: lists, to-dos and the open to-do side by side (PadPanes), driven by the
             // same path as the phone (so Spotlight, widgets and links work alike).
             GeometryReader { window in
                 let beside = SideBySide.split(session.screens, isBeside: \.isBeside).right
+                // On a folding iPhone three don't fit: the lists make way for an open to-do, which meets its list at the fold.
+                let half = folding ? SideBySide.halves(width: window.size.width, leading: window.safeAreaInsets.leading,
+                                                       trailing: window.safeAreaInsets.trailing).right : nil
                     NavigationSplitView(columnVisibility: $listsShown) {
                         sidebar(selection: Binding(
                             get: { session.path.first },
@@ -494,11 +501,14 @@ struct HomeView: View {
                                 guard let new, new != session.path.first else { return }
                                 session.path = [new]
                             }))
+                            .modifier(BelowScreenEdge(on: folding, room: cardTop(window.safeAreaInsets) - PadPanes.cardMargin.top))
                             // Nothing here is typed in: the keyboard goes over it.
                             .ignoresSafeArea(.keyboard)
                             // To the screen's bottom: hidden and shown again, the system's own colour showed under Add List.
                             .background(session.swatch.bgBase.ignoresSafeArea())
-                            .overlay { if cardWriting { WritingScrim() } }
+                            .overlay { if cardWriting, !folding { WritingScrim() } }
+                            // (A list's name has its own button for the lists.)
+                            .toolbar(removing: .sidebarToggle)
                             .navigationSplitViewColumnWidth(min: PadPanes.lists.least, ideal: PadPanes.lists.usual, max: PadPanes.lists.most)
                     } detail: {
                         // The lists are beside this one when they take room at its left; else its header has a button for them.
@@ -514,12 +524,24 @@ struct HomeView: View {
                                     default: ContentUnavailableView("Choose a list", icon: "list.bullet")
                                     }
                                 }
+                                .modifier(BelowScreenEdge(on: folding, room: cardTop(window.safeAreaInsets) - PadPanes.cardMargin.top))
                                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { ToastPlace.shared.listMiddle = $0 }
                                 .onDisappear { ToastPlace.shared.listMiddle = nil }
-                                .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { withAnimation { listsShown = .all } })
+                                .environment(\.showLists, list.safeAreaInsets.leading > 0 ? nil : ShowLists { listsHidden = false; withAnimation { listsShown = .all } })
                                 // The open to-do; none, and the list has its room (as on the Mac). In the split view's
                                 // own pane, so where the lists only fit over the rest, all of the rest is dimmed.
-                                if let open = beside.last {
+                                if let open = beside.last, let half {
+                                    // Its buttons are in the strip: the split view's own bar puts them there, and not one of a
+                                    // stack inside it. Written in, the card stays where it is.
+                                    inHalf(screen(open), window.safeAreaInsets).id(open)
+                                        .geometryGroup()
+                                        .frame(width: half)
+                                        .background(session.swatch.bgBase.ignoresSafeArea())
+                                        .environment(\.closeDetail, CloseDetail(goesBack: beside.count > 1) { session.path.removeLast() })
+                                        .modifier(SwipeToClose(on: !cardWriting) { session.screens = Array(session.path.prefix(1)) })
+                                        .transition(.move(edge: .trailing))
+                                        .zIndex(1)
+                                } else if let open = beside.last {
                                     let writing = cardWriting, usual = PadPanes.todo(window: window.size.width)
                                     let wide = PadPanes.writing(window: window.size.width, lists: window.size.width - list.size.width,
                                                                 above: window.safeAreaInsets.top + PadPanes.cardMargin.top)
@@ -543,13 +565,17 @@ struct HomeView: View {
                             }
                         }
                         // Less than this beside the lists, and they go over it instead.
-                        .navigationSplitViewColumnWidth(min: PadPanes.rest(window: window.size.width), ideal: window.size.width)
+                        .navigationSplitViewColumnWidth(min: half.map { PadPanes.rest(half: $0, todoOpen: !beside.isEmpty) } ?? PadPanes.rest(window: window.size.width),
+                                                        ideal: window.size.width)
                     }
                     // Opening or closing a to-do moves the list and the card together.
                     .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: beside.isEmpty)
                     // Picked from the lists over it: they make way for the list.
                     .onChange(of: session.path.first) {
-                        if PadPanes.listsGoOver(window: window.size.width) { withAnimation { listsShown = .detailOnly } }
+                        if half == nil, PadPanes.listsGoOver(window: window.size.width) { withAnimation { listsShown = .detailOnly } }
+                    }
+                    .onChange(of: beside.isEmpty, initial: true) { was, none in
+                        if half != nil { withAnimation(reduceMotion || was == none ? nil : .snappy(duration: 0.3)) { listsShown = none && !listsHidden ? .all : .detailOnly } }
                     }
             }
             .onAppear { session.besideList = true }
@@ -563,30 +589,17 @@ struct HomeView: View {
                 Button("Commands") { session.showCommandBar = true }.keyboardShortcut("k").opacity(0).accessibilityHidden(true)
             }
         } else if sizeClass == .regular && heightClass == .regular {
-            // An iPhone that folds, open: halves when it's wider than tall.
+            // An iPhone that folds, open and taller than it's wide: one screen at a time, as on any iPhone.
             GeometryReader { window in
-                let beside = SideBySide.shows(width: window.size.width, tall: true)
-                let insets = window.safeAreaInsets
-                // Open, the status bar is in the right half's corner, with nothing above a list's title: room
-                // from the edge, given inside each stack (a NavigationStack takes only the window's safe area).
-                let room = max(0, 20 - insets.top)
-                let halves = SideBySide.halves(width: window.size.width, leading: insets.leading, trailing: insets.trailing)
-                HStack(spacing: 0) {
-                    NavigationStack(path: beside ? leftPath : floatingPath) {
-                        sidebar(selection: nil).safeAreaPadding(.top, room)
-                            .navigationDestination(for: Destination.self) { screen($0).safeAreaPadding(.top, room) }
-                    }
-                    .frame(width: beside ? halves.left : nil)
-                    .environment(\.opensBeside, beside)
-                    .environment(\.cardWriting, beside ? $cardWriting : nil)
-                    if beside {
-                        rightHalf(insets).frame(width: halves.right)
-                    }
+                // Nothing above a list's title: room from the edge, given inside the stack (it takes only the window's safe area).
+                let room = max(0, 20 - window.safeAreaInsets.top)
+                NavigationStack(path: floatingPath) {
+                    sidebar(selection: nil).safeAreaPadding(.top, room)
+                        .navigationDestination(for: Destination.self) { screen($0).safeAreaPadding(.top, room) }
                 }
-                // Each half is a phone's width, and looks like one.
                 .environment(\.horizontalSizeClass, .compact)
-                .onChange(of: beside, initial: true) { session.besideList = beside }
             }
+            .onAppear { session.besideList = false }
         } else {
             NavigationStack(path: Session.hasDeck && sizeClass != .regular ? deckPath : floatingPath) {
                 sidebar(selection: nil)
@@ -599,37 +612,16 @@ struct HomeView: View {
         }
     }
 
-    /// A folding iPhone's right half (SideBySide): the open to-do, an iPad's card, and the to-dos opened from it over it.
-    @ViewBuilder func rightHalf(_ insets: EdgeInsets) -> some View {
-        let right = SideBySide.split(session.screens, isBeside: \.isBeside).right
-        if let open = right.first {
-            NavigationStack(path: Binding(
-                get: { Array(SideBySide.split(session.screens, isBeside: \.isBeside).right.dropFirst()) },
-                set: { session.screens = SideBySide.rightWent(to: $0, from: session.screens, isBeside: \.isBeside) })) {
-                // Back only from a to-do opened from this one; its row in the list, tapped again, closes it.
-                inHalf(screen(open), insets).environment(\.closeDetail, CloseDetail(goesBack: false) { closeBeside() })
-                    .navigationDestination(for: Destination.self) { inHalf(screen($0), insets).environment(\.closeDetail, nil) }
-                    // (Swiped right, a to-do opened from another goes back to that one.)
-                    .modifier(SwipeToClose(on: !cardWriting && right.count == 1) { closeBeside() })
-                    .background(session.swatch.bgBase.ignoresSafeArea())
-            }
-            .id(open)
-        } else {
-            ContentUnavailableView("No to-do selected", icon: "checkmark.square")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(session.swatch.bgBase.ignoresSafeArea())
-        }
-    }
+    /// Under the screen's edge, where there's no status bar, a card has as much ground as at its side.
+    private func cardTop(_ insets: EdgeInsets) -> CGFloat { max(PadPanes.cardMargin.top, PadPanes.cardMargin.side - insets.top) }
 
-    /// The card is inside its stack: the stack goes to the screen's edge, where its buttons are in the strip.
+    /// A folding iPhone's card, in its half.
     private func inHalf(_ todo: some View, _ insets: EdgeInsets) -> some View {
-        todo.modifier(TodoCard(writing: $cardWriting, top: max(PadPanes.cardMargin.top, PadPanes.cardMargin.side - insets.top),
+        todo.modifier(TodoCard(writing: $cardWriting, top: cardTop(insets),
                                trailing: max(0, PadPanes.cardMargin.side - insets.trailing)))
             .ignoresSafeArea(.container, edges: .top)
             .background(session.swatch.bgBase.ignoresSafeArea())
     }
-
-    private func closeBeside() { session.screens = SideBySide.split(session.screens, isBeside: \.isBeside).left }
 
     /// The path without the list's chat, which floats over the list.
     private var floatingPath: Binding<[Destination]> {
@@ -643,11 +635,6 @@ struct HomeView: View {
                     let path = new.map { $0 == .deck ? session.path.first ?? $0 : $0 }
                     if !path.contains(.deck) { floatingPath.wrappedValue = path }
                 })
-    }
-
-    private var leftPath: Binding<[Destination]> {
-        Binding(get: { SideBySide.split(session.screens, isBeside: \.isBeside).left },
-                set: { session.screens = SideBySide.leftWent(to: $0, from: session.screens, isBeside: \.isBeside) })
     }
 
     @ViewBuilder func screen(_ destination: Destination) -> some View {
@@ -683,7 +670,11 @@ struct HomeView: View {
             // Every row as tall as a folder row with its +, 52 (a pane's 40). Nothing in a row is taller.
             .environment(\.defaultMinListRowHeight, pane ? 40 : 52)
             .background(session.swatch.bgBase)
-            .modifier(HomeTop(pane: pane, title: homeTitle) { withAnimation { listsShown = .detailOnly } })
+            .modifier(HomeTop(pane: pane, title: homeTitle) {
+                // (Over an open to-do they only make way again.)
+                if !session.screens.contains(where: \.isBeside) { listsHidden = true }
+                withAnimation { listsShown = .detailOnly }
+            })
             .toolbar {
                 // Icons in the theme's colour (the bar draws them plain white or black otherwise).
                 // Your picture (or initials) opens Settings, in place of a gear: the app's AvatarView,
@@ -1298,15 +1289,11 @@ struct TasksView: View {
     /// and cancelled turns that false and it never comes back.
     @Environment(\.splitNavigation) private var splitNavigation
     @Environment(\.showLists) private var showLists
-    @Environment(\.opensBeside) private var opensBeside
     private var pushed: Bool { !splitNavigation }
     @Environment(\.hasStrip) private var hasStrip
-    /// Back and ⋯ are in a folding iPhone's strip. (Its left half, open, isn't beside it.)
-    private var inStrip: Bool { hasStrip && !opensBeside && !splitNavigation }
-    @Environment(\.cardWriting) private var cardWriting
-    /// The keyboard is the to-do's, in the other half.
-    private var writingBeside: Bool { opensBeside && cardWriting?.wrappedValue == true }
-    private var chatLayout: ChatLayout { splitNavigation ? .pad : opensBeside ? .half : .phone }
+    /// Back and ⋯ are in a folding iPhone's strip. (Open, the to-do's are.)
+    private var inStrip: Bool { hasStrip && !splitNavigation }
+    private var chatLayout: ChatLayout { splitNavigation ? .pad : .phone }
     @State private var chatMotion = ChatMotion()
     @State private var chatPlace = ChatPlace()
     /// The open chat that floats over this list.
@@ -1562,8 +1549,8 @@ struct TasksView: View {
             }
         }
         // A to-do's page over this list has its own keyboard: it doesn't lift the bar here, which a
-        // swipe back would show sliding down into place. (Side by side, the list keeps room for it.)
-        .modifier(IgnoresKeyboardOver(on: !splitNavigation && !opensBeside || floatingChat != nil || writingBeside, over: floatingChat != nil && !adding || writingBeside, takes: adding))
+        // swipe back would show sliding down into place.
+        .modifier(IgnoresKeyboardOver(on: !splitNavigation || floatingChat != nil, over: floatingChat != nil && !adding, takes: adding))
         .safeAreaInset(edge: .top, spacing: 0) {
             if splitNavigation { header }
         }
@@ -1630,8 +1617,9 @@ struct TasksView: View {
             .accessibilityHidden(true)
         }
         // No bar at the top: the title row has the list's controls, Back is at the bottom (on an iPhone).
-        // (A folding iPhone's strip has both.)
-        .stripBar(inStrip && !inDeck, back: ("Back", { dismiss() })) { if hasListMenu { ListOptionsMenu(selection: selection, swatch: session.swatch, bare: true) } }
+        // (A folding iPhone's strip has both; open, the to-do's beside the list, whose own are on its title row.)
+        .modifier(KeepsUnsent(text: $typed, place: selection.destination))
+        .stripBar(hasStrip && !inDeck, empty: splitNavigation, back: ("Back", { dismiss() })) { if hasListMenu { ListOptionsMenu(selection: selection, swatch: session.swatch, bare: true) } }
         // ⋯ ▸ Show History: the list's history, in a sheet of its own.
         .sheet(isPresented: Binding(get: { if case .list(let id) = selection { session.showListHistory == id } else { false } },
                                     set: { if !$0 { session.showListHistory = nil } })) {
@@ -2580,15 +2568,13 @@ struct TitleRowLayout: Layout {
 }
 
 extension EnvironmentValues {
-    /// True in the iPad split view: rows open the to-do in the detail column.
+    /// True in an iPad's panes, and an open folding iPhone's: rows open the to-do in the detail column.
     @Entry var splitNavigation = false
     /// Shows an iPad's lists; nil while they're beside the list.
     @Entry var showLists: ShowLists?
-    /// True in a folding iPhone's left half: rows open the to-do in the right one.
-    @Entry var opensBeside = false
-    /// What Back does on a to-do with nothing under it (a folding iPhone's right half); nil: it goes back.
+    /// What Back does on a to-do beside its list; nil: it goes back.
     @Entry var closeDetail: CloseDetail?
-    /// The to-do is a card beside its list (an iPad, a folding iPhone's right half).
+    /// The to-do is a card beside its list (an iPad, an open folding iPhone).
     @Entry var inCard = false
 }
 
@@ -2617,6 +2603,15 @@ struct TodoCard: ViewModifier {
     }
 }
 
+/// A folding iPhone's panes start at the screen's edge, its clock in the strip: their first line level with the to-do card's.
+struct BelowScreenEdge: ViewModifier {
+    let on: Bool
+    let room: CGFloat
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.top, on ? room : 0).ignoresSafeArea(.container, edges: on ? .top : [])
+    }
+}
+
 struct ShowLists {
     let run: @MainActor () -> Void
     init(_ run: @escaping @MainActor () -> Void) { self.run = run }
@@ -2641,9 +2636,8 @@ enum PhoneRow {
 struct TaskRow: View {
     @CurrentSession var session
     @Environment(\.splitNavigation) var splitNavigation
-    @Environment(\.opensBeside) var opensBeside
     /// The open to-do is on screen with the list.
-    var beside: Bool { splitNavigation || opensBeside }
+    var beside: Bool { splitNavigation }
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// Everything the row shows, computed by the list from state (the to-do, its
     /// comments and notes, its list, pending ticks, the day). A new value is a

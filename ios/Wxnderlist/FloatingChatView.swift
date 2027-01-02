@@ -1,15 +1,14 @@
 import SwiftUI
 import WxCore
 
-/// Where a list's chat opens: across an iPhone's screen, or in its list's corner, as on the Mac: an iPad's, and the left half of
-/// an open folding iPhone's, which has the add field at its bottom.
+/// Where a list's chat opens: across an iPhone's screen, or in its list's corner, as on the Mac: an iPad's, and an
+/// open folding iPhone's.
 enum ChatLayout {
-    case phone, pad, half
+    case phone, pad
     var wide: Bool { self != .phone }
     var sizes: FloatingChat.Sizes { wide ? FloatingChat.pad : FloatingChat.phone }
     /// From the list's edges to the card, where it's under the name, and what stays free under it.
     static let side = 16.0
-    var free: Double { self == .half ? 90 : Self.side }
 }
 
 /// Where the list's title and its chat button are on the screen. Read only while the chat is more than its button.
@@ -582,7 +581,7 @@ private struct FloatingChatCard: View {
         }
         let wanted = wanted ?? (now.content > 0 ? s.header + now.content : FloatingChat.macTall(content: 1000, bare: bare, set: session.chat.height))
         return FloatingChat.padCard(width: size.width, height: size.height, keyboard: keyboard, side: ChatLayout.side, button: (button.maxX, button.y),
-                                    title: place.gone && layout == .half ? .infinity : place.nameEnd(session.list(listID)?.displayName ?? "") - origin.x, under: top, free: layout.free, tall: wanted)
+                                    title: place.nameEnd(session.list(listID)?.displayName ?? "") - origin.x, under: top, free: ChatLayout.side, tall: wanted)
     }
 
     /// A new message, in the button's place and to the left of it.
@@ -596,7 +595,6 @@ private struct FloatingChatCard: View {
     private var top: Double {
         let bar = safeTop + DeckBarTitle.height
         if layout.wide {
-            if layout == .half, place.gone { return safeTop + 8 }
             let button = place.button == .zero ? place.options : place.button
             return (place.name.minY >= button.midY ? place.name.maxY : button.midY + s.button / 2) + 10 - origin.y
         }
@@ -608,7 +606,7 @@ private struct FloatingChatCard: View {
         let alone = place.options == .zero ? place.title : CGRect(x: place.options.minX - 10 - width, y: place.options.minY, width: width, height: place.options.height)
         let at = place.button == .zero && layout.wide ? alone : place.button == .zero ? CGRect(x: size.width - D.navSide - width + origin.x, y: place.title.minY + (TitleRowLayout.line - s.button) / 2, width: width, height: s.button) : place.button
         // (Its width now: a count that comes or goes is measured a moment later.)
-        return FloatingChat.Box(x: at.maxX - origin.x - width, y: place.gone && layout != .pad ? -2 * s.button : at.midY - origin.y - s.button / 2, width: width, height: s.button, top: s.button / 2, bottom: s.button / 2)
+        return FloatingChat.Box(x: at.maxX - origin.x - width, y: place.gone && !layout.wide ? -2 * s.button : at.midY - origin.y - s.button / 2, width: width, height: s.button, top: s.button / 2, bottom: s.button / 2)
     }
 
     /// Everywhere else on the list. A tap there puts the keyboard away first, and then the chat; a drag scrolls the list.

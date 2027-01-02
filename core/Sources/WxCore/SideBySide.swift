@@ -1,9 +1,8 @@
 import Foundation
 
-/// An iPhone that folds, open and wider than it's tall: the lists (or a list) in the left half and
-/// what's opened beside it (a to-do) in the right one, the same width, so they
-/// meet at the fold. Everywhere else the iPhone shows one screen at a time. Both are drawn from the one path, so folding the phone
-/// with a to-do open shows that to-do, with Back to its list.
+/// A screen that folds, open and wider than it's tall: a list in the left half and an open to-do in the right one, so they meet at
+/// the fold. (An iPhone's lists are beside the list while no to-do is open, as an iPad's: PadPanes.) Both are drawn from the one
+/// path, so folding the phone with a to-do open shows that to-do, with Back to its list.
 public enum SideBySide {
     /// Halves narrower than this would be less than an iPhone's width.
     public static let narrowest = 375.0
@@ -22,17 +21,6 @@ public enum SideBySide {
     public static func split<Screen>(_ path: [Screen], isBeside: (Screen) -> Bool) -> (left: [Screen], right: [Screen]) {
         let at = path.firstIndex(where: isBeside) ?? path.count
         return (Array(path[..<at]), Array(path[at...]))
-    }
-
-    /// The path after the left half went somewhere: what's beside a list stays only while the list does.
-    public static func leftWent<Screen: Equatable>(to left: [Screen], from path: [Screen], isBeside: (Screen) -> Bool) -> [Screen] {
-        left == split(path, isBeside: isBeside).left ? path : left
-    }
-
-    /// The path after the right half went deeper, or back (`deeper`: what's over its first one).
-    public static func rightWent<Screen>(to deeper: [Screen], from path: [Screen], isBeside: (Screen) -> Bool) -> [Screen] {
-        let parts = split(path, isBeside: isBeside)
-        return parts.left + parts.right.prefix(1) + deeper
     }
 }
 
@@ -70,6 +58,10 @@ public enum PadPanes {
     /// The least room for the list and an open to-do together: with less, the lists go over them. The same with
     /// no to-do open, so opening one never moves the lists.
     public static func rest(window: Double) -> Double { list + todo(window: window) }
+
+    /// The same on a folding iPhone, whose to-do is `half` the screen: the list alone fits beside the lists, and with a to-do open
+    /// they make way for it.
+    public static func rest(half: Double, todoOpen: Bool) -> Double { list + (todoOpen ? half : 0) }
 
     /// Whether the lists go over the rest instead of beside it.
     public static func listsGoOver(window: Double) -> Bool { window - lists.usual < rest(window: window) }

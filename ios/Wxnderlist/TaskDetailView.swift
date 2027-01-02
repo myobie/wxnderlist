@@ -170,6 +170,7 @@ struct TaskDetailView: View {
                     .task { if let agents = try? await session.engine.agents(), agents != session.fetchedAgents { session.ownAgents = agents } }
                     // A to-do opened from this one has its own keyboard, and so has the list's chat beside it.
                     .modifier(IgnoresKeyboardOver(on: cardWriting?.wrappedValue != true, over: inCard && session.path.contains(where: \.isChat), takes: cardWriting?.wrappedValue == true, inCard: inCard))
+                    .modifier(KeepsUnsent(text: $comment, place: .task(taskID)))
                     .onAppear {
                         showing = true
                         title = task.title

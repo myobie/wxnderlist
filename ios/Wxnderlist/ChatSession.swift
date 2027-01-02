@@ -39,8 +39,12 @@ import WxCore
     func draft(_ listID: String) -> LinkedText { writing(listID).text }
     func setDraft(_ text: LinkedText, _ listID: String) { changeWriting(listID) { $0.text = text } }
 
+    /// A comment or a to-do being written in what's open, so folding the phone (which draws the screens anew) keeps it.
+    @ObservationIgnored fileprivate var unsent: [Destination: LinkedText] = [:]
+
     /// The path changed. In another list, what's unread was there already.
     func follow(_ path: [Destination]) {
+        if !unsent.isEmpty { unsent = unsent.filter { path.contains($0.key) } }
         let list = path.lazy.compactMap { if case .list(let id) = $0 { id } else { nil } }.first
         if list != self.list {
             self.list = list
@@ -63,6 +67,18 @@ import WxCore
     func followNotifications(_ transport: SocketTransport) async {
         let now = PushSetting.shows(permission: await Notifications.permission(), serverOn: await transport.pushOn, wanted: PushSetting.wanted, registered: await transport.pushRegistered)
         if notified != now { notified = now }
+    }
+}
+
+/// What's written in a field stays while its screen is open, also when that's drawn anew.
+struct KeepsUnsent: ViewModifier {
+    @CurrentSession var session
+    @Binding var text: LinkedText
+    let place: Destination
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if text.text.isEmpty, let kept = session.chat.unsent[place] { text = kept } }
+            .onChange(of: text) { session.chat.unsent[place] = text.text.isEmpty || !session.path.contains(place) ? nil : text }
     }
 }
 

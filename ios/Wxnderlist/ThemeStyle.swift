@@ -545,7 +545,10 @@ struct BarTitleWhenScrolled: ViewModifier {
     @Environment(\.inDeck) private var inDeck
     @Environment(\.hasStrip) private var hasStrip
     /// A folding iPhone's list: its bar is only the buttons in the strip, with no room kept for a name (DeckBarTitle has it).
-    private var nameless: Bool { inDeck && hasStrip }
+    /// The same in its panes, where the list and the to-do have theirs on the page.
+    private var nameless: Bool { hasStrip && (inDeck || splitNavigation || inCard) }
+    @Environment(\.splitNavigation) private var splitNavigation
+    @Environment(\.inCard) private var inCard
     let title: String
     @State private var shown = false
 
