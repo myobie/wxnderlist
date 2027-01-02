@@ -108,27 +108,71 @@ final class TouchTests: XCTestCase {
                   "Back didn't show the lists:\n\(app.debugDescription)")
     }
 
-    /// An iPhone that folds (iPhone Duo): open, the list is in the left half and the to-do in the
-    /// right one, the same width; folded with a to-do open, that to-do shows, with Back to its list.
+    /// An iPhone that folds (iPhone Duo): open, it has the iPad's panes: a list, and the lists over it when asked for. An open to-do
+    /// is a card in the right half, with its ⋯ in the strip under the clock; its row tapped again, or a swipe to the right, closes
+    /// it. Folded with a to-do open, that to-do shows, with Back to its list in the strip, and what was being written.
     @MainActor func testAnOpenFoldingPhoneShowsTheListBesideTheToDo() throws {
         guard #available(iOS 27.1, *), let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("this simulator doesn't fold") }
-        hinge.angle = 0
         let app = launch()
         defer { hinge.angle = 0 }
         hinge.angle = .pi
-        let row = app.buttons["stamps"].firstMatch
-        XCTAssert(app.staticTexts["No to-do selected"].firstMatch.waitForExistence(timeout: 10), "no right half:\n\(app.debugDescription)")
-        let middle = app.frame.midX
-        XCTAssertLessThanOrEqual(row.frame.maxX, middle)
+        /// As it's turned now (the app's own frame stays as it was launched).
+        func screen() -> CGRect { app.windows.firstMatch.frame }
+        // (Xcode 27.3 ignores the hinge: "unsupported on this device".)
+        for _ in 0..<20 where screen().width < 800 { usleep(250_000) }
+        guard screen().width >= 800 else { throw XCTSkip("this Xcode can't open the phone") }
+        let row = app.buttons["stamps"].firstMatch, settings = app.buttons["Settings"].firstMatch, bar = element(app, "addCapsule")
+        let show = app.buttons["Show Lists"].firstMatch
+        /// Just the list, as wide as the screen.
+        func justTheList(_ when: String) {
+            XCTAssert(show.waitForExistence(timeout: 10), "\(when), no list:\n\(app.debugDescription)")
+            waitForStill(bar)
+            XCTAssertFalse(settings.exists && settings.isHittable, "\(when): the lists are there")
+            XCTAssertLessThan(show.frame.maxX, 64, when)
+            XCTAssertGreaterThan(bar.frame.maxX, screen().width * 0.85, when)
+        }
+        justTheList("open")
+        // The lists go over it, and its own row there puts them away.
+        show.tap()
+        XCTAssert(settings.waitForExistence(timeout: 5), "no lists:\n\(app.debugDescription)")
+        waitForStill(settings)
+        XCTAssert(settings.isHittable, "the lists aren't there")
+        XCTAssertGreaterThan(bar.frame.maxX, screen().width * 0.85, "the list made way for the lists")
+        keep(app, "open-lists")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Errands'")).firstMatch.tap()
+        justTheList("its row picked")
         XCTAssertGreaterThanOrEqual(element(app, "listTitleField").frame.minY, 16, "the title is at the screen's edge")
         keep(app, "open")
 
         row.tap()
-        let back = app.buttons["Back to Errands"].firstMatch
-        XCTAssert(back.waitForExistence(timeout: 5), "the to-do didn't open:\n\(app.debugDescription)")
+        let comment = element(app, "comment-field"), more = app.buttons["More"].firstMatch, back = app.buttons["Back to Errands"].firstMatch
+        XCTAssert(comment.waitForExistence(timeout: 5), "the to-do didn't open:\n\(app.debugDescription)")
         XCTAssert(row.isHittable, "the list went away")
-        XCTAssertGreaterThanOrEqual(back.frame.minX, middle)
+        waitForStill(row)
+        XCTAssertLessThanOrEqual(bar.frame.maxX, screen().midX)
+        XCTAssertFalse(settings.exists && settings.isHittable, "the lists are there")
+        XCTAssertFalse(back.exists, "Back on a to-do that wasn't opened from another")
+        /// The comment field is 12 in from its card, which ends 12 above the screen's bottom; ⋯ is beside the card.
+        func inItsCard(_ when: String) {
+            waitForStill(comment)
+            XCTAssertEqual(screen().maxY - comment.frame.maxY, 24, accuracy: 0.5, "\(when): the room below the comment field")
+            XCTAssertGreaterThan(comment.frame.minX, screen().midX, when)
+            XCTAssertGreaterThan(more.frame.minX, comment.frame.maxX + 12, "\(when): ⋯ isn't in the strip")
+        }
+        inItsCard("open")
         keep(app, "open-todo")
+        // Written in, it's on the keyboard; the list's own bar stays where it is.
+        let resting = bar.frame.minY
+        comment.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssert(keyboard.waitForExistence(timeout: 5), "no keyboard")
+        waitForStill(comment)
+        XCTAssertLessThanOrEqual(comment.frame.maxY, keyboard.frame.minY)
+        XCTAssertEqual(bar.frame.minY, resting, accuracy: 1, "the list's bar moved for the to-do's keyboard")
+        keep(app, "open-writing")
+        app.keyboards.buttons["Done"].firstMatch.tap()
+        XCTAssert(keyboard.waitForNonExistence(timeout: 5), "the keyboard stayed")
+        inItsCard("written in")
 
         // The other to-do takes its place.
         app.buttons["batteries"].firstMatch.tap()
@@ -137,31 +181,41 @@ final class TouchTests: XCTestCase {
 
         // Half folded, the halves stay equal.
         hinge.angle = .pi / 2
-        waitForStill(back)
-        XCTAssertGreaterThanOrEqual(back.frame.minX, app.frame.midX)
-        XCTAssertLessThanOrEqual(row.frame.maxX, app.frame.midX)
+        waitForStill(comment)
+        XCTAssertGreaterThanOrEqual(comment.frame.minX, screen().midX)
+        XCTAssertLessThanOrEqual(row.frame.maxX, screen().midX)
         keep(app, "half-folded")
+        comment.tap()
+        XCTAssert(keyboard.waitForExistence(timeout: 5), "no keyboard")
+        comment.typeText("Size AA")
 
         hinge.angle = 0
         XCTAssert(row.waitForNonExistence(timeout: 5), "folded, the list is still beside it:\n\(app.debugDescription)")
         XCTAssert(back.waitForExistence(timeout: 5), "folded, the to-do closed:\n\(app.debugDescription)")
+        waitForStill(comment)
+        XCTAssertGreaterThan(back.frame.minX, comment.frame.maxX, "Back isn't in the strip")
+        XCTAssertGreaterThan(more.frame.minY, back.frame.minY, "⋯ isn't under Back")
+        XCTAssertEqual(element(app, "comment-text").value as? String, "Size AA", "folding lost the comment being written")
         keep(app, "folded")
         back.tap()
         XCTAssert(row.waitForExistence(timeout: 5), "Back didn't show the list")
+        XCTAssertGreaterThan(app.buttons["Back"].firstMatch.frame.minX, element(app, "addCapsule").frame.maxX, "the list's Back isn't in the strip")
+        keep(app, "folded-list")
 
-        // Open again: Back on the right closes the to-do, and the list stays.
+        // Open again: its row tapped again closes the to-do, and so does a swipe; the list stays.
         hinge.angle = .pi
-        XCTAssert(app.staticTexts["No to-do selected"].firstMatch.waitForExistence(timeout: 10), "opened again, no right half:\n\(app.debugDescription)")
-        row.tap()
-        XCTAssert(back.waitForExistence(timeout: 5), "opened again, the to-do didn't open:\n\(app.debugDescription)")
-        back.tap()
-        XCTAssert(app.staticTexts["No to-do selected"].firstMatch.waitForExistence(timeout: 5), "Back didn't close the to-do:\n\(app.debugDescription)")
-        XCTAssert(row.isHittable)
-        // Turned so it's taller than wide: one screen at a time.
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
-        XCTAssert(app.staticTexts["No to-do selected"].firstMatch.waitForNonExistence(timeout: 5), "halves on a tall screen")
-        keep(app, "open-tall")
+        justTheList("opened again")
+        for close in ["its row", "a swipe"] {
+            row.tap()
+            XCTAssert(comment.waitForExistence(timeout: 5), "opened again, the to-do didn't open:\n\(app.debugDescription)")
+            waitForStill(comment)
+            if close == "its row" { row.tap() } else {
+                let from = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 260, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0)
+            }
+            XCTAssert(comment.waitForNonExistence(timeout: 5), "\(close) didn't close the to-do:\n\(app.debugDescription)")
+            justTheList("closed by \(close)")
+        }
     }
 
     /// The screen, kept with the test's results.

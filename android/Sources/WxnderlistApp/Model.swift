@@ -681,6 +681,8 @@ enum Place: Hashable {
 
     /// The lists and the open to-do are beside each other.
     private(set) var beside = false
+    /// Beside each other on a tablet, where a list is wider than a phone: its name has room for Share beside it.
+    private(set) var roomy = false
     /// The to-do in the right half, and what's opened over it there.
     private(set) var rightTask: String?
     private(set) var rightFrom: String?
@@ -693,7 +695,8 @@ enum Place: Hashable {
     }
 
     /// Opened or folded. Folded with a to-do open: it shows over its list, with Back to it.
-    func setBeside(_ now: Bool) {
+    func setBeside(_ now: Bool, roomy: Bool) {
+        if self.roomy != roomy { self.roomy = roomy }
         guard now != beside else { return }
         beside = now
         guard !now, let id = rightTask else { return }
@@ -1486,6 +1489,12 @@ enum Place: Hashable {
     func invitations() -> [Invitation] {
         _ = version
         return once("invitations") { readInvitations() }
+    }
+
+    /// Only invited to it, not on it yet.
+    func isInvited(_ listID: String) -> Bool {
+        _ = version
+        return ((try? store.myMemberships()) ?? []).contains { !$0.isAccepted && $0.listID == listID }
     }
 
     private func readInvitations() -> [Invitation] {
