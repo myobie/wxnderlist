@@ -565,6 +565,99 @@ def shared_trip(cli, to_do="Tent"):
     return email
 
 
+def chat_friend(cli):
+    """Trip, shared with Ben, who wrote in its chat. Answers Ben's own `wx`."""
+    email = f"android-ben-{uuid.uuid4().hex[:8]}@example.com"
+    profile = f"ben-{uuid.uuid4().hex[:6]}"
+    ben = lambda *args: wx(profile, *args)
+    run(WX, "login", "-p", profile, "--dev", "--server", SERVER, "--email", email, "--name", "Ben Brooks", env={"WX_HOME": CLI_HOME})
+    cli("list", "add", "Trip")
+    cli("add", "Trip", "Tent")
+    cli("share", "Trip", email)
+    ben("accept", ben("invites").split()[0])
+    ben("chat", "send", "Trip", "Who drives?")
+    return ben
+
+
+def chat_from_another_device():
+    """The open chat: what I send, and what a friend writes meanwhile, as a fresh launch draws them; then it's read."""
+    friend = []
+
+    def remote(cli):
+        friend[0]("chat", "send", "Trip", "Thank you")
+        friend[0]("chat", "send", "Trip", "See you at the station")
+
+    # (A bubble says who wrote it and when: the age is cut out. My words, sent a moment before, are read as they are on the server.)
+    oracle("chat", "chat:Trip", setup=lambda cli: friend.append(chat_friend(cli)), actions="wait:1500; send-message:Trip=I will", remote=remote,
+           expect=("Who drives?", "I will", "Thank you", "See you at the station", "Message Trip"))
+    picture("chat")
+    adb("shell", "input", "keyevent", "4")
+    shown = settled("chat (closed)", expect=("Chat with Ben Brooks",), absent=("Message Trip",))
+    if any("unread" in t for t in texts(shown)):
+        failures.append("chat: read while it was open, and still unread")
+
+
+def chat_written_in():
+    """Typing in the chat keeps the keyboard, picking a name too; Send empties the box; Back hides the keyboard, then closes the chat."""
+    def touch():
+        tap("Message Trip…")
+        time.sleep(1)
+        adb("shell", "input", "text", "Ask%s@Be")
+        settled("chat-typed (offered)", expect=("Mention Ben Brooks",))
+        tap("Mention Ben Brooks")
+        time.sleep(1)
+        adb("shell", "input", "text", "today")
+        time.sleep(1)
+        if not keyboard_shown():
+            failures.append("chat-typed: the keyboard went down while writing")
+        tap("Send")
+        settled("chat-typed (sent)", expect=("Ask @Ben Brooks today",), absent=("Send",))
+        if not keyboard_shown():
+            failures.append("chat-typed: sending put the keyboard away")
+        hide_keyboard()
+
+    oracle("chat-typed", "chat:Trip", setup=chat_friend, touch=touch, expect=("Who drives?", "Ask @Ben Brooks today", "Message Trip"))
+
+
+def chat_message_edited():
+    """A message of mine changed in the box and saved; what was half written is back in the box."""
+    def setup(cli):
+        chat_friend(cli)
+        cli("chat", "send", "Trip", "I will")
+
+    def touch():
+        shown = settled("chat-edit (opened)", expect=("I will",), timeout=60)
+        t, l, b, r = next(e[:4] for e in shown if "I will" in e[5] or "I will" in e[4])
+        adb("shell", "input", "swipe", str((l + r) // 2), str((t + b) // 2), str((l + r) // 2), str((t + b) // 2), "900")
+        tap("Edit")
+        settled("chat-edit (editing)", expect=("Editing your message",))
+        adb("shell", "input", "text", "%son%sFriday")
+        tap("Save")
+        settled("chat-edit (saved)", expect=("I will on Friday",), absent=("Editing your message",))
+        hide_keyboard()
+
+    oracle("chat-edit", "chat:Trip", setup=setup, touch=touch, expect=("Who drives?", "I will on Friday"), absent=("Editing your message",))
+
+
+def chat_new_message():
+    """The chat closed: a new message shows under the bar, then only how many there are, as at a launch."""
+    friend = []
+
+    def remote(cli):
+        friend[0]("chat", "send", "Trip", "Do we need blankets?")
+        words = "Ben Brooks: Do we need blankets?. 2 unread. Open the chat"
+        deadline = time.time() + 6
+        while words not in texts(screen()):
+            if time.time() > deadline:
+                failures.append("chat-new: the new message never showed")
+                break
+        # Its five seconds pass.
+        time.sleep(7)
+
+    oracle("chat-new", "list:Trip", setup=lambda cli: friend.append(chat_friend(cli)), remote=remote, expect=("Chat with Ben Brooks, 2 unread",), absent=("Open the chat",))
+    picture("chat-new")
+
+
 def row_menu():
     """A row's menu gives a to-do to someone and moves it to another list."""
     def setup(cli):
@@ -1212,7 +1305,7 @@ def reminder_snoozed():
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, comment_tap_above, mention,
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, comment_tap_above, mention, chat_from_another_device, chat_written_in, chat_message_edited, chat_new_message,
          row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, list_pill, list_pill_renamed, side_by_side, widgets_live_and_fresh, widgets_open, widget_sorted, reminder_snoozed, account_pages, guest_deleted]
 
 
