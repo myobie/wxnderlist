@@ -22,6 +22,8 @@ struct TaskDetailView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.closeDetail) var closeDetail
     @Environment(\.inCard) var inCard
+    /// Back and ⋯ are in a folding iPhone's strip, not beside the comment field.
+    @Environment(\.hasStrip) var hasStrip
     @Environment(\.cardWriting) private var cardWriting
     func goBack() { if let closeDetail { closeDetail.run() } else { dismiss() } }
     let taskID: String
@@ -117,23 +119,25 @@ struct TaskDetailView: View {
                     .padding(.horizontal, inCard ? PadPanes.cardNavigation : D.navSide(writing: writingComment || writingPage))
                     // Where the system's bottom search field sits (28 above the screen's bottom, into the
                     // home indicator's room); on the keyboard while writing.
-                    .padding(.bottom, inCard ? PadPanes.cardNavigation : writingComment || writingPage ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
+                    .padding(.bottom, inCard ? PadPanes.cardNavigation + (cardWriting?.wrappedValue == true ? 0 : IgnoresKeyboardOver.belowCard) : writingComment || writingPage ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
                     // Flat controls don't blur what's under them, so the writing ends above them.
                     .padding(.top, inCard ? PadPanes.cardNavigation : 0)
                     .background { if inCard, !writingPage { swatch.bgRaised } }
                 }
                     // Edge to edge: the page's colour behind the status bar too (no card on the list's colour).
                     .background(swatch.bgRaised.ignoresSafeArea())
-                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationBarBackButtonHidden(true)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .stripBar(hasStrip, back: closeDetail?.goesBack == false ? nil : (backLabel(task), { saveTitle(); goBack() })) { options(task) }
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                         keyboardUp = true
-                        // (Beside its list, the keyboard may be the list's.)
-                        if showing, !writingComment, !inCard || PageTextView.writing != nil { writingPage = true }
+                        // (It may be the list's beside it, or one that's going away as a folding phone is folded.)
+                        if showing, !writingComment, writingTitle || PageTextView.writing != nil { writingPage = true }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
                         if inCard { writingPage = false }
                     }
-                    .onChange(of: writingTitle) { _, now in if inCard, now { writingPage = true } }
+                    .onChange(of: writingTitle) { _, now in if inCard || keyboardUp, now { writingPage = true } }
                     .onChange(of: writingComment || writingTitle) { _, now in if inCard, now { KeyboardDone.addToField() } }
                     .onChange(of: writingComment || writingTitle || writingPage) { _, now in
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { cardWriting?.wrappedValue = now }
@@ -166,6 +170,7 @@ struct TaskDetailView: View {
                     .task { if let agents = try? await session.engine.agents(), agents != session.fetchedAgents { session.ownAgents = agents } }
                     // A to-do opened from this one has its own keyboard, and so has the list's chat beside it.
                     .modifier(IgnoresKeyboardOver(on: cardWriting?.wrappedValue != true, over: inCard && session.path.contains(where: \.isChat), takes: cardWriting?.wrappedValue == true, inCard: inCard))
+                    .modifier(KeepsUnsent(text: $comment, place: .task(taskID)))
                     .onAppear {
                         showing = true
                         title = task.title
@@ -560,7 +565,6 @@ struct TaskDetailView: View {
     /// an iPad's keyboard row. Sending empties the field, puts the keyboard away and shows
     /// the comment in the thread.
     func navigation(_ task: TaskRecord, swatch: Swatch, proxy: ScrollViewProxy) -> some View {
-        let backName = session.nameBehind(task)
         let empty = comment.text.allSatisfy(\.isWhitespace)
         // "@" and some letters before the caret: the people and to-dos it could be, to tap.
         let offers = writingComment ? MentionChips.offers(comment.text, caret: commentCaret, listID: task.listID, except: task.id, session) : nil
@@ -587,11 +591,11 @@ struct TaskDetailView: View {
                         .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
                 }
             } else {
-            if !writingComment, closeDetail?.goesBack != false {
+            if !writingComment, closeDetail?.goesBack != false, !hasStrip {
                 Button { saveTitle(); goBack() } label: { DetailControl(symbol: "chevron.backward", swatch: swatch) }
                     .buttonStyle(PressScale())
                     .measured("control-back", global: true)
-                    .accessibilityLabel(backName.isEmpty ? "Back" : "Back to \(backName)")
+                    .accessibilityLabel(backLabel(task))
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
             }
             if inCard, !writingComment {
@@ -645,7 +649,7 @@ struct TaskDetailView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("comment-field")
             )
-            if !writingComment {
+            if !writingComment, !hasStrip {
                 optionsMenu(task, swatch: swatch)
                     .accessibilityIdentifier("detail-more")
                     .transition(.scale(scale: 0.01, anchor: .center).combined(with: .opacity))
@@ -687,7 +691,12 @@ struct TaskDetailView: View {
 
     /// ⋯: Star, Move to…, Share, History…, Delete (and who made it, who ticked it).
     func optionsMenu(_ task: TaskRecord, swatch: Swatch) -> some View {
-        Menu {
+        Menu { options(task) } label: { DetailControl(symbol: "ellipsis", swatch: swatch) }
+        .measured("control-more", global: true)
+        .accessibilityLabel("To-do options")
+    }
+
+    @ViewBuilder func options(_ task: TaskRecord) -> some View {
             // Who made it, and who ticked it (as the web's ⋯ says): lines, not actions.
             if task.createdByID != nil || (task.completed && task.completedByID != nil) {
                 Section {
@@ -721,9 +730,6 @@ struct TaskDetailView: View {
                 session.deleteWithUndo(task)
                 goBack()
             } label: { Label(task.kind == .todo ? "Delete To-Do" : "Delete", icon: "trash") }
-        } label: { DetailControl(symbol: "ellipsis", swatch: swatch) }
-        .measured("control-more", global: true)
-        .accessibilityLabel("To-do options")
     }
 
     /// Writes the title only if it was changed from what it started as.
@@ -739,6 +745,11 @@ struct TaskDetailView: View {
                 titleBase = stored
             }
         })
+    }
+
+    private func backLabel(_ task: TaskRecord) -> String {
+        let name = session.nameBehind(task)
+        return name.isEmpty ? "Back" : "Back to \(name)"
     }
 
     /// The comment field's height, and the buttons' beside it.

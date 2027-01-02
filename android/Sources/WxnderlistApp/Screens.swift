@@ -279,10 +279,14 @@ struct ListsScreen: View {
     }
 
     /// Halves meet at the fold; a tablet's list takes less, and the to-do the rest.
-    var leftWidth: Double { width < 1000 ? width / 2 : max(SideBySide.narrowest, width * 0.38) }
+    var leftWidth: Double { halves ? width / 2 : max(SideBySide.narrowest, width * 0.38) }
+    var halves: Bool { width < 1000 }
 
     /// Room for both? (The height class, not the height: the keyboard must not fold it.)
-    func fit() { session.setBeside(SideBySide.shows(width: width, tall: tall != .compact)) }
+    func fit() {
+        let beside = SideBySide.shows(width: width, tall: tall != .compact)
+        session.setBeside(beside, roomy: beside && !halves)
+    }
 
     @ViewBuilder var home: some View {
         let _ = session.version
@@ -578,7 +582,7 @@ struct FolderRow: View {
         } label: {
             HStack {
                 Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 28)
-                Text(title).fontWeight(.semibold)
+                Text(title).fontWeight(.semibold).lineLimit(1)
                 Spacer()
                 // With other people in a shared folder (WxCore ShareMark).
                 if case .sharedFolder(let f, _, _) = item, let mark = session.shareMarks()[f.id] { ShareMarkView(mark: mark) }
@@ -746,7 +750,7 @@ struct HomeRow: View {
     var body: some View {
         HStack {
             if let emoji { Text(emoji).frame(width: 28) } else { WxImage(symbol, size: 24, smartList: true).foregroundStyle(tint).frame(width: 28) }
-            Text(title).fontWeight(.medium).padding(.leading, 8)
+            Text(title).fontWeight(.medium).lineLimit(1).padding(.leading, 8)
             Spacer()
             if let shared { ShareMarkView(mark: shared) }
             if count > 0 { Text("\(count)").foregroundStyle(.secondary) }
@@ -782,6 +786,13 @@ struct ListScreen: View {
     @State var heights = RowHeights()
     /// Completed to-dos show under their heading only when asked (as on the iPhone).
     @State var showCompleted = false
+
+    /// Share beside the name, until the list's chat is open over it (from the add field's +).
+    func offersShare(_ listID: String) -> Bool {
+        guard session.roomy, session.chat.open != listID, let list = session.list(listID) else { return false }
+        return FloatingChat.offersShare(inbox: list.isInbox, others: session.people(inList: listID).filter { $0 != session.me }.count,
+                                        invited: session.isInvited(listID))
+    }
 
     var body: some View {
         let _ = session.version
@@ -869,9 +880,14 @@ struct ListScreen: View {
                 HStack(spacing: 8) {
                     // With a chat, they're its button.
                     if let listID, session.hasChat(listID) {
-                        ListChatButton(session: session, listID: listID)
+                        HStack(spacing: 0) {
+                            if offersShare(listID) { ShareListButton(session: session, listID: listID) }
+                            ListChatButton(session: session, listID: listID)
+                        }
                     } else if !people.isEmpty {
                         PeopleRow(session: session, people: people, most: 4, size: 26)
+                    } else if let listID, offersShare(listID) {
+                        ShareListButton(session: session, listID: listID)
                     }
                     ListMenuButton(session: session, place: place)
                 }
@@ -1039,6 +1055,29 @@ struct PersonDot: View {
             }
             .overlay(Circle().stroke(idle == nil ? Color.clear : (idle! ? Color.yellow : Color.green), lineWidth: 2.5))
             .accessibilityLabel(Text(session.name(userID) + (idle == nil ? "" : (idle! ? ", idle" : ", here"))))
+    }
+}
+
+/// A tablet's, beside the name of a list nobody else is on, as on the iPad: opens Share. (A phone has it in the list's ⋯.)
+struct ShareListButton: View {
+    let session: Session
+    let listID: String
+
+    var body: some View {
+        let _ = session.version
+        Button { session.sharingList = listID } label: {
+            HStack(spacing: 6) {
+                WxImage("person.badge.plus", size: 20)
+                Text("Share").font(.system(size: 15)).lineLimit(1)
+            }
+            .foregroundStyle(Color(css: session.colors.fgSecondary))
+            .padding(.leading, 10).padding(.trailing, 15)
+            .frame(height: FloatingChat.pad.button)
+            .background(Color(css: session.colors.bgRaised), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Share"))
+        .accessibilityIdentifier("share-list")
     }
 }
 

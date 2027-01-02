@@ -4631,9 +4631,9 @@ defmodule WxWeb.AppLive do
             <span id={@dom <> "idle-watch"} phx-hook="Idle" hidden></span>
             <%!-- (With a chat button, it's in the ⋯ and in the chat.) --%>
             <% people? = @header_people != [] and @chat_people != nil %>
-            <button :if={not people? and can_share?(assigns)} phx-click="open_sharing" class="wx-share">Share</button>
+            <button :if={not people? and can_share?(assigns)} phx-click="open_sharing" class="wx-share" title="Share this list"><.icon name="icon-person-crop-circle" /><span>Share</span></button>
             <%!-- A list in a shared folder is shared with the folder's members. --%>
-            <button :if={@open_list && @open_list.shared_folder_id && not people?} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class="wx-share">Share</button>
+            <button :if={@open_list && @open_list.shared_folder_id && not people?} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class="wx-share" title="Share this list"><.icon name="icon-person-crop-circle" /><span>Share</span></button>
             <details :if={match?({:saved, _}, @view)} class="wx-more" id={@dom <> "saved-more-#{@epoch}"}>
               <summary aria-label="Search options" title="Search options"><.icon name="icon-ellipsis" class="size-5" /></summary>
               <div class="wx-menu"><.saved_actions id={elem(@view, 1)} title={@title} class="wx-quiet" /></div>
@@ -4641,8 +4641,9 @@ defmodule WxWeb.AppLive do
             <details :if={elem(@view, 0) not in [:search, :saved]} class="wx-more" id={@dom <> "list-more-#{@epoch}"}>
               <summary aria-label="List options" title="List options"><.icon name="icon-ellipsis" class="size-5" /></summary>
               <div class="wx-menu">
-            <button :if={people? and can_share?(assigns)} id={@dom <> "menu-share"} phx-click="open_sharing" class="wx-quiet">Share…</button>
-            <button :if={@open_list && @open_list.shared_folder_id && people?} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class="wx-quiet">Share…</button>
+            <%!-- (On a phone there's no Share button beside the name: it's only here.) --%>
+            <button :if={can_share?(assigns)} id={@dom <> "menu-share"} phx-click="open_sharing" class={["wx-quiet", not people? && "wx-phone-only"]}>Share…</button>
+            <button :if={@open_list && @open_list.shared_folder_id} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class={["wx-quiet", not people? && "wx-phone-only"]}>Share…</button>
             <button :if={can_share?(assigns)} phx-click="start_rename_list" class="wx-quiet">Rename</button>
             <form :if={can_share?(assigns)} phx-change="place_list" class="wx-inline" id={@dom <> "place-list-#{@epoch}"}>
               <select name="folder">

@@ -7,6 +7,13 @@ import Testing
 struct FloatingChatTests {
     typealias F = FloatingChat
 
+    @Test func shareIsBesideTheNameOfAListNobodyElseIsOn() {
+        #expect(F.offersShare(inbox: false, others: 0, invited: false))
+        #expect(!F.offersShare(inbox: true, others: 0, invited: false))
+        #expect(!F.offersShare(inbox: false, others: 1, invited: false))
+        #expect(!F.offersShare(inbox: false, others: 0, invited: true))
+    }
+
     @Test func theWindowItBecomes() {
         // The card, where it is; a small one grows to the right and down.
         #expect(F.window(pulled: CGRect(x: 10, y: 100, width: 376, height: 440)) == CGRect(x: 10, y: 100, width: 376, height: 440))

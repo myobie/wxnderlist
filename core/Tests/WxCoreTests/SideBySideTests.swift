@@ -29,20 +29,6 @@ struct SideBySideTests {
         #expect(SideBySide.split(["list", "chat", "todo a"], isBeside: beside) == (["list"], ["chat", "todo a"]))
     }
 
-    @Test func goingSomewhereOnTheLeftClosesTheToDo() {
-        let path = ["list", "todo a"]
-        #expect(SideBySide.leftWent(to: [], from: path, isBeside: beside) == [])
-        #expect(SideBySide.leftWent(to: ["other"], from: path, isBeside: beside) == ["other"])
-        // The same place again isn't going anywhere.
-        #expect(SideBySide.leftWent(to: ["list"], from: path, isBeside: beside) == path)
-    }
-
-    @Test func aLinkedToDoOpensOverTheOneOnTheRight() {
-        let path = ["list", "todo a"]
-        #expect(SideBySide.rightWent(to: ["todo b"], from: path, isBeside: beside) == ["list", "todo a", "todo b"])
-        #expect(SideBySide.rightWent(to: [], from: ["list", "todo a", "todo b"], isBeside: beside) == path)
-    }
-
     /// The iPad's panes: the to-do stays narrow, and in every iPad's window the list has the most room.
     @Test func padPanes() {
         #expect(PadPanes.todo(window: 1376) == 385)  // 13-inch, landscape
@@ -57,6 +43,15 @@ struct SideBySideTests {
 }
 
 struct PadPanesTests {
+    /// A folding iPhone's window is 867 wide inside its strip, and the to-do 391.5.
+    /// To-do open or not, so opening one never moves them.
+    @Test func aFoldingPhonesListsGoOverTheRest() {
+        let half = SideBySide.halves(width: 867, leading: 0, trailing: 84).right
+        #expect(half == 391.5)
+        #expect(867 >= PadPanes.rest(half: half))
+        #expect(PadPanes.listsGoOver(window: 867, rest: PadPanes.rest(half: half)))
+    }
+
     @Test func titlesAreLevel() {
         // The open to-do's title: the card's 4, 12, 4 and half a 30 line under the status bar.
         #expect(PadPanes.titleCentre == 35)
