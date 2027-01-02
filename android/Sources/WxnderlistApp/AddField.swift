@@ -72,17 +72,27 @@ struct AddTaskField: View {
     @State var choices = AddChoices()
     @State var put = ""
     @State var puts = 0
+    /// What ✓ does with what's typed: a to-do, or a message in the list's chat.
+    @State var mode = ListChat.AddMode.auto
 
     var listID: String? { if case .list(let id) = place { id } else { nil } }
     var smartDates: Bool { (try? session.store.setting("smart_dates")) != "false" }
 
+    /// Who a message typed here can name; nil: it's a to-do.
+    var messageNames: [String]? {
+        guard mode != .auto || typed.contains("@"), let listID, session.hasChat(listID) else { return nil }
+        let names = (try? session.store.mentionNames(inList: listID, me: session.me)) ?? []
+        return ListChat.isMessage(typed, mode: mode, names: names) ? names : nil
+    }
+
     var body: some View {
         let _ = session.version
         let colors = session.colors
+        let isMessage = messageNames != nil
         // A page or a link has no date, star or person to choose.
-        let isTodo = MixedAdd.parse(typed, dates: .tapped(nil)).kind == .todo
+        let isTodo = !isMessage && MixedAdd.parse(typed, dates: .tapped(nil)).kind == .todo
         let languages = session.store.dateLanguages()
-        let slash = listID == nil ? nil : AddSlash.matching(typed)
+        let slash = listID == nil || isMessage ? nil : AddSlash.matching(typed)
         let chips = isTodo && slash == nil ? choices.chips(for: typed, smartDates: smartDates, canAssign: listID != nil, languages: languages) : []
         let more = isTodo && slash == nil ? choices.menu(for: typed, smartDates: smartDates, canAssign: listID != nil, languages: languages) : []
         VStack(alignment: .leading, spacing: 0) {
@@ -90,6 +100,7 @@ struct AddTaskField: View {
             // and went beside the field, the field would be made again and lose the keyboard.
             VStack(alignment: .leading, spacing: 0) {
                 if let slash { slashList(slash).padding(.bottom, 8) }
+                names.padding(.bottom, 8)
                 if !more.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -103,18 +114,25 @@ struct AddTaskField: View {
             HStack(spacing: 10) {
                 if let listID {
                     Menu {
+                        if isMessage {
+                            Button("To-Do") { mode = mode == .message ? .auto : .toDo }
+                        } else if session.hasChat(listID) {
+                            Button("Chat") { writeToChat(listID) }
+                        }
                         Button("Page") { show("/page " + (typed.hasPrefix("/page ") ? String(typed.dropFirst(6)) : typed)) }
                         FilePickButtons(target: "list:" + listID)
                     } label: {
-                        WxImage("plus", size: 24).foregroundStyle(Color(css: colors.fgSecondary)).frame(width: 28, height: 44)
+                        WxImage(isMessage ? "bubble.left" : "plus", size: 24).foregroundStyle(Color(css: isMessage ? colors.buttons : colors.fgSecondary)).frame(width: 28, height: 44)
                     }
-                    .accessibilityLabel(Text("Add a photo, scan or file"))
+                    .accessibilityLabel(Text(isMessage ? "This is a message" : "Add a photo, scan or file"))
                 } else {
                     WxImage("plus", size: 24).foregroundStyle(Color(css: colors.fgSecondary)).frame(width: 28, height: 44)
                 }
-                AddField(placeholder: listID != nil ? "Add a to-do, page, link, or file" : "Add a to-do…",
+                AddField(placeholder: isMessage ? "Message \(session.title(place))…" : listID != nil ? "Add a to-do, page, link, or file" : "Add a to-do…",
                          colors: [colors.fgPrimary, colors.fgTertiary, colors.solidBase], put: put, puts: puts,
-                         changed: { typed = $0 }, add: { add($0) })
+                         changed: { typed = $0; mode = ListChat.mode(mode, typed: $0) }, add: { add($0) })
+                    // The list's open chat makes room meanwhile.
+                    .onKeyboardFocus { session.chat.isAdding = $0 }
             }
             .padding(.leading, 12).padding(.trailing, 14)
             .frame(height: 50)
@@ -145,6 +163,7 @@ struct AddTaskField: View {
 
     /// ✓: the first "/" choice while they show, else adds what's typed. Answers what the field shows after.
     func add(_ text: String) -> String {
+        if let listID, messageNames != nil { return send(text, to: listID) }
         if listID != nil, let slash = AddSlash.matching(text) {
             guard let first = slash.first else { return text }
             typed = first.typed
@@ -156,6 +175,47 @@ struct AddTaskField: View {
         choices = AddChoices()
         typed = ""
         return ""
+    }
+
+    /// + ▸ Chat: what's typed next is a message. With nobody else on the list, the chat itself: there you can add someone.
+    func writeToChat(_ listID: String) {
+        guard session.people(inList: listID).contains(where: { $0 != session.me }) else { return session.openChat(listID) }
+        mode = .message
+        show(typed)
+    }
+
+    /// Sends what's typed to the list's chat. You stay in the list, and see it on its way there.
+    func send(_ text: String, to listID: String) -> String {
+        guard let words = CommentDraft.toSend(text) else { return text }
+        session.chat.sent = ChatGlance.Line(userID: session.me, words: session.store.chatLine(words), at: Date())
+        session.sendMessage(words, to: listID)
+        mode = .auto
+        choices = AddChoices()
+        typed = ""
+        return ""
+    }
+
+    /// Who an "@…" at the start could be: with a name there, it's a message.
+    @ViewBuilder var names: some View {
+        if let listID, mode != .toDo, let typing = Mention.typing(typed, caret: typed.count), typing.start == 0 || messageNames != nil, session.hasChat(listID) {
+            let all = (try? session.store.mentionNames(inList: listID, me: session.me)) ?? []
+            let offers = Mention.offers(typing.query, names: all).map { all[$0] }
+            if !offers.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(offers, id: \.self) { name in
+                            Button { show(Mention.write(name, in: typed, at: typing).text) } label: {
+                                Text("@" + name).font(.subheadline).fontWeight(.medium).foregroundStyle(Color(css: session.colors.onButtons))
+                                    .padding(.horizontal, 16).frame(height: 32)
+                                    .background(Capsule().fill(Color(css: session.colors.buttons)))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("Mention \(name)"))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     func choose(_ choice: AddSlash) {

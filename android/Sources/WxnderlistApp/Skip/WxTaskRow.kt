@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -217,9 +218,9 @@ private fun Person(initials: String, color: String, picture: String, ring: Strin
     }
 }
 
-private val pictures = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+internal val pictures = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
 
-private fun smallPicture(path: String): ImageBitmap? {
+internal fun smallPicture(path: String): ImageBitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, bounds)
     if (bounds.outWidth <= 0) return null
@@ -228,14 +229,14 @@ private fun smallPicture(path: String): ImageBitmap? {
     return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()?.also { pictures[path] = it }
 }
 
-/// One of the app's own icons, 16 across, in `color`: its SVG from the asset catalog, read once.
+/// One of the app's own icons, `side` across, in `color`: its SVG from the asset catalog, read once.
 @Composable
-private fun RowIcon(name: String, color: Color) {
+internal fun RowIcon(name: String, color: Color, side: Float = 16f) {
     val context = LocalContext.current
     val icon = remember(name) { icons.getOrPut(name) { readIcon(context, name) } }
-    Box(Modifier.size(16.dp).drawBehind {
+    Box(Modifier.size(side.dp).drawBehind {
         val s = size.width / icon.side
-        withTransform({ scale(s, s, Offset.Zero) }) {
+        withTransform({ scale(s, s, Offset.Zero); translate(-icon.from.x, -icon.from.y) }) {
             for (line in icon.lines) {
                 if (line.filled) drawPath(line.path, color)
                 if (line.stroke > 0) drawPath(line.path, color, style = Stroke(line.stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
@@ -245,7 +246,8 @@ private fun RowIcon(name: String, color: Color) {
 }
 
 private class IconLine(val path: Path, val stroke: Float, val filled: Boolean)
-private class Icon(val side: Float, val lines: List<IconLine>)
+/// `from`: the drawing's top left corner.
+private class Icon(val side: Float, val from: Offset, val lines: List<IconLine>)
 
 private val icons = HashMap<String, Icon>()
 
@@ -253,19 +255,22 @@ private fun readIcon(context: Context, name: String): Icon = try {
     val file = "wxnderlist/app/Resources/Module.xcassets/Icons/$name.imageset/$name.svg"
     val svg = context.assets.open(file).bufferedReader().use { it.readText() }.substringBefore("<metadata")
     fun value(tag: String, key: String) = Regex("\\s$key=\"([^\"]*)\"").find(tag)?.groupValues?.get(1)
+    val box = value(svg, "viewBox")?.split(" ")?.map { it.toFloatOrNull() ?: 0f }.orEmpty()
+    fun number(tag: String, key: String) = value(tag, key)?.toFloatOrNull() ?: 0f
     Icon(
-        value(svg, "viewBox")?.split(" ")?.getOrNull(2)?.toFloatOrNull() ?: 16f,
-        Regex("<path[^>]*>").findAll(svg).map { it.value }.mapNotNull { tag ->
-            value(tag, "d")?.let { IconLine(svgPath(it), value(tag, "stroke-width")?.toFloatOrNull() ?: 0f, value(tag, "fill") != null) }
+        box.getOrNull(2) ?: 16f, Offset(box.getOrElse(0) { 0f }, box.getOrElse(1) { 0f }),
+        Regex("<(path|circle)\\s[^>]*>").findAll(svg).map { it.value }.mapNotNull { tag ->
+            val path = if (tag.startsWith("<circle")) Path().apply { addOval(Rect(Offset(number(tag, "cx"), number(tag, "cy")), number(tag, "r"))) } else value(tag, "d")?.let(::svgPath)
+            path?.let { IconLine(it, number(tag, "stroke-width"), (value(tag, "fill") ?: "none") != "none") }
         }.toList()
     )
 } catch (e: java.io.IOException) {
     android.util.Log.e("wxnderlist", "no icon $name", e)
-    Icon(16f, emptyList())
+    Icon(16f, Offset.Zero, emptyList())
 }
 
-private fun svgPath(d: String): Path = PathParser().parsePathString(d).toPath()
+internal fun svgPath(d: String): Path = PathParser().parsePathString(d).toPath()
 
 /// A path drawn on a grid, `scale` pixels a unit, its corner at `at`.
-private fun DrawScope.drawGrid(path: Path, color: Color, at: Offset, scale: Float) =
+internal fun DrawScope.drawGrid(path: Path, color: Color, at: Offset, scale: Float) =
     withTransform({ translate(at.x, at.y); scale(scale, scale, Offset.Zero) }) { drawPath(path, color) }

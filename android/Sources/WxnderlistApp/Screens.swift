@@ -267,6 +267,7 @@ struct ListsScreen: View {
             if let id = session.sharingList { ShareSheet(session: session, target: .list(id)) }
         }
         .modifier(SearchPrompts(session: session))
+        .chatAsks(session)
         .alert("Move the list?", isPresented: Binding(get: { session.sharedMove != nil }, set: { if !$0 { session.sharedMove = nil } })) {
             // Taken before the tap: Skip closes the alert (which clears it) before it runs the button.
             let move = session.sharedMove
@@ -866,7 +867,12 @@ struct ListScreen: View {
             // the title as on the iPhone.
             ToolbarItem(placement: .primaryAction) {
                 HStack(spacing: 8) {
-                    if !people.isEmpty { PeopleRow(session: session, people: people, most: 4, size: 26) }
+                    // With a chat, they're its button.
+                    if let listID, session.hasChat(listID) {
+                        ListChatButton(session: session, listID: listID)
+                    } else if !people.isEmpty {
+                        PeopleRow(session: session, people: people, most: 4, size: 26)
+                    }
                     ListMenuButton(session: session, place: place)
                 }
             }
@@ -876,8 +882,12 @@ struct ListScreen: View {
                 ToastBar(session: session)
                 if edit != nil { QueryBar(session: session, place: place) } else if !isCompleted { AddTaskField(session: session, place: place) }
             }
+            // While you write in the chat, the keyboard would bring it up behind that.
+            .opacity(listID != nil && session.chat.open == listID && session.chat.isWriting ? 0 : 1)
+            .chatPlace(listID, "bar")
         }
-        .onAppear { session.onScreen = place; session.showing(list: listID, task: nil) }
+        .chatPlace(listID, "pane")
+        .onAppear { session.chat.follow(listID); session.onScreen = place; session.showing(list: listID, task: nil) }
         .onDisappear { if session.onScreen == place { session.onScreen = nil }; session.closed(list: listID, task: nil) }
         // Deleted here or elsewhere while it's open: back to the lists.
         .onChange(of: session.version) { _, _ in

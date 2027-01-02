@@ -10,7 +10,8 @@ import WxCore
 ///   WX_SERVER_URL=http://localhost:<port>   WX_SIGN_IN_EMAIL=ann@example.com   WX_SIGN_IN_NAME="Ann Avery"
 ///   a development server's sign-in (DevAuth), as the iPhone's
 ///   WX_ACTIONS="new-list:Trip; add-to:Trip=Pack; complete:Pack; star:Pack; wait:500"
-///   WX_ROUTE=home | list:Trip | smart:today | saved:Garden | task:Pack | in:all:Pack | settings | activity
+///   ("send-message:Trip=I will", "write:Trip=half a message", "tall:Trip": its chat)
+///   WX_ROUTE=home | list:Trip | chat:Trip | smart:today | saved:Garden | task:Pack | in:all:Pack | settings | activity
 ///
 /// Actions run in order once the first sync has brought the Inbox, through the same session calls
 /// the screens use; then the route opens.
@@ -78,6 +79,14 @@ enum Automation {
             let (name, by) = split(rest, at: "=")
             guard let list = await list(name, session), let grouping = Grouping(rawValue: by) else { return logger.info("automation: can't group \(rest)") }
             session.setGrouping(.list(list.id), grouping)
+        case "send-message", "write":
+            let (name, text) = split(rest, at: "=")
+            guard let list = await list(name, session) else { return logger.info("automation: no list \(name)") }
+            session.chat.changeWriting(list.id) { $0.draft = LinkedText(markdown: text) }
+            if verb == "send-message" { session.sendDraft(list.id) }
+        case "tall":
+            guard let list = await list(rest, session) else { return logger.info("automation: no list \(rest)") }
+            session.chat.setTall(true, list.id)
         case "wait":
             try? await Task.sleep(nanoseconds: UInt64(Int(rest) ?? 0) * 1_000_000)
         default:
@@ -92,6 +101,14 @@ enum Automation {
             var path = NavigationPath()
             switch kind {
             case "list": if let list = await list(name, session) { path.append(Place.list(list.id)) }
+            case "chat":
+                // The list, and its chat over it once it's on screen.
+                if let list = await list(name, session) {
+                    session.path = { var p = NavigationPath(); p.append(Place.list(list.id)); return p }()
+                    for _ in 0..<100 where session.onScreen != .list(list.id) || !session.hasChat(list.id) { try? await Task.sleep(nanoseconds: 50_000_000) }
+                    session.openChat(list.id)
+                }
+                return
             case "smart": path.append(Place.smart(name))
             case "saved": if let search = session.savedSearches().first(where: { $0.search.title == name })?.search { path.append(Place.saved(search.id)) }
             case "task": if let task = await task(name, session) { path.append(TaskRoute(id: task.id)) }

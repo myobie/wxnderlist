@@ -152,6 +152,17 @@ struct FloatingChatMotionTests {
         #expect(m.frame(room, faces: 2).box.height == 400)
     }
 
+    @Test func backShowsItClosing() {
+        var m = opened()
+        m.hold(reach: F.pull)
+        m.back(0.5)
+        #expect(m.open.value == 0.85)
+        // Not gone back after all.
+        #expect(m.letGo(0, speed: 0, room) == .open)
+        run(&m)
+        #expect(m.open.value == 1)
+    }
+
     @Test func stillDevicesJump() {
         var m = M()
         m.go(.init(open: true), still: true)

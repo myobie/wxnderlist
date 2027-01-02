@@ -128,6 +128,12 @@ extension FloatingChat {
             }
         }
 
+        /// Android's back, this far along (0 to 1): the chat begins to close, and goes on or comes back from there. (Held first.)
+        public mutating func back(_ progress: Double) {
+            guard let held else { return }
+            open.value = held.open * (1 - 0.3 * min(1, max(0, progress)))
+        }
+
         /// What letting go asks for. The state says so next (`go`), and it goes on from there at its speed.
         public enum Release: Equatable, Sendable {
             case open, closed
