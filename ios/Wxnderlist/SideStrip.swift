@@ -11,14 +11,15 @@ extension EnvironmentValues {
 
 extension View {
     /// Back and ⋯ in the strip, where there is one; else no bar (they're at the bottom then). `back` nil: nothing to go back to.
-    func stripBar<More: View>(_ strip: Bool, back: (label: String, run: () -> Void)?, @ViewBuilder more: @escaping () -> More) -> some View {
+    /// `empty`: the bar stays, with nothing in it, so what's under it doesn't move.
+    func stripBar<More: View>(_ strip: Bool, empty: Bool = false, back: (label: String, run: () -> Void)?, @ViewBuilder more: @escaping () -> More) -> some View {
         toolbar {
-            if strip, let back {
+            if strip, !empty, let back {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: back.run) { Label("Back", icon: "chevron.backward") }.tint(.primary).accessibilityLabel(back.label)
                 }
             }
-            if strip, #available(iOS 27.0, *) { ToolbarOverflowMenu(content: more) }
+            if strip, !empty, #available(iOS 27.0, *) { ToolbarOverflowMenu(content: more) }
         }
         .toolbar(strip ? .visible : .hidden, for: .navigationBar)
     }

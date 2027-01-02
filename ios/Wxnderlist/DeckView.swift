@@ -44,7 +44,7 @@ struct DeckView: View {
             .navigationBarBackButtonHidden(true)
             .navigationBarTitleDisplayMode(.inline)
             // The open list's, in a folding iPhone's strip. (Here, not in the list: the cards beside it are lists too.)
-            .stripBar(hasStrip && deck.stage == .list, back: ("Back", { dismiss() })) {
+            .stripBar(hasStrip, empty: deck.stage != .list, back: ("Back", { dismiss() })) {
                 ListOptionsMenu(selection: place.selection, swatch: session.swatch, bare: true)
             }
         }
@@ -420,7 +420,8 @@ private struct SearchPlace: ViewModifier {
     func body(content: Content) -> some View {
         let deck = session.deck, layout = deck.layout, place = layout.search(depth: deck.depth)
         content
-            .frame(width: place.width, height: place.height, alignment: .top)
+            // (Not under a folding iPhone's strip.)
+            .frame(width: min(place.width, layout.width - place.x - max(place.x, deck.sides.trailing)), height: place.height, alignment: .top)
             .background(session.swatch.bgRaised)
             .clipShape(RoundedRectangle(cornerRadius: ListDeck.radius, style: .continuous))
             .scaleEffect(place.scale)
