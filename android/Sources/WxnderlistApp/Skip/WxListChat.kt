@@ -321,7 +321,7 @@ private fun DrawScope.edge(look: ChatLook, layer: GraphicsLayer, copies: List<Gr
         }
     }
     // (Without a blur the words have to fade further to leave the header calm.)
-    val more = if (Build.VERSION.SDK_INT >= 31) 1f else 1.3f
+    val more = if (Build.VERSION.SDK_INT >= 31) 1f else 1.5f
     val soft = look["veilSoft"].dp.toPx() / tall
     val stops = look.veil.mapIndexed { i, alpha -> (if (i == look.veil.size - 1) 1f else minOf(0.999f, soft * i / (look.veil.size - 2))) to look.ground.copy(alpha = minOf(1f, alpha * more) * under) }
     val veil = if (atTop) stops.map { (1 - it.first) to it.second }.reversed() else stops
