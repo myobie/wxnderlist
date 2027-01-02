@@ -526,4 +526,58 @@ extension TouchTests {
         wait("it isn't where the button was", in: app) { handle.exists && abs(handle.frame.maxX - place.maxX) < 7 && close.frame.midY < place.maxY }
         keep(app, "pad-chat-alone")
     }
+
+    /// The to-do's buttons stay as far above its card's bottom as beside its edge, whatever the chat next to it does.
+    @MainActor func testTheToDoBesideTheChatStaysPut() async throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's panes")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let trip = try await trip()
+        try await say("Who drives?", as: trip.ben, in: trip)
+        var wrong: [String] = []
+        for way in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = way
+            let app = open(trip, route: "list")
+            let people = element(app, "listPeople"), more = element(app, "detail-more"), comment = element(app, "comment-field")
+            let keyboard = app.keyboards.firstMatch
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Book the cabin' AND identifier != 'chat-message'")).firstMatch
+            func measure(_ when: String) async throws {
+                try await Task.sleep(for: .seconds(0.8))
+                // The card ends 12 from the window's edges (PadPanes.cardMargin); its buttons are 12 in from there (cardNavigation).
+                let window = app.windows.firstMatch.frame, below = window.maxY - 12 - more.frame.maxY, beside = window.maxX - 12 - more.frame.maxX
+                let line = "\(way == .portrait ? "upright" : "sideways"), \(when): \(below) below, \(beside) beside"
+                print("MEASURED \(line)")
+                if abs(below - 12) > 0.5 || abs(beside - 12) > 0.5 { wrong.append(line) }
+            }
+            row.tap()
+            XCTAssert(comment.waitForExistence(timeout: 5), "the to-do didn't open:\n\(app.debugDescription)")
+            try await measure("no chat yet")
+            people.tap()
+            XCTAssert(element(app, "chat-box").waitForExistence(timeout: 10), "the chat didn't open:\n\(app.debugDescription)")
+            try await measure("the chat open")
+            box(app).tap()
+            XCTAssert(keyboard.waitForExistence(timeout: 5), "no keyboard")
+            try await measure("writing in the chat")
+            app.keyboards.buttons["Hide keyboard"].firstMatch.tap()
+            XCTAssert(keyboard.waitForNonExistence(timeout: 5), "the keyboard stayed")
+            try await measure("the chat's keyboard gone")
+            box(app).tap()
+            XCTAssert(keyboard.waitForExistence(timeout: 5), "no keyboard")
+            element(app, "chat-done").tap()
+            wait("× didn't close it", in: app) { !self.isOpen(app) && !keyboard.exists }
+            try await measure("the chat closed as it was written in")
+            row.tap()
+            XCTAssert(comment.waitForNonExistence(timeout: 5), "the to-do stayed")
+            row.tap()
+            XCTAssert(comment.waitForExistence(timeout: 5), "the to-do didn't open again")
+            try await measure("the to-do opened again")
+            people.tap()
+            XCTAssert(element(app, "chat-box").waitForExistence(timeout: 5))
+            row.tap()
+            row.tap()
+            XCTAssert(comment.waitForExistence(timeout: 5), "the to-do isn't open")
+            try await measure("the to-do opened again from the chat")
+            keep(app, "pad-to-do-\(way == .portrait ? "upright" : "sideways")")
+        }
+        XCTAssert(wrong.isEmpty, "the to-do's buttons aren't 12 from its card's edges:\n\(wrong.joined(separator: "\n"))")
+    }
 }

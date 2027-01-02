@@ -117,7 +117,7 @@ struct TaskDetailView: View {
                     .padding(.horizontal, inCard ? PadPanes.cardNavigation : D.navSide(writing: writingComment || writingPage))
                     // Where the system's bottom search field sits (28 above the screen's bottom, into the
                     // home indicator's room); on the keyboard while writing.
-                    .padding(.bottom, inCard ? PadPanes.cardNavigation : writingComment || writingPage ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
+                    .padding(.bottom, inCard ? PadPanes.cardNavigation + (cardWriting?.wrappedValue == true ? 0 : IgnoresKeyboardOver.belowCard) : writingComment || writingPage ? D.navAboveKeyboard : D.navBottom(homeIndicator: HomeIndicator.height))
                     // Flat controls don't blur what's under them, so the writing ends above them.
                     .padding(.top, inCard ? PadPanes.cardNavigation : 0)
                     .background { if inCard, !writingPage { swatch.bgRaised } }
