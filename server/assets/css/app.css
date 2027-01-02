@@ -1913,7 +1913,7 @@ html[data-platform=mac] .wx-mod-other, html:not([data-platform=mac]) .wx-mod-mac
   .wx-app .wx-chat-new b { right: 8px; top: 8px; min-width: 36px; height: 36px; margin: 0; padding: 0 12px; border-radius: 18px; font-size: 15px; line-height: 36px; }
   .wx-app .wx-chat-controls { gap: 10px; }
   .wx-app .wx-chat-controls button { width: 32px; height: 32px; }
-  .wx-app :is(.wx-chat-controls button, .wx-chat-latest, .wx-chat-send)::after { content: ""; position: absolute; inset: -6px; }
+  .wx-app :is(.wx-chat-controls button, .wx-chat-latest, .wx-chat-send)::after { content: ""; position: absolute; inset: -5px; }
   .wx-app .wx-chat-controls [class^=icon-] { width: 18px; height: 18px; }
   .wx-app .wx-chat .wx-comment-form { min-height: 42px; padding: 0 5px 0 16px; border-radius: 21px; }
   .wx-app .wx-chat .wx-comment-form textarea { min-height: 42px; padding: 10px 0; line-height: 22px; }
