@@ -253,7 +253,12 @@ struct WritingField: UIViewRepresentable {
         // Focus follows the binding (after this update: a responder change inside one warns).
         if focused != view.isFirstResponder {
             let focus = focused
-            DispatchQueue.main.async { _ = focus ? view.becomeFirstResponder() : view.resignFirstResponder() }
+            // (Unless it has changed by then: the keyboard put away makes this field drawn again before it says it's done, and it
+            // would take the keyboard back.)
+            DispatchQueue.main.async { [weak coordinator] in
+                guard coordinator?.parent.focused == focus else { return }
+                _ = focus ? view.becomeFirstResponder() : view.resignFirstResponder()
+            }
         }
     }
 
