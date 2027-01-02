@@ -652,8 +652,9 @@ def chat_opens_and_closes():
             settled("chat-open (closed)", expect=("Chat with Ben Brooks",), absent=("Message Trip",))
 
     def beside():
-        t, l, b, r = next(e[:4] for e in screen() if e[5] == "Chat height")
-        return (l + r) // 2, b + (b - t) * 2
+        # A little under the card, which ends under its message box.
+        t, l, b, r = next(e[:4] for e in screen() if "Message Trip…" in (e[4], e[5]))
+        return (l + r) // 2, b + 300
 
     scale = adb("shell", "settings", "get", "global", "animator_duration_scale").strip()
     try:
