@@ -197,7 +197,8 @@ final class Session {
         case .smart(let kind): kind.title
         case .saved(let id): name(of: .saved(id))
         case .search: String(localized: "Search")
-        case .task, .chat, .folderInvitation, .deck: ""
+        case .trash: TrashWords.title
+        case .task, .trashed, .chat, .folderInvitation, .deck: ""
         }
     }
 
