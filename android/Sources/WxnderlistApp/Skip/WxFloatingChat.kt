@@ -517,7 +517,9 @@ private fun BoxScope.ChatLayer(host: ChatHost) {
             val under = max(0f, bars.getBottom(density) / d - 26)
             val up = ours.read(host.writing, keys.getBottom(density) / d, keysThen.getBottom(density) / d)
             val (now, full) = if (up) Pair(max(0f, ours.now - under), max(0f, ours.full - under)) else Pair(0f, 0f)
-            "${pane.width / d} ${window.height / d - under} ${button.bottom / d + 16} ${(button.left - pane.left) / d} ${button.top / d} ${button.width / d} $now $full $said"
+            // (A wide list's is under the button. A phone's is under the list's name, and under the bar once the name is in that.)
+            val top = if (host.card?.wide == true) button.bottom / d + 16 else pane.top / d
+            "${pane.width / d} ${window.height / d - under} $top ${(button.left - pane.left) / d} ${button.top / d} ${button.width / d} $now $full $said"
         }
     }
     val frame = remember(room) { { host.frame(room()) } }
