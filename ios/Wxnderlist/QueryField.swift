@@ -194,6 +194,8 @@ struct SavedSearchMenu: View {
 struct QueryBar: View {
     @CurrentSession var session
     @Environment(\.splitNavigation) private var splitNavigation
+    /// A folding iPhone's strip has Back and ⋯.
+    @Environment(\.hasStrip) private var hasStrip
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let selection: TaskSelection
     let edit: QueryEdit
@@ -229,7 +231,7 @@ struct QueryBar: View {
 
     private func row(_ words: QueryWords, _ swatch: Swatch) -> some View {
         GlassEffectContainer(spacing: D.navGap) { HStack(alignment: .bottom, spacing: D.navGap) {
-            if !splitNavigation, !typing {
+            if !splitNavigation, !hasStrip, !typing {
                 Button(action: back) { DetailControl(symbol: "chevron.backward", swatch: swatch) }
                     .buttonStyle(PressScale())
                     .accessibilityLabel("Back")
@@ -254,7 +256,7 @@ struct QueryBar: View {
                     .accessibilityLabel("Stop writing")
                     .accessibilityIdentifier("query-x")
             }
-            if !splitNavigation, !edit.saves, !typing || selection == .search, !ListOptionsMenu.sections(selection, session).isEmpty {
+            if !splitNavigation, !hasStrip, !edit.saves, !typing || selection == .search, !ListOptionsMenu.sections(selection, session).isEmpty {
                 ListOptionsMenu(selection: selection, swatch: swatch)
             }
         } }

@@ -645,8 +645,8 @@ struct HomeView: View {
         case .list(let id): TasksView(selection: .list(id))
         case .smart(let kind): TasksView(selection: .smart(kind))
         case .saved(let id): TasksView(selection: .saved(id)).id(id)
-        // Not in the overview (DeckView), and with nothing above its name either: Back is at the bottom.
-        case .search: TasksView(selection: .search).toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden(true)
+        // Not in the overview (DeckView), and with nothing above its name either: Back is at the bottom, or in the strip.
+        case .search: TasksView(selection: .search).navigationBarBackButtonHidden(true)
         // Keyed by the to-do: replacing one detail with another starts fresh.
         case .task(let id): TaskDetailView(taskID: id).id(id)
         // (It floats over its list: no screen of its own.)
@@ -1462,6 +1462,7 @@ struct TasksView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .accessibilityIdentifier("empty-state")
             }
@@ -1524,7 +1525,7 @@ struct TasksView: View {
         }, including: typing ? .all : .subviews)
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: (showsDone ? done : open).map(\.id) + [String(done.count), String(showCompleted)])
         .background(ListBackground(ground: session.swatch.colors.bgBase))
-        .barTitleWhenScrolled(title)
+        .barTitleWhenScrolled(title, pushed: pushed)
         .modifier(DeckBarTitle(title: title))
         #if os(iOS)
         .toolbarColorScheme(swatch.dark ? .dark : .light, for: .navigationBar)
@@ -2668,7 +2669,11 @@ struct TaskRow: View {
     func toggleStar() { session.toggleStar(task) }
 
     /// Open beside the list (an iPad).
-    private var selected: Bool { beside && session.path.contains(.task(task.id)) }
+    /// The one that's open: not the one it was opened from, which Back goes to.
+    private var selected: Bool {
+        guard beside, case .task(let open)? = session.path.last(where: { if case .task = $0 { true } else { false } }) else { return false }
+        return open == task.id
+    }
 
     var body: some View {
         // The design's card: 44 points as on the Mac, radius 12, drawn here (the system clips a

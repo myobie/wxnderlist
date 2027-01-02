@@ -31,6 +31,14 @@ struct HomeTop: ViewModifier {
                         .background(session.swatch.bgBase)
                 }
                 .toolbar(.hidden, for: .navigationBar)
+                // Searching when the phone was opened (or the window made wider): the command bar takes over what's typed.
+                .onAppear {
+                    guard !session.searchQuery.isEmpty else { return }
+                    session.commandQuery.text = session.searchQuery
+                    session.searchQuery = ""
+                    session.searchingLists = false
+                    Task { session.showCommandBar = true }
+                }
         } else {
             content
                 .searchable(text: $session.searchQuery, isPresented: $session.searchingLists, prompt: "Search or type a command")
@@ -44,6 +52,7 @@ struct HomeTop: ViewModifier {
 /// What's typed in the lists' search field could mean a pill: taken, the search opens with it.
 private struct HomeOffers: View {
     @CurrentSession var session
+    @Environment(\.hasStrip) private var hasStrip
 
     var body: some View {
         let _ = session.version
@@ -59,6 +68,8 @@ private struct HomeOffers: View {
                 // Level with the system's search field.
                 .padding(.leading, 11)
                 .padding(.vertical, 6)
+                // Beside a folding phone's strip the field lies over the screen's end, and isn't counted in it.
+                .padding(.bottom, hasStrip ? 52 : 0)
             }
         }
     }
@@ -201,6 +212,8 @@ struct BelowWindowButtons: ViewModifier {
 
 extension PadPanes.WindowButtons {
     init(corner: CGSize) {
+        // Only an iPad's window has them: an iPhone's corner is rounder than they are wide.
+        guard UIDevice.current.userInterfaceIdiom == .pad else { self.init(); return }
         self.init(width: corner.width, height: corner.height)
     }
 }

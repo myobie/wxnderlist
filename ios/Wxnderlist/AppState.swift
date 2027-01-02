@@ -444,7 +444,9 @@ final class Session {
         perform { try await $0.updateTask(taskID) { $0.dueDate = due == day ? nil : day } }
     }
     /// The ⌘K command bar (hardware keyboard).
-    var showCommandBar = false
+    var showCommandBar = false { didSet { if !showCommandBar { commandQuery = CommandQuery() } } }
+    /// What's typed in it: the session's, so it stays when a phone is folded or opened.
+    var commandQuery = CommandQuery()
     /// The filter pill chosen above each list, and Today (session state; by list id, or "smart:today").
     var itemFilters: [String: ItemFilter] = [:]
     /// The lists' chats: what's being written, what's pointed at, what came in (ListChatView).
