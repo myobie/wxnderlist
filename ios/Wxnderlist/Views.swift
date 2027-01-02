@@ -1689,9 +1689,9 @@ struct TasksView: View {
                             .modifier(HiddenInOverview())
                     }
                 }
-                if people == nil, let everyone, let list = mixedList,
+                if splitNavigation, people == nil, let everyone, let list = mixedList,
                    FloatingChat.offersShare(inbox: list.isInbox, others: everyone.filter { $0.userID != session.me }.count, invited: invitation != nil) {
-                    ShareListButton(listID: list.id, motion: chatMotion, words: splitNavigation)
+                    ShareListButton(listID: list.id, motion: chatMotion)
                         .modifier(HiddenInOverview())
                 }
                 if splitNavigation, hasListMenu {
@@ -3335,24 +3335,23 @@ struct SharedMark: View {
     }
 }
 
-/// Beside the name of a list nobody else is on: opens Share. On an iPad it says so, as on the Mac; on a phone it's the icon,
-/// in the colours of the people's button that takes its place. The list's chat, opened, goes over it.
+/// An iPad's, beside the name of a list nobody else is on, as on the Mac: opens Share. (A phone has it in the list's ⋯.)
+/// The list's chat, opened, goes over it.
 struct ShareListButton: View {
     @CurrentSession var session
     let listID: String
     let motion: ChatMotion
-    let words: Bool
 
     var body: some View {
         let swatch = session.swatch
         Button { session.sharing = .list(listID) } label: {
             HStack(spacing: 6) {
                 WxImage("person.badge.plus", size: .icon)
-                if words { Text("Share").font(.system(size: 15)) }
+                Text("Share").font(.system(size: 15))
             }
             .foregroundStyle(swatch.fgSecondary)
-            .padding(.leading, words ? 10 : 0).padding(.trailing, words ? 15 : 0)
-            .frame(width: words ? nil : FloatingChat.phone.button, height: FloatingChat.phone.button)
+            .padding(.leading, 10).padding(.trailing, 15)
+            .frame(height: FloatingChat.pad.button)
             .background(swatch.bgRaised, in: Capsule())
             .fixedSize()
             .contentShape(Capsule().inset(by: -4))
