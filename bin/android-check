@@ -71,6 +71,8 @@ def launch(route, actions="", email=None):
         adb("shell", "pm", "clear", APP)
     else:
         adb("shell", "am", "force-stop", APP)
+    # Android's notifications, pulled down by an earlier swipe, would lie over it and take its taps.
+    adb("shell", "cmd", "statusbar", "collapse")
     extras = {"WX_SERVER_URL": SERVER, "WX_ROUTE": route, "WX_ACTIONS": actions}
     if email:
         extras["WX_SIGN_IN_EMAIL"] = email
@@ -169,8 +171,14 @@ def press_key(desc, timeout=10):
     deadline = time.time() + timeout
     while time.time() < deadline:
         adb("shell", "uiautomator", "dump", "--windows", "/sdcard/keys.xml")
-        found = re.search(rf'content-desc="{re.escape(desc)}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
-                          adb("shell", "cat", "/sdcard/keys.xml"))
+        keys = adb("shell", "cat", "/sdcard/keys.xml")
+        bounds = r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+        found = re.search(rf'content-desc="{re.escape(desc)}"' + bounds, keys)
+        # Android's own keyboard (an emulator without Google's) is one view without its keys: the action key is its last one.
+        if not found and (whole := re.findall(r'resource-id="com.android.inputmethod.latin:id/keyboard_view"' + bounds, keys)):
+            l, t, r, b = map(int, whole[-1])
+            adb("shell", "input", "tap", str(r - (r - l) // 14), str(b - (b - t) // 8))
+            return True
         if found:
             l, t, r, b = map(int, found.groups())
             x, y = str((l + r) // 2), str((t + b) // 2)
