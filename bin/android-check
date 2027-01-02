@@ -639,6 +639,31 @@ def chat_message_edited():
     oracle("chat-edit", "chat:Trip", setup=setup, touch=touch, expect=("Who drives?", "I will on Friday"), absent=("Editing your message",))
 
 
+def chat_opens_and_closes():
+    """Its button opens it every time, and ×, a tap beside it and Back close it, with Android's animations on and off."""
+    def touch():
+        settled("chat-open (the list)", expect=("Chat with Ben Brooks, 1 unread",), timeout=60)
+        # (× and a tap beside it, then Back: after each it has to open again.)
+        for close in (lambda: tap("Close the chat"), lambda: adb("shell", "input", "tap", *map(str, beside())), lambda: adb("shell", "input", "keyevent", "4")):
+            x, y = next(((l + r) // 2, (t + b) // 2) for t, l, b, r, _, desc, _ in screen() if desc.startswith("Chat with Ben Brooks"))
+            adb("shell", "input", "tap", str(x), str(y))
+            settled("chat-open (open)", expect=("Who drives?", "Message Trip"))
+            close()
+            settled("chat-open (closed)", expect=("Chat with Ben Brooks",), absent=("Message Trip",))
+
+    def beside():
+        t, l, b, r = next(e[:4] for e in screen() if e[5] == "Chat height")
+        return (l + r) // 2, b + (b - t) * 2
+
+    scale = adb("shell", "settings", "get", "global", "animator_duration_scale").strip()
+    try:
+        for name, value in (("chat-open", "1"), ("chat-open-still", "0")):
+            adb("shell", "settings", "put", "global", "animator_duration_scale", value)
+            oracle(name, "list:Trip", setup=chat_friend, touch=touch, expect=("Chat with Ben Brooks", "Tent"), absent=("unread",))
+    finally:
+        adb("shell", "settings", *(("delete", "global", "animator_duration_scale") if scale == "null" else ("put", "global", "animator_duration_scale", scale)))
+
+
 def chat_new_message():
     """The chat closed: a new message shows under the bar, then only how many there are, as at a launch."""
     friend = []
@@ -1305,7 +1330,7 @@ def reminder_snoozed():
 
 
 CASES = [comment_from_another_device, page_from_another_device, rename_from_another_device,
-         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, comment_tap_above, mention, chat_from_another_device, chat_written_in, chat_message_edited, chat_new_message,
+         complete_from_another_device, starred_from_another_device, list_from_another_device, changes_here, typed_here, comments_below_the_fold, groups_fold, row_touched, row_held, move_to_folders, list_levels, link_item, file_item, photo_item, download_all, comment_tap_above, mention, chat_from_another_device, chat_written_in, chat_message_edited, chat_opens_and_closes, chat_new_message,
          row_menu, moved_followed, undone, date_turned_off, written_looks, searched, into_a_shared_folder, share_sheet, changed_smart_list, saved_searches_from_another_device, open_saved_search_follows, search_kept_here, saved_search_deleted, smart_list_changed_here, new_agent_for_a_list, agent_offered, list_pill, list_pill_renamed, side_by_side, widgets_live_and_fresh, widgets_open, widget_sorted, reminder_snoozed, account_pages, guest_deleted]
 
 

@@ -531,6 +531,7 @@ private fun BoxScope.ChatLayer(host: ChatHost) {
     val fresh = remember { booleanArrayOf(true) }
     LaunchedEffect(card.open, card.says, small, card.tall, said, still) {
         host.go(card.open, card.says && (!card.wide || said > 0), small, card.tall, still || fresh[0] && card.open)
+        if (!card.open && !host.active) host.prepared = false
         fresh[0] = false
     }
     if (card.open && card.front) PredictiveBackHandler { events ->
@@ -630,7 +631,8 @@ private fun Card(host: ChatHost, card: ChatCard, look: ChatLook, small: Boolean,
         Modifier.fillMaxSize().layout { inside, room ->
             val f = frame()
             val p = inside.measure(Constraints.fixed((f.width.dp).roundToPx().coerceAtLeast(1), (f.height.dp).roundToPx().coerceAtLeast(1)))
-            layout(room.maxWidth, room.maxHeight) { p.place((left() + f.x.dp.toPx()).roundToInt(), f.y.dp.roundToPx()) }
+            // (Made ahead, it's nowhere yet: the button under it still hears of touches.)
+            layout(room.maxWidth, room.maxHeight) { if (host.active || host.card?.open == true) p.place((left() + f.x.dp.toPx()).roundToInt(), f.y.dp.roundToPx()) }
         }
             // (With nobody else on the list there's no button to come from: it fades in.)
             .graphicsLayer { alpha = if (!host.active && host.card?.open != true) 0f else if (alone) (frame().open * 4).coerceIn(0f, 1f) else 1f }
