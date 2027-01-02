@@ -153,7 +153,7 @@ private class Writing(spec: String) {
     private val parts = spec.split('\u001E').map { it.split('\u001F') }
     private fun at(i: Int) = parts[0].getOrElse(i) { "" }
     val text = at(0); val caret = at(1).toIntOrNull() ?: 0; val puts = at(2); val calls = at(3).toIntOrNull() ?: 0; val hint = at(4); val can = at(5) == "1"
-    val edits = at(6); val pointed = at(7); val marks = at(8)
+    val edits = at(6); val pointed = at(7); val marks = at(8); val rests = at(9)
     val offers = parts.drop(1)
 }
 
@@ -553,6 +553,12 @@ private fun WriteBox(host: ChatHost, writing: Writing, look: ChatLook, usable: B
     if (writing.puts != puts) {
         puts = writing.puts
         value = TextFieldValue(writing.text, TextRange(writing.caret.coerceAtMost(writing.text.length)))
+    }
+    val focuses = LocalFocusManager.current
+    val rests = remember { arrayOf(writing.rests) }
+    LaunchedEffect(writing.rests) {
+        if (writing.rests != rests[0]) focuses.clearFocus()
+        rests[0] = writing.rests
     }
     val calls = remember { intArrayOf(writing.calls) }
     LaunchedEffect(writing.calls) {

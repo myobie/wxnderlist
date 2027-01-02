@@ -114,7 +114,7 @@ import WxCore
     // MARK: The box
 
     /// Parts: what's in it, where the caret goes, its `puts` and `calls`, what it says while empty, whether you may write, the message being
-    /// changed, the one pointed at, and what's coloured in it ("start-end,…"). Then what's offered for "@…": n (a person), a (an agent) or t (a to-do),
+    /// changed, the one pointed at, what's coloured in it ("start-end,…"), and its `rests`. Then what's offered for "@…": n (a person), a (an agent) or t (a to-do),
     /// its words, and whose agent it is.
     static func box(_ session: Session, _ listID: String) -> String {
         let chat = session.chat, writing = chat.writing(listID), pane = session.chatPane(listID), text = writing.text, can = pane?.canWrite ?? false
@@ -124,7 +124,7 @@ import WxCore
         }
         let marks = ([ranges(text.text, names: pane?.names ?? [])] + linked).filter { !$0.isEmpty }.joined(separator: ",")
         let hint: String = can ? "Message \(session.title(.list(listID)))…" : "You can only view this list"
-        let first: [String] = [can ? text.text : "", "\(utf16(chat.caret, in: text.text))", "\(chat.puts)", "\(chat.calls)", hint, flag(can), can ? writing.edit?.messageID ?? "" : "", chat.pointed ?? "", marks]
+        let first: [String] = [can ? text.text : "", "\(utf16(chat.caret, in: text.text))", "\(chat.puts)", "\(chat.calls)", hint, flag(can), can ? writing.edit?.messageID ?? "" : "", chat.pointed ?? "", marks, "\(chat.rests)"]
         var parts: [[String]] = [first]
         if let offers = offers(session, listID) {
             let members = (try? session.store.mentionMembers(inList: listID, me: session.me)) ?? [:]

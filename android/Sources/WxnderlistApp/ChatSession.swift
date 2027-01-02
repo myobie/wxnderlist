@@ -13,6 +13,8 @@ import WxCore
     /// Goes up when the box is to show other words than were typed in it, and when it's to take the keyboard.
     private(set) var puts = 0
     private(set) var calls = 0
+    /// Goes up when the box is to let go of the keyboard.
+    private(set) var rests = 0
     /// Where the caret is in the box, in characters, and whether the box has the keyboard.
     var caret = 0
     var isWriting = false
@@ -61,6 +63,7 @@ import WxCore
 
     /// The box takes the keyboard.
     func call() { calls += 1 }
+    func rest() { rests += 1 }
 
     /// A list came on screen. In another one, what's unread was there already.
     func follow(_ list: String?) {

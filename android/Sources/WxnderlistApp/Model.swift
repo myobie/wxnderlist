@@ -1369,6 +1369,8 @@ enum Place: Hashable {
     }
 
     func showToast(_ new: Toast) {
+        // What's wrong shows at the bottom, where the keyboard is while you write in a chat.
+        if new.kind == .problem, chat.isWriting { chat.rest() }
         let shown = toast?.followed(by: new) ?? new
         toast = shown
         toastHide?.cancel()

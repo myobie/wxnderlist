@@ -96,10 +96,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -643,6 +645,8 @@ private fun Card(host: ChatHost, card: ChatCard, look: ChatLook, small: Boolean,
             .drawBehind { drawRect(lerp(look.row, look.ground, frame().lift.coerceIn(0f, 1f))) }
             // Nothing under it hears of touches on it.
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
+            // TalkBack reads it in one go: its buttons, the messages, the box. (The button it grew from says who the faces are.)
+            .semantics { isTraversalGroup = true }
             .testTag("chat-card")
     ) {
         if (makes && host.messages.isNotEmpty()) Box(
@@ -657,7 +661,7 @@ private fun Card(host: ChatHost, card: ChatCard, look: ChatLook, small: Boolean,
             androidx.compose.runtime.CompositionLocalProvider(LocalChatWidth provides width) { ListChat(host, card, look, card.open && !small, still) }
         }
         if (card.said.isNotEmpty()) Said(card, look, frame)
-        Faces(card.faces, card.more, look) { frame().faces }
+        Box(Modifier.clearAndSetSemantics {}) { Faces(card.faces, card.more, look) { frame().faces } }
         if (!alone) Box(Modifier.graphicsLayer { alpha = frame().icon }) {
             End(card, look, TextStyle(fontSize = fixed(look["countText"]), fontWeight = FontWeight.Bold), Modifier)
         }
@@ -714,7 +718,7 @@ private fun Newest(card: ChatCard, look: ChatLook, frame: () -> ChatFrame) {
 @Composable
 private fun Header(host: ChatHost, look: ChatLook, frame: () -> ChatFrame, room: () -> String, still: Boolean) {
     val focus = LocalFocusManager.current
-    Box(Modifier.fillMaxWidth().height(look["header"].dp).chatDrag(host, { "hold 1 ${frame().fullHeight}" }, room, way = 0) { host.let(it, focus, still) }) {
+    Box(Modifier.fillMaxWidth().height(look["header"].dp).semantics { isTraversalGroup = true; traversalIndex = -1f }.chatDrag(host, { "hold 1 ${frame().fullHeight}" }, room, way = 0) { host.let(it, focus, still) }) {
         val gap = look["controlGap"]
         Row(Modifier.align(Alignment.TopEnd).padding(top = gap.dp, end = gap.dp).graphicsLayer { alpha = frame().controls }, horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
             Round("ellipsis", "Share", "chat-share", look) { host.ask("share") }
