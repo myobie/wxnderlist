@@ -4641,8 +4641,9 @@ defmodule WxWeb.AppLive do
             <details :if={elem(@view, 0) not in [:search, :saved]} class="wx-more" id={@dom <> "list-more-#{@epoch}"}>
               <summary aria-label="List options" title="List options"><.icon name="icon-ellipsis" class="size-5" /></summary>
               <div class="wx-menu">
-            <button :if={people? and can_share?(assigns)} id={@dom <> "menu-share"} phx-click="open_sharing" class="wx-quiet">Share…</button>
-            <button :if={@open_list && @open_list.shared_folder_id && people?} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class="wx-quiet">Share…</button>
+            <%!-- (On a phone there's no Share button beside the name: it's only here.) --%>
+            <button :if={can_share?(assigns)} id={@dom <> "menu-share"} phx-click="open_sharing" class={["wx-quiet", not people? && "wx-phone-only"]}>Share…</button>
+            <button :if={@open_list && @open_list.shared_folder_id} phx-click="open_folder_sharing" phx-value-id={@open_list.shared_folder_id} class={["wx-quiet", not people? && "wx-phone-only"]}>Share…</button>
             <button :if={can_share?(assigns)} phx-click="start_rename_list" class="wx-quiet">Rename</button>
             <form :if={can_share?(assigns)} phx-change="place_list" class="wx-inline" id={@dom <> "place-list-#{@epoch}"}>
               <select name="folder">

@@ -326,6 +326,14 @@ defmodule WxWeb.ListChatLiveTest do
     refute has_element?(view, "#chat-card")
   end
 
+  test "a list nobody else is on has Share beside its name, and on a phone in its ⋯", c do
+    list = list!(c.ann, "Reading")
+    {:ok, view, _} = live(c.conn, "/app/lists/#{list.id}")
+    assert has_element?(view, "button.wx-share", "Share")
+    view |> element("#menu-share.wx-phone-only") |> render_click()
+    assert has_element?(view, ".wx-share-subject", "Reading")
+  end
+
   test "⋯ in the chat opens the list's sharing; the list's own menu has it too", c do
     {:ok, view, _} = live(c.conn, c.path <> "?chat=1")
     refute has_element?(view, "button.wx-share")
