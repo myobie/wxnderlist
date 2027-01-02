@@ -536,7 +536,7 @@ extension Section where Parent == Heading, Footer == EmptyView, Content: View {
 
 extension View {
     /// The bar's title, shown once the screen's own big title has scrolled away.
-    func barTitleWhenScrolled(_ title: String) -> some View { modifier(BarTitleWhenScrolled(title: title)) }
+    func barTitleWhenScrolled(_ title: String, pushed: Bool = false) -> some View { modifier(BarTitleWhenScrolled(title: title, pushed: pushed)) }
 }
 
 /// Whether the title shows in the bar is kept here, not in the screen: a screen that kept
@@ -546,10 +546,12 @@ struct BarTitleWhenScrolled: ViewModifier {
     @Environment(\.hasStrip) private var hasStrip
     /// A folding iPhone's list: its bar is only the buttons in the strip, with no room kept for a name (DeckBarTitle has it).
     /// The same in its panes, where the list and the to-do have theirs on the page.
-    private var nameless: Bool { hasStrip && (inDeck || splitNavigation || inCard) }
+    private var nameless: Bool { hasStrip && (pushed || inDeck || splitNavigation || inCard) }
     @Environment(\.splitNavigation) private var splitNavigation
     @Environment(\.inCard) private var inCard
     let title: String
+    /// Over the lists, with its name on the page: not the lists themselves, whose bar has your picture.
+    let pushed: Bool
     @State private var shown = false
 
     func body(content: Content) -> some View {

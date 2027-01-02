@@ -52,6 +52,7 @@ struct HomeTop: ViewModifier {
 /// What's typed in the lists' search field could mean a pill: taken, the search opens with it.
 private struct HomeOffers: View {
     @CurrentSession var session
+    @Environment(\.hasStrip) private var hasStrip
 
     var body: some View {
         let _ = session.version
@@ -67,6 +68,8 @@ private struct HomeOffers: View {
                 // Level with the system's search field.
                 .padding(.leading, 11)
                 .padding(.vertical, 6)
+                // Beside a folding phone's strip the field lies over the screen's end, and isn't counted in it.
+                .padding(.bottom, hasStrip ? 52 : 0)
             }
         }
     }

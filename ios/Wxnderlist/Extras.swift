@@ -189,7 +189,7 @@ struct SearchResultsView: View {
                 if !found.isEmpty {
                     Section(heading: "Lists") {
                         ForEach(found, id: \.id) { l in
-                            NavigationLink(value: Destination.list(l.id)) { Label(l.title, icon: "list.bullet") }
+                            NavigationLink(value: Destination.list(l.id)) { Label(l.title, icon: "list.bullet").lineLimit(1) }
                         }
                     }
                 }

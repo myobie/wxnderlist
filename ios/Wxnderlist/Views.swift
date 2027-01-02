@@ -645,8 +645,8 @@ struct HomeView: View {
         case .list(let id): TasksView(selection: .list(id))
         case .smart(let kind): TasksView(selection: .smart(kind))
         case .saved(let id): TasksView(selection: .saved(id)).id(id)
-        // Not in the overview (DeckView), and with nothing above its name either: Back is at the bottom.
-        case .search: TasksView(selection: .search).toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden(true)
+        // Not in the overview (DeckView), and with nothing above its name either: Back is at the bottom, or in the strip.
+        case .search: TasksView(selection: .search).navigationBarBackButtonHidden(true)
         // Keyed by the to-do: replacing one detail with another starts fresh.
         case .task(let id): TaskDetailView(taskID: id).id(id)
         // (It floats over its list: no screen of its own.)
@@ -1462,6 +1462,7 @@ struct TasksView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .accessibilityIdentifier("empty-state")
             }
@@ -1524,7 +1525,7 @@ struct TasksView: View {
         }, including: typing ? .all : .subviews)
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: (showsDone ? done : open).map(\.id) + [String(done.count), String(showCompleted)])
         .background(ListBackground(ground: session.swatch.colors.bgBase))
-        .barTitleWhenScrolled(title)
+        .barTitleWhenScrolled(title, pushed: pushed)
         .modifier(DeckBarTitle(title: title))
         #if os(iOS)
         .toolbarColorScheme(swatch.dark ? .dark : .light, for: .navigationBar)
